@@ -1,0 +1,146 @@
+"""Inspect production backup failure and reclaim only identified package/build cache."""
+import importlib.util
+import json
+from pathlib import Path
+import re
+import sys
+import time
+
+DIRECTORY = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("preview_transport", DIRECTORY / "dispatch-admin.py")
+transport = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(transport)
+require = transport.require
+INSTANCE = "i-09fe7fdb5f10d63b6"
+
+HOST = r"""
+import collections, json, os, re, shutil, stat, subprocess
+from pathlib import Path
+
+def execute(args, timeout=40):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    if result.returncode:
+        raise ValueError("HOST_COMMAND_FAILED")
+    return result.stdout
+
+def checksum_state():
+    rows = execute(["docker", "ps", "-aq", "--no-trunc"]).splitlines()
+    if not rows or len(rows) > 100 or not all(re.fullmatch(r"[0-9a-f]{64}", row) for row in rows):
+        raise ValueError("DOCKER_CONTAINER_INVENTORY_DIFFERS")
+    fields = "{{.Id}}|{{.Image}}|{{.State.StartedAt}}|{{.State.Running}}|{{.Name}}"
+    containers = sorted(execute(["docker", "inspect", "--format", fields, *rows]).splitlines())
+    images = sorted(set(execute(["docker", "image", "ls", "-aq", "--no-trunc"]).splitlines()))
+    volumes = sorted(execute(["docker", "volume", "ls", "-q"]).splitlines())
+    return containers, images, volumes
+
+def read_json(path):
+    location = Path(path)
+    if not location.is_file() or location.is_symlink() or location.stat().st_size > 32768:
+        raise ValueError("INVALID_BACKUP_RECORD")
+    return json.loads(location.read_text())
+
+def measured(path):
+    try:
+        return int(execute(["du", "-sxB1", path], timeout=25).split()[0])
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+def build_cache():
+    lines = execute(["docker", "system", "df", "--format", "{{json .}}"]).splitlines()
+    rows = [json.loads(line) for line in lines]
+    return next(({"size": row["Size"], "reclaimable": row["Reclaimable"], "active": row["Active"]}
+                 for row in rows if row["Type"] == "Build Cache"), {})
+
+if os.geteuid() != 0:
+    raise ValueError("HOST_ROOT_REQUIRED")
+before = checksum_state()
+services = {}
+for line in before[0]:
+    _, image, _, running, name = line.split("|")
+    if name in {"/beauty-preview-api-1","/beauty-preview-worker-1"}:
+        if running != "true" or not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+            raise ValueError("LIVE_SOURCE_UNKNOWN")
+        services[name.split("-")[2]] = image
+if set(services) != {"api", "worker"}:
+    raise ValueError("LIVE_SOURCE_UNKNOWN")
+
+root = Path("/opt/epifiz/backup")
+config = read_json(root / "managed-config.json")
+state = read_json(root / "state/state.json")
+journal = execute(["journalctl", "-u", "orzell-database-backup.service", "-n", "120", "--no-pager", "-o", "cat"])
+reasons = re.findall(r'"reason"\s*:\s*"([A-Z_]{4,80})"', journal)
+storage = {path: measured(path) for path in (
+    "/opt/epifiz", "/opt/epifiz/backup", "/var/lib/docker", "/var/lib/containerd",
+    "/var/cache/apt/archives", "/var/log", "/tmp",
+)}
+free = shutil.disk_usage("/opt/epifiz").free
+cache = build_cache()
+print(json.dumps({
+    "api_worker_images": services,
+    "backup_image": config.get("image"),
+    "backup_release": config.get("release"),
+    "backup_last_success": state.get("lastSuccessAt"),
+    "backup_last_attempt": state.get("lastAttemptStatus"),
+    "backup_last_failure_codes": dict(collections.Counter(reasons[-12:])),
+    "free_bytes_before": free,
+    "directory_bytes": storage,
+    "builder_cache": cache,
+}, sort_keys=True), flush=True)
+
+cleaned = []
+if free < 3_000_000_000:
+    apt_archives = Path("/var/cache/apt/archives")
+    apt_files = [entry for entry in apt_archives.glob("*.deb")
+                 if not entry.is_symlink() and stat.S_ISREG(entry.stat().st_mode)]
+    if apt_files:
+        execute(["apt-get", "clean"], timeout=60)
+        cleaned.append("apt-package-cache")
+    if shutil.disk_usage("/opt/epifiz").free < 3_000_000_000 and cache.get("active") in {"0", 0} and cache.get("reclaimable", "0B").split(" ")[0] not in {"0B","0"}:
+        execute(["docker", "builder", "prune", "--force", "--filter", "until=168h"], timeout=90)
+        cleaned.append("unused-dangling-build-cache-older-than-7-days")
+
+after = checksum_state()
+if before != after:
+    raise ValueError("PROTECTED_DOCKER_INVENTORY_CHANGED")
+print(json.dumps({
+    "cache_operations": cleaned,
+    "free_bytes_after": shutil.disk_usage("/opt/epifiz").free,
+    "containers_images_volumes_unchanged": True,
+}, sort_keys=True))
+"""
+
+def host():
+    identity = transport.aws("sts", "get-caller-identity")
+    require(identity["Arn"].startswith("arn:aws:sts::926642724499:assumed-role/BeautyPlatformPreviewOperations/"), "Preview role differs")
+    remote = "python3 - <<'ORZELL_BACKUP_DISK'\n" + HOST + "\nORZELL_BACKUP_DISK"
+    response = transport.aws("ssm", "send-command", "--instance-ids", INSTANCE,
+                             "--document-name", "AWS-RunShellScript", "--parameters",
+                             json.dumps({"commands": [remote], "executionTimeout": ["300"]}),
+                             "--comment", "ORZELL managed backup failure and cache inventory")
+    command = response["Command"]["CommandId"]
+    require(bool(re.fullmatch(r"[0-9a-f-]{36}", command)), "Invalid operation ID")
+    print("SSM command:", command, flush=True)
+    for _ in range(65):
+        time.sleep(5)
+        result = transport.aws("ssm", "get-command-invocation", "--command-id", command, "--instance-id", INSTANCE)
+        if result["Status"] not in {"Pending", "InProgress", "Delayed"}:
+            break
+    output = result["StandardOutputContent"]
+    require(len(output) < 8000, "Unexpected inventory size")
+    for line in output.splitlines():
+        print(json.dumps(json.loads(line), sort_keys=True))
+    require(result["Status"] == "Success", "Inspect the SSM operation before retrying")
+    require(json.loads(output.splitlines()[-1]).get("containers_images_volumes_unchanged") is True,
+            "Protected inventory was not verified")
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1] == "check":
+            compile(HOST, "<backup-disk-host>", "exec")
+            print("HOST_PROGRAM_COMPILED")
+        else:
+            require(sys.argv[1] == "host", "Unknown backup disk operation")
+            host()
+    except Exception as error:
+        print(str(error) if isinstance(error, transport.Stop) else "Backup and disk operation stopped; private diagnostics withheld")
+        raise SystemExit(1)
