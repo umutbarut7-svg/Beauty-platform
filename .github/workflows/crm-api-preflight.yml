@@ -1,0 +1,36 @@
+name: ORZELL CRM API release preparation
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/crm-api-preflight.yml
+      - scripts/prepare-crm-api-release.sh
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: application
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f27edd571537b2035b566029e8efe74dda30a7c2
+          persist-credentials: false
+          path: harness
+          sparse-checkout: infra/preview
+      - name: Build images and rehearse migration and restore on isolated PostgreSQL
+        run: bash application/scripts/prepare-crm-api-release.sh
+      - name: Store verified release images and manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: orzell-crm-api-prepared
+          path: release
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3

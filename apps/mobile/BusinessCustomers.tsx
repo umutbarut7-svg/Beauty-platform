@@ -1,10 +1,16 @@
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { ApiError, type MvpApiClient } from "@beauty-platform/types";
+import {
+  ApiError,
+  type MvpApiClient,
+  type MvpBooking,
+} from "@beauty-platform/types";
 import { AppText as Text, formatPrice, palette, statusLabels } from "./ui";
 import {
   customerPaymentAmount,
+  hasCustomerActivity,
   listBusinessCustomers,
+  readAppointmentCustomers,
   readBusinessCustomer,
   readCustomerActivity,
   readCustomerAppointment,
@@ -55,18 +61,34 @@ function activityLabel(item: CustomerActivityItem) {
   return `${item.service.name} · ${date(item.startsAt)} · ${status(item.status)}`;
 }
 
+function LegacyHistory({ items }: { items: MvpBooking[] }) {
+  return (
+    <>
+      <Text style={{ fontWeight: "700" }}>Son randevular</Text>
+      {!items.length && <Text>Randevu kaydı bulunamadı.</Text>}
+      {items.map((item) => (
+        <Text key={item.id}>
+          {item.service.name} · {date(item.startsAt)} · {status(item.status)}
+        </Text>
+      ))}
+    </>
+  );
+}
+
 function CustomerCard({
   api,
   businessId,
   detail,
   button,
   back,
+  activityAvailable,
 }: {
   api: MvpApiClient;
   businessId: string;
   detail: CustomerDetail;
   button: ActionButton;
   back: () => void;
+  activityAvailable: boolean;
 }) {
   const { customer, summary } = detail;
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
@@ -168,11 +190,15 @@ function CustomerCard({
             </Text>
           ),
       )}
-      {sections.map(([section, label]) => (
-        <View key={section}>
-          {button(label, () => load(section), activity?.section !== section)}
-        </View>
-      ))}
+      {!activityAvailable && (
+        <LegacyHistory items={detail.recentAppointments ?? []} />
+      )}
+      {activityAvailable &&
+        sections.map(([section, label]) => (
+          <View key={section}>
+            {button(label, () => load(section), activity?.section !== section)}
+          </View>
+        ))}
       {!!message && <Text accessibilityRole="alert">{message}</Text>}
       {activity && (
         <>
@@ -238,13 +264,35 @@ export function BusinessCustomers({
     ReturnType<typeof listBusinessCustomers>
   > | null>(null);
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
+  type LegacyCustomers = Awaited<ReturnType<typeof readAppointmentCustomers>>;
+  const [legacy, setLegacy] = useState<LegacyCustomers | null>(null);
+  const [legacyCustomer, setLegacyCustomer] = useState<
+    LegacyCustomers["items"][number] | null
+  >(null);
+  const activityAvailable = result !== null && hasCustomerActivity(result);
   const [message, setMessage] = useState("");
   async function load(query: string, page = 1) {
     setMessage("");
     const value = await listBusinessCustomers(api, businessId, query, page);
     setApplied(query);
+    setLegacy(null);
     setResult(value);
   }
+
+  if (legacyCustomer)
+    return (
+      <>
+        {button(
+          "Müşteri listesine dön",
+          async () => setLegacyCustomer(null),
+          true,
+        )}
+        <Text style={{ fontSize: 20, fontWeight: "700" }}>
+          {legacyCustomer.email}
+        </Text>
+        <LegacyHistory items={legacyCustomer.appointments} />
+      </>
+    );
 
   if (detail)
     return (
@@ -253,6 +301,7 @@ export function BusinessCustomers({
         api={api}
         businessId={businessId}
         detail={detail}
+        activityAvailable={activityAvailable}
         button={button}
         back={() => setDetail(null)}
       />
@@ -275,6 +324,31 @@ export function BusinessCustomers({
       {!!message && <Text accessibilityRole="alert">{message}</Text>}
       {result && !result.items.length && (
         <Text style={{ color: palette.muted }}>Müşteri kaydı bulunamadı.</Text>
+      )}
+      {result &&
+        !activityAvailable &&
+        !legacy &&
+        button(
+          "Randevulardan müşterileri getir",
+          async () =>
+            setLegacy(await readAppointmentCustomers(api, businessId, applied)),
+          true,
+        )}
+      {legacy && (
+        <View>
+          <Text style={{ fontWeight: "700" }}>
+            CRM profili bağlanmamış randevu müşterileri
+          </Text>
+          {legacy.limited && <Text>Arama son 200 randevuyla sınırlı.</Text>}
+          {!legacy.items.length && (
+            <Text>Eşleşen randevu müşterisi bulunamadı.</Text>
+          )}
+          {legacy.items.map((item) => (
+            <View key={item.id}>
+              {button(item.email, async () => setLegacyCustomer(item), true)}
+            </View>
+          ))}
+        </View>
       )}
       {result?.items.map((customer) => (
         <View key={customer.id}>

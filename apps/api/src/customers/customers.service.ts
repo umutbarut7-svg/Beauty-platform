@@ -147,6 +147,7 @@ export class CustomersService {
     ]);
     return {
       items: items.map(this.withAccountEmail),
+      activityVersion: 1,
       page: query.page,
       limit: query.limit,
       total,

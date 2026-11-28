@@ -13,7 +13,16 @@ export type BusinessCustomer = {
   tags?: Array<{ tag: { id: string; name: string } }>;
 };
 
-type CustomerPage = { items: BusinessCustomer[]; page: number; pages: number };
+type CustomerPage = {
+  items: BusinessCustomer[];
+  page: number;
+  pages: number;
+  activityVersion?: number;
+};
+
+export const hasCustomerActivity = (
+  result: Pick<CustomerPage, "activityVersion">,
+) => result.activityVersion === 1;
 
 export type CustomerDetail = {
   customer: BusinessCustomer;
@@ -197,4 +206,35 @@ export function customerPaymentAmount({
   if (minorUnit === 0) return `${amountMinor} ${currency}`;
   const digits = amountMinor.padStart(minorUnit + 1, "0");
   return `${digits.slice(0, -minorUnit)},${digits.slice(-minorUnit)} ${currency}`;
+}
+export async function readAppointmentCustomers(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  search: string,
+) {
+  const path = `/businesses/${encodeURIComponent(businessId)}/appointments`;
+  const rows = await api.request<BusinessBooking[]>(path);
+  const query = search.toLocaleLowerCase("tr-TR");
+  const customers = new Map<
+    string,
+    { id: string; email: string; appointments: MvpBooking[] }
+  >();
+  for (const item of rows) {
+    const email = businessBookingEmail(item, businessId);
+    const id = item.customer?.id;
+    if (
+      !id ||
+      !email ||
+      item.businessCustomerId ||
+      !email.toLocaleLowerCase("tr-TR").includes(query)
+    )
+      continue;
+    const existing = customers.get(id);
+    if (existing) {
+      existing.appointments.push(item);
+    } else {
+      customers.set(id, { id, email, appointments: [item] });
+    }
+  }
+  return { items: [...customers.values()], limited: rows.length >= 200 };
 }

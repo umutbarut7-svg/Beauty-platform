@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   businessBookingEmail,
   customerPaymentAmount,
+  hasCustomerActivity,
   listBusinessCustomers,
+  readAppointmentCustomers,
   readCustomerActivity,
   readCustomerAppointment,
   readBusinessCustomer,
@@ -162,4 +164,34 @@ describe("CRM appointment history", () => {
       ),
     ).rejects.toThrow("scope mismatch");
   });
+});
+
+it("retains tenant-scoped CRM access until the pilot advertises customer activity", async () => {
+  const listPath = "/businesses/salon-a/customers?page=1&limit=25";
+  const response = { items: [], page: 1, pages: 0 };
+  const legacy = await listBusinessCustomers(
+    client(response, listPath),
+    "salon-a",
+    "",
+    1,
+  );
+  const upgraded = await listBusinessCustomers(
+    client({ ...response, activityVersion: 1 }, listPath),
+    "salon-a",
+    "",
+    1,
+  );
+  expect(hasCustomerActivity(legacy)).toBe(false);
+  expect(hasCustomerActivity(upgraded)).toBe(true);
+  const oldBookings = await readAppointmentCustomers(
+    client(
+      [booking, { ...booking, businessId: "salon-b" }],
+      "/businesses/salon-a/appointments",
+    ),
+    "salon-a",
+    "ADA@",
+  );
+  expect(oldBookings.items).toEqual([
+    { id: "account-a", email: "ada@example.test", appointments: [booking] },
+  ]);
 });
