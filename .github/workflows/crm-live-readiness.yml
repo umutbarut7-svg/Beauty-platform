@@ -2,7 +2,11 @@ name: ORZELL CRM live readiness
 
 on:
   pull_request:
-    paths: [.github/workflows/crm-live-readiness.yml, infra/operations/check-crm-live-readiness.py]
+    paths:
+      [
+        .github/workflows/crm-live-readiness.yml,
+        infra/operations/check-crm-live-readiness.py,
+      ]
   push:
     branches: [main]
     paths: [.github/workflows/crm-live-readiness.yml]
