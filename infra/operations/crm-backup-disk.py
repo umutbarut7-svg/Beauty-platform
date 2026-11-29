@@ -87,17 +87,27 @@ print(json.dumps({
     "builder_cache": cache,
 }, sort_keys=True), flush=True)
 
+# Inspect completed operation storage without reading file contents or
+# removing artifacts that may still be required for rollback.
+operation_root = Path("/opt/epifiz/operations")
+operations = []
+for child in operation_root.iterdir():
+    if child.is_symlink() or not child.is_dir() or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", child.name):
+        continue
+    files = []
+    for entry in child.iterdir():
+        if entry.is_symlink() or not entry.is_file() or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", entry.name):
+            continue
+        st = entry.stat()
+        if st.st_size >= 20_000_000:
+            files.append((entry.name, st.st_size, st.st_nlink, int(st.st_mtime)))
+    size = measured(str(child))
+    if size and size >= 20_000_000:
+        operations.append({"directory": child.name, "bytes": size, "largest_files": sorted(files, key=lambda x: -x[1])[:6],
+                           "completion_marker": any((child / name).is_file() for name in ("complete", "result.json", "result.pending"))})
+for operation in sorted(operations, key=lambda row: -row["bytes"])[:14]:
+    print(json.dumps({"operation_storage": operation}, sort_keys=True), flush=True)
 cleaned = []
-if free < 3_000_000_000:
-    apt_archives = Path("/var/cache/apt/archives")
-    apt_files = [entry for entry in apt_archives.glob("*.deb")
-                 if not entry.is_symlink() and stat.S_ISREG(entry.stat().st_mode)]
-    if apt_files:
-        execute(["apt-get", "clean"], timeout=60)
-        cleaned.append("apt-package-cache")
-    if shutil.disk_usage("/opt/epifiz").free < 3_000_000_000 and cache.get("active") in {"0", 0} and cache.get("reclaimable", "0B").split(" ")[0] not in {"0B","0"}:
-        execute(["docker", "builder", "prune", "--force", "--filter", "until=168h"], timeout=90)
-        cleaned.append("unused-dangling-build-cache-older-than-7-days")
 
 after = checksum_state()
 if before != after:
@@ -126,7 +136,7 @@ def host():
         if result["Status"] not in {"Pending", "InProgress", "Delayed"}:
             break
     output = result["StandardOutputContent"]
-    require(len(output) < 8000, "Unexpected inventory size")
+    require(len(output) < 16000, "Unexpected inventory size")
     for line in output.splitlines():
         print(json.dumps(json.loads(line), sort_keys=True))
     require(result["Status"] == "Success", "Inspect the SSM operation before retrying")
