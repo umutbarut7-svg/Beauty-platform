@@ -48,7 +48,7 @@ CRM_BUNDLE_PINS = {
 }
 CRM_BUNDLE_PINS.update({
     ".github/operations/recovery-schema-reference-dd101550.json": "9aa5bde7d6b38cb62e8cb1bb51b1754ab08c35b8c7f225920bc814eecd60272a",
-    ".github/operations/recovery-snapshot-20261129.json": "85fc62ee43676e7db37bc9015581f971f14192e0807a60322f87175fc3310f33",
+    ".github/operations/recovery-snapshot-20261129.json": "1e36b064fe0dae4b840b44031ca36bc9344de7fb07568fac8bbf51e61cb01861",
     "infra/operations/inspect-recovery-package.py": "f76129fa42b09087e5f81ef2e29aacfd71ace6846f1a1a5a25b99a7367e06624"
 })
 
