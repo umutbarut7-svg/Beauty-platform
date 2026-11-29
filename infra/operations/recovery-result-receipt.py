@@ -69,7 +69,11 @@ def valid_binding(binding):
         return False
     if any(type(binding[key]) is not str or not re.fullmatch(pattern, binding[key]) for key, pattern in patterns.items()):
         return False
-    expected = "arn:aws:cloudformation:" + binding["region"] + ":" + binding["account"] + ":stack/orzell-protected-runtime-v1/"
+    crm = binding["backupId"] == "orzell-database-20261129"
+    if crm and binding["account"] != "926642724499":
+        return False
+    stack = "orzell-crm-recovery-20261129-v1" if crm else "orzell-protected-runtime-v1"
+    expected = f"arn:aws:cloudformation:{binding['region']}:{binding['account']}:stack/{stack}/"
     return type(binding["stackId"]) is str and re.fullmatch(re.escape(expected) + r"[0-9a-f-]{36}", binding["stackId"]) is not None
 
 
