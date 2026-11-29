@@ -41,6 +41,17 @@ BUNDLE_PINS = {
 }  # Exact public runtime source installed by PR137.
 
 
+CRM_BUNDLE_PINS = {
+    name: digest for name, digest in BUNDLE_PINS.items()
+    if name not in (".github/operations/recovery-schema-reference-2e56def.json",
+                    ".github/operations/recovery-snapshot-20261112.json")
+}
+CRM_BUNDLE_PINS.update({
+    ".github/operations/recovery-schema-reference-dd101550.json": "9aa5bde7d6b38cb62e8cb1bb51b1754ab08c35b8c7f225920bc814eecd60272a",
+    ".github/operations/recovery-snapshot-20261129.json": "85fc62ee43676e7db37bc9015581f971f14192e0807a60322f87175fc3310f33",
+    "infra/operations/inspect-recovery-package.py": "f76129fa42b09087e5f81ef2e29aacfd71ace6846f1a1a5a25b99a7367e06624"
+})
+
 def module(name, filename):
     spec = importlib.util.spec_from_file_location(name, OPS / filename)
     value = importlib.util.module_from_spec(spec)
@@ -137,7 +148,7 @@ def drive_session(bridge, handoff, package, public_key, *, package_bytes, contex
         handoff.close()
 
 
-def host_guard():
+def host_guard(pins=BUNDLE_PINS):
     if os.geteuid() != 0:
         raise ValueError("DEDICATED_ROOT_RECOVERY_SESSION_REQUIRED")
     if time.clock_gettime(time.CLOCK_BOOTTIME) > 6000:
@@ -145,7 +156,7 @@ def host_guard():
     forbidden = ("AWS_", "OPENAI_", "DATABASE_URL", "PGPASSWORD", "PGSERVICE", "PGHOST", "PGPORT")
     if any(name.startswith(forbidden) for name in os.environ):
         raise ValueError("CREDENTIAL_FREE_RECOVERY_ENVIRONMENT_REQUIRED")
-    for name, digest in BUNDLE_PINS.items():
+    for name, digest in pins.items():
         path = ROOT / name
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 262144:
             raise ValueError("PINNED_PUBLIC_RUNTIME_REQUIRED")
@@ -153,8 +164,11 @@ def host_guard():
             raise ValueError("PINNED_PUBLIC_RUNTIME_REQUIRED")
 
 
-def run_owner(package, *, output=emit):
-    host_guard()
+def run_owner(package, *, output=emit, crm_snapshot=False):
+    if crm_snapshot:
+        host_guard(CRM_BUNDLE_PINS)
+    else:
+        host_guard()
     bridge = module("owner_session_bridge", "restore-protected-handoff.py")
     bridge.HANDOFF.MEMORY.host_checks()
     # Exercise the installed crypto provider before accepting owner material.
@@ -172,8 +186,10 @@ def run_owner(package, *, output=emit):
     del probe, aes
     inspect = module("owner_package_inspector", "inspect-recovery-package.py")
     metadata = ROOT / ".github/operations"
-    binding = json.loads((metadata / "recovery-snapshot-20261112.json").read_text())
-    reference = json.loads((metadata / "recovery-schema-reference-2e56def.json").read_text())
+    binding_name = "recovery-snapshot-20261129.json" if crm_snapshot else "recovery-snapshot-20261112.json"
+    reference_name = "recovery-schema-reference-dd101550.json" if crm_snapshot else "recovery-schema-reference-2e56def.json"
+    binding = json.loads((metadata / binding_name).read_text())
+    reference = json.loads((metadata / reference_name).read_text())
     public = metadata / "backup-signing-public-20261105.pem"
     cert = metadata / "backup-recipient-20261105.pem"
     with ExitStack() as stack:
@@ -200,6 +216,7 @@ def main():
     try:
         parser = Parser(description=__doc__)
         parser.add_argument("--start-isolated-session", action="store_true")
+        parser.add_argument("--crm-snapshot", action="store_true")
         parser.add_argument("--encrypted-package")
         parser.add_argument("--acknowledge-access-invalidation", action="store_true")
         parser.add_argument("--result-receipt-id")
@@ -213,7 +230,7 @@ def main():
         def interrupted(*_):
             raise KeyboardInterrupt()
         signal.signal(signal.SIGTERM, interrupted)
-        run_owner(args.encrypted_package, output=output)
+        run_owner(args.encrypted_package, output=output, crm_snapshot=args.crm_snapshot)
         return 0
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) if isinstance(exc, ValueError) and re.fullmatch(r"[A-Z_]{1,100}", str(exc)) else "RECOVERY_SESSION_FAILED"
