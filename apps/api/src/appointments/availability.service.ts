@@ -125,12 +125,15 @@ export class AvailabilityService {
       },
       select: { id: true, userId: true },
     });
-    const member = profile
-      ? null
-      : await database.businessMember.findFirst({
-          where: { id: input.staffMemberId, businessId: input.businessId },
+    const memberIdentity = profile
+      ? profile.userId && { userId: profile.userId }
+      : { id: input.staffMemberId };
+    const member = memberIdentity
+      ? await database.businessMember.findFirst({
+          where: { ...memberIdentity, businessId: input.businessId },
           select: { id: true, userId: true },
-        });
+        })
+      : null;
     if (!profile && member)
       profile = await database.staff.findFirst({
         where: {
