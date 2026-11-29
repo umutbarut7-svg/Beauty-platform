@@ -14,7 +14,7 @@ require = transport.require
 INSTANCE = "i-09fe7fdb5f10d63b6"
 
 HOST = r"""
-import collections, json, os, re, shutil, stat, subprocess
+import collections, hashlib, json, os, re, shutil, stat, subprocess, zipfile
 from pathlib import Path
 
 def execute(args, timeout=40):
@@ -108,6 +108,54 @@ for child in operation_root.iterdir():
 for operation in sorted(operations, key=lambda row: -row["bytes"])[:14]:
     print(json.dumps({"operation_storage": operation}, sort_keys=True), flush=True)
 cleaned = []
+pinned = (
+    ("appointment-materials-release-20261105-1", "2e56def282c97a804a2f3d6c9b36a53b42a09df5", "12c149596cb90ecff1c76a4120874356638fa6db17370e53c9b64f964a3411a4", 772119203),
+    ("catalog-b2b-release-20261104-1", "2e0c52f705d4ec26f161720a97914aa56965e0c2", "8091beee269f3e52d71554f50063d114f5b7eb2462cf8b918491a4c2f6176177", 772034003),
+)
+members = {"images.tar.gz", "release.json", "api-evidence.json", "worker-evidence.json"}
+if operation_root.resolve() != operation_root:
+    raise ValueError("OPERATION_ROOT_DIFFERS")
+for name, source, payload_sha, size in pinned:
+    if shutil.disk_usage("/opt/epifiz").free >= 3_000_000_000:
+        break
+    directory = operation_root / name
+    if directory.resolve() != directory:
+        raise ValueError("OPERATION_DIRECTORY_DIFFERS")
+    receipt = read_json(directory / "result.json")
+    if receipt.get("status") != "COMPLETED" or receipt.get("source") != source:
+        raise ValueError("OPERATION_NOT_COMPLETED")
+    wrapper = directory / "artifact.zip"
+    with os.fdopen(os.open(wrapper, os.O_RDONLY | os.O_NOFOLLOW), "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != size:
+            raise ValueError("TRANSPORT_ARCHIVE_DIFFERS")
+        checked = {}
+        with zipfile.ZipFile(handle) as archive:
+            if len(archive.infolist()) != len(members) or set(archive.namelist()) != members:
+                raise ValueError("TRANSPORT_MEMBERS_DIFFERS")
+            for member in archive.infolist():
+                with os.fdopen(os.open(directory / member.filename, os.O_RDONLY | os.O_NOFOLLOW), "rb") as copy:
+                    original = os.fstat(copy.fileno())
+                    if (not stat.S_ISREG(original.st_mode) or original.st_size != member.file_size
+                            or original.st_size > (800_000_000 if member.filename == "images.tar.gz" else 20_000)):
+                        raise ValueError("EXTRACTED_MEMBER_DIFFERS")
+                    with archive.open(member) as stored:
+                        digest = hashlib.sha256()
+                        while data := stored.read(4 * 1024 * 1024):
+                            if copy.read(len(data)) != data:
+                                raise ValueError("EXTRACTED_BYTES_DIFFER")
+                            digest.update(data)
+                    if member.filename == "images.tar.gz" and digest.hexdigest() != payload_sha:
+                        raise ValueError("PINNED_IMAGE_PAYLOAD_DIFFERS")
+                    checked[member.filename] = original
+        def key(st):
+            return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        if key(wrapper.lstat()) != key(info) or any(key((directory / entry).lstat()) != key(prior) for entry, prior in checked.items()):
+            raise ValueError("ARCHIVE_STATE_CHANGED")
+        wrapper.unlink()
+        cleaned.append({"completed_operation": name, "redundant_wrapper_bytes": size, "verified_payload_sha256": payload_sha})
+
+
 
 after = checksum_state()
 if before != after:
