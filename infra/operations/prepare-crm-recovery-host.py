@@ -11,7 +11,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).parent
-SOURCE = "1327c4d49ccecbe666eb320c6df02061bf49f87f"
+SOURCE = "c7d1a23ff97c8c918797da2483aa09335f972f0e"
 STACK = "orzell-crm-recovery-20261129-v1"
 REGION = "eu-north-1"
 ACCOUNT = "926642724499"
@@ -40,7 +40,7 @@ RUNTIME_PINS = {
     "infra/operations/restore-protected-handoff.py": "938d08ff1ef8bb5d71d121e3f9e62de455becf651e5ded445408fd50e43154b5",
     "infra/operations/verified-backup.py": "7dfda5a588650a209ebe2705fd71bdb455f7ffe1917f4e1230a2559e52245c94",
     ".github/operations/recovery-schema-reference-dd101550.json": "9aa5bde7d6b38cb62e8cb1bb51b1754ab08c35b8c7f225920bc814eecd60272a",
-    ".github/operations/recovery-snapshot-20261129.json": "85fc62ee43676e7db37bc9015581f971f14192e0807a60322f87175fc3310f33"
+    ".github/operations/recovery-snapshot-20261129.json": "1e36b064fe0dae4b840b44031ca36bc9344de7fb07568fac8bbf51e61cb01861"
 }
 
 
