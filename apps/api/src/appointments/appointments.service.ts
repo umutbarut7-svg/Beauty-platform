@@ -34,6 +34,9 @@ import {
   timestampForStatus,
 } from "./status-transitions.js";
 
+// PostgreSQL returns void from this lock function, which Prisma cannot decode.
+const APPOINTMENT_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext($1))::text";
+
 @Injectable()
 export class AppointmentsService {
   constructor(
@@ -113,7 +116,7 @@ export class AppointmentsService {
       return await this.prisma.$transaction(
         async (tx: PrismaService) => {
           await tx.$queryRawUnsafe(
-            "SELECT pg_advisory_xact_lock(hashtext($1))",
+            APPOINTMENT_LOCK_SQL,
             `${businessId}:${dto.staffMemberId}`,
           );
           const business = await tx.business.findUnique({
@@ -382,7 +385,7 @@ export class AppointmentsService {
       return await this.prisma.$transaction(
         async (tx: PrismaService) => {
           await tx.$queryRawUnsafe(
-            "SELECT pg_advisory_xact_lock(hashtext($1))",
+            APPOINTMENT_LOCK_SQL,
             `${businessId}:appointment:${appointmentId}`,
           );
           const lockIds = [
@@ -393,7 +396,7 @@ export class AppointmentsService {
             .sort();
           for (const id of new Set(lockIds))
             await tx.$queryRawUnsafe(
-              "SELECT pg_advisory_xact_lock(hashtext($1))",
+              APPOINTMENT_LOCK_SQL,
               `${businessId}:${id}`,
             );
           const current = await tx.appointment.findFirst({
@@ -771,7 +774,7 @@ export class AppointmentsService {
       return await this.prisma.$transaction(
         async (tx: PrismaService) => {
           await tx.$queryRawUnsafe(
-            "SELECT pg_advisory_xact_lock(hashtext($1))",
+            APPOINTMENT_LOCK_SQL,
             `${businessId}:appointment:${appointmentId}`,
           );
           const current = await tx.appointment.findFirst({
