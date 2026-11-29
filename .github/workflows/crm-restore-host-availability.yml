@@ -1,0 +1,47 @@
+name: ORZELL isolated restore host availability
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/crm-restore-host-availability.yml]
+
+permissions: {}
+
+jobs:
+  inventory:
+    if: github.repository == 'umutbarut7-svg/Beauty-platform' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: arn:aws:iam::926642724499:role/BeautyPlatformGitHubAudit
+          aws-region: eu-north-1
+          role-session-name: crm-restore-availability-${{ github.run_id }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          output-credentials: false
+          disable-retry: true
+      - name: Read only the existing recovery stack states
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          for name in ("orzell-recovery-rehearsal-v1", "orzell-protected-runtime-v1"):
+              result = subprocess.run(
+                  ["aws", "cloudformation", "describe-stacks", "--stack-name", name,
+                   "--region", "eu-north-1", "--no-cli-pager", "--output", "json",
+                   "--cli-connect-timeout", "5", "--cli-read-timeout", "15"],
+                  capture_output=True, text=True, timeout=25,
+              )
+              if result.returncode == 0:
+                  stacks = json.loads(result.stdout)["Stacks"]
+                  assert len(stacks) == 1 and stacks[0]["StackName"] == name
+                  print(json.dumps({"stack": name, "state": stacks[0]["StackStatus"]}))
+              elif "(ValidationError)" in result.stderr and f"Stack with id {name} does not exist" in result.stderr:
+                  print(json.dumps({"stack": name, "state": "NOT_FOUND"}))
+              else:
+                  print(json.dumps({"stack": name, "state": "UNVERIFIED"}))
+                  raise SystemExit(1)
+          PY
