@@ -414,11 +414,12 @@ export class AppointmentsService {
         "Terminal appointments cannot be rescheduled",
       );
 
-    const staffMemberId = dto.staffMemberId ?? appointment.staffMemberId;
+    const staffMemberId =
+      dto.staffMemberId ?? appointment.staffId ?? appointment.staffMemberId;
     const serviceId = dto.serviceId ?? appointment.serviceId;
     const locationId = dto.locationId ?? appointment.locationId;
-    if (!staffMemberId || !locationId)
-      throw new BadRequestException("Staff member and location are required");
+    if (!staffMemberId)
+      throw new BadRequestException("Staff member is required");
     const requestedStart = DateTime.fromISO(
       dto.startsAt ?? appointment.startsAt.toISOString(),
       { setZone: true },
@@ -464,7 +465,7 @@ export class AppointmentsService {
               businessId,
               serviceId,
               staffMemberId,
-              locationId,
+              locationId: locationId ?? undefined,
               excludeAppointmentId: appointmentId,
               date: requestedStart
                 .setZone(business.timezone)
@@ -528,7 +529,7 @@ export class AppointmentsService {
             where: { id: appointmentId },
             data: {
               staffId: resolvedStaff.id,
-              staffMemberId: resolvedMember?.id,
+              staffMemberId: resolvedMember?.id ?? null,
               serviceId,
               locationId,
               startsAt: new Date(slot.startsAt),

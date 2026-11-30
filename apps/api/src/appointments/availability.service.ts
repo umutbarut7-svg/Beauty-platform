@@ -216,13 +216,23 @@ export class AvailabilityService {
     if (!businessHours.length || !staffHours.length) return [];
     const dayStartUtc = day.startOf("day").toUTC().toJSDate();
     const dayEndUtc = day.plus({ days: 1 }).startOf("day").toUTC().toJSDate();
+    const conflictMember =
+      member ??
+      (profile.userId
+        ? await database.businessMember.findFirst({
+            where: { userId: profile.userId, businessId: input.businessId },
+            select: { id: true },
+          })
+        : null);
     const [timeOff, appointments] = await Promise.all([
       database.staffTimeOff.findMany({
         where: {
           businessId: input.businessId,
           OR: [
             { staffId: profile.id },
-            ...(member ? [{ businessMemberId: member.id }] : []),
+            ...(conflictMember
+              ? [{ businessMemberId: conflictMember.id }]
+              : []),
           ],
           startsAt: { lt: new Date(dayEndUtc.getTime() + 172800000) },
           endsAt: { gt: new Date(dayStartUtc.getTime() - 172800000) },
@@ -233,7 +243,7 @@ export class AvailabilityService {
           businessId: input.businessId,
           OR: [
             { staffId: profile.id },
-            ...(member ? [{ staffMemberId: member.id }] : []),
+            ...(conflictMember ? [{ staffMemberId: conflictMember.id }] : []),
           ],
           status: { in: BLOCKING_APPOINTMENT_STATUSES },
           id: input.excludeAppointmentId

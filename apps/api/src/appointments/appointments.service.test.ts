@@ -26,6 +26,7 @@ function fixture(
     ownerCustomer?: boolean;
     profiles?: Array<Record<string, unknown>>;
     profileRace?: boolean;
+    unlinkedStaff?: boolean;
   } = {},
 ) {
   let listWhere: any;
@@ -36,9 +37,10 @@ function fixture(
     id: "appointment",
     businessId: "business",
     customerId: "customer",
-    staffMemberId: "staff-member",
+    staffId: options.unlinkedStaff ? "staff-profile" : null,
+    staffMemberId: options.unlinkedStaff ? null : "staff-member",
     serviceId: "service",
-    locationId: "location",
+    locationId: options.unlinkedStaff ? null : "location",
     startsAt: new Date(Date.now() + 86400000),
     endsAt: new Date(Date.now() + 90000000),
     status: "CONFIRMED",
@@ -126,9 +128,17 @@ function fixture(
         service: { price: "100.00", currency: "TRY" },
       }),
     },
-    staffProfileService: { findFirst: async () => null },
+    staffProfileService: {
+      findFirst: async () =>
+        options.unlinkedStaff
+          ? { customPrice: null, service: { price: "100.00", currency: "TRY" } }
+          : null,
+    },
     staff: {
-      findFirst: async () => ({ id: "staff-profile", userId: "staff-user" }),
+      findFirst: async () => ({
+        id: "staff-profile",
+        userId: options.unlinkedStaff ? null : "staff-user",
+      }),
     },
     businessSettings: {
       findUnique: async () => ({
@@ -387,6 +397,23 @@ describe("AppointmentsService", () => {
       endsAt: new Date("2030-01-07T10:30:00.000Z"),
       price: "80.00",
       customerNote: "New time",
+    });
+  });
+  it("reschedules a profile-only appointment without requiring a location", async () => {
+    await expect(
+      fixture({ unlinkedStaff: true }).service.update(
+        owner,
+        "business",
+        "appointment",
+        {
+          startsAt: "2030-01-07T10:00:00.000Z",
+        },
+      ),
+    ).resolves.toMatchObject({
+      staffId: "staff-profile",
+      staffMemberId: null,
+      locationId: null,
+      startsAt: new Date("2030-01-07T10:00:00.000Z"),
     });
   });
   it("rejects a reschedule when the recalculated slot is unavailable", async () => {
