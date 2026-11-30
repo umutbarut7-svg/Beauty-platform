@@ -7,7 +7,7 @@ describe("BackgroundJobsService", () => {
     const db = {
       backgroundJob: {
         upsert: vi.fn().mockResolvedValue({}),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       $queryRawUnsafe: vi.fn().mockResolvedValue([
         {
@@ -46,7 +46,7 @@ describe("BackgroundJobsService", () => {
     expect(db.$queryRawUnsafe.mock.calls[0]?.[0]).toContain(
       "FOR UPDATE SKIP LOCKED",
     );
-    expect(db.backgroundJob.update).toHaveBeenCalledWith(
+    expect(db.backgroundJob.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "SUCCEEDED" }),
       }),
@@ -54,7 +54,7 @@ describe("BackgroundJobsService", () => {
   });
   it("uses bounded retries and dead-letters exhausted jobs", async () => {
     const db = {
-      backgroundJob: { update: vi.fn().mockResolvedValue({}) },
+      backgroundJob: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       $queryRawUnsafe: vi
         .fn()
         .mockResolvedValueOnce([
@@ -91,13 +91,13 @@ describe("BackgroundJobsService", () => {
       vi.fn().mockRejectedValue(new Error("secret details\nline")),
     );
     await service.processNext();
-    expect(db.backgroundJob.update).toHaveBeenLastCalledWith(
+    expect(db.backgroundJob.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "RETRYING" }),
       }),
     );
     await service.processNext();
-    expect(db.backgroundJob.update).toHaveBeenLastCalledWith(
+    expect(db.backgroundJob.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: "DEAD_LETTER",
@@ -106,6 +106,39 @@ describe("BackgroundJobsService", () => {
       }),
     );
   });
+  it.each([true, false])(
+    "ignores a superseded attempt (handler succeeds: %s)",
+    async (succeeds) => {
+      const db = {
+        backgroundJob: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        $queryRawUnsafe: vi
+          .fn()
+          .mockResolvedValue([
+            {
+              id: "j1",
+              businessId: "a",
+              type: "notify",
+              attempts: 1,
+              maxAttempts: 3,
+            },
+          ]),
+      };
+      const metrics = new MetricsService();
+      const recorded = vi.spyOn(metrics, "job");
+      const service = new BackgroundJobsService(db as never, metrics);
+      service.register("notify", async () => {
+        if (!succeeds) throw new Error("handler failed");
+      });
+
+      await expect(service.processNext()).resolves.toBe(true);
+      expect(db.backgroundJob.updateMany).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          where: { id: "j1", status: "PROCESSING", attempts: 1 },
+        }),
+      );
+      expect(recorded).not.toHaveBeenCalled();
+    },
+  );
   it("stops claiming work during graceful shutdown", async () => {
     const db = { $queryRawUnsafe: vi.fn() };
     const service = new BackgroundJobsService(
