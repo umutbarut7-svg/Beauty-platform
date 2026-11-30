@@ -516,30 +516,31 @@ export class AppointmentsService {
     dto: CancelAppointmentDto,
   ) {
     const actor = await this.actor(user, businessId);
-    const appointment = await this.scopedAppointment(businessId, appointmentId);
-    const owns = actor.customer?.id === appointment.customerId;
-    const assigned =
-      actor.membership?.role === "STAFF" &&
-      actor.membership.id === appointment.staffMemberId;
-    if (!actor.manages && !owns && !assigned)
-      throw new ForbiddenException("Appointment cancellation denied");
-    if (owns) {
-      const settings = await this.prisma.businessSettings.findUnique({
-        where: { businessId },
-      });
-      if (!settings?.cancellationEnabled)
-        throw new ForbiddenException("Customer cancellation is disabled");
-      if (
-        appointment.startsAt.getTime() - Date.now() <
-        settings.cancellationWindowMinutes * 60000
-      )
-        throw new ConflictException("Cancellation window has closed");
-    }
     return this.transitionAppointment(
       user,
       businessId,
       appointmentId,
       "CANCELLED",
+      async (appointment, tx) => {
+        const owns = actor.customer?.id === appointment.customerId;
+        const assigned =
+          actor.membership?.role === "STAFF" &&
+          actor.membership.id === appointment.staffMemberId;
+        if (!actor.manages && !owns && !assigned)
+          throw new ForbiddenException("Appointment cancellation denied");
+        if (owns) {
+          const settings = await tx.businessSettings.findUnique({
+            where: { businessId },
+          });
+          if (!settings?.cancellationEnabled)
+            throw new ForbiddenException("Customer cancellation is disabled");
+          if (
+            appointment.startsAt.getTime() - Date.now() <
+            settings.cancellationWindowMinutes * 60000
+          )
+            throw new ConflictException("Cancellation window has closed");
+        }
+      },
       dto.reason,
     );
   }
@@ -552,20 +553,21 @@ export class AppointmentsService {
     reason?: string,
   ) {
     const actor = await this.actor(user, businessId);
-    const appointment = await this.scopedAppointment(businessId, appointmentId);
-    if (
-      !actor.manages &&
-      !(
-        actor.membership?.role === "STAFF" &&
-        actor.membership.id === appointment.staffMemberId
-      )
-    )
-      throw new ForbiddenException("Appointment status management denied");
     return this.transitionAppointment(
       user,
       businessId,
       appointmentId,
       status,
+      (appointment) => {
+        if (
+          !actor.manages &&
+          !(
+            actor.membership?.role === "STAFF" &&
+            actor.membership.id === appointment.staffMemberId
+          )
+        )
+          throw new ForbiddenException("Appointment status management denied");
+      },
       reason,
     );
   }
@@ -773,6 +775,14 @@ export class AppointmentsService {
     businessId: string,
     appointmentId: string,
     toStatus: AppointmentStatus,
+    authorize: (
+      appointment: {
+        customerId: string;
+        staffMemberId: string | null;
+        startsAt: Date;
+      },
+      tx: PrismaService,
+    ) => void | Promise<void>,
     reason?: string,
   ) {
     try {
@@ -786,6 +796,7 @@ export class AppointmentsService {
             where: { id: appointmentId, businessId },
           });
           if (!current) throw new NotFoundException("Appointment not found");
+          await authorize(current, tx);
           const fromStatus = current.status as AppointmentStatus;
           if (!canTransitionAppointment(fromStatus, toStatus))
             throw new ConflictException(
