@@ -354,7 +354,11 @@ export class AppointmentsService {
       );
     if (!reschedules)
       return this.prisma.appointment.update({
-        where: { id: appointmentId },
+        where: {
+          id: appointmentId,
+          businessId,
+          ...(actor.manages ? {} : { staffMemberId: actor.membership?.id }),
+        },
         data: dto,
         include: this.includes(),
       });
@@ -400,6 +404,10 @@ export class AppointmentsService {
             where: { id: appointmentId, businessId },
           });
           if (!current) throw new NotFoundException("Appointment not found");
+          if (!actor.manages && current.staffMemberId !== actor.membership?.id)
+            throw new ForbiddenException(
+              "Staff can only update their own appointments",
+            );
           if (["COMPLETED", "CANCELLED", "NO_SHOW"].includes(current.status))
             throw new ConflictException(
               "Terminal appointments cannot be rescheduled",
