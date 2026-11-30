@@ -19,10 +19,10 @@ export class PublicApiRateLimitService implements PublicRateLimiter {
     const result = await this.db.$transaction(async (tx: PrismaService) => {
       const lock = `public-api-rate:${p.clientId}:${p.businessId}:${operation}`;
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         lock,
       );
-      const row = await tx.apiRateLimitBucket.upsert({
+      const row = await tx.aPIRateLimitBucket.upsert({
         where: {
           clientId_businessId_operation_windowStart: {
             clientId: p.clientId,

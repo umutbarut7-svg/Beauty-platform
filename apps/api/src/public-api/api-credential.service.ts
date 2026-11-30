@@ -20,7 +20,7 @@ const hash = (value: string) =>
 export class ApiCredentialService {
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
   async issue(clientId: string, expiresAt?: Date) {
-    const client = await this.db.apiClient.findFirst({
+    const client = await this.db.aPIClient.findFirst({
       where: {
         id: clientId,
         status: "ACTIVE",
@@ -32,7 +32,7 @@ export class ApiCredentialService {
     const id = `pk_${randomBytes(9).toString("base64url")}`,
       secret = randomBytes(32).toString("base64url"),
       raw = `${id}.${secret}`;
-    const row = await this.db.apiCredential.create({
+    const row = await this.db.aPICredential.create({
       data: {
         clientId,
         keyId: id,
@@ -52,7 +52,7 @@ export class ApiCredentialService {
     const [keyId, secret, ...rest] = raw.split(".");
     if (!keyId || !secret || rest.length)
       throw new UnauthorizedException("Invalid API credential");
-    const credential = await this.db.apiCredential.findUnique({
+    const credential = await this.db.aPICredential.findUnique({
       where: { keyId },
       include: {
         client: { include: { application: { include: { grants: true } } } },
@@ -70,7 +70,7 @@ export class ApiCredentialService {
       credential.client.application.status !== "ACTIVE"
     )
       throw new UnauthorizedException("Invalid or inactive API credential");
-    await this.db.apiCredential.update({
+    await this.db.aPICredential.update({
       where: { id: credential.id },
       data: { lastUsedAt: new Date() },
     });
@@ -93,7 +93,7 @@ export class ApiCredentialService {
       throw new ForbiddenException("Insufficient API scope");
   }
   revoke(credentialId: string) {
-    return this.db.apiCredential.update({
+    return this.db.aPICredential.update({
       where: { id: credentialId },
       data: { revokedAt: new Date() },
     });

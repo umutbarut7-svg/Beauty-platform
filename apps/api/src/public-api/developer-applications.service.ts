@@ -21,12 +21,12 @@ export class DeveloperApplicationsService {
     if (scopes.some((x) => !API_SCOPES.includes(x as ApiScope)))
       throw new ForbiddenException("Unknown API scope");
     return this.db.$transaction(async (tx: PrismaService) => {
-      const app = await tx.apiApplication.create({
+      const app = await tx.aPIApplication.create({
         data: { businessId, name, createdBy: user.id },
       });
       for (const scope of [...new Set(scopes)])
-        await tx.apiGrant.create({ data: { applicationId: app.id, scope } });
-      const client = await tx.apiClient.create({
+        await tx.aPIGrant.create({ data: { applicationId: app.id, scope } });
+      const client = await tx.aPIClient.create({
         data: { applicationId: app.id, name: "default" },
       });
       return {
@@ -44,12 +44,12 @@ export class DeveloperApplicationsService {
     expiresAt?: Date,
   ) {
     await this.authorize(user, businessId);
-    const client = await this.db.apiClient.findFirst({
+    const client = await this.db.aPIClient.findFirst({
       where: { id: clientId, application: { businessId } },
       select: { id: true },
     });
     if (!client) throw new ForbiddenException("API client access denied");
-    await this.db.apiCredential.updateMany({
+    await this.db.aPICredential.updateMany({
       where: { clientId: client.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
