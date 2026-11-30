@@ -19,7 +19,13 @@ const owner = {
   role: "BUSINESS_OWNER" as const,
 };
 
-function fixture(options: { overlap?: boolean; unavailable?: boolean } = {}) {
+function fixture(
+  options: {
+    overlap?: boolean;
+    unavailable?: boolean;
+    matchedProfile?: { id: string; userCustomerId: string | null };
+  } = {},
+) {
   let listWhere: any;
   const history: any[] = [];
   const appointment = {
@@ -54,7 +60,7 @@ function fixture(options: { overlap?: boolean; unavailable?: boolean } = {}) {
           : null,
     },
     businessCustomer: {
-      findFirst: async () => null,
+      findFirst: async () => options.matchedProfile ?? null,
       create: async ({ data }: any) => ({ id: "business-customer", ...data }),
       update: async ({ where, data }: any) => ({ id: where.id, ...data }),
     },
@@ -203,6 +209,35 @@ describe("AppointmentsService", () => {
         },
       }),
     ).resolves.toMatchObject({ businessCustomerId: "business-customer" });
+  });
+  it("requires an existing account link before reusing a CRM profile", async () => {
+    const appointment = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-member",
+      startsAt: "2030-01-07T10:00:00.000Z",
+      customerProfile: {
+        firstName: "Ada",
+        lastName: "Lovelace",
+        email: "ada@example.test",
+      },
+    };
+    const manual = { id: "manual-profile", userCustomerId: null };
+    await expect(
+      fixture({ matchedProfile: manual }).service.create(
+        customerUser,
+        "business",
+        appointment,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    const linked = { id: "linked-profile", userCustomerId: "customer" };
+    await expect(
+      fixture({ matchedProfile: linked }).service.create(
+        customerUser,
+        "business",
+        appointment,
+      ),
+    ).resolves.toMatchObject({ businessCustomerId: linked.id });
   });
   it("prevents customers and staff from reading appointments they do not own", async () => {
     const customerFixture = fixture();
