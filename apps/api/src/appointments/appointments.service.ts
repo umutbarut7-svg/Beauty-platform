@@ -235,18 +235,14 @@ export class AppointmentsService {
                     },
                   })
                 : null;
-            if (
-              existing?.userCustomerId &&
-              existing.userCustomerId !== customerId
-            )
+            if (existing && existing.userCustomerId !== customerId)
               throw new ConflictException(
-                "Customer contact belongs to another customer",
+                "Customer profile cannot be linked from this booking",
               );
             const profile = existing
               ? await tx.businessCustomer.update({
                   where: { id: existing.id },
                   data: {
-                    userCustomerId: existing.userCustomerId ?? customerId,
                     firstName: dto.customerProfile.firstName.trim(),
                     lastName: dto.customerProfile.lastName.trim(),
                     phone,
