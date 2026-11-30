@@ -223,7 +223,7 @@ export class GrowthService {
       throw new ConflictException("Referral is not eligible");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `referral:${businessId}:${input.idempotencyKey}`,
       );
       const prior = await tx.referral.findUnique({
@@ -285,7 +285,7 @@ export class GrowthService {
     );
     const updated = await this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `referral-transition:${businessId}:${referralId}`,
       );
       const existing = await tx.referralTransition.findUnique({
@@ -352,7 +352,7 @@ export class GrowthService {
     const currency = this.globalization.validateCurrency(input.currency);
     const result = await this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `growth-reward:${businessId}:${referralId}:${input.ruleKey}:${input.beneficiaryId}`,
       );
       const existing = await tx.growthReward.findUnique({
@@ -456,7 +456,7 @@ export class GrowthService {
     );
     const result = await this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `growth-reversal:${businessId}:${rewardId}`,
       );
       const replay = await tx.financialLedgerEntry.findUnique({
@@ -629,7 +629,7 @@ export class GrowthService {
     );
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `challenge:${businessId}:${challengeId}:${subjectId}`,
       );
       const challenge = await tx.growthChallenge.findFirst({

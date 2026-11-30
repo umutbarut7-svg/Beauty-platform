@@ -75,7 +75,7 @@ export class MonetizationService {
     );
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `subscription:${businessId}:${subscriptionId}`,
       );
       const current = await tx.monetizationSubscription.findFirst({
@@ -151,7 +151,7 @@ export class MonetizationService {
       throw new BadRequestException("Usage quantity must be positive");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `usage:${businessId}:${input.idempotencyKey}`,
       );
       const prior = await tx.monetizationUsageRecord.findFirst({
@@ -200,7 +200,7 @@ export class MonetizationService {
       throw new BadRequestException("Ledger amount must be positive");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `ledger:${businessId}:${input.idempotencyKey}`,
       );
       const prior = await tx.financialLedgerEntry.findFirst({
@@ -250,7 +250,7 @@ export class MonetizationService {
     );
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `refund:${businessId}:${input.originalEntryId}`,
       );
       const prior = await tx.refundRecord.findFirst({
@@ -404,7 +404,7 @@ export class MonetizationService {
       throw new BadRequestException("Invalid payment webhook event");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `payment-webhook:${event.eventId}`,
       );
       const existing = await tx.paymentWebhookEvent.findFirst({
