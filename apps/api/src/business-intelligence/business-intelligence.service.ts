@@ -126,7 +126,7 @@ export class BusinessIntelligenceService {
     const analysis = this.engine.analyze(points);
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `business-intelligence:${b}`,
       );
       const profile = await tx.businessIntelligenceProfile.upsert({
@@ -297,7 +297,7 @@ export class BusinessIntelligenceService {
     return this.db.$transaction(async (tx: PrismaService) => {
       const key = `${event.sourceEntityType}:${event.eventId}:${event.metric}`;
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `business-intelligence-observation:${b}:${key}`,
       );
       const old = await tx.businessMetricObservation.findUnique({
