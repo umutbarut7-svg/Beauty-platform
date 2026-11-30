@@ -28,7 +28,7 @@ function setup() {
     },
     service: { findMany: vi.fn() },
     staff: { findMany: vi.fn() },
-    apiUsageRecord: { create: vi.fn() },
+    aPIUsageRecord: { create: vi.fn() },
   };
   const credentials: any = {
     assertScope: vi.fn((p: any, s: string) => {
@@ -134,7 +134,7 @@ describe("PublicApiService", () => {
   it("records usage metadata without credentials or payloads", async () => {
     const { db, service } = setup();
     await service.recordUsage(principal, "GET /business", 200, 8);
-    const data = db.apiUsageRecord.create.mock.calls[0][0].data;
+    const data = db.aPIUsageRecord.create.mock.calls[0][0].data;
     expect(data).toMatchObject({
       applicationId: "app",
       clientId: "client",

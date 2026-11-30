@@ -216,7 +216,7 @@ export class PublicApiService {
     status: number,
     latencyMs: number,
   ) {
-    await this.db.apiUsageRecord.create({
+    await this.db.aPIUsageRecord.create({
       data: {
         applicationId: p.applicationId,
         clientId: p.clientId,
