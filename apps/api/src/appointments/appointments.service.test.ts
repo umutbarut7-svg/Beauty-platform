@@ -23,6 +23,7 @@ function fixture(
   options: {
     overlap?: boolean;
     unavailable?: boolean;
+    unlinkedStaff?: boolean;
     matchedProfile?: { id: string; userCustomerId: string | null };
   } = {},
 ) {
@@ -32,7 +33,8 @@ function fixture(
     id: "appointment",
     businessId: "business",
     customerId: "customer",
-    staffMemberId: "staff-member",
+    staffId: null as string | null,
+    staffMemberId: "staff-member" as string | null,
     serviceId: "service",
     locationId: "location",
     startsAt: new Date(Date.now() + 86400000),
@@ -78,7 +80,12 @@ function fixture(
           where.staffMemberId === appointment.staffMemberId)
           ? appointment
           : null,
-      update: async ({ data }: any) => ({ ...appointment, ...data }),
+      update: async ({ data }: any) => {
+        for (const [key, value] of Object.entries(data)) {
+          if (value !== undefined) Object.assign(appointment, { [key]: value });
+        }
+        return appointment;
+      },
       create: async ({ data }: any) => {
         if (options.overlap)
           throw {
@@ -95,9 +102,17 @@ function fixture(
         service: { price: "100.00", currency: "TRY" },
       }),
     },
-    staffProfileService: { findFirst: async () => null },
+    staffProfileService: {
+      findFirst: async () =>
+        options.unlinkedStaff
+          ? { customPrice: null, service: { price: "100.00", currency: "TRY" } }
+          : null,
+    },
     staff: {
-      findFirst: async () => ({ id: "staff-profile", userId: "staff-user" }),
+      findFirst: async () => ({
+        id: "staff-profile",
+        userId: options.unlinkedStaff ? null : "staff-user",
+      }),
     },
     businessSettings: {
       findUnique: async () => ({
@@ -288,6 +303,28 @@ describe("AppointmentsService", () => {
       endsAt: new Date("2030-01-07T10:30:00.000Z"),
       price: "80.00",
       customerNote: "New time",
+    });
+  });
+  it("clears the old staff membership when moving to an unlinked profile", async () => {
+    const { service } = fixture({ unlinkedStaff: true });
+    await expect(
+      service.update(owner, "business", "appointment", {
+        staffMemberId: "staff-profile",
+        startsAt: "2030-01-07T10:00:00.000Z",
+      }),
+    ).resolves.toMatchObject({ staffId: "staff-profile", staffMemberId: null });
+  });
+  it("reschedules using the existing profile when there is no legacy membership", async () => {
+    const { service, appointment } = fixture({ unlinkedStaff: true });
+    appointment.staffId = "staff-profile";
+    appointment.staffMemberId = null;
+    await expect(
+      service.update(owner, "business", "appointment", {
+        startsAt: "2030-01-07T10:00:00.000Z",
+      }),
+    ).resolves.toMatchObject({
+      staffId: "staff-profile",
+      locationId: "location",
     });
   });
   it("rejects a reschedule when the recalculated slot is unavailable", async () => {
