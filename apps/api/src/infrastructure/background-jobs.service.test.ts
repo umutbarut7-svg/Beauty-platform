@@ -111,17 +111,15 @@ describe("BackgroundJobsService", () => {
     async (succeeds) => {
       const db = {
         backgroundJob: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-        $queryRawUnsafe: vi
-          .fn()
-          .mockResolvedValue([
-            {
-              id: "j1",
-              businessId: "a",
-              type: "notify",
-              attempts: 1,
-              maxAttempts: 3,
-            },
-          ]),
+        $queryRawUnsafe: vi.fn().mockResolvedValue([
+          {
+            id: "j1",
+            businessId: "a",
+            type: "notify",
+            attempts: 1,
+            maxAttempts: 3,
+          },
+        ]),
       };
       const metrics = new MetricsService();
       const recorded = vi.spyOn(metrics, "job");
