@@ -302,6 +302,20 @@ describe("AppointmentsService", () => {
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+  it("rejects status changes by staff whose assignment ended before the write", async () => {
+    const { service, history } = fixture({ reassignedBeforeWrite: true });
+    await expect(
+      service.changeStatus(staffUser, "business", "appointment", "CHECKED_IN"),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(history).toHaveLength(0);
+  });
+  it("rejects cancellation by staff whose assignment ended before the write", async () => {
+    const { service, history } = fixture({ reassignedBeforeWrite: true });
+    await expect(
+      service.cancel(staffUser, "business", "appointment", {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(history).toHaveLength(0);
+  });
   it("reschedules atomically and refreshes the service snapshot", async () => {
     await expect(
       fixture().service.update(owner, "business", "appointment", {
