@@ -414,7 +414,8 @@ export class AppointmentsService {
         "Terminal appointments cannot be rescheduled",
       );
 
-    const staffMemberId = dto.staffMemberId ?? appointment.staffMemberId;
+    const staffMemberId =
+      dto.staffMemberId ?? appointment.staffId ?? appointment.staffMemberId;
     const serviceId = dto.serviceId ?? appointment.serviceId;
     const locationId = dto.locationId ?? appointment.locationId;
     if (!staffMemberId || !locationId)
@@ -528,7 +529,7 @@ export class AppointmentsService {
             where: { id: appointmentId },
             data: {
               staffId: resolvedStaff.id,
-              staffMemberId: resolvedMember?.id,
+              staffMemberId: resolvedMember?.id ?? null,
               serviceId,
               locationId,
               startsAt: new Date(slot.startsAt),

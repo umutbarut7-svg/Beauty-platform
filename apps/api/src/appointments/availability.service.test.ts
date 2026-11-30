@@ -121,6 +121,37 @@ describe("AvailabilityService", () => {
       "2030-01-07T15:30:00.000Z",
     );
   });
+  it("blocks legacy member bookings when availability is requested by staff profile", async () => {
+    const db = database();
+    db.businessMember.findFirst = async ({ where }: any) =>
+      where.businessId === "business" && where.userId === "staff-user"
+        ? { id: "member", userId: "staff-user" }
+        : null;
+    db.appointment.findMany = async ({ where }: any) =>
+      where.OR.some((identity: any) => identity.staffMemberId === "member")
+        ? [
+            {
+              startsAt: new Date("2030-01-07T13:30:00.000Z"),
+              endsAt: new Date("2030-01-07T14:30:00.000Z"),
+              service: { bufferBeforeMinutes: 0, bufferAfterMinutes: 0 },
+            },
+          ]
+        : [];
+
+    const slots = await new AvailabilityService(db).calculate(
+      { ...request, staffMemberId: "profile" },
+      db,
+      DateTime.fromISO("2030-01-07T07:00:00.000Z"),
+    );
+
+    expect(slots.map((slot) => slot.startsAt)).not.toContain(
+      "2030-01-07T13:30:00.000Z",
+    );
+    expect(slots.map((slot) => slot.startsAt)).toContain(
+      "2030-01-07T15:00:00.000Z",
+    );
+  });
+
   it("treats cancelled appointments as free slots", async () => {
     const db = database();
     const slots = await new AvailabilityService(db).calculate(
