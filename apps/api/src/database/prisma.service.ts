@@ -110,7 +110,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     webhookDelivery: any;
     webhookAttempt: any;
     apiUsageRecord: any;
-    apiRateLimitBucket: any;
+    aPIRateLimitBucket: PrismaPackage.PrismaClient["aPIRateLimitBucket"];
     market: any;
     marketConfiguration: any;
     tenantGlobalizationProfile: any;

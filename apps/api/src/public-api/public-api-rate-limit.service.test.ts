@@ -6,7 +6,7 @@ describe("PublicApiRateLimitService", () => {
   it("uses a transaction lock and returns deterministic quota metadata", async () => {
     const tx: any = {
         $queryRawUnsafe: vi.fn(),
-        apiRateLimitBucket: { upsert: vi.fn().mockResolvedValue({ count: 1 }) },
+        aPIRateLimitBucket: { upsert: vi.fn().mockResolvedValue({ count: 1 }) },
       },
       db: any = { $transaction: vi.fn((cb: any) => cb(tx)) };
     const result = await new PublicApiRateLimitService(db).consume(
@@ -15,12 +15,15 @@ describe("PublicApiRateLimitService", () => {
     );
     expect(result.limit).toBe(120);
     expect(result.remaining).toBe(119);
-    expect(tx.$queryRawUnsafe).toHaveBeenCalledOnce();
+    expect(tx.$queryRawUnsafe).toHaveBeenCalledExactlyOnceWith(
+      "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+      "public-api-rate:client:tenant:GET /business",
+    );
   });
   it("returns 429 after the persisted distributed quota is exceeded", async () => {
     const tx: any = {
         $queryRawUnsafe: vi.fn(),
-        apiRateLimitBucket: {
+        aPIRateLimitBucket: {
           upsert: vi.fn().mockResolvedValue({ count: 121 }),
         },
       },
