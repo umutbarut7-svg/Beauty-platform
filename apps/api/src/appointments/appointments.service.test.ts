@@ -24,6 +24,7 @@ function fixture(
     overlap?: boolean;
     unavailable?: boolean;
     unlinkedStaff?: boolean;
+    reassignedBeforeWrite?: boolean;
     matchedProfile?: { id: string; userCustomerId: string | null };
   } = {},
 ) {
@@ -145,7 +146,11 @@ function fixture(
       delete: async () => ({}),
     },
     $queryRawUnsafe: async () => [],
-    $transaction: async (callback: any) => callback(prisma),
+    $transaction: async (callback: any) => {
+      if (options.reassignedBeforeWrite)
+        appointment.staffMemberId = "new-staff";
+      return callback(prisma);
+    },
   };
   const permissions: any = { assertBusinessAccess: async () => undefined };
   const availability: any = {
@@ -288,6 +293,14 @@ describe("AppointmentsService", () => {
     expect(current.history).toMatchObject([
       { fromStatus: "CHECKED_IN", toStatus: "IN_PROGRESS" },
     ]);
+  });
+  it("rechecks staff access after the appointment write lock is acquired", async () => {
+    const { service } = fixture({ reassignedBeforeWrite: true });
+    await expect(
+      service.update(staffUser, "business", "appointment", {
+        startsAt: "2030-01-07T10:00:00.000Z",
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
   it("reschedules atomically and refreshes the service snapshot", async () => {
     await expect(
