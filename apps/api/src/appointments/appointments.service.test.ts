@@ -40,7 +40,7 @@ function fixture(
     staffId: options.unlinkedStaff ? "staff-profile" : null,
     staffMemberId: options.unlinkedStaff ? null : "staff-member",
     serviceId: "service",
-    locationId: options.unlinkedStaff ? null : "location",
+    locationId: "location",
     startsAt: new Date(Date.now() + 86400000),
     endsAt: new Date(Date.now() + 90000000),
     status: "CONFIRMED",
@@ -399,7 +399,7 @@ describe("AppointmentsService", () => {
       customerNote: "New time",
     });
   });
-  it("reschedules a profile-only appointment without requiring a location", async () => {
+  it("reschedules a profile-only appointment using its existing staff and location", async () => {
     await expect(
       fixture({ unlinkedStaff: true }).service.update(
         owner,
@@ -412,7 +412,7 @@ describe("AppointmentsService", () => {
     ).resolves.toMatchObject({
       staffId: "staff-profile",
       staffMemberId: null,
-      locationId: null,
+      locationId: "location",
       startsAt: new Date("2030-01-07T10:00:00.000Z"),
     });
   });

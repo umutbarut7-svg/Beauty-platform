@@ -418,8 +418,8 @@ export class AppointmentsService {
       dto.staffMemberId ?? appointment.staffId ?? appointment.staffMemberId;
     const serviceId = dto.serviceId ?? appointment.serviceId;
     const locationId = dto.locationId ?? appointment.locationId;
-    if (!staffMemberId)
-      throw new BadRequestException("Staff member is required");
+    if (!staffMemberId || !locationId)
+      throw new BadRequestException("Staff member and location are required");
     const requestedStart = DateTime.fromISO(
       dto.startsAt ?? appointment.startsAt.toISOString(),
       { setZone: true },
@@ -465,7 +465,7 @@ export class AppointmentsService {
               businessId,
               serviceId,
               staffMemberId,
-              locationId: locationId ?? undefined,
+              locationId,
               excludeAppointmentId: appointmentId,
               date: requestedStart
                 .setZone(business.timezone)
