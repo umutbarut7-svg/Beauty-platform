@@ -4,8 +4,12 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const cp = require("node:child_process");
 process.umask(0o077);
-const team = "CDL78S6U9A",
-  bundle = "com.orzell.app";
+const team = "CDL78S6U9A";
+const pilotBundle = "com.orzell.app";
+const acceptance = process.argv.includes("--acceptance218");
+const bundle = acceptance ? "com.orzell.app.acceptance218" : pilotBundle;
+const pilotProfile = "ORZELL App Store";
+const profileName = acceptance ? "ORZELL Acceptance 218 App Store" : pilotProfile;
 const expectedSpki =
   "4abe470c88f67bcee2eed6f9a0610251ec0f7fdfae8632749b50a9c3b5e24e6a";
 const root = path.join(process.env.RUNNER_TEMP, "orzell-signing");
@@ -16,6 +20,9 @@ const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const mask = (value) => console.log("::add-mask::" + value);
 async function main() {
   if (process.platform !== "darwin") throw new Error("Signing requires macOS.");
+  if (acceptance && (process.env.GITHUB_REPOSITORY !== "umutbarut7-svg/Beauty-platform" ||
+    process.env.GITHUB_REF !== "refs/heads/work/acceptance-218-ios"))
+    throw new Error("Acceptance signing requires the isolated workflow.");
   const appleKey = crypto.createPrivateKey(process.env.ASC_PRIVATE_KEY.trim());
   if (
     appleKey.asymmetricKeyType !== "ec" ||
@@ -45,9 +52,11 @@ async function main() {
       })
       .toString("base64url");
   mask(token);
-  async function apple(p) {
+  async function apple(p, data) {
     const r = await fetch("https://api.appstoreconnect.apple.com/v1/" + p, {
-      headers: { Authorization: "Bearer " + token },
+      method: data === undefined ? "GET" : "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: data === undefined ? undefined : JSON.stringify({ data }),
       redirect: "error",
       signal: AbortSignal.timeout(30000),
     });
@@ -62,7 +71,90 @@ async function main() {
         "Apple read failed: HTTP " + r.status + " (" + safeCode + ")",
       );
     }
-    return r.json();
+    return r.status === 204 ? undefined : r.json();
+  }
+  const query = (endpoint, params) => endpoint + "?" + new URLSearchParams(params);
+  async function acceptanceTarget() {
+    const apps = await apple(query("apps", { "filter[bundleId]": bundle,
+      "fields[apps]": "name,bundleId,sku" }));
+    const app = apps.data[0];
+    if (apps.links?.next || apps.data.length !== 1 ||
+        app.attributes.bundleId !== bundle || app.attributes.sku !== "ORZELL-ACC-218" ||
+        app.attributes.name !== "ORZELL Acceptance 218")
+      throw new Error("Acceptance App Store Connect record does not match.");
+    const appId = encodeURIComponent(app.id);
+    const groups = await apple(query("apps/" + appId + "/betaGroups", {
+      "fields[betaGroups]": "name,isInternalGroup,hasAccessToAllBuilds", limit: "200",
+    }));
+    const group = groups.data[0];
+    if (groups.links?.next || groups.data.length !== 1 ||
+        group.attributes.name !== "ORZELL Kabul" || group.attributes.isInternalGroup !== true ||
+        group.attributes.hasAccessToAllBuilds !== false)
+      throw new Error("Acceptance group must be the only group, internal and manual.");
+    const groupId = encodeURIComponent(group.id);
+    const testers = await apple(query("betaGroups/" + groupId + "/betaTesters", { limit: "2" }));
+    if (testers.links?.next || testers.data.length !== 1)
+      throw new Error("Acceptance group must have one tester.");
+    console.log("Verified separate acceptance app, SKU and manual internal group with one tester.");
+    return { appId, groupId };
+  }
+  if (acceptance && (process.argv.includes("--check-target") ||
+      process.argv.includes("--reserve-build") || process.argv.includes("--distribute-processed"))) {
+    const { appId, groupId } = await acceptanceTarget();
+    if (process.argv.includes("--check-target")) return;
+    const version = process.env.ORZELL_ACCEPTANCE_BUILD;
+    const listBuilds = () => apple(query("builds", {
+      "filter[app]": appId,
+      "filter[preReleaseVersion.version]": "1.0.0",
+      "fields[builds]": "version,processingState,buildAudienceType",
+      ...(version ? { "filter[version]": version } : {}),
+      limit: "200",
+    }));
+    if (process.argv.includes("--reserve-build")) {
+      const builds = await listBuilds();
+      const versions = builds.data.map(build => build.attributes.version);
+      const number = Math.max(0, ...versions.map(Number)) + 1;
+      if (builds.links?.next || versions.some(value => !/^[0-9]+$/.test(value)) ||
+          !Number.isSafeInteger(number))
+        throw new Error("Unexpected acceptance build inventory.");
+      fs.appendFileSync(process.env.GITHUB_ENV, "ORZELL_ACCEPTANCE_BUILD=" + number + "\n");
+      console.log("Selected acceptance build " + number + ".");
+      return;
+    }
+    if (!/^[0-9]+$/.test(version ?? "")) throw new Error("Missing acceptance build number.");
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const builds = await listBuilds();
+      if (builds.links?.next || builds.data.length > 1)
+        throw new Error("Unexpected acceptance build inventory.");
+      const build = builds.data[0];
+      const state = build?.attributes.processingState;
+      if (state === "FAILED" || state === "INVALID")
+        throw new Error("Apple could not process the acceptance build.");
+      if (state === "VALID") {
+        if (build.attributes.version !== version || build.attributes.buildAudienceType !== "INTERNAL_ONLY")
+          throw new Error("Acceptance build is not internal only.");
+        const beta = await apple("builds/" + encodeURIComponent(build.id) + "/buildBetaDetail");
+        const status = beta.data.attributes.internalBuildState;
+        if (status === "MISSING_EXPORT_COMPLIANCE") {
+          console.log("ACCEPTANCE_EXPORT_COMPLIANCE_REQUIRED build=" + version);
+          return;
+        }
+        if (["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(status)) {
+          const current = await acceptanceTarget();
+          if (current.appId !== appId || current.groupId !== groupId)
+            throw new Error("Acceptance group changed before distribution.");
+          await apple("betaGroups/" + groupId + "/relationships/builds", [{ type: "builds", id: build.id }]);
+          const groupBuilds = await apple(query("betaGroups/" + groupId + "/builds", { limit: "200" }));
+          if (!groupBuilds.data.some(item => item.id === build.id))
+            throw new Error("Acceptance build distribution could not be confirmed.");
+          console.log("ACCEPTANCE_TESTFLIGHT_READY build=" + version);
+          return;
+        }
+      }
+      if (attempt < 9) await new Promise(resolve => setTimeout(resolve, 30000));
+    }
+    console.log("ACCEPTANCE_TESTFLIGHT_PROCESSING_PENDING build=" + version);
+    return;
   }
   console.log("Checking active Apple profile and certificate.");
   const profiles = await apple(
@@ -70,19 +162,19 @@ async function main() {
   );
   const candidates = profiles.data.filter(
     (p) =>
-      p.attributes.name === "ORZELL App Store" &&
+      p.attributes.name === pilotProfile &&
       p.attributes.profileType === "IOS_APP_STORE" &&
       p.attributes.profileState === "ACTIVE" &&
       Date.parse(p.attributes.expirationDate) > Date.now(),
   );
   if (candidates.length !== 1)
     throw new Error("Expected one active App Store profile.");
-  const profile = candidates[0];
+  let profile = candidates[0];
   const bundleRef = profiles.included.find(
     (i) =>
       i.type === "bundleIds" && i.id === profile.relationships.bundleId.data.id,
   );
-  if (bundleRef?.attributes.identifier !== bundle)
+  if (bundleRef?.attributes.identifier !== pilotBundle)
     throw new Error("Bundle mismatch.");
   const certRefs = new Set(
     profile.relationships.certificates.data.map((c) => c.id),
@@ -104,6 +196,32 @@ async function main() {
   });
   if (matched.length !== 1)
     throw new Error("Profile certificate must match original CSR.");
+  if (acceptance) {
+    const ids = await apple(query("bundleIds", { "filter[identifier]": bundle }));
+    const target = ids.data[0];
+    if (ids.links?.next || ids.data.length !== 1 || target.attributes.identifier !== bundle)
+      throw new Error("Acceptance bundle ID could not be verified.");
+    const capabilities = await apple("bundleIds/" + encodeURIComponent(target.id) + "/bundleIdCapabilities");
+    if (!capabilities.data.some(capability => capability.attributes.capabilityType === "ASSOCIATED_DOMAINS"))
+      throw new Error("Associated Domains must be enabled on the acceptance App ID.");
+    const profiles = await apple(query("profiles", {
+      "filter[name]": profileName, "filter[profileState]": "ACTIVE",
+      "filter[profileType]": "IOS_APP_STORE", limit: "20",
+    }));
+    if (profiles.links?.next || profiles.data.length > 1)
+      throw new Error("Unexpected acceptance profile inventory.");
+    profile = profiles.data[0];
+    if (!profile) {
+      if (!process.argv.includes("--check-service-link-profile"))
+        throw new Error("Acceptance profile must be verified before signing.");
+      profile = (await apple("profiles", {
+        type: "profiles",
+        attributes: { name: profileName, profileType: "IOS_APP_STORE" },
+        relationships: { bundleId: { data: { type: "bundleIds", id: target.id } },
+          certificates: { data: [{ type: "certificates", id: matched[0].id }] } },
+      })).data;
+    }
+  }
   const certDer = Buffer.from(
     matched[0].attributes.certificateContent,
     "base64",
@@ -118,16 +236,17 @@ async function main() {
   const plist = run("security", ["cms", "-D", "-i", profilePath]);
   const validation = String.raw`import sys,plistlib,datetime,json
 p=plistlib.loads(sys.stdin.buffer.read())
-assert p["Name"]=="ORZELL App Store"
+name, team, bundle = sys.argv[1:]
+assert p["Name"]==name
 assert p["TeamIdentifier"]==["CDL78S6U9A"]
-assert p["Entitlements"]["application-identifier"]=="CDL78S6U9A.com.orzell.app"
+assert p["Entitlements"]["application-identifier"]==team+"."+bundle
 assert p["Entitlements"].get("get-task-allow") is False
 assert not p.get("ProvisionedDevices") and not p.get("ProvisionsAllDevices")
 assert p["ExpirationDate"]>datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 print(json.dumps({"hasAssociatedDomains":bool(p["Entitlements"].get("com.apple.developer.associated-domains")),"uuid":p["UUID"],"certificates":[__import__("base64").b64encode(c).decode() for c in p["DeveloperCertificates"]]}))
 `;
   const decoded = JSON.parse(
-    run("python3", ["-c", validation], { input: plist }).toString(),
+    run("python3", ["-c", validation, profileName, team, bundle], { input: plist }).toString(),
   );
   if (
     !decoded.certificates.some((c) => Buffer.from(c, "base64").equals(certDer))
@@ -139,7 +258,7 @@ print(json.dumps({"hasAssociatedDomains":bool(p["Entitlements"].get("com.apple.d
   if (process.argv.includes("--check-service-link-profile")) {
     if (!decoded.hasAssociatedDomains) {
       console.error(
-        "::error::The active ORZELL App Store profile lacks the Associated Domains entitlement.",
+        "::error::The selected App Store profile lacks the Associated Domains entitlement.",
       );
       throw new Error("Associated Domains profile required.");
     }
@@ -196,11 +315,11 @@ print(json.dumps({"hasAssociatedDomains":bool(p["Entitlements"].get("com.apple.d
   );
   if (
     manifest.version !== 1 ||
-    manifest.bundleId !== bundle ||
+    manifest.bundleId !== pilotBundle ||
     manifest.teamId !== team ||
     manifest.publicKeySha256 !== expectedSpki ||
     manifest.info !== "ORZELL distribution key backup v1" ||
-    manifest.aad !== bundle + "|" + team + "|v1"
+    manifest.aad !== pilotBundle + "|" + team + "|v1"
   )
     throw new Error("Backup metadata mismatch.");
   console.log("Encrypted backup digest verified; recovering the matching key.");
@@ -340,7 +459,7 @@ print(json.dumps({"hasAssociatedDomains":bool(p["Entitlements"].get("com.apple.d
   );
   fs.appendFileSync(
     process.env.GITHUB_ENV,
-    "ORZELL_PROFILE_NAME=ORZELL App Store\nORZELL_CERT_SHA1=" +
+    "ORZELL_PROFILE_NAME=" + profileName + "\nORZELL_CERT_SHA1=" +
       certSha1 +
       "\nORZELL_KEYCHAIN=" +
       keychain +
@@ -372,6 +491,20 @@ main().catch((error) => {
     "Embedded profile certificate mismatch.",
     "Invalid profile UUID.",
     "Associated Domains profile required.",
+    "Acceptance signing requires the isolated workflow.",
+    "Acceptance App Store Connect record does not match.",
+    "Acceptance group must be the only group, internal and manual.",
+    "Acceptance group must have one tester.",
+    "Unexpected acceptance build inventory.",
+    "Missing acceptance build number.",
+    "Apple could not process the acceptance build.",
+    "Acceptance build is not internal only.",
+    "Acceptance group changed before distribution.",
+    "Acceptance build distribution could not be confirmed.",
+    "Acceptance bundle ID could not be verified.",
+    "Associated Domains must be enabled on the acceptance App ID.",
+    "Unexpected acceptance profile inventory.",
+    "Acceptance profile must be verified before signing.",
   ];
   if (
     known.includes(error.message) ||

@@ -31,14 +31,14 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 8
       - name: Verify reviewed mobile source and dependency inputs
         shell: bash
         run: |
           set -euo pipefail
           candidate=3dcdb98ef05d1b3592245162765314c618804ded
           git merge-base --is-ancestor "$candidate" HEAD
-          test -z "$(git diff --name-only "$candidate" HEAD -- . ':!.github/workflows/orzell-218-acceptance-testflight.yml' ':!infra/prepare-218-acceptance-expiry.py')"
+          test -z "$(git diff --name-only "$candidate" HEAD -- . ':!.github/workflows/orzell-218-acceptance-testflight.yml' ':!infra/prepare-218-acceptance-expiry.py' ':!scripts/orzell-testflight-signing.cjs')"
           # Git tree IDs cover every tracked file below each directory.
           test "$(git rev-parse HEAD:apps/mobile)" = 121a127634e9781274609e1ce97a802f90f544f4
           test "$(git rev-parse HEAD:packages)" = 4081b9b251b222050fc253081f2ba7c9b4fe8555
@@ -53,60 +53,18 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Check Apple automatic distribution and choose an unused build number
+      - name: Verify acceptance app and manual group, then choose a build number
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: |
-          node <<'NODE'
-          const { sign } = require('node:crypto');
-          const fs = require('node:fs');
-          const { ASC_KEY_ID: kid, ASC_ISSUER_ID: iss, ASC_PRIVATE_KEY: key } = process.env;
-          const now = Math.floor(Date.now() / 1000);
-          const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
-          const claim = encode({ alg: 'ES256', kid, typ: 'JWT' }) + '.' +
-            encode({ iss, iat: now - 5, exp: now + 600, aud: 'appstoreconnect-v1' });
-          const token = claim + '.' + sign('sha256', Buffer.from(claim), {
-            key: key.trim(), dsaEncoding: 'ieee-p1363'
-          }).toString('base64url');
-          console.log('::add-mask::' + token);
-          async function apple(path) {
-            const response = await fetch('https://api.appstoreconnect.apple.com/v1/' + path, {
-              headers: { Authorization: 'Bearer ' + token },
-              redirect: 'error', signal: AbortSignal.timeout(30000)
-            });
-            if (!response.ok) throw new Error('App Store Connect read returned HTTP ' + response.status);
-            return response.json();
-          }
-          async function main() {
-            const apps = await apple('apps?filter[bundleId]=com.orzell.app');
-            if (apps.data.length !== 1) throw new Error('Expected one ORZELL App Store Connect record');
-            const app = encodeURIComponent(apps.data[0].id);
-            const groups = await apple('apps/' + app +
-              '/betaGroups?fields[betaGroups]=isInternalGroup,hasAccessToAllBuilds&limit=200');
-            if (groups.links?.next || groups.data.some(({attributes: a}) =>
-              a.isInternalGroup !== false && a.hasAccessToAllBuilds !== false)) {
-              throw new Error('Automatic internal distribution is enabled or cannot be excluded. Upload blocked to protect 1241.');
-            }
-            const builds = await apple('builds?filter[app]=' + app +
-              '&filter[preReleaseVersion.version]=1.0.0&fields[builds]=version&limit=200');
-            if (builds.links?.next) throw new Error('Build number inventory is incomplete');
-            const versions = builds.data.map(build => build.attributes.version);
-            if (versions.some(version => !/^[0-9]+$/.test(version))) throw new Error('Unexpected build number format');
-            const number = Math.max(1241, ...versions.map(Number)) + 1;
-            if (!Number.isSafeInteger(number)) throw new Error('Invalid acceptance build number');
-            fs.appendFileSync(process.env.GITHUB_ENV, 'ORZELL_ACCEPTANCE_BUILD=' + number + '\n');
-            console.log('Reserved candidate iOS build ' + number + '; automatic internal distribution excluded.');
-          }
-          main().catch(error => { console.error(error.message); process.exitCode = 1; });
-          NODE
+        run: node scripts/orzell-testflight-signing.cjs --acceptance218 --reserve-build
       - name: Check the active profile supports service links before the native build
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: node scripts/orzell-testflight-signing.cjs --check-service-link-profile
+        run: node scripts/orzell-testflight-signing.cjs --acceptance218 --check-service-link-profile
       - name: Install pinned dependencies and shared types
         run: |
           pnpm install --frozen-lockfile
@@ -134,6 +92,8 @@ jobs:
           const file="apps/mobile/app.json";
           const c=JSON.parse(fs.readFileSync(file,"utf8"));
           if(c.expo.ios.bundleIdentifier!=="com.orzell.app" || c.expo.ios.appleTeamId!=="CDL78S6U9A") throw new Error("Unexpected release identity");
+          c.expo.ios.bundleIdentifier="com.orzell.app.acceptance218";
+          c.expo.name="ORZELL Acceptance 218";
           c.expo.ios.buildNumber=process.env.ORZELL_ACCEPTANCE_BUILD;
           c.expo.icon="./assets/orzell-original-reference.jpg";
           fs.writeFileSync(file,JSON.stringify(c,null,2)+"\n");
@@ -152,7 +112,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/orzell-testflight-signing.cjs
+        run: node scripts/orzell-testflight-signing.cjs --acceptance218
       - name: Archive signed physical-device app
         shell: bash
         run: |
@@ -179,7 +139,7 @@ jobs:
           app=$(find "$RUNNER_TEMP/ORZELL.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)
           test -n "$app"
           codesign --verify --deep --strict "$app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.orzell.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.orzell.app.acceptance218
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = 1.0.0
       - name: Export App Store signed IPA
         shell: bash
@@ -210,8 +170,8 @@ jobs:
               entitlements = plistlib.load(source)
           domain = "applinks:" + urlsplit(os.environ["EXPO_PUBLIC_ORZELL_WEB_ORIGIN"]).hostname
           domains = entitlements.get("com.apple.developer.associated-domains")
-          if (entitlements.get("application-identifier") != "CDL78S6U9A.com.orzell.app"
-                  or not isinstance(domains, list) or domain not in domains):
+          if (entitlements.get("application-identifier") != "CDL78S6U9A.com.orzell.app.acceptance218"
+                  or domains != [domain]):
               raise SystemExit("Exported IPA lacks the expected app identity or associated domain")
           PYTHON
       - name: Upload using Xcode TestFlight Internal Only
@@ -222,6 +182,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node scripts/orzell-testflight-signing.cjs --acceptance218 --check-target
           xcodebuild -help > "$RUNNER_TEMP/orzell-xcode-help.log" 2>&1
           grep -q 'testFlightInternalTestingOnly' "$RUNNER_TEMP/orzell-xcode-help.log"
           extracted=$(mktemp -d "$RUNNER_TEMP/orzell-api-check.XXXXXX")
@@ -230,6 +191,7 @@ jobs:
           apps=("$extracted"/Payload/*.app)
           test "${#apps[@]}" -eq 1
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${apps[0]}/Info.plist")" = "$ORZELL_ACCEPTANCE_BUILD"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${apps[0]}/Info.plist")" = com.orzell.app.acceptance218
           grep -aqF 'https://acceptance-218.orzell.app/api' "${apps[0]}/main.jsbundle"
           if grep -aqF 'preview.13-51-112-228.sslip.io' "${apps[0]}/main.jsbundle"; then
             echo 'Pilot API detected in the acceptance bundle.'
@@ -264,6 +226,12 @@ jobs:
           grep -q 'EXPORT SUCCEEDED' "$RUNNER_TEMP/orzell-internal-upload.log"
           echo "Apple accepted the internal-only upload for iOS build $ORZELL_ACCEPTANCE_BUILD. Processing and tester availability are separate." >> "$GITHUB_STEP_SUMMARY"
           echo "ACCEPTANCE_TESTFLIGHT_UPLOAD_ACCEPTED build=$ORZELL_ACCEPTANCE_BUILD"
+      - name: Assign a processed internal-only build to the verified acceptance group
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node scripts/orzell-testflight-signing.cjs --acceptance218 --distribute-processed
       - name: Remove all temporary credentials and signing keychain
         if: always()
         shell: bash
