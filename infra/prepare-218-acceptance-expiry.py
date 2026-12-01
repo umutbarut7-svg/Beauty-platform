@@ -7,8 +7,12 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+FLEX_TYPES = ("c7i-flex.large", "m7i-flex.large")
 
-def expiry_settings(request_time):
+
+def expiry_settings(request_time, instance_type="c7i-flex.large"):
+    if instance_type not in FLEX_TYPES:
+        raise ValueError("Only reviewed Free Tier Flex instance types are allowed.")
     if request_time.tzinfo is None or request_time.utcoffset() is None:
         raise ValueError("The request timestamp must include a UTC offset.")
     # Leave room for Scheduler's minute precision, delivery and EC2 shutdown.
@@ -39,8 +43,8 @@ systemctl is-active --quiet orzell-acceptance-expiry.timer
         "sourceCommit": "3dcdb98ef05d1b3592245162765314c618804ded",
         "latestExpiryUtc": timestamp + "Z",
         "instanceProperties": {
-            "InstanceType": "t3.medium",
-            "CreditSpecification": {"CPUCredits": "standard"},
+            "InstanceType": instance_type,
+            "PropagateTagsToVolumeOnCreation": True,
             "DisableApiTermination": False,
             "InstanceInitiatedShutdownBehavior": "terminate",
         },
@@ -81,8 +85,8 @@ systemctl is-active --quiet orzell-acceptance-expiry.timer
     }
 
 
-def stack_template(request_time, bootstrap):
-    settings = expiry_settings(request_time)
+def stack_template(request_time, bootstrap, instance_type="c7i-flex.large", availability_zone=None):
+    settings = expiry_settings(request_time, instance_type)
     if not bootstrap.startswith("#!/bin/bash\n"):
         raise ValueError("The reviewed bootstrap must start with #!/bin/bash.")
     request_age = datetime.now(timezone.utc) - request_time.astimezone(timezone.utc)
@@ -105,7 +109,10 @@ def stack_template(request_time, bootstrap):
         "InternetGateway": resource("AWS::EC2::InternetGateway"),
         "InternetAttachment": resource("AWS::EC2::VPCGatewayAttachment",
                                        VpcId=ref("Vpc"), InternetGatewayId=ref("InternetGateway")),
-        "Subnet": resource("AWS::EC2::Subnet", VpcId=ref("Vpc"), CidrBlock="10.218.0.0/26"),
+        "Subnet": resource(
+            "AWS::EC2::Subnet", VpcId=ref("Vpc"), CidrBlock="10.218.0.0/26",
+            **({"AvailabilityZone": availability_zone} if availability_zone else {}),
+        ),
         "RouteTable": resource("AWS::EC2::RouteTable", VpcId=ref("Vpc")),
         "Route": {
             **resource("AWS::EC2::Route", RouteTableId=ref("RouteTable"),
@@ -194,11 +201,14 @@ def main():
     parser.add_argument("request_time", help="ISO-8601 timestamp of the approved launch request")
     parser.add_argument("--bootstrap", type=Path,
                         help="Render a stack from this reviewed, secret-free acceptance bootstrap")
+    parser.add_argument("--instance-type", choices=FLEX_TYPES, default=FLEX_TYPES[0])
+    parser.add_argument("--availability-zone", choices=("eu-north-1a", "eu-north-1b", "eu-north-1c"))
     args = parser.parse_args()
     try:
         request_time = datetime.fromisoformat(args.request_time)
-        settings = (stack_template(request_time, args.bootstrap.read_text())
-                    if args.bootstrap else expiry_settings(request_time))
+        settings = (stack_template(request_time, args.bootstrap.read_text(), args.instance_type,
+                                   args.availability_zone)
+                    if args.bootstrap else expiry_settings(request_time, args.instance_type))
     except ValueError as error:
         parser.error(str(error))
     print(json.dumps(settings, indent=2))
