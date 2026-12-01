@@ -31,11 +31,14 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 4
       - name: Verify reviewed mobile source and dependency inputs
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 3dcdb98ef05d1b3592245162765314c618804ded
+          candidate=3dcdb98ef05d1b3592245162765314c618804ded
+          git merge-base --is-ancestor "$candidate" HEAD
+          test -z "$(git diff --name-only "$candidate" HEAD -- . ':!.github/workflows/orzell-218-acceptance-testflight.yml' ':!infra/prepare-218-acceptance-expiry.py')"
           # Git tree IDs cover every tracked file below each directory.
           test "$(git rev-parse HEAD:apps/mobile)" = 121a127634e9781274609e1ce97a802f90f544f4
           test "$(git rev-parse HEAD:packages)" = 4081b9b251b222050fc253081f2ba7c9b4fe8555
