@@ -220,7 +220,8 @@ class ResultReceiptTests(unittest.TestCase):
     def test_operator_helper_pin_and_saved_result_mode_need_no_aws(self):
         expected = hashlib.sha256((OPS/'recovery-result-receipt.py').read_bytes()).hexdigest()
         self.assertEqual(START.RECEIPT_HELPER_SHA256, expected)
-        self.assertEqual(START.RUNNER_SHA256, hashlib.sha256((OPS/'run-recovery-session.py').read_bytes()).hexdigest())
+        crm = load('receipt_crm_start_test', 'start-crm-recovery-session.py')
+        self.assertEqual(crm.RUNNER_SHA256, hashlib.sha256((OPS/'run-recovery-session.py').read_bytes()).hexdigest())
         helper = START.receipt_helper()
         with patch.object(Path, 'home', return_value=Path(self.temporary.name)):
             with patch.object(START, 'start', side_effect=AssertionError('AWS must not be called')):
