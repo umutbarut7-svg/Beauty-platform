@@ -18,7 +18,8 @@ REGION = "eu-north-1"
 STACK_NAME = "orzell-crm-recovery-20261129-v1"
 STACK_RE = re.compile(r"arn:aws:cloudformation:eu-north-1:926642724499:stack/" + STACK_NAME + r"/[0-9a-f-]+")
 SOURCE = "c7d1a23ff97c8c918797da2483aa09335f972f0e"
-RUNNER_SHA256 = "2ca7240144b09ba111a9d0aa2d210d0f01a2b8988ee57e8caa08ba2e55176504"
+RUNNER_SOURCE = "c8045287ffd4e7e79369fdbd395624e344cfbd97"
+RUNNER_SHA256 = "48ce63b5a654cbd8c2b14f0f5dd7f329d79115a31f8bc71afeaab219aefe48d3"
 RECEIPT_HELPER_SHA256 = "b3d8c5b1a8cb341cfed8e66cbe95d87c11f6dcd96ef12183621864e4e5568098"
 BINDING_SHA256 = "1e36b064fe0dae4b840b44031ca36bc9344de7fb07568fac8bbf51e61cb01861"
 
@@ -49,7 +50,7 @@ def receipt_helper():
 
 def receipt_binding(stack_id, instance_id, binding):
     return dict(account=ACCOUNT, region=REGION, stackId=stack_id, instanceId=instance_id,
-                runnerSource=SOURCE, runnerSha256=RUNNER_SHA256,
+                runnerSource=RUNNER_SOURCE, runnerSha256=RUNNER_SHA256,
                 packageSha256=binding["packageSha256"],
                 backupId=binding["backupId"], applicationSha=binding["applicationSha"])
 
@@ -60,7 +61,7 @@ def owner_parameters(url, receipt_id, binding):
         raise ValueError("EXACT_ENCRYPTED_SNAPSHOT_URL_REQUIRED")
     if not re.fullmatch(r'[0-9a-f]{32}', receipt_id or ''):
         raise ValueError('VALID_RESULT_RECEIPT_ID_REQUIRED')
-    runner = "https://raw.githubusercontent.com/umutbarut7-svg/Beauty-platform/"+SOURCE+"/infra/operations/run-recovery-session.py"
+    runner = "https://raw.githubusercontent.com/umutbarut7-svg/Beauty-platform/"+RUNNER_SOURCE+"/infra/operations/run-recovery-session.py"
     size = str(binding["packageBytes"])
     body = "\n".join([
         "set -eu", "umask 077", "work=$(mktemp -d /run/orzell-owner-session.XXXXXX)",
@@ -71,7 +72,8 @@ def owner_parameters(url, receipt_id, binding):
         "curl -fsS --proto '=https' --max-time 60 --max-filesize 32768 "+shlex.quote(runner)+' -o "$work/runner.py"',
         "printf '%s  %s\\n' "+shlex.quote(RUNNER_SHA256)+' "$work/runner.py" | sha256sum -c -',
         'install -m 0400 "$work/runner.py" /opt/orzell-recovery-runtime/infra/operations/run-recovery-session.py',
-        'timeout -s TERM 900 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 python3 -u /opt/orzell-recovery-runtime/infra/operations/run-recovery-session.py --start-isolated-session --crm-snapshot --encrypted-package "$work/package.zip" --acknowledge-access-invalidation --result-receipt-id '+receipt_id,
+        "echo RECOVERY_RUNNER_STARTING",
+        'timeout -k 15 -s TERM 900 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 python3 -u /opt/orzell-recovery-runtime/infra/operations/run-recovery-session.py --start-isolated-session --crm-snapshot --encrypted-package "$work/package.zip" --acknowledge-access-invalidation --result-receipt-id '+receipt_id,
     ])
     return {"command": ["sudo sh -c "+shlex.quote(body)]}
 
