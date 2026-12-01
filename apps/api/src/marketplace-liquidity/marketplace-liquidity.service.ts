@@ -328,7 +328,7 @@ export class MarketplaceLiquidityService {
     return this.db.$transaction(async (tx: PrismaService) => {
       const key = `capacity:${event.eventId}`;
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `marketplace-capacity:${businessId}:${key}`,
       );
       const existing = await tx.marketplaceCapacityObservation.findUnique({
@@ -441,7 +441,7 @@ export class MarketplaceLiquidityService {
     const gap = this.engine.supplyGap(demand, capacity, noMatches, sampleSize);
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `marketplace-liquidity:${businessId}`,
       );
       const profile = await tx.marketplaceLiquidityProfile.upsert({
@@ -550,7 +550,7 @@ export class MarketplaceLiquidityService {
     return this.db.$transaction(async (tx: PrismaService) => {
       const key = `${kind}:${event.sourceEntityType}:${event.eventId}:${event.type}`;
       await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `marketplace-signal:${businessId}:${key}`,
       );
       const store =

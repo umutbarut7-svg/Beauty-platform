@@ -28,6 +28,8 @@ describe("IdempotencyService", () => {
   it("replays the same fingerprint and rejects key reuse for another request", async () => {
     const matching = {
       id: "one",
+      statusCode: 201,
+      response: { data: { id: "booking" } },
       requestHash:
         "239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5",
     };
@@ -41,6 +43,14 @@ describe("IdempotencyService", () => {
     await expect(
       service.reserve(scope, "request-123", "payload"),
     ).resolves.toBe(matching);
+    db.idempotencyRecord.findUnique.mockResolvedValue({
+      ...matching,
+      statusCode: null,
+      response: null,
+    });
+    await expect(
+      service.reserve(scope, "request-123", "payload"),
+    ).rejects.toThrow("The original request has not completed");
     db.idempotencyRecord.findUnique.mockResolvedValue({
       ...matching,
       requestHash: "different",

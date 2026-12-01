@@ -758,7 +758,7 @@ export class ProfessionalIntelligenceService {
   }
   private lock(tx: PrismaService, id: string) {
     return tx.$queryRawUnsafe(
-      "SELECT pg_advisory_xact_lock(hashtext($1))",
+      "SELECT pg_advisory_xact_lock(hashtext($1))::text",
       `professional-intelligence:${id}`,
     );
   }

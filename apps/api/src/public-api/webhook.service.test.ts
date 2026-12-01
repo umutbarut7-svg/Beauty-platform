@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebhookService } from "./webhook.service.js";
 describe("WebhookService", () => {
   beforeEach(() => {
@@ -34,6 +34,33 @@ describe("WebhookService", () => {
       "2026-01-01T01:00:00.000Z",
     );
   });
+  it.each(["DELIVERED", "FAILED"])(
+    "ignores late results for %s deliveries",
+    async (status) => {
+      const delivery = { id: "delivery", status };
+      const tx = {
+        $queryRawUnsafe: vi.fn(),
+        webhookDelivery: {
+          findUnique: vi.fn().mockResolvedValue(delivery),
+          update: vi.fn(),
+        },
+        webhookAttempt: { create: vi.fn() },
+      };
+      const service = new WebhookService({
+        $transaction: (callback: (transaction: typeof tx) => unknown) =>
+          callback(tx),
+      } as never);
+      await expect(
+        service.recordAttempt("delivery", 503, null),
+      ).resolves.toEqual(delivery);
+      expect(tx.$queryRawUnsafe).toHaveBeenCalledExactlyOnceWith(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        "webhook-delivery:delivery",
+      );
+      expect(tx.webhookAttempt.create).not.toHaveBeenCalled();
+      expect(tx.webhookDelivery.update).not.toHaveBeenCalled();
+    },
+  );
   it("creates a stable versioned envelope", () => {
     const service = new WebhookService({} as never);
     expect(

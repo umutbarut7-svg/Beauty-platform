@@ -27,6 +27,7 @@ function fixture(
     profiles?: Array<Record<string, unknown>>;
     profileRace?: boolean;
     unlinkedStaff?: boolean;
+    reassignedBeforeWrite?: boolean;
   } = {},
 ) {
   let listWhere: any;
@@ -171,7 +172,11 @@ function fixture(
       delete: async () => ({}),
     },
     $queryRawUnsafe: async () => [],
-    $transaction: async (callback: any) => callback(prisma),
+    $transaction: async (callback: any) => {
+      if (options.reassignedBeforeWrite)
+        appointment.staffMemberId = "new-staff";
+      return callback(prisma);
+    },
   };
   const permissions: any = { assertBusinessAccess: async () => undefined };
   const availability: any = {
@@ -382,6 +387,28 @@ describe("AppointmentsService", () => {
     expect(current.history).toMatchObject([
       { fromStatus: "CHECKED_IN", toStatus: "IN_PROGRESS" },
     ]);
+  });
+  it("rechecks staff access after the appointment write lock is acquired", async () => {
+    const { service } = fixture({ reassignedBeforeWrite: true });
+    await expect(
+      service.update(staffUser, "business", "appointment", {
+        startsAt: "2030-01-07T10:00:00.000Z",
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it("rejects status changes by staff whose assignment ended before the write", async () => {
+    const { service, history } = fixture({ reassignedBeforeWrite: true });
+    await expect(
+      service.changeStatus(staffUser, "business", "appointment", "CHECKED_IN"),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(history).toHaveLength(0);
+  });
+  it("rejects cancellation by staff whose assignment ended before the write", async () => {
+    const { service, history } = fixture({ reassignedBeforeWrite: true });
+    await expect(
+      service.cancel(staffUser, "business", "appointment", {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(history).toHaveLength(0);
   });
   it("reschedules atomically and refreshes the service snapshot", async () => {
     await expect(

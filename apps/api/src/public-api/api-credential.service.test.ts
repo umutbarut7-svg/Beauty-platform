@@ -24,11 +24,11 @@ function setup(overrides: any = {}) {
     ...overrides,
   };
   const db: any = {
-    apiCredential: {
+    aPICredential: {
       findUnique: vi.fn().mockResolvedValue(credential),
       update: vi.fn(),
     },
-    apiClient: { findFirst: vi.fn().mockResolvedValue({ id: "client" }) },
+    aPIClient: { findFirst: vi.fn().mockResolvedValue({ id: "client" }) },
   };
   return { db, service: new ApiCredentialService(db) };
 }
@@ -84,14 +84,14 @@ describe("ApiCredentialService", () => {
   });
   it("returns a raw secret once while storing only its hash and fingerprint", async () => {
     const { db, service } = setup();
-    db.apiCredential.create = vi.fn(async ({ data }: any) => ({
+    db.aPICredential.create = vi.fn(async ({ data }: any) => ({
       id: "new",
       fingerprint: data.fingerprint,
       expiresAt: null,
     }));
     const issued = await service.issue("client");
     expect(issued.apiKey).toMatch(/^pk_[^.]+\.[A-Za-z0-9_-]+$/);
-    const persisted = db.apiCredential.create.mock.calls[0][0].data;
+    const persisted = db.aPICredential.create.mock.calls[0][0].data;
     expect(persisted).not.toHaveProperty("secret");
     expect(persisted).not.toHaveProperty("apiKey");
     expect(persisted.secretHash).toHaveLength(64);
