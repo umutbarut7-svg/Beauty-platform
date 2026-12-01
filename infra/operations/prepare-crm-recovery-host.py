@@ -2,6 +2,7 @@
 """Prepare a separately scoped recovery runtime; no key or backup intake."""
 import argparse
 from decimal import Decimal, InvalidOperation
+from functools import partial
 import hashlib
 import importlib.util
 import json
@@ -17,6 +18,15 @@ REGION = "eu-north-1"
 ACCOUNT = "926642724499"
 TOKEN = "orzell-crm-recovery-20261129-v1"
 MAX_ESTIMATE = Decimal("0.06")
+PRICE_FILTERS = {
+    "Hrs": dict(regionCode=REGION, instanceType="t3.small", operatingSystem="Linux", tenancy="Shared",
+                preInstalledSw="NA", capacitystatus="Used", operation="RunInstances", licenseModel="No License required",
+                marketoption="OnDemand", usagetype="EUN1-BoxUsage:t3.small"),
+    # The template creates a single-AZ EBS volume. The regional catalogue also
+    # contains a multi-AZ product with the same gp3 API name and product family.
+    "GB-Mo": dict(regionCode=REGION, productFamily="Storage", volumeApiName="gp3",
+                  ebsAzConfiguration="single-az", usagetype="EUN1-EBS:VolumeUsage.gp3"),
+}
 IMAGE = "pgvector/pgvector@sha256:01215e09bd4bd582d20230e025b6c971deeeffee49ceef1aae167e839cb62a7e"
 STACK_RE = re.compile("arn:aws:cloudformation:" + REGION + ":" + ACCOUNT + ":stack/" + STACK + "/[A-Za-z0-9-]+")
 HELPER_PINS = {
@@ -57,11 +67,35 @@ def load(name, filename):
 def modules():
     legacy = load("prepared_runtime_owner", "start-small-recovery.py")
     base = load("prepared_runtime_base", "plan-recovery-host.py")
-    # Reuse existing identity/eligibility/price/orphan-inventory boundaries for
-    # this distinct stack. The original module/template is not changed on disk.
+    # Keep the immutable shared planner and narrow only this stack's price lookup.
     legacy.STACK, legacy.STACK_RE = STACK, STACK_RE
     base.INSTANCE = "t3.small"
+    base.rate = partial(crm_rate, base.rate)
     return legacy, base
+
+
+def crm_rate(rate, call, attributes, unit):
+    filters = PRICE_FILTERS.get(unit)
+    if filters is None or any(filters.get(key) != value for key, value in attributes.items()):
+        raise ValueError("CRM_REGIONAL_PRICE_SCOPE_REQUIRED")
+    return rate(call, filters, unit)
+
+
+def checked_estimate(cost):
+    if not cost.is_finite() or not 0 < cost <= MAX_ESTIMATE:
+        raise ValueError("NEW_SCOPE_ESTIMATE_LIMIT_EXCEEDED")
+    return str(cost)
+
+
+def price_only(call, base):
+    compute = base.rate(call, PRICE_FILTERS["Hrs"], "Hrs")
+    storage = base.rate(call, PRICE_FILTERS["GB-Mo"], "GB-Mo")
+    cost = (compute + storage * base.DISK_GB / Decimal(720) + base.IPV4_HOURLY) * base.HOURS
+    return dict(status="CRM_REGIONAL_PRICES_VERIFIED_NO_RESOURCES_CREATED", region=REGION,
+                instanceType=base.INSTANCE, rootDiskGiB=base.DISK_GB, plannedHours=base.HOURS,
+                computeUsdPerHour=str(compute), gp3UsdPerGbMonth=str(storage),
+                publicIpv4UsdPerHour=str(base.IPV4_HOURLY), estimatedTwoHourUsd=checked_estimate(cost),
+                excludesTaxAndDataTransfer=True, hardBillingCap=False)
 
 
 def bootstrap():
@@ -132,8 +166,7 @@ def prepare(call, legacy, base):
         cost = Decimal(hardware["estimatedTwoHourUsd"])
     except (KeyError, InvalidOperation, TypeError):
         raise ValueError("CURRENT_REGIONAL_QUOTE_REQUIRED") from None
-    if not cost.is_finite() or not 0 < cost <= MAX_ESTIMATE:
-        raise ValueError("NEW_SCOPE_ESTIMATE_LIMIT_EXCEEDED")
+    checked_estimate(cost)
     body = json.dumps(template(base), sort_keys=True)
     return body, dict(hardware, templateSha256=hashlib.sha256(body.encode()).hexdigest(),
                       sourceCommit=SOURCE, dataScope="PreparationOnly", approvalScope="NEW_RUNTIME_PREPARATION",
@@ -190,6 +223,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--print-template", action="store_true")
     modes.add_argument("--preflight", action="store_true")
+    modes.add_argument("--price-only", action="store_true")
     modes.add_argument("--create-prepared-runtime", action="store_true")
     modes.add_argument("--status", action="store_true")
     modes.add_argument("--delete-crm-runtime", action="store_true")
@@ -202,7 +236,9 @@ def main():
             if args.print_template:
                 print(json.dumps(template(base), sort_keys=True))
                 return 0
-            if args.preflight:
+            if args.price_only:
+                result = price_only(legacy.aws, base)
+            elif args.preflight:
                 _, result = prepare(legacy.aws, legacy, base)
                 result["status"] = "RUNTIME_PREFLIGHT_PASSED_NO_RESOURCES_CREATED"
             elif args.status:
