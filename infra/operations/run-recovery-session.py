@@ -2,7 +2,7 @@
 """Explicit owner-operated encrypted session; never accepts a private-file path."""
 import argparse
 import base64
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import importlib.util
@@ -164,46 +164,67 @@ def host_guard(pins=BUNDLE_PINS):
             raise ValueError("PINNED_PUBLIC_RUNTIME_REQUIRED")
 
 
+@contextmanager
+def preparation_stage(output, name, seconds):
+    output({"status": "RECOVERY_PREPARATION", "stage": name, "timeoutSeconds": seconds})
+
+    def timed_out(*_):
+        raise ValueError("PREPARATION_TIMEOUT_" + name)
+
+    previous = signal.signal(signal.SIGALRM, timed_out)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def run_owner(package, *, output=emit, crm_snapshot=False):
-    if crm_snapshot:
-        host_guard(CRM_BUNDLE_PINS)
-    else:
-        host_guard()
-    bridge = module("owner_session_bridge", "restore-protected-handoff.py")
-    bridge.HANDOFF.MEMORY.host_checks()
-    # Exercise the installed crypto provider before accepting owner material.
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import padding, rsa
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    probe = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    pad = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=b"generated-provider-probe")
-    if probe.decrypt(probe.public_key().encrypt(b"generated", pad), pad) != b"generated":
-        raise ValueError("CRYPTO_PROVIDER_PROBE_FAILED")
-    aes = AESGCM(os.urandom(32))
-    nonce = os.urandom(12)
-    if aes.decrypt(nonce, aes.encrypt(nonce, b"generated", b"probe"), b"probe") != b"generated":
-        raise ValueError("CRYPTO_PROVIDER_PROBE_FAILED")
-    del probe, aes
-    inspect = module("owner_package_inspector", "inspect-recovery-package.py")
-    metadata = ROOT / ".github/operations"
-    binding_name = "recovery-snapshot-20261129.json" if crm_snapshot else "recovery-snapshot-20261112.json"
-    reference_name = "recovery-schema-reference-dd101550.json" if crm_snapshot else "recovery-schema-reference-2e56def.json"
-    binding = json.loads((metadata / binding_name).read_text())
-    reference = json.loads((metadata / reference_name).read_text())
-    public = metadata / "backup-signing-public-20261105.pem"
-    cert = metadata / "backup-recipient-20261105.pem"
+    with preparation_stage(output, "HOST_AND_RUNTIME", 15):
+        if crm_snapshot:
+            host_guard(CRM_BUNDLE_PINS)
+        else:
+            host_guard()
+    with preparation_stage(output, "CRYPTO_PROVIDER", 30):
+        bridge = module("owner_session_bridge", "restore-protected-handoff.py")
+        bridge.HANDOFF.MEMORY.host_checks()
+        # Exercise the installed crypto provider before accepting owner material.
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        probe = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        pad = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=b"generated-provider-probe")
+        if probe.decrypt(probe.public_key().encrypt(b"generated", pad), pad) != b"generated":
+            raise ValueError("CRYPTO_PROVIDER_PROBE_FAILED")
+        aes = AESGCM(os.urandom(32))
+        nonce = os.urandom(12)
+        if aes.decrypt(nonce, aes.encrypt(nonce, b"generated", b"probe"), b"probe") != b"generated":
+            raise ValueError("CRYPTO_PROVIDER_PROBE_FAILED")
+        del probe, aes
+    with preparation_stage(output, "BACKUP_METADATA", 15):
+        inspect = module("owner_package_inspector", "inspect-recovery-package.py")
+        metadata = ROOT / ".github/operations"
+        binding_name = "recovery-snapshot-20261129.json" if crm_snapshot else "recovery-snapshot-20261112.json"
+        reference_name = "recovery-schema-reference-dd101550.json" if crm_snapshot else "recovery-schema-reference-2e56def.json"
+        binding = json.loads((metadata / binding_name).read_text())
+        reference = json.loads((metadata / reference_name).read_text())
+        public = metadata / "backup-signing-public-20261105.pem"
+        cert = metadata / "backup-recipient-20261105.pem"
     with ExitStack() as stack:
-        source = stack.enter_context(inspect.FILES.regular_file(package))
-        if os.fstat(source.fileno()).st_size != binding["packageBytes"]:
-            raise ValueError("PACKAGE_RECEIPT_SIZE_MISMATCH")
-        sealed = inspect.VERIFIED.snapshot_stream(stack, source, max_bytes=binding["packageBytes"])
-        authenticated = inspect.inspect_package(sealed, public, cert, binding, reference)
+        with preparation_stage(output, "SIGNED_PACKAGE", 45):
+            source = stack.enter_context(inspect.FILES.regular_file(package))
+            if os.fstat(source.fileno()).st_size != binding["packageBytes"]:
+                raise ValueError("PACKAGE_RECEIPT_SIZE_MISMATCH")
+            sealed = inspect.VERIFIED.snapshot_stream(stack, source, max_bytes=binding["packageBytes"])
+            authenticated = inspect.inspect_package(sealed, public, cert, binding, reference)
         # Independent approved full-package SHA256 + signer binds this exact
         # manifest/cipher context; the capsule cannot choose its own backup.
         context = authenticated["context"]
-        with bridge.HANDOFF.KeyHandoff(context, cert.read_bytes()) as handoff:
-            return drive_session(bridge, handoff, sealed, public,
-                                 package_bytes=binding["packageBytes"], context=context, output=output)
+        with preparation_stage(output, "HANDOFF_CHALLENGE", 30):
+            handoff = stack.enter_context(bridge.HANDOFF.KeyHandoff(context, cert.read_bytes()))
+        return drive_session(bridge, handoff, sealed, public,
+                             package_bytes=binding["packageBytes"], context=context, output=output)
 
 
 class Parser(argparse.ArgumentParser):
