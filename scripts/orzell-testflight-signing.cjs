@@ -201,8 +201,24 @@ async function main() {
     const target = ids.data[0];
     if (ids.links?.next || ids.data.length !== 1 || target.attributes.identifier !== bundle)
       throw new Error("Acceptance bundle ID could not be verified.");
-    const capabilities = await apple("bundleIds/" + encodeURIComponent(target.id) + "/bundleIdCapabilities");
-    if (!capabilities.data.some(capability => capability.attributes.capabilityType === "ASSOCIATED_DOMAINS"))
+    const capabilitiesPath = "bundleIds/" + encodeURIComponent(target.id) + "/bundleIdCapabilities";
+    const hasAssociatedDomains = async () => {
+      const capabilities = await apple(capabilitiesPath);
+      if (capabilities.links?.next)
+        throw new Error("Acceptance capabilities inventory is incomplete.");
+      return capabilities.data.some(capability =>
+        capability.attributes.capabilityType === "ASSOCIATED_DOMAINS");
+    };
+    let associatedDomains = await hasAssociatedDomains();
+    if (!associatedDomains && process.argv.includes("--check-service-link-profile")) {
+      await apple("bundleIdCapabilities", {
+        type: "bundleIdCapabilities",
+        attributes: { capabilityType: "ASSOCIATED_DOMAINS" },
+        relationships: { bundleId: { data: { type: "bundleIds", id: target.id } } },
+      });
+      associatedDomains = await hasAssociatedDomains();
+    }
+    if (!associatedDomains)
       throw new Error("Associated Domains must be enabled on the acceptance App ID.");
     const profiles = await apple(query("profiles", {
       "filter[name]": profileName, "filter[profileState]": "ACTIVE",
@@ -502,6 +518,7 @@ main().catch((error) => {
     "Acceptance group changed before distribution.",
     "Acceptance build distribution could not be confirmed.",
     "Acceptance bundle ID could not be verified.",
+    "Acceptance capabilities inventory is incomplete.",
     "Associated Domains must be enabled on the acceptance App ID.",
     "Unexpected acceptance profile inventory.",
     "Acceptance profile must be verified before signing.",

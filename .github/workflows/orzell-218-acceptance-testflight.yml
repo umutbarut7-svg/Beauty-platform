@@ -59,7 +59,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: node scripts/orzell-testflight-signing.cjs --acceptance218 --reserve-build
-      - name: Check the active profile supports service links before the native build
+      - name: Enable and verify acceptance-only service links and provisioning
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
