@@ -2,8 +2,10 @@
 """Render the #218 launch and expiry settings without contacting AWS."""
 
 import argparse
+import base64
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 
 def expiry_settings(request_time):
@@ -79,12 +81,124 @@ systemctl is-active --quiet orzell-acceptance-expiry.timer
     }
 
 
+def stack_template(request_time, bootstrap):
+    settings = expiry_settings(request_time)
+    if not bootstrap.startswith("#!/bin/bash\n"):
+        raise ValueError("The reviewed bootstrap must start with #!/bin/bash.")
+    request_age = datetime.now(timezone.utc) - request_time.astimezone(timezone.utc)
+    if not timedelta(0) <= request_age <= timedelta(minutes=5):
+        raise ValueError("Generate a launch template immediately before the approved request.")
+    user_data = "#!/bin/bash\nset -euo pipefail\n" + settings["firstBootExpiryGuard"]
+    user_data += bootstrap.removeprefix("#!/bin/bash\n")
+    if len(user_data.encode()) > 16 * 1024:
+        raise ValueError("EC2 user data exceeds 16 KiB.")
+
+    def ref(name):
+        return {"Ref": name}
+
+    def resource(kind, **properties):
+        return {"Type": kind, "Properties": properties}
+
+    resources = {
+        "Vpc": resource("AWS::EC2::VPC", CidrBlock="10.218.0.0/24",
+                        EnableDnsSupport=True, EnableDnsHostnames=True),
+        "InternetGateway": resource("AWS::EC2::InternetGateway"),
+        "InternetAttachment": resource("AWS::EC2::VPCGatewayAttachment",
+                                       VpcId=ref("Vpc"), InternetGatewayId=ref("InternetGateway")),
+        "Subnet": resource("AWS::EC2::Subnet", VpcId=ref("Vpc"), CidrBlock="10.218.0.0/26"),
+        "RouteTable": resource("AWS::EC2::RouteTable", VpcId=ref("Vpc")),
+        "Route": {
+            **resource("AWS::EC2::Route", RouteTableId=ref("RouteTable"),
+                       DestinationCidrBlock="0.0.0.0/0", GatewayId=ref("InternetGateway")),
+            "DependsOn": "InternetAttachment",
+        },
+        "SubnetRoute": resource("AWS::EC2::SubnetRouteTableAssociation",
+                                RouteTableId=ref("RouteTable"), SubnetId=ref("Subnet")),
+        "WebSecurityGroup": resource(
+            "AWS::EC2::SecurityGroup",
+            GroupDescription="ORZELL #218 isolated HTTPS acceptance",
+            VpcId=ref("Vpc"),
+            SecurityGroupIngress=[
+                {"IpProtocol": "tcp", "FromPort": port, "ToPort": port, "CidrIp": "0.0.0.0/0"}
+                for port in (80, 443)
+            ],
+        ),
+        "InstanceMetadata": resource(
+            "AWS::EC2::LaunchTemplate",
+            LaunchTemplateData={"MetadataOptions": {
+                "HttpEndpoint": "enabled", "HttpTokens": "required", "HttpPutResponseHopLimit": 1,
+            }},
+        ),
+        "AcceptanceInstance": {
+            **resource(
+                "AWS::EC2::Instance",
+                **settings["instanceProperties"],
+                ImageId=ref("ImageId"),
+                LaunchTemplate={
+                    "LaunchTemplateId": ref("InstanceMetadata"),
+                    "Version": {"Fn::GetAtt": ["InstanceMetadata", "LatestVersionNumber"]},
+                },
+                BlockDeviceMappings=[{
+                    "DeviceName": ref("RootDeviceName"),
+                    "Ebs": settings["rootVolumeProperties"],
+                }],
+                NetworkInterfaces=[{
+                    "DeviceIndex": "0", "SubnetId": ref("Subnet"),
+                    "AssociatePublicIpAddress": True, "DeleteOnTermination": True,
+                    "GroupSet": [ref("WebSecurityGroup")],
+                }],
+                UserData=base64.b64encode(user_data.encode()).decode(),
+                Tags=[{"Key": "Name", "Value": "orzell-218-synthetic-acceptance"}],
+            ),
+            "DependsOn": ["Route", "SubnetRoute"],
+        },
+        "ExpiryGroup": resource("AWS::Scheduler::ScheduleGroup"),
+        "ExpiryRole": resource(
+            "AWS::IAM::Role",
+            AssumeRolePolicyDocument={
+                "Version": "2012-10-17",
+                "Statement": [{
+                    "Effect": "Allow",
+                    "Principal": {"Service": "scheduler.amazonaws.com"},
+                    "Action": "sts:AssumeRole",
+                    "Condition": {
+                        "StringEquals": {"aws:SourceAccount": ref("AWS::AccountId")},
+                        "ArnEquals": {"aws:SourceArn": {"Fn::GetAtt": ["ExpiryGroup", "Arn"]}},
+                    },
+                }],
+            },
+            Policies=[{"PolicyName": "TerminateAcceptanceInstance",
+                       "PolicyDocument": settings["schedulerRolePolicy"]}],
+        ),
+        "ExpirySchedule": resource("AWS::Scheduler::Schedule", GroupName=ref("ExpiryGroup"),
+                                   **settings["schedulerProperties"]),
+    }
+    return {
+        "AWSTemplateFormatVersion": "2010-09-09",
+        "Description": "ORZELL #218 temporary synthetic acceptance. Deploy only in eu-north-1.",
+        "Parameters": {
+            "ImageId": {"Type": "AWS::EC2::Image::Id"},
+            "RootDeviceName": {"Type": "String", "AllowedPattern": "/dev/[a-zA-Z0-9]+"},
+        },
+        "Resources": resources,
+        "Outputs": {
+            "PublicIp": {"Value": {"Fn::GetAtt": ["AcceptanceInstance", "PublicIp"]}},
+            "InstanceId": {"Value": ref("AcceptanceInstance")},
+            "ExpiryUtc": {"Value": settings["latestExpiryUtc"]},
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("request_time", help="ISO-8601 timestamp of the approved launch request")
+    parser.add_argument("--bootstrap", type=Path,
+                        help="Render a stack from this reviewed, secret-free acceptance bootstrap")
     args = parser.parse_args()
     try:
-        settings = expiry_settings(datetime.fromisoformat(args.request_time))
+        request_time = datetime.fromisoformat(args.request_time)
+        settings = (stack_template(request_time, args.bootstrap.read_text())
+                    if args.bootstrap else expiry_settings(request_time))
     except ValueError as error:
         parser.error(str(error))
     print(json.dumps(settings, indent=2))
