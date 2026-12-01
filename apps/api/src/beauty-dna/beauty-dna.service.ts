@@ -583,7 +583,7 @@ export class BeautyDNAService {
   }
   private lock(tx: PrismaService, profileId: string) {
     return tx.$queryRawUnsafe(
-      "SELECT pg_advisory_xact_lock(hashtext($1))",
+      "SELECT pg_advisory_xact_lock(hashtext($1))::text",
       `beauty-dna:${profileId}`,
     );
   }

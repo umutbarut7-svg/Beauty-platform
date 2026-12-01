@@ -52,6 +52,8 @@ export class IdempotencyService {
           "Idempotency key was used with another request",
         );
       }
+      if (existing.statusCode == null || existing.response == null)
+        throw new ConflictException("The original request has not completed");
       return existing;
     }
   }

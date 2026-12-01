@@ -97,10 +97,11 @@ export class BackgroundJobsService implements OnModuleDestroy {
     }
     try {
       await handler(job);
-      await this.db.backgroundJob.update({
-        where: { id: job.id },
+      const { count } = await this.db.backgroundJob.updateMany({
+        where: { id: job.id, status: "PROCESSING", attempts: job.attempts },
         data: { status: "SUCCEEDED", completedAt: new Date(), lockedAt: null },
       });
+      if (count === 0) return true;
       this.metrics.job(true);
       this.logger.log({
         event: "background_job_succeeded",
@@ -116,8 +117,8 @@ export class BackgroundJobsService implements OnModuleDestroy {
   }
   private async fail(job: ClaimedJob, error: unknown, retry: boolean) {
     const delayMs = Math.min(60_000, 1000 * 2 ** Math.max(0, job.attempts - 1));
-    await this.db.backgroundJob.update({
-      where: { id: job.id },
+    const { count } = await this.db.backgroundJob.updateMany({
+      where: { id: job.id, status: "PROCESSING", attempts: job.attempts },
       data: retry
         ? {
             status: "RETRYING",
@@ -132,6 +133,7 @@ export class BackgroundJobsService implements OnModuleDestroy {
             lastError: sanitizeError(error),
           },
     });
+    if (count === 0) return;
     this.metrics.job(false);
     if (retry) this.metrics.retry();
     this.logger[retry ? "warn" : "error"]({

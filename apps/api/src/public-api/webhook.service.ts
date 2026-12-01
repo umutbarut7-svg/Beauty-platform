@@ -132,11 +132,17 @@ export class WebhookService {
     errorCode: string | null,
   ) {
     return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `webhook-delivery:${deliveryId}`,
+      );
       const delivery = await tx.webhookDelivery.findUnique({
         where: { id: deliveryId },
         include: { attempts: true },
       });
       if (!delivery) throw new BadRequestException("Delivery not found");
+      if (delivery.status === "DELIVERED" || delivery.status === "FAILED")
+        return delivery;
       const attemptNumber = delivery.attempts.length + 1;
       await tx.webhookAttempt.create({
         data: { deliveryId, attemptNumber, statusCode, errorCode },
