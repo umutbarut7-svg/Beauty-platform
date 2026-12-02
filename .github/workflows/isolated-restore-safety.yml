@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/isolated-restore-safety.yml
       - infra/operations/restore-backup-isolated.py
+      - infra/operations/restore-local-rehearsal.py
+      - infra/operations/test_local_restore_rehearsal.py
       - infra/operations/test_isolated_restore.py
       - infra/operations/check-isolated-restore-ci.py
       - infra/operations/run-recovery-session.py
@@ -71,6 +73,7 @@ jobs:
         run: |
           python3 -m unittest discover -s harness/infra/operations -p test_isolated_restore.py -v
           python3 -m unittest discover -s harness/infra/operations -p test_protected_restore.py -v
+          python3 -m unittest discover -s harness/infra/operations -p test_local_restore_rehearsal.py -v
       - name: Check owner session and phone client boundaries
         run: |
           python3 -m unittest discover -s harness/infra/operations -p test_owner_recovery_session.py -v
