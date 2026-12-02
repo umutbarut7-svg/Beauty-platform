@@ -42,9 +42,12 @@ def main(argv=None):
         )
         if report.get("temporaryDatabaseRemoved") is not True or report.get("domainIntegrityChecked") is not True:
             raise ValueError("LOCAL_RESTORE_EVIDENCE_INCOMPLETE")
-    except Exception:
+    except Exception as exc:
         # Controller/provider exception text can include sensitive input or paths.
-        print('{"status":"LOCAL_SYNTHETIC_RESTORE_FAILED"}', file=sys.stderr)
+        failure = {"status": "LOCAL_SYNTHETIC_RESTORE_FAILED"}
+        if isinstance(exc, ValueError) and exc.args == ("ACTIVE_OR_UNKNOWN_SWAP",):
+            failure["reason"] = "ACTIVE_OR_UNKNOWN_SWAP"
+        print(json.dumps(failure), file=sys.stderr)
         return 1
     print(json.dumps({
         "status": "LOCAL_SYNTHETIC_RESTORE_PASSED",

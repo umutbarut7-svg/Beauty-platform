@@ -69,6 +69,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
+      - name: Disable swap on the disposable runner for the local restore probe
+        run: |
+          sudo swapoff --all
+          test "$(wc -l < /proc/swaps)" -eq 1
       - name: Check controller boundaries without provider credentials
         run: |
           python3 -m unittest discover -s harness/infra/operations -p test_isolated_restore.py -v
