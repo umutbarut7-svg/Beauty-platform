@@ -29,7 +29,9 @@ describe("segment rules", () => {
       matchesRules(values, [{ field: "lastVisitAt", operator: "in", value }]),
     ).toBe(true);
     expect(
-      matchesRules(values, [{ field: "lastVisitAt", operator: "notIn", value }]),
+      matchesRules(values, [
+        { field: "lastVisitAt", operator: "notIn", value },
+      ]),
     ).toBe(false);
   });
   it("excludes missing visit metrics from ordered rules", () => {
