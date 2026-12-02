@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ConflictException, ForbiddenException } from "@nestjs/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppointmentsService } from "./appointments.service.js";
 
 const customerUser = {
@@ -143,7 +143,7 @@ function fixture(
       create: async ({ data }: any) => ({ id: "time-off", ...data }),
       findMany: async () => [],
       update: async ({ data }: any) => ({ id: "time-off", ...data }),
-      delete: async () => ({}),
+      deleteMany: async () => ({ count: 1 }),
     },
     $queryRawUnsafe: async () => [],
     $transaction: async (callback: any) => {
@@ -167,6 +167,7 @@ function fixture(
   };
   return {
     service: new AppointmentsService(prisma, permissions, availability),
+    prisma,
     getListWhere: () => listWhere,
     appointment,
     history,
@@ -441,5 +442,101 @@ describe("AppointmentsService", () => {
       type: "BREAK",
       createdByUserId: "owner-user",
     });
+  });
+
+  it("serializes overlapping time-off requests before checking committed intervals", async () => {
+    const { service, prisma } = fixture();
+    const slots: Array<{ id: string }> = [];
+    const lock = vi.fn();
+    let pending = Promise.resolve();
+    prisma.$transaction = vi.fn(async (run, options) => {
+      expect(options.isolationLevel).toBe("ReadCommitted");
+      let release: (() => void) | undefined;
+      try {
+        return await run({
+          $queryRawUnsafe: async (query: string, key: string) => {
+            lock(query, key);
+            const previous = pending;
+            pending = new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            await previous;
+          },
+          staffTimeOff: {
+            findFirst: async () => slots[0] ?? null,
+            create: async () => {
+              const slot = { id: "time-off" };
+              slots.push(slot);
+              return slot;
+            },
+          },
+        });
+      } finally {
+        release?.();
+      }
+    });
+    const range = {
+      startsAt: "2030-01-07T12:00:00.000Z",
+      endsAt: "2030-01-07T13:00:00.000Z",
+    };
+    const outcomes = await Promise.allSettled([
+      service.addTimeOff(owner, "business", "staff-profile", range),
+      service.addTimeOff(owner, "business", "staff-profile", range),
+    ]);
+    expect(outcomes.map(({ status }) => status)).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    expect(outcomes[1]).toMatchObject({
+      reason: expect.any(ConflictException),
+    });
+    expect(slots).toHaveLength(1);
+    expect(lock.mock.calls.map(([, key]) => key)).toEqual([
+      "business:time-off:staff-profile",
+      "business:time-off:staff-profile",
+    ]);
+  });
+
+  it("locks time-off edits and deletes and scopes both writes to the same target", async () => {
+    const { service, prisma } = fixture();
+    const where = {
+      id: "time-off",
+      businessId: "business",
+      staffId: "staff-profile",
+    };
+    const calls: string[] = [];
+    prisma.$queryRawUnsafe = vi.fn(async () => {
+      calls.push("lock");
+    });
+    prisma.staffTimeOff.findFirst = vi.fn(async ({ where: lookup }) =>
+      lookup.id === "time-off"
+        ? {
+            startsAt: new Date("2030-01-07T12:00:00Z"),
+            endsAt: new Date("2030-01-07T13:00:00Z"),
+          }
+        : null,
+    );
+    prisma.staffTimeOff.update = vi.fn(async () => {
+      calls.push("update");
+    });
+    prisma.staffTimeOff.deleteMany = vi.fn(async () => {
+      calls.push("delete");
+      return { count: 1 };
+    });
+    await service.updateTimeOff(
+      owner,
+      "business",
+      "staff-profile",
+      "time-off",
+      {
+        endsAt: "2030-01-07T14:00:00Z",
+      },
+    );
+    await service.deleteTimeOff(owner, "business", "staff-profile", "time-off");
+    expect(calls).toEqual(["lock", "update", "lock", "delete"]);
+    expect(prisma.staffTimeOff.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where }),
+    );
+    expect(prisma.staffTimeOff.deleteMany).toHaveBeenCalledWith({ where });
   });
 });
