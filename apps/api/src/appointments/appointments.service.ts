@@ -672,27 +672,29 @@ export class AppointmentsService {
     const endsAt = new Date(dto.endsAt);
     if (startsAt >= endsAt)
       throw new BadRequestException("Time-off start must be before end");
-    const overlap = await this.prisma.staffTimeOff.findFirst({
-      where: {
-        businessId,
-        ...target.where,
-        startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
-      },
-      select: { id: true },
-    });
-    if (overlap)
-      throw new ConflictException("Staff time-off intervals cannot overlap");
-    return this.prisma.staffTimeOff.create({
-      data: {
-        businessId,
-        ...target.data,
-        startsAt,
-        endsAt,
-        type: dto.type ?? "TIME_OFF",
-        createdByUserId: user.id,
-        reason: dto.reason,
-      },
+    return this.withTimeOffLock(businessId, memberId, async (tx) => {
+      const overlap = await tx.staffTimeOff.findFirst({
+        where: {
+          businessId,
+          ...target.where,
+          startsAt: { lt: endsAt },
+          endsAt: { gt: startsAt },
+        },
+        select: { id: true },
+      });
+      if (overlap)
+        throw new ConflictException("Staff time-off intervals cannot overlap");
+      return tx.staffTimeOff.create({
+        data: {
+          businessId,
+          ...target.data,
+          startsAt,
+          endsAt,
+          type: dto.type ?? "TIME_OFF",
+          createdByUserId: user.id,
+          reason: dto.reason,
+        },
+      });
     });
   }
   async listTimeOff(
@@ -719,11 +721,12 @@ export class AppointmentsService {
       "staff_schedule:manage",
     );
     const target = await this.scheduleTarget(businessId, memberId);
-    const value = await this.prisma.staffTimeOff.findFirst({
-      where: { id: timeOffId, businessId, ...target.where },
+    await this.withTimeOffLock(businessId, memberId, async (tx) => {
+      const { count } = await tx.staffTimeOff.deleteMany({
+        where: { id: timeOffId, businessId, ...target.where },
+      });
+      if (count === 0) throw new NotFoundException("Staff time-off not found");
     });
-    if (!value) throw new NotFoundException("Staff time-off not found");
-    await this.prisma.staffTimeOff.delete({ where: { id: timeOffId } });
   }
 
   async updateTimeOff(
@@ -739,35 +742,54 @@ export class AppointmentsService {
       "staff_schedule:manage",
     );
     const target = await this.scheduleTarget(businessId, memberId);
-    const current = await this.prisma.staffTimeOff.findFirst({
-      where: { id: timeOffId, businessId, ...target.where },
+    return this.withTimeOffLock(businessId, memberId, async (tx) => {
+      const where = { id: timeOffId, businessId, ...target.where };
+      const current = await tx.staffTimeOff.findFirst({ where });
+      if (!current) throw new NotFoundException("Staff time-off not found");
+      const startsAt = dto.startsAt ? new Date(dto.startsAt) : current.startsAt;
+      const endsAt = dto.endsAt ? new Date(dto.endsAt) : current.endsAt;
+      if (startsAt >= endsAt)
+        throw new BadRequestException("Time-off start must be before end");
+      const overlap = await tx.staffTimeOff.findFirst({
+        where: {
+          businessId,
+          ...target.where,
+          id: { not: timeOffId },
+          startsAt: { lt: endsAt },
+          endsAt: { gt: startsAt },
+        },
+        select: { id: true },
+      });
+      if (overlap)
+        throw new ConflictException("Staff time-off intervals cannot overlap");
+      return tx.staffTimeOff.update({
+        where,
+        data: {
+          startsAt: dto.startsAt ? startsAt : undefined,
+          endsAt: dto.endsAt ? endsAt : undefined,
+          type: dto.type,
+          reason: dto.reason,
+        },
+      });
     });
-    if (!current) throw new NotFoundException("Staff time-off not found");
-    const startsAt = dto.startsAt ? new Date(dto.startsAt) : current.startsAt;
-    const endsAt = dto.endsAt ? new Date(dto.endsAt) : current.endsAt;
-    if (startsAt >= endsAt)
-      throw new BadRequestException("Time-off start must be before end");
-    const overlap = await this.prisma.staffTimeOff.findFirst({
-      where: {
-        businessId,
-        ...target.where,
-        id: { not: timeOffId },
-        startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
+  }
+
+  private withTimeOffLock<T>(
+    businessId: string,
+    memberId: string,
+    run: (tx: PrismaService) => Promise<T>,
+  ) {
+    return this.prisma.$transaction(
+      async (tx: PrismaService) => {
+        await tx.$queryRawUnsafe(
+          APPOINTMENT_LOCK_SQL,
+          `${businessId}:time-off:${memberId}`,
+        );
+        return run(tx);
       },
-      select: { id: true },
-    });
-    if (overlap)
-      throw new ConflictException("Staff time-off intervals cannot overlap");
-    return this.prisma.staffTimeOff.update({
-      where: { id: timeOffId },
-      data: {
-        startsAt: dto.startsAt ? startsAt : undefined,
-        endsAt: dto.endsAt ? endsAt : undefined,
-        type: dto.type,
-        reason: dto.reason,
-      },
-    });
+      // Read the latest committed intervals after acquiring the lock.
+      { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 10000 },
+    );
   }
 
   private async transitionAppointment(
