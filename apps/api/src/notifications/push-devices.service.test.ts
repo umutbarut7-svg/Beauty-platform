@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PushDevicesService } from "./push-devices.service.js";
 const u: any = { id: "u", role: "STAFF" };
 describe("PushDevicesService", () => {
@@ -26,13 +26,15 @@ describe("PushDevicesService", () => {
             invalidatedAt: x.invalidatedAt,
             createdAt: x.createdAt,
           })),
-        findFirst: async ({ where }: any) =>
-          rows.find((x) => x.id === where.id && x.userId === where.userId),
-        update: async ({ where, data }: any) =>
-          Object.assign(
-            rows.find((x) => x.id === where.id),
-            data,
-          ),
+        updateManyAndReturn: async ({ where, data }: any) =>
+          rows
+            .filter(
+              (x) =>
+                x.id === where.id &&
+                x.businessId === where.businessId &&
+                x.userId === where.userId,
+            )
+            .map((x) => Object.assign(x, data)),
         updateMany: async ({ where, data }: any) => {
           const matching = rows.filter(
             (x) =>
@@ -63,5 +65,32 @@ describe("PushDevicesService", () => {
     expect((await s.revoke(u, "b", d.id)).isActive).toBe(false);
     await s.invalidate("b", "b".repeat(30));
     expect(second.isActive).toBe(false);
+  });
+  it("requires the current device owner and business in the revoke write", async () => {
+    const device = {
+      id: "device",
+      businessId: "business",
+      userId: "new-owner",
+      isActive: true,
+    };
+    const updateManyAndReturn = vi.fn(async ({ where, data }) =>
+      device.id === where.id &&
+      device.businessId === where.businessId &&
+      device.userId === where.userId
+        ? [Object.assign(device, data)]
+        : [],
+    );
+    const service = new PushDevicesService(
+      { pushDevice: { updateManyAndReturn } } as never,
+      { assertBusinessAccess: async () => {} } as never,
+    );
+    await expect(service.revoke(u, "business", "device")).rejects.toThrow(
+      "Push device not found",
+    );
+    expect(device.isActive).toBe(true);
+    expect(updateManyAndReturn).toHaveBeenCalledWith({
+      where: { id: "device", businessId: "business", userId: u.id },
+      data: { isActive: false, invalidatedAt: expect.any(Date) },
+    });
   });
 });
