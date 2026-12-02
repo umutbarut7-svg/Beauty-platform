@@ -37,14 +37,26 @@ export class AgentStateService {
       );
   }
   async transition(
-    session: Record<string, unknown>,
+    session: {
+      id: string;
+      businessId: string;
+      userId: string;
+      status: AgentStatus;
+    },
     to: AgentStatus,
     data: Record<string, unknown> = {},
   ) {
-    this.assertTransition(session.status as AgentStatus, to);
-    return this.db.agentSession.update({
-      where: { id: String(session.id) },
+    this.assertTransition(session.status, to);
+    const [updated] = await this.db.agentSession.updateManyAndReturn({
+      where: {
+        id: session.id,
+        businessId: session.businessId,
+        userId: session.userId,
+        status: session.status,
+      },
       data: { ...data, status: to },
     });
+    if (!updated) throw new ConflictException("Agent session state changed");
+    return updated;
   }
 }
