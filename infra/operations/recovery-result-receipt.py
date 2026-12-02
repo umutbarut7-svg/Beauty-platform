@@ -23,6 +23,10 @@ import time
 
 MAX_LINE = 8192
 MAX_FILE = 8192
+PREPARATION_STAGES = frozenset({
+    "HOST_AND_RUNTIME", "CRYPTO_PROVIDER", "RECOVERY_IMPORTS", "BACKUP_METADATA",
+    "SIGNED_PACKAGE", "HANDOFF_CHALLENGE",
+})
 SUCCESS = "OWNER_SNAPSHOT_RESTORED_TO_ISOLATED_DATABASE"
 STOPPED = "OWNER_RECOVERY_SESSION_STOPPED"
 REJECTED = "RECOVERY_SESSION_REJECTED"
@@ -116,6 +120,13 @@ def project_result(value, receipt_id, application_sha):
             return None
         result.update(capsuleSubmitted=value["capsuleSubmitted"],
                       privateMaterialMayHaveBeenProcessed=value["privateMaterialMayHaveBeenProcessed"])
+    if status == REJECTED and value.get("reason") in (
+        "PREPARATION_TIMEOUT_CRYPTO_PROVIDER", "CRYPTO_PROVIDER_PROBE_START_FAILED",
+        "CRYPTO_PROVIDER_PROBE_FAILED", "CRYPTO_PROVIDER_PROBE_SIGNAL_4",
+        "CRYPTO_PROVIDER_PROBE_SIGNAL_6", "CRYPTO_PROVIDER_PROBE_SIGNAL_9",
+        "CRYPTO_PROVIDER_PROBE_SIGNAL_11", "CRYPTO_PROVIDER_PROBE_SIGNAL_15",
+    ):
+        result["reason"] = value["reason"]
     # Arbitrary reason/error strings are deliberately excluded, even uppercase.
     return result
 
@@ -201,6 +212,13 @@ class ReceiptStore:
     def _line(self, raw):
         try:
             value = json.loads(raw, object_pairs_hook=unique_object)
+            if (type(value) is dict and set(value) == {"status", "stage", "timeoutSeconds"}
+                    and value["status"] == "RECOVERY_PREPARATION" and isinstance(value["stage"], str)
+                    and value["stage"] in PREPARATION_STAGES and type(value["timeoutSeconds"]) is int
+                    and 0 < value["timeoutSeconds"] <= 60):
+                self.value["lastPreparationStage"] = value["stage"]
+                self._save()
+                return
             result = project_result(value, self.receipt_id, self.value["binding"]["applicationSha"])
         except (ValueError, UnicodeError, RecursionError):
             return
@@ -244,6 +262,7 @@ def run_interactive(command, receipt, *, stdin=None, mirror=None, timeout_second
     mirror = mirror or (lambda data: write_all(1, data))
     master, slave = pty.openpty()
     process = None
+    code = 125
     try:
         try:
             size = os.get_terminal_size(0)
@@ -287,7 +306,6 @@ def run_interactive(command, receipt, *, stdin=None, mirror=None, timeout_second
             code = process.wait()
         if timed_out:
             code = 124
-        receipt.finish(code)
         return code
     finally:
         if process is not None and process.poll() is None:
@@ -300,6 +318,7 @@ def run_interactive(command, receipt, *, stdin=None, mirror=None, timeout_second
         if slave is not None:
             os.close(slave)
         os.close(master)
+        receipt.finish(code)
 
 
 def show_last_result(base):
@@ -352,6 +371,9 @@ def show_last_result(base):
                 safe.update(result=projected, observedAt=value["observedAt"])
             if type(value.get("capsuleSubmissionObserved")) is bool:
                 safe["capsuleSubmissionObserved"] = value["capsuleSubmissionObserved"]
+            stage = value.get("lastPreparationStage")
+            if isinstance(stage, str) and stage in PREPARATION_STAGES:
+                safe["lastPreparationStage"] = stage
             if type(value.get("sessionExitCode")) is int and -255 <= value["sessionExitCode"] <= 255 and valid_time(value.get("sessionEndedAt")):
                 safe.update(sessionExitCode=value["sessionExitCode"], sessionEndedAt=value["sessionEndedAt"])
             # Local files are not a signed attestation. Unknown fields are never echoed.
