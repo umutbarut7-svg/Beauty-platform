@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/isolated-restore-safety.yml
       - infra/operations/restore-backup-isolated.py
+      - infra/operations/restore-local-rehearsal.py
+      - infra/operations/test_local_restore_rehearsal.py
       - infra/operations/test_isolated_restore.py
       - infra/operations/check-isolated-restore-ci.py
       - infra/operations/run-recovery-session.py
@@ -67,10 +69,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
+      - name: Disable swap on the disposable runner for the local restore probe
+        run: |
+          sudo swapoff --all
+          test "$(wc -l < /proc/swaps)" -eq 1
       - name: Check controller boundaries without provider credentials
         run: |
           python3 -m unittest discover -s harness/infra/operations -p test_isolated_restore.py -v
           python3 -m unittest discover -s harness/infra/operations -p test_protected_restore.py -v
+          python3 -m unittest discover -s harness/infra/operations -p test_local_restore_rehearsal.py -v
       - name: Check owner session and phone client boundaries
         run: |
           python3 -m unittest discover -s harness/infra/operations -p test_owner_recovery_session.py -v
