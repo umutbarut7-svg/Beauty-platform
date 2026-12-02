@@ -57,8 +57,15 @@ export function matchesRules(
 function compare(actual: unknown, op: string, expected: unknown) {
   const isDate = actual instanceof Date;
   const a = isDate ? actual.getTime() : actual;
-  const e =
-    isDate && typeof expected === "string" ? Date.parse(expected) : expected;
+  const normalize = (value: unknown) =>
+    isDate && typeof value === "string" ? Date.parse(value) : value;
+  if (op === "in" || op === "notIn") {
+    const values = expected as unknown[];
+    const included = (isDate ? values.map(normalize) : values).includes(a);
+    return op === "in" ? included : !included;
+  }
+  const e = normalize(expected);
+  if (a == null && ["gt", "gte", "lt", "lte"].includes(op)) return false;
   switch (op) {
     case "eq":
       return a === e;
@@ -72,10 +79,6 @@ function compare(actual: unknown, op: string, expected: unknown) {
       return Number(a) < Number(e);
     case "lte":
       return Number(a) <= Number(e);
-    case "in":
-      return (e as unknown[]).includes(a);
-    case "notIn":
-      return !(e as unknown[]).includes(a);
     case "contains":
       return Array.isArray(a)
         ? a.includes(e)
