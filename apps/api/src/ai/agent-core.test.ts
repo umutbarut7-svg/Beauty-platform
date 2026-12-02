@@ -160,4 +160,37 @@ describe("agent core", () => {
     ).not.toThrow();
     expect(() => state.assertTransition("COMPLETED", "ACTIVE")).toThrow();
   });
+  it("lets only one request enter execution from the same confirmation state", async () => {
+    const session = {
+      id: "session",
+      businessId: "business",
+      userId: "owner",
+      status: "NEEDS_CONFIRMATION" as const,
+    };
+    let currentStatus: string = session.status;
+    const updateManyAndReturn = vi.fn(async ({ where, data }) => {
+      if (where.status !== currentStatus) return [];
+      currentStatus = data.status;
+      return [{ ...session, ...data }];
+    });
+    const state = new AgentStateService({
+      agentSession: { updateManyAndReturn },
+    } as never);
+    const [first, second] = await Promise.allSettled([
+      state.transition(session, "EXECUTING"),
+      state.transition(session, "EXECUTING"),
+    ]);
+    expect(first).toMatchObject({
+      status: "fulfilled",
+      value: { status: "EXECUTING" },
+    });
+    expect(second).toMatchObject({
+      status: "rejected",
+      reason: { message: "Agent session state changed" },
+    });
+    expect(updateManyAndReturn).toHaveBeenCalledWith({
+      where: session,
+      data: { status: "EXECUTING" },
+    });
+  });
 });
