@@ -137,7 +137,8 @@ export class CustomersService {
       completedCount,
       cancelledCount,
       noShowCount,
-      lastVisit,
+      latestCompletion,
+      latestLegacyVisit,
       completedValue,
       totalCount,
       nextAppointment,
@@ -188,9 +189,20 @@ export class CustomersService {
           businessId,
           businessCustomerId: customerId,
           status: "COMPLETED",
+          completedAt: { not: null },
         },
         orderBy: { completedAt: "desc" },
-        select: { completedAt: true, startsAt: true },
+        select: { completedAt: true },
+      }),
+      this.prisma.appointment.findFirst({
+        where: {
+          businessId,
+          businessCustomerId: customerId,
+          status: "COMPLETED",
+          completedAt: null,
+        },
+        orderBy: { startsAt: "desc" },
+        select: { startsAt: true },
       }),
       this.prisma.appointment.aggregate({
         where: {
@@ -215,6 +227,12 @@ export class CustomersService {
         select: { startsAt: true },
       }),
     ]);
+    const completionAt = latestCompletion?.completedAt;
+    const legacyVisitAt = latestLegacyVisit?.startsAt;
+    const lastVisitAt =
+      legacyVisitAt && (!completionAt || legacyVisitAt > completionAt)
+        ? legacyVisitAt
+        : (completionAt ?? null);
     return {
       customer,
       summary: {
@@ -224,7 +242,7 @@ export class CustomersService {
         cancelledAppointments: cancelledCount,
         noShowAppointments: noShowCount,
         totalVisits: completedCount,
-        lastVisitAt: lastVisit?.completedAt ?? lastVisit?.startsAt ?? null,
+        lastVisitAt,
         completedAppointmentValue: completedValue._sum.price ?? null,
         totalSpend: completedValue._sum.price ?? null,
         averageSpend: completedValue._avg.price ?? null,

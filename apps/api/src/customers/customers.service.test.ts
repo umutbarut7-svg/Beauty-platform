@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ConflictException, NotFoundException } from "@nestjs/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CustomersService } from "./customers.service.js";
 
 const owner = {
@@ -156,6 +156,7 @@ function fixture() {
   };
   return {
     service: new CustomersService(prisma, permissions),
+    prisma,
     getLastList: () => lastList,
   };
 }
@@ -215,6 +216,44 @@ describe("CustomersService", () => {
       recentAppointments: [{ id: "appointment" }],
     });
   });
+  it.each([
+    ["2026-11-20", "2026-11-10", "2026-11-20"],
+    ["2026-11-10", "2026-11-20", "2026-11-20"],
+    [null, "2026-11-20", "2026-11-20"],
+    [null, null, null],
+  ])(
+    "selects the latest effective completed visit (%s, %s)",
+    async (completion, legacy, expected) => {
+      const { service, prisma } = fixture();
+      const completedScope = {
+        businessId: "a",
+        businessCustomerId: "customer-a",
+        status: "COMPLETED",
+      };
+      const findFirst = vi.fn(async ({ where, orderBy }) => {
+        if (where.status !== "COMPLETED") return null;
+        if (where.completedAt === null) {
+          expect(orderBy).toEqual({ startsAt: "desc" });
+          return legacy ? { startsAt: new Date(legacy) } : null;
+        }
+        expect(orderBy).toEqual({ completedAt: "desc" });
+        return completion ? { completedAt: new Date(completion) } : null;
+      });
+      prisma.appointment.findFirst = findFirst;
+      await expect(
+        service.detail(owner, "a", "customer-a"),
+      ).resolves.toMatchObject({
+        summary: { lastVisitAt: expected ? new Date(expected) : null },
+      });
+      for (const completedAt of [null, { not: null }]) {
+        expect(findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { ...completedScope, completedAt },
+          }),
+        );
+      }
+    },
+  );
   it("updates only scoped DTO fields", async () => {
     await expect(
       fixture().service.update(owner, "a", "customer-a", {
