@@ -101,6 +101,31 @@ describe("BeautyDNAService", () => {
     });
     expect(JSON.stringify(context)).not.toContain("evidenceCount");
   });
+  it("treats a profile with only expired traits as insufficient evidence", async () => {
+    const { db, service } = setup();
+    db.beautyDNAProfile.findUnique.mockResolvedValue({
+      id: "p",
+      traits: [{ expiresAt: new Date("2000-01-01T00:00:00Z"), confidence: 1 }],
+    });
+    await expect(service.get(user, "b", "c")).resolves.toEqual({
+      status: "INSUFFICIENT_EVIDENCE",
+      profile: { id: "p", traits: [] },
+    });
+  });
+  it("treats AI context with only low-confidence traits as insufficient evidence", async () => {
+    const { db, service } = setup();
+    db.beautyDNAProfile.findUnique.mockResolvedValue({
+      id: "p",
+      traits: [{ expiresAt: null, confidence: 0.34 }],
+    });
+    await expect(
+      service.getCustomerBeautyContext(user, "b", "c"),
+    ).resolves.toEqual({
+      status: "INSUFFICIENT_EVIDENCE",
+      categories: [],
+      preferences: [],
+    });
+  });
   it("does not derive a preference from a single completed booking", async () => {
     const { db, service } = setup();
     db.appointment.findMany.mockResolvedValue([
