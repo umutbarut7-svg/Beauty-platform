@@ -40,6 +40,39 @@ describe("MonetizationEngine", () => {
       ),
     ).toEqual(money(1100n));
   });
+  it.each([
+    [
+      [
+        { upTo: 10n, unitAmountMinor: 10n },
+        { upTo: 5n, unitAmountMinor: 5n },
+      ],
+      "Tier boundaries must increase",
+    ],
+    [
+      [
+        { upTo: null, unitAmountMinor: 10n },
+        { upTo: 20n, unitAmountMinor: 5n },
+      ],
+      "The open-ended tier must be last",
+    ],
+    [
+      [
+        { upTo: 10n, unitAmountMinor: 10n },
+        { upTo: null, unitAmountMinor: -1n },
+      ],
+      "Tier unit price must be non-negative",
+    ],
+  ] as const)(
+    "rejects malformed tier configuration before pricing (%#)",
+    (tiers, error) => {
+      expect(() =>
+        engine.price(
+          { model: "TIERED", amountMinor: 0n, currency: "GBP", tiers },
+          1n,
+        ),
+      ).toThrow(error);
+    },
+  );
   it("applies percentage, fixed, min and max commission rules", () => {
     expect(
       engine.commission(money(10000n), {
