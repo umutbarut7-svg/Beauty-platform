@@ -34,14 +34,13 @@ export class BeautyDNAService {
     });
     if (!profile) return { status: "INSUFFICIENT_EVIDENCE", profile: null };
     const now = new Date();
+    const traits = profile.traits.filter(
+      (trait: { expiresAt: Date | null }) =>
+        !trait.expiresAt || trait.expiresAt > now,
+    );
     return {
-      status: profile.traits.length ? "AVAILABLE" : "INSUFFICIENT_EVIDENCE",
-      profile: {
-        ...profile,
-        traits: profile.traits.filter(
-          (x: { expiresAt: Date | null }) => !x.expiresAt || x.expiresAt > now,
-        ),
-      },
+      status: traits.length ? "AVAILABLE" : "INSUFFICIENT_EVIDENCE",
+      profile: { ...profile, traits },
     };
   }
   async history(
@@ -320,7 +319,7 @@ export class BeautyDNAService {
       .filter((x: { confidence: unknown }) => Number(x.confidence) >= 0.35)
       .slice(0, 12);
     return {
-      status: result.status,
+      status: traits.length ? "AVAILABLE" : "INSUFFICIENT_EVIDENCE",
       categories: [
         ...new Set<string>(traits.map((x: { category: string }) => x.category)),
       ],
