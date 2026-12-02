@@ -66,14 +66,12 @@ export class PushDevicesService {
   }
   async revoke(u: AuthenticatedUser, b: string, id: string) {
     await this.permissions.assertBusinessAccess(u, b, "notification:read");
-    const d = await this.db.pushDevice.findFirst({
+    const [device] = await this.db.pushDevice.updateManyAndReturn({
       where: { id, businessId: b, userId: u.id },
-    });
-    if (!d) throw new NotFoundException("Push device not found");
-    return this.db.pushDevice.update({
-      where: { id },
       data: { isActive: false, invalidatedAt: new Date() },
     });
+    if (!device) throw new NotFoundException("Push device not found");
+    return device;
   }
   async invalidate(b: string, token: string) {
     return this.db.pushDevice.updateMany({
