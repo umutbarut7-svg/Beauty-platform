@@ -24,6 +24,12 @@ export class AgentUsageGuard {
     retries: number;
   }) {
     if (
+      ![
+        this.limits.maxEstimatedCostMicros,
+        input.tokens,
+        input.estimatedCostMicros,
+        input.retries,
+      ].every((value) => Number.isSafeInteger(value) && value >= 0) ||
       input.tokens > this.limits.maxTokens ||
       input.estimatedCostMicros > this.limits.maxEstimatedCostMicros ||
       input.retries > this.limits.maxRetries

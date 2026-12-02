@@ -7,6 +7,25 @@ const identity = {
   user: { id: "u", email: "u@x.test", role: "CUSTOMER" as const },
 };
 describe("AI operational guards", () => {
+  it("fails closed on invalid budget configuration or usage", () => {
+    const usage = { tokens: 0, estimatedCostMicros: 0, retries: 0 };
+    try {
+      vi.stubEnv("AI_MAX_ESTIMATED_COST_MICROS", "invalid");
+      expect(() => new AgentUsageGuard().assertBudget(usage)).toThrow(
+        "AI_BUDGET_EXCEEDED",
+      );
+      vi.stubEnv("AI_MAX_ESTIMATED_COST_MICROS", "10");
+      const guard = new AgentUsageGuard();
+      guard.assertBudget({ ...usage, estimatedCostMicros: 10 });
+      for (const cost of [Number.NaN, -1, 11]) {
+        expect(() =>
+          guard.assertBudget({ ...usage, estimatedCostMicros: cost }),
+        ).toThrow("AI_BUDGET_EXCEEDED");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("enforces global, tenant, agent and tool kill-switch lookup", async () => {
     const findFirst = vi.fn().mockResolvedValue({ id: "disabled" });
     await expect(
