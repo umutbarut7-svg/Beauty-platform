@@ -96,22 +96,24 @@ function fixture() {
             note.businessId === where.businessId &&
             note.customerId === where.customerId,
         ),
-      findFirst: async ({ where }: any) =>
-        notes.find(
+      updateManyAndReturn: async ({ where, data }: any) =>
+        notes
+          .filter(
+            (note) =>
+              note.id === where.id &&
+              note.businessId === where.businessId &&
+              note.customerId === where.customerId,
+          )
+          .map((note) => Object.assign(note, data)),
+      deleteMany: async ({ where }: any) => {
+        const index = notes.findIndex(
           (note) =>
             note.id === where.id &&
             note.businessId === where.businessId &&
             note.customerId === where.customerId,
-        ),
-      update: async ({ where, data }: any) => ({
-        ...notes.find((note) => note.id === where.id),
-        ...data,
-      }),
-      delete: async ({ where }: any) =>
-        notes.splice(
-          notes.findIndex((note) => note.id === where.id),
-          1,
-        ),
+        );
+        return { count: index === -1 ? 0 : notes.splice(index, 1).length };
+      },
     },
     customerTag: {
       findFirst: async ({ where }: any) =>
@@ -277,6 +279,34 @@ describe("CustomersService", () => {
     ).resolves.toHaveLength(1);
     await expect(
       service.listNotes(owner, "b", "customer-a"),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it("keeps note writes scoped and returns not found after deletion", async () => {
+    const { service } = fixture();
+    const note = await service.addNote(owner, "a", "customer-a", {
+      content: "Initial note",
+    });
+    await expect(
+      service.updateNote(owner, "b", "customer-a", note.id, {
+        content: "Other",
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.deleteNote(owner, "a", "customer-b", note.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.updateNote(owner, "a", "customer-a", note.id, {
+        content: " Updated ",
+      }),
+    ).resolves.toMatchObject({ id: note.id, content: "Updated" });
+    await service.deleteNote(owner, "a", "customer-a", note.id);
+    await expect(
+      service.updateNote(owner, "a", "customer-a", note.id, {
+        content: "Late",
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.deleteNote(owner, "a", "customer-a", note.id),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
   it("manages tenant-scoped tags and assignments", async () => {
