@@ -345,14 +345,12 @@ export class CustomersService {
       businessId,
       "customer:manage",
     );
-    const note = await this.prisma.customerNote.findFirst({
+    const [note] = await this.prisma.customerNote.updateManyAndReturn({
       where: { id: noteId, businessId, customerId },
-    });
-    if (!note) throw new NotFoundException("Customer note not found");
-    return this.prisma.customerNote.update({
-      where: { id: noteId },
       data: { content: dto.content.trim() },
     });
+    if (!note) throw new NotFoundException("Customer note not found");
+    return note;
   }
 
   async delete(
@@ -408,11 +406,10 @@ export class CustomersService {
       businessId,
       "customer:manage",
     );
-    const note = await this.prisma.customerNote.findFirst({
+    const { count } = await this.prisma.customerNote.deleteMany({
       where: { id: noteId, businessId, customerId },
     });
-    if (!note) throw new NotFoundException("Customer note not found");
-    await this.prisma.customerNote.delete({ where: { id: noteId } });
+    if (!count) throw new NotFoundException("Customer note not found");
   }
   async listTags(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
