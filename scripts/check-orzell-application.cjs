@@ -458,6 +458,7 @@ async function journey(browser, origin, output, engine) {
     exact: true,
   });
   await first.click();
+  await expect(summary).toBeVisible();
   await click("Tahsilat kaydını göster");
   await click("POS");
   await click("POS tahsilatını kaydet");
