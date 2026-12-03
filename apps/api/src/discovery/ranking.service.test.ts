@@ -118,6 +118,51 @@ describe("RankingService", () => {
     expect(result.expertiseByStaff["staff-a"]).toBeGreaterThan(0);
     expect(result.signals).toContain("expertise");
   });
+  it("withholds a price range for mixed-currency services", () => {
+    const service = {
+      id: "a",
+      name: "Cut",
+      price: "500",
+      currency: "TRY",
+      durationMinutes: 30,
+    };
+    const [row] = ranking.rank(
+      [
+        candidate("mixed", {
+          services: [
+            service,
+            { ...service, id: "b", currency: "EUR", price: "20" },
+          ],
+        }),
+      ],
+      {},
+    );
+    expect(row).toMatchObject({ minPrice: null, maxPrice: null });
+  });
+
+  it("falls back to relevance when price sorting spans currencies", () => {
+    const service = {
+      id: "a",
+      name: "Cut",
+      price: "500",
+      currency: "TRY",
+      durationMinutes: 30,
+    };
+    const preferred = candidate("preferred", {
+      isVerified: true,
+      services: [service],
+    });
+    const other = candidate("other", {
+      services: [{ ...service, id: "b", currency: "EUR", price: "20" }],
+    });
+    const rows = ranking.rank([other, preferred], { sort: "PRICE_ASC" });
+    expect(rows.map(({ candidate }) => candidate.id)).toEqual([
+      "preferred",
+      "other",
+    ]);
+    expect(rows.map(({ minPrice }) => minPrice)).toEqual([500, 20]);
+  });
+
   it("filters by real rating/radius and sorts by price deterministically", () => {
     const near = candidate("near", {
       latitude: 41.01,
