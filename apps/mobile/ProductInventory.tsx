@@ -33,6 +33,31 @@ export function ProductInventory({
   const [reason, setReason] = useState("");
   const [direction, setDirection] = useState<"IN" | "OUT">("IN");
   const [history, setHistory] = useState<StockMovement[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  async function loadHistory(productId: string, after?: string) {
+    const path = `${base}/${encodeURIComponent(productId)}/movements`;
+    try {
+      const page = await api.request<ProductPage<StockMovement>>(
+        `${path}/page${after ? `?after=${encodeURIComponent(after)}` : ""}`,
+      );
+      if (after && page.nextCursor === after)
+        throw new Error("Stock movement cursor did not advance");
+      setHistory((previous) => [
+        ...new Map(
+          [...(after ? previous : []), ...page.items].map((item) => [
+            item.id,
+            item,
+          ]),
+        ).values(),
+      ]);
+      setHistoryCursor(page.nextCursor);
+    } catch (error) {
+      if (after || !(error instanceof ApiError) || error.status !== 404)
+        throw error;
+      setHistory(await api.request<StockMovement[]>(path));
+      setHistoryCursor(null);
+    }
+  }
   const [message, setMessage] = useState("");
   const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("");
@@ -97,6 +122,7 @@ export function ProductInventory({
         setEditThreshold(current.lowStockThreshold);
       }
       setHistory([]);
+      setHistoryCursor(null);
     }
   }
   async function refreshProduct(productId: string) {
@@ -113,6 +139,7 @@ export function ProductInventory({
     );
     setSelected(current ?? null);
     setHistory([]);
+    setHistoryCursor(null);
     if (current) {
       setEditName(current.name);
       setEditPrice(current.price);
@@ -162,6 +189,7 @@ export function ProductInventory({
                 setQuantity("");
                 setReason("");
                 setHistory([]);
+                setHistoryCursor(null);
                 setMessage("");
               }}
             >
@@ -308,13 +336,13 @@ export function ProductInventory({
                   setMessage("Ürün durumu kaydedildi.");
                 },
               )}
-              {button("Son stok hareketlerini yükle", async () =>
-                setHistory(
-                  await api.request<StockMovement[]>(
-                    `${base}/${selected.id}/movements`,
-                  ),
-                ),
+              {button("Son stok hareketlerini yükle", () =>
+                loadHistory(selected.id),
               )}
+              {historyCursor &&
+                button("Daha fazla stok hareketi göster", () =>
+                  loadHistory(selected.id, historyCursor),
+                )}
               {history.map((item) => (
                 <Text key={item.id} style={styles.body}>
                   {item.serviceName
