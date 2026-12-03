@@ -144,6 +144,7 @@ export default function App() {
     "idle" | "loading" | "ready" | "error"
   >("idle");
   const [passport, setPassport] = useState<MvpResult[]>([]);
+  const [passportCursor, setPassportCursor] = useState<string | null>(null);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [business, setBusiness] = useState<Business | null>(null);
   const [creatingBusiness, setCreatingBusiness] = useState(false);
@@ -176,6 +177,7 @@ export default function App() {
     setResult(null);
     setResultRead("idle");
     setPassport([]);
+    setPassportCursor(null);
     setBusinesses([]);
     setBusiness(null);
     setRevenue(null);
@@ -234,10 +236,15 @@ export default function App() {
           if (current) setBookings(items);
         } else if (screen === "passport" && mode === "customer") {
           setPassport([]);
-          const value = await api.request<{ items: MvpResult[] }>(
-            "/mvp/v1/passport",
-          );
-          if (current) setPassport(value.items);
+          setPassportCursor(null);
+          const value = await api.request<{
+            items: MvpResult[];
+            nextCursor?: string | null;
+          }>("/mvp/v1/passport");
+          if (current) {
+            setPassport(value.items);
+            setPassportCursor(value.nextCursor ?? null);
+          }
         } else if (screen === "workspace" && mode === "business") {
           const values = await api.request<Business[]>("/businesses");
           if (current) {
@@ -1105,6 +1112,30 @@ export default function App() {
                     </Text>
                   </View>
                 ))}
+                {passportCursor &&
+                  button(
+                    "Daha fazla bakım sonucu göster",
+                    async () => {
+                      const page = await api.request<{
+                        items: MvpResult[];
+                        nextCursor?: string | null;
+                      }>(
+                        `/mvp/v1/passport?after=${encodeURIComponent(passportCursor)}`,
+                      );
+                      if (page.nextCursor === passportCursor)
+                        throw new Error("Passport cursor did not advance");
+                      setPassport((previous) => [
+                        ...new Map(
+                          [...previous, ...page.items].map((item) => [
+                            item.id,
+                            item,
+                          ]),
+                        ).values(),
+                      ]);
+                      setPassportCursor(page.nextCursor ?? null);
+                    },
+                    true,
+                  )}
               </>
             )}
             {mode === "business" && screen === "workspace" && (

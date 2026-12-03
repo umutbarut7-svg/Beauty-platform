@@ -15,6 +15,12 @@ async function journey(browser, origin, output, engine) {
     unexpected = [],
     calls = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  let passportAvailable = false;
+  const passportRows = Array.from({ length: 51 }, (_, i) => ({
+    id: `result-${i + 1}`,
+    summary: `Sentetik bakım sonucu ${String(i + 1).padStart(2, "0")}`,
+    createdAt: "2026-12-03T12:00:00Z",
+  }));
   let bookings = [],
     deny = false,
     catalogueMode = "legacy",
@@ -168,8 +174,18 @@ async function journey(browser, origin, output, engine) {
     } else if (endpoint.endsWith("/cancel")) {
       bookings = bookings.map((b) => ({ ...b, status: "CANCELLED" }));
       value = bookings[0];
-    } else if (endpoint === "/mvp/v1/passport") value = { items: [] };
-    else if (endpoint === "/businesses") {
+    } else if (endpoint === "/mvp/v1/passport") {
+      const after = url.searchParams.get("after");
+      assert.ok(after === null || after === "result-50");
+      value = !passportAvailable
+        ? { items: [] }
+        : after
+          ? {
+              items: [passportRows[49], passportRows[50], passportRows[50]],
+              nextCursor: null,
+            }
+          : { items: passportRows.slice(0, 50), nextCursor: "result-50" };
+    } else if (endpoint === "/businesses") {
       value = [business];
       if (deny) {
         status = 403;
@@ -353,6 +369,33 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByText("Hikâyen burada birikecek", { exact: true }),
   ).toBeVisible();
+  passportAvailable = true;
+  await click("Bakım geçmişimi yenile");
+  const careResults = page.getByText(/^Sentetik bakım sonucu \d{2}$/);
+  await expect(careResults).toHaveCount(50);
+  await click("Daha fazla bakım sonucu göster");
+  await expect(careResults).toHaveCount(51);
+  await expect(
+    page.getByText("Sentetik bakım sonucu 50", { exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByText("Sentetik bakım sonucu 51", { exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", {
+      name: "Daha fazla bakım sonucu göster",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth,
+      ),
+      false,
+    );
+  }
   await tab("Hesabım");
   await click("İşletme alanına geç");
   await expect(

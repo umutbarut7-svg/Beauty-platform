@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -330,12 +331,39 @@ export class MvpService {
     await this.wakeup?.notify();
     return value;
   }
-  async passport(user: AuthenticatedUser) {
+  async passport(user: AuthenticatedUser, after?: string) {
     this.enabled();
-    const items = await this.db.beautyJobResult.findMany({
+    if (
+      after !== undefined &&
+      (typeof after !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(after))
+    )
+      throw new BadRequestException("Invalid passport cursor");
+    const scope = {
+      passportPublishedAt: { not: null },
+      appointment: {
+        customer: { userId: user.id },
+        status: "COMPLETED" as const,
+      },
+    };
+    const anchor = after
+      ? await this.db.beautyJobResult.findFirst({
+          where: { ...scope, id: after },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (after && !anchor)
+      throw new NotFoundException("Passport cursor not found");
+    const rows = await this.db.beautyJobResult.findMany({
       where: {
-        passportPublishedAt: { not: null },
-        appointment: { customer: { userId: user.id }, status: "COMPLETED" },
+        ...scope,
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
       },
       select: {
         ...resultSelect,
@@ -349,12 +377,14 @@ export class MvpService {
         },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 50,
+      take: 51,
     });
+    const items = rows.slice(0, 50);
     return {
       version: "v1",
       status: items.length ? "AVAILABLE" : "NO_RECORDED_RESULTS",
       items,
+      nextCursor: rows.length > 50 ? items.at(-1)!.id : null,
     };
   }
   private audit(

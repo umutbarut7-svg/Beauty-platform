@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -14,8 +14,11 @@ export class MvpController {
   @Get("bookings") bookings(@CurrentUser() user: AuthenticatedUser) {
     return this.service.bookings(user);
   }
-  @Get("passport") passport(@CurrentUser() user: AuthenticatedUser) {
-    return this.service.passport(user);
+  @Get("passport") passport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("after") after?: string,
+  ) {
+    return this.service.passport(user, after);
   }
   @Get("catalog/:businessId") catalog(
     @Param("businessId", ResourceIdPipe) businessId: string,
