@@ -42,3 +42,19 @@ it("rejects foreign notes and prevents invalid writes", async () => {
   ).rejects.toThrow("Invalid customer note");
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it("rejects note reads and writes returned for another business", async () => {
+  const api = new MvpApiClient(
+    "https://example.test",
+    async (_url, request) => {
+      const foreign = { ...note, businessId: "salon-b" };
+      return Response.json(request?.method === "POST" ? foreign : [foreign]);
+    },
+  );
+  await expect(readCustomerNotes(api, "salon-a", "profile-a")).rejects.toThrow(
+    "scope mismatch",
+  );
+  await expect(
+    addCustomerNote(api, "salon-a", "profile-a", note.content),
+  ).rejects.toThrow("scope mismatch");
+});
