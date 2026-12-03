@@ -299,3 +299,22 @@ describe("MonetizationService", () => {
     });
   });
 });
+
+it("keeps the selected 30-day ledger window inside the authorized business", async () => {
+  const { service, db } = fixture();
+  const ledger = db.financialLedgerEntry as {
+    findMany: ReturnType<typeof vi.fn>;
+  };
+  await expect(service.summary(user, "a", "last30")).resolves.toMatchObject({
+    period: "last30",
+  });
+  const where = ledger.findMany.mock.calls[0]?.[0].where;
+  expect(where.businessId).toBe("a");
+  expect(where.createdAt.lt.getTime() - where.createdAt.gte.getTime()).toBe(
+    30 * 86_400_000,
+  );
+  await expect(service.summary(user, "a", "unknown")).rejects.toThrow(
+    "Invalid financial summary period",
+  );
+  expect(ledger.findMany).toHaveBeenCalledTimes(1);
+});
