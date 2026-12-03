@@ -136,6 +136,28 @@ describe("BeautyDNAService", () => {
       profile: null,
     });
   });
+  it("bounds booking evidence to the calculation time and orders ties deterministically", async () => {
+    const { db, service } = setup();
+    const now = new Date("2026-12-03T00:00:00Z");
+
+    await service.recalculate(user, "b", "c", now);
+
+    expect(db.appointment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          businessId: "b",
+          businessCustomerId: "c",
+          status: "COMPLETED",
+          startsAt: {
+            gte: new Date(now.getTime() - 730 * 86_400_000),
+            lte: now,
+          },
+        },
+        orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+        take: 200,
+      }),
+    );
+  });
   it("serializes updates and treats repeated evidence as idempotent", async () => {
     const { service, tx } = setup();
     tx.beautyDNAEvidence.findUnique.mockResolvedValue({ id: "existing" });
