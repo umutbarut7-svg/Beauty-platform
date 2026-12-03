@@ -299,3 +299,47 @@ describe("MonetizationService", () => {
     });
   });
 });
+
+it("returns a bounded tenant-only cash ledger without provider metadata", async () => {
+  const { service, db, permissions } = fixture();
+  const ledger = db.financialLedgerEntry as {
+    findMany: ReturnType<typeof vi.fn>;
+  };
+  const createdAt = new Date("2026-12-03T12:00:00Z");
+  const item = {
+    id: "entry",
+    businessId: "a",
+    type: "REFUND",
+    currency: "TRY",
+    createdAt,
+  };
+  ledger.findMany.mockResolvedValueOnce([
+    { ...item, amountMinor: 900719925474099300n },
+  ]);
+  await expect(service.ledger(user, "a")).resolves.toEqual({
+    items: [{ ...item, amountMinor: "900719925474099300" }],
+  });
+  expect(ledger.findMany).toHaveBeenCalledWith({
+    where: { businessId: "a" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 50,
+    select: {
+      id: true,
+      businessId: true,
+      type: true,
+      amountMinor: true,
+      currency: true,
+      createdAt: true,
+    },
+  });
+  expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+    user,
+    "a",
+    "financial:read",
+  );
+  permissions.assertBusinessAccess.mockRejectedValueOnce(
+    new Error("Forbidden"),
+  );
+  await expect(service.ledger(user, "b")).rejects.toThrow("Forbidden");
+  expect(ledger.findMany).toHaveBeenCalledTimes(1);
+});
