@@ -67,6 +67,12 @@ export class MonetizationController {
   ) {
     return this.service.summary(user, businessId);
   }
+  @Get("ledger") ledger(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.ledger(user, businessId);
+  }
   @Get("settlements") settlements(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

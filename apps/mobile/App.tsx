@@ -32,6 +32,7 @@ import { ProductInventory } from "./ProductInventory";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
 import { PublicProducts } from "./PublicProducts";
+import { BusinessCashLedger } from "./BusinessCashLedger";
 import { BusinessDemand } from "./BusinessDemand";
 import { VisualJourney } from "./VisualJourney";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
@@ -1376,6 +1377,14 @@ export default function App() {
                         },
                         true,
                       )}
+                    </View>
+                    <View style={styles.card}>
+                      <BusinessCashLedger
+                        key={business.id}
+                        api={api}
+                        businessId={business.id}
+                        button={button}
+                      />
                     </View>
                     <View style={styles.card}>
                       <BusinessDemand

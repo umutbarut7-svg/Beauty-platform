@@ -177,6 +177,27 @@ async function journey(browser, origin, output, engine) {
       }
     } else if (endpoint === "/businesses/business-1/appointments")
       value = bookings;
+    else if (endpoint === "/businesses/business-1/financial/ledger")
+      value = {
+        items: [
+          {
+            id: "cash-1",
+            businessId: "business-1",
+            type: "CHARGE",
+            amountMinor: "25075",
+            currency: "TRY",
+            createdAt: "2026-12-03T12:00:00Z",
+          },
+          {
+            id: "cash-2",
+            businessId: "business-1",
+            type: "REFUND",
+            amountMinor: "500",
+            currency: "EUR",
+            createdAt: "2026-12-03T11:00:00Z",
+          },
+        ],
+      };
     else if (endpoint.endsWith("/financial/summary"))
       value = {
         status: "AVAILABLE",
@@ -360,6 +381,11 @@ async function journey(browser, origin, output, engine) {
   ).toBeVisible();
   await shot("business");
   await tab("Özet");
+  await click("Son kasa hareketlerini göster");
+  await expect(
+    page.getByText("Tahsilat · ₺250,75", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/^İade · .*5,00/)).toBeVisible();
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Net gelir · ₺200,00", { exact: true }),
