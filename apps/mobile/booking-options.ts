@@ -1,4 +1,4 @@
-import type { MvpCatalog } from "@beauty-platform/types";
+import type { MvpCatalog, MvpBooking } from "@beauty-platform/types";
 
 export function staffForBooking(
   catalog: MvpCatalog,
@@ -48,4 +48,16 @@ export function locationLabel(
   )
     length++;
   return `${location.name} · ${location.id.slice(-length)}`;
+}
+
+export function assertCancellationReceipt(
+  selected: Pick<MvpBooking, "id" | "businessId">,
+  receipt: Pick<MvpBooking, "id" | "businessId" | "status">,
+) {
+  if (
+    receipt.id !== selected.id ||
+    receipt.businessId !== selected.businessId ||
+    receipt.status !== "CANCELLED"
+  )
+    throw new Error("Unexpected cancellation response");
 }

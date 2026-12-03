@@ -20,6 +20,7 @@ import {
   hasUnknownStaffLocations,
   locationLabel,
   staffForBooking,
+  assertCancellationReceipt,
 } from "./booking-options";
 import { IncomingService } from "./IncomingService";
 import { KeyboardScreen } from "./KeyboardScreen";
@@ -440,8 +441,7 @@ export default function App() {
       "POST",
       { reason: "Müşteri tarafından iptal edildi." },
     );
-    if (cancelled.id !== selected.id || cancelled.status !== "CANCELLED")
-      throw new Error("Unexpected cancellation response");
+    assertCancellationReceipt(selected, cancelled);
     setSelected(cancelled);
     setBookings((values) =>
       values.map((item) => (item.id === cancelled.id ? cancelled : item)),
