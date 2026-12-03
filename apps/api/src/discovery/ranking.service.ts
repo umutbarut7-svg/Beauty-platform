@@ -42,7 +42,16 @@ export class RankingService implements RankingEngine {
           (q.radiusKm === undefined ||
             (x.distanceKm !== null && x.distanceKm <= q.radiusKm!)),
       );
-    return ranked.sort((a, b) => this.compare(a, b, q.sort ?? "RELEVANCE"));
+    let sort = q.sort ?? "RELEVANCE";
+    if (sort === "PRICE_ASC" || sort === "PRICE_DESC") {
+      const currencies = new Set(
+        ranked.flatMap(({ candidate, minPrice }) =>
+          minPrice === null ? [] : [candidate.services[0]!.currency],
+        ),
+      );
+      if (currencies.size > 1) sort = "RELEVANCE";
+    }
+    return ranked.sort((a, b) => this.compare(a, b, sort));
   }
   private score(c: SearchCandidate, q: DiscoverySearchQuery): RankedCandidate {
     const weighted = [textSignal(c, q), ...matchSignals(c, q)].filter(
@@ -89,7 +98,11 @@ export class RankingService implements RankingEngine {
     if (distanceKm !== null)
       weighted.push({ name: "geo", score: Math.max(0, 10 - distanceKm / 10) });
     const score = weighted.reduce((total, signal) => total + signal.score, 0);
-    const prices = c.services.map((x) => Number(x.price));
+    const currency = c.services[0]?.currency;
+    const prices =
+      currency && c.services.every((service) => service.currency === currency)
+        ? c.services.map((service) => Number(service.price))
+        : [];
     return {
       candidate: c,
       score: Number(score.toFixed(6)),
