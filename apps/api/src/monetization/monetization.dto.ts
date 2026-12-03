@@ -35,3 +35,11 @@ export class ForecastDto {
     evidenceId: string;
   }>;
 }
+
+export class OpenCashShiftDto {
+  @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) amountMinor!: string;
+  @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
+}
+export class CloseCashShiftDto {
+  @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) countedMinor!: string;
+}
