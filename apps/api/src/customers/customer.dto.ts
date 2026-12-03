@@ -91,6 +91,11 @@ export const CUSTOMER_ACTIVITY_SECTIONS = [
 export type CustomerActivitySection =
   (typeof CUSTOMER_ACTIVITY_SECTIONS)[number];
 
+export class CustomerHistoryPageQueryDto {
+  @IsOptional() @IsString() @Matches(ID) after?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 50;
+}
+
 export class CustomerActivityQueryDto {
   @IsIn(CUSTOMER_ACTIVITY_SECTIONS) section!: CustomerActivitySection;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit = 25;
