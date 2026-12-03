@@ -193,6 +193,11 @@ export class AvailabilityService {
         );
     }
 
+    const duration =
+      assignment.customDurationMinutes ?? service.durationMinutes;
+    if (!Number.isInteger(duration) || duration <= 0)
+      throw new BadRequestException("Invalid appointment duration");
+
     const dayOfWeek = DAY_NAMES[day.weekday - 1];
     const [businessHours, staffHours] = await Promise.all([
       database.workingHour.findMany({
@@ -263,8 +268,6 @@ export class AvailabilityService {
       }),
     ]);
 
-    const duration =
-      assignment.customDurationMinutes ?? service.durationMinutes;
     const slots: AvailabilitySlot[] = [];
     const businessRanges = businessHours.flatMap(
       (hour: { openTime?: string | null; closeTime?: string | null }) =>
