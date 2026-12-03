@@ -57,6 +57,9 @@ export class AvailabilityService {
       !business.settings?.bookingEnabled
     )
       throw new NotFoundException("Business is not available for booking");
+    const interval = business.settings.appointmentIntervalMinutes;
+    if (!Number.isInteger(interval) || interval <= 0)
+      throw new BadRequestException("Invalid appointment interval");
     const zone = business.timezone;
     const day = DateTime.fromISO(input.date, { zone });
     if (!day.isValid || day.toFormat("yyyy-MM-dd") !== input.date)
@@ -262,7 +265,6 @@ export class AvailabilityService {
 
     const duration =
       assignment.customDurationMinutes ?? service.durationMinutes;
-    const interval = business.settings.appointmentIntervalMinutes;
     const slots: AvailabilitySlot[] = [];
     const businessRanges = businessHours.flatMap(
       (hour: { openTime?: string | null; closeTime?: string | null }) =>
