@@ -45,3 +45,65 @@ describe("inventory rollout and permissions", () => {
     expect(permissions.has("CUSTOMER", "inventory:manage")).toBe(false);
   });
 });
+
+it("paginates stock movements and scopes the cursor to the selected product", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  const createdAt = new Date("2026-12-03T12:00:00Z");
+  const rows = Array.from({ length: 51 }, (_, i) => ({
+    id: `movement-${51 - i}`,
+    createdAt,
+    operation: { type: "MOVEMENT", response: null },
+  }));
+  const findFirst = vi
+    .fn()
+    .mockResolvedValueOnce(rows[49])
+    .mockResolvedValueOnce(null);
+  const findMany = vi
+    .fn()
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce(rows.slice(50));
+  const db = {
+    catalogProduct: {
+      findFirst: vi.fn().mockResolvedValue({ id: "product-a" }),
+    },
+    inventoryMovement: { findFirst, findMany },
+  };
+  const service = new InventoryService(
+    db as never,
+    { assertBusinessAccess: vi.fn() } as never,
+  );
+  const first = await service.historyPage(user, "salon-a", "product-a");
+  expect(first.items).toHaveLength(50);
+  expect(first.nextCursor).toBe("movement-2");
+  const next = await service.historyPage(
+    user,
+    "salon-a",
+    "product-a",
+    first.nextCursor!,
+  );
+  expect(next).toEqual({
+    items: [{ id: "movement-1", createdAt }],
+    nextCursor: null,
+  });
+  expect(findMany).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: {
+        businessId: "salon-a",
+        productId: "product-a",
+        OR: [
+          { createdAt: { lt: createdAt } },
+          { createdAt, id: { lt: "movement-2" } },
+        ],
+      },
+      take: 51,
+    }),
+  );
+  await expect(
+    service.historyPage(user, "salon-a", "product-a", "foreign"),
+  ).rejects.toThrow("Movement cursor not found");
+  expect(findFirst).toHaveBeenLastCalledWith({
+    where: { id: "foreign", businessId: "salon-a", productId: "product-a" },
+    select: { id: true, createdAt: true },
+  });
+  expect(findMany).toHaveBeenCalledTimes(2);
+});
