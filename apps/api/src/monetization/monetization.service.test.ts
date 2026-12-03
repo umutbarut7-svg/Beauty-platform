@@ -99,6 +99,34 @@ describe("MonetizationService", () => {
       "900719925474099300",
     );
   });
+  it("returns exact gross, refund and net revenue for each ledger currency", async () => {
+    const { service, db } = fixture();
+    (
+      db.financialLedgerEntry as { findMany: ReturnType<typeof vi.fn> }
+    ).findMany.mockResolvedValueOnce([
+      { type: "CHARGE", amountMinor: 900719925474099300n, currency: "TRY" },
+      { type: "REFUND", amountMinor: 50n, currency: "TRY" },
+      { type: "CHARGE", amountMinor: 100n, currency: "EUR" },
+      { type: "PLATFORM_FEE", amountMinor: 10n, currency: "EUR" },
+    ]);
+    expect(await service.summary(user, "a")).toMatchObject({
+      status: "MULTI_CURRENCY_REQUIRES_FX",
+      totalsByCurrency: [
+        {
+          currency: "EUR",
+          grossRevenueMinor: "100",
+          refundsMinor: "0",
+          netRevenueMinor: "90",
+        },
+        {
+          currency: "TRY",
+          grossRevenueMinor: "900719925474099300",
+          refundsMinor: "50",
+          netRevenueMinor: "900719925474099250",
+        },
+      ],
+    });
+  });
   it("binds reads to server-side tenant authorization", async () => {
     const { service, permissions } = fixture();
     await service.summary(user, "a");
