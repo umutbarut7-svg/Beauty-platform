@@ -331,6 +331,19 @@ export class MonetizationEngine {
     tiers: ReadonlyArray<{ upTo: bigint | null; unitAmountMinor: bigint }>,
     quantity: bigint,
   ) {
+    let lowerBound = 0n;
+    for (const [index, tier] of tiers.entries()) {
+      if (tier.unitAmountMinor < 0n)
+        throw new BadRequestException("Tier unit price must be non-negative");
+      if (tier.upTo === null) {
+        if (index !== tiers.length - 1)
+          throw new BadRequestException("The open-ended tier must be last");
+      } else {
+        if (tier.upTo <= lowerBound)
+          throw new BadRequestException("Tier boundaries must increase");
+        lowerBound = tier.upTo;
+      }
+    }
     let previous = 0n;
     let total = 0n;
     for (const tier of tiers) {
