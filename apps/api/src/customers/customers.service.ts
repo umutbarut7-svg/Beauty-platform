@@ -16,6 +16,7 @@ import type {
   CreateCustomerNoteDto,
   CustomerListQueryDto,
   CustomerActivityQueryDto,
+  CustomerHistoryPageQueryDto,
   UpdateBusinessCustomerDto,
   UpdateCustomerNoteDto,
   CreateCustomerTagDto,
@@ -148,6 +149,7 @@ export class CustomersService {
     return {
       items: items.map(this.withAccountEmail),
       activityVersion: 1,
+      appointmentHistoryVersion: 1,
       page: query.page,
       limit: query.limit,
       total,
@@ -513,6 +515,47 @@ export class CustomersService {
       include: { service: true, staff: true, location: true },
     });
   }
+  async historyPage(
+    user: AuthenticatedUser,
+    businessId: string,
+    customerId: string,
+    { after, limit = 50 }: CustomerHistoryPageQueryDto,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "customer:read",
+    );
+    await this.scopedCustomer(businessId, customerId);
+    const scope = { businessId, businessCustomerId: customerId };
+    const anchor = after
+      ? await this.prisma.appointment.findFirst({
+          where: { ...scope, id: after },
+          select: { id: true, startsAt: true },
+        })
+      : null;
+    if (after && !anchor)
+      throw new NotFoundException("History cursor not found");
+    const rows: CustomerAppointment[] = await this.prisma.appointment.findMany({
+      where: {
+        ...scope,
+        ...(anchor
+          ? {
+              OR: [
+                { startsAt: { lt: anchor.startsAt } },
+                { startsAt: anchor.startsAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
+      select: customerAppointmentSelect,
+    });
+    const items = rows.slice(0, limit);
+    return { items, nextCursor: rows.length > limit ? items.at(-1)!.id : null };
+  }
+
   async summary(
     user: AuthenticatedUser,
     businessId: string,
