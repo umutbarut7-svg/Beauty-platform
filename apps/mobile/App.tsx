@@ -156,6 +156,13 @@ export default function App() {
     period?: string;
     grossRevenueMinor?: string;
     netRevenueMinor?: string;
+    totalsByCurrency?: Array<{
+      currency: string;
+      grossRevenueMinor: string;
+      refundsMinor: string;
+      platformRevenueMinor: string;
+      netRevenueMinor: string;
+    }>;
   } | null>(null);
   const keys = useRef(new Map<string, string>());
   const reset = () => {
@@ -1380,6 +1387,41 @@ export default function App() {
                             )}
                           </Text>
                         </>
+                      ) : revenue?.totalsByCurrency?.length ? (
+                        revenue.totalsByCurrency.map((total) => (
+                          <View key={total.currency}>
+                            <Text style={styles.small}>
+                              {total.currency} · Kayıtlı brüt gelir
+                            </Text>
+                            <Text style={styles.amount}>
+                              {formatMinorUnits(
+                                total.grossRevenueMinor,
+                                total.currency,
+                              )}
+                            </Text>
+                            <Text style={styles.small}>
+                              İadeler ·{" "}
+                              {formatMinorUnits(
+                                total.refundsMinor,
+                                total.currency,
+                              )}
+                            </Text>
+                            <Text style={styles.small}>
+                              Komisyon ve platform kesintileri ·{" "}
+                              {formatMinorUnits(
+                                total.platformRevenueMinor,
+                                total.currency,
+                              )}
+                            </Text>
+                            <Text style={styles.small}>
+                              Net gelir ·{" "}
+                              {formatMinorUnits(
+                                total.netRevenueMinor,
+                                total.currency,
+                              )}
+                            </Text>
+                          </View>
+                        ))
                       ) : (
                         !loading && (
                           <Text style={styles.body}>
