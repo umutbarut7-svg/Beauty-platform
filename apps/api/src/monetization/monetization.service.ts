@@ -384,6 +384,33 @@ export class MonetizationService {
         ),
       );
   }
+  async ledger(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    const rows = await this.db.financialLedgerEntry.findMany({
+      where: { businessId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 50,
+      select: {
+        id: true,
+        businessId: true,
+        type: true,
+        amountMinor: true,
+        currency: true,
+        createdAt: true,
+      },
+    });
+    return {
+      items: rows.map(({ amountMinor, ...row }: (typeof rows)[number]) => ({
+        ...row,
+        amountMinor: amountMinor.toString(),
+      })),
+    };
+  }
+
   async settlements(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
       user,
