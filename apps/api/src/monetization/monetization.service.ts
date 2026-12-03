@@ -385,15 +385,57 @@ export class MonetizationService {
       );
   }
   async ledger(user: AuthenticatedUser, businessId: string) {
+    return { items: await this.loadLedger(user, businessId, 50) };
+  }
+
+  async ledgerPage(
+    user: AuthenticatedUser,
+    businessId: string,
+    after?: string,
+  ) {
+    const rows = await this.loadLedger(user, businessId, 51, after);
+    const items = rows.slice(0, 50);
+    return { items, nextCursor: rows.length > 50 ? items.at(-1)!.id : null };
+  }
+
+  private async loadLedger(
+    user: AuthenticatedUser,
+    businessId: string,
+    take: number,
+    after?: string,
+  ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "financial:read",
     );
+    if (
+      after !== undefined &&
+      (typeof after !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(after))
+    )
+      throw new BadRequestException("Invalid cash ledger cursor");
+    const anchor = after
+      ? await this.db.financialLedgerEntry.findFirst({
+          where: { businessId, id: after },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (after && !anchor)
+      throw new NotFoundException("Cash ledger cursor not found");
     const rows = await this.db.financialLedgerEntry.findMany({
-      where: { businessId },
+      where: {
+        businessId,
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 50,
+      take,
       select: {
         id: true,
         businessId: true,
@@ -403,12 +445,10 @@ export class MonetizationService {
         createdAt: true,
       },
     });
-    return {
-      items: rows.map(({ amountMinor, ...row }: (typeof rows)[number]) => ({
-        ...row,
-        amountMinor: amountMinor.toString(),
-      })),
-    };
+    return rows.map(({ amountMinor, ...row }: (typeof rows)[number]) => ({
+      ...row,
+      amountMinor: amountMinor.toString(),
+    }));
   }
 
   async settlements(user: AuthenticatedUser, businessId: string) {
