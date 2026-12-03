@@ -14,6 +14,9 @@ import {
   readBusinessCustomer,
   readCustomerActivity,
   readCustomerAppointment,
+  readCustomerNotes,
+  addCustomerNote,
+  type CustomerNote,
   type BusinessCustomer,
   type CustomerActivityItem,
   type CustomerActivitySection,
@@ -25,6 +28,12 @@ type ActionButton = (
   label: string,
   action: () => Promise<void>,
   secondary?: boolean,
+) => ReactNode;
+
+type Input = (
+  label: string,
+  value: string,
+  change: (value: string) => void,
 ) => ReactNode;
 
 const sections: Array<[CustomerActivitySection, string, string]> = [
@@ -80,6 +89,7 @@ function CustomerCard({
   businessId,
   detail,
   button,
+  input,
   back,
   activityAvailable,
 }: {
@@ -87,10 +97,15 @@ function CustomerCard({
   businessId: string;
   detail: CustomerDetail;
   button: ActionButton;
+  input: Input;
   back: () => void;
   activityAvailable: boolean;
 }) {
   const { customer, summary } = detail;
+  const [notes, setNotes] = useState<CustomerNote[] | null>(null);
+  const [draft, setDraft] = useState("");
+  const [noteMessage, setNoteMessage] = useState("");
+
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
   const [activity, setActivity] = useState<{
     section: CustomerActivitySection;
@@ -170,6 +185,58 @@ function CustomerCard({
         </Text>
       )}
       {customer.notes && <Text>Profil notu: {customer.notes}</Text>}
+      {button(
+        "Müşteri notlarını göster",
+        async () => {
+          setNoteMessage("");
+          setNotes(await readCustomerNotes(api, businessId, customer.id));
+        },
+        true,
+      )}
+      {notes !== null && (
+        <View>
+          {!notes.length && <Text>Müşteri notu bulunamadı.</Text>}
+          {notes.map((note) => (
+            <Text key={note.id}>
+              {date(note.createdAt)} · {note.content}
+            </Text>
+          ))}
+          {input("Yeni müşteri notu", draft, (value) =>
+            setDraft(value.slice(0, 2000)),
+          )}
+          {button(
+            "Müşteri notunu kaydet",
+            async () => {
+              setNoteMessage("");
+              if (!draft.trim()) {
+                setNoteMessage("Bir müşteri notu yazın.");
+                return;
+              }
+              try {
+                const note = await addCustomerNote(
+                  api,
+                  businessId,
+                  customer.id,
+                  draft,
+                );
+                setNotes((previous) => [
+                  note,
+                  ...(previous ?? []).filter(({ id }) => id !== note.id),
+                ]);
+                setDraft("");
+              } catch (error) {
+                if (!(error instanceof ApiError) || error.status !== 403)
+                  throw error;
+                setNoteMessage("Müşteri notu ekleme yetkiniz yok.");
+              }
+            },
+            true,
+          )}
+          {!!noteMessage && (
+            <Text accessibilityRole="alert">{noteMessage}</Text>
+          )}
+        </View>
+      )}
       {summary.totalAppointments !== undefined && (
         <Text>Toplam randevu: {summary.totalAppointments}</Text>
       )}
@@ -303,6 +370,7 @@ export function BusinessCustomers({
         detail={detail}
         activityAvailable={activityAvailable}
         button={button}
+        input={input}
         back={() => setDetail(null)}
       />
     );
