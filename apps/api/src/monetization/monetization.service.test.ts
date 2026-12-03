@@ -99,6 +99,34 @@ describe("MonetizationService", () => {
       "900719925474099300",
     );
   });
+  it("returns exact gross, refund and net revenue for each ledger currency", async () => {
+    const { service, db } = fixture();
+    (
+      db.financialLedgerEntry as { findMany: ReturnType<typeof vi.fn> }
+    ).findMany.mockResolvedValueOnce([
+      { type: "CHARGE", amountMinor: 900719925474099300n, currency: "TRY" },
+      { type: "REFUND", amountMinor: 50n, currency: "TRY" },
+      { type: "CHARGE", amountMinor: 100n, currency: "EUR" },
+      { type: "PLATFORM_FEE", amountMinor: 10n, currency: "EUR" },
+    ]);
+    expect(await service.summary(user, "a")).toMatchObject({
+      status: "MULTI_CURRENCY_REQUIRES_FX",
+      totalsByCurrency: [
+        {
+          currency: "EUR",
+          grossRevenueMinor: "100",
+          refundsMinor: "0",
+          netRevenueMinor: "90",
+        },
+        {
+          currency: "TRY",
+          grossRevenueMinor: "900719925474099300",
+          refundsMinor: "50",
+          netRevenueMinor: "900719925474099250",
+        },
+      ],
+    });
+  });
   it("binds reads to server-side tenant authorization", async () => {
     const { service, permissions } = fixture();
     await service.summary(user, "a");
@@ -317,4 +345,81 @@ it("keeps the selected 30-day ledger window inside the authorized business", asy
     "Invalid financial summary period",
   );
   expect(ledger.findMany).toHaveBeenCalledTimes(1);
+});
+
+it("isolates the half-open 30-day window and reconciles each currency independently", async () => {
+  const { service, db, permissions } = fixture();
+  const ledger = db.financialLedgerEntry as {
+    findMany: ReturnType<typeof vi.fn>;
+  };
+  const end = new Date("2026-12-03T12:00:00.000Z");
+  const start = new Date("2026-11-03T12:00:00.000Z");
+  const row = (
+    businessId: string,
+    createdAt: Date,
+    currency: string,
+    type: string,
+    amountMinor: bigint,
+  ) => ({ businessId, createdAt, currency, type, amountMinor });
+  const rows = [
+    row("a", new Date(start.getTime() - 1), "TRY", "CHARGE", 999n),
+    row("a", start, "TRY", "CHARGE", 2000n),
+    row("a", start, "TRY", "REFUND", 300n),
+    row("a", start, "TRY", "COMMISSION", 200n),
+    row("a", start, "TRY", "PLATFORM_FEE", 100n),
+    row("a", new Date(end.getTime() - 1), "EUR", "CHARGE", 500n),
+    row("a", end, "EUR", "COMMISSION", 450n),
+    row("b", start, "TRY", "CHARGE", 9999n),
+  ];
+  ledger.findMany.mockImplementation(async ({ where }) =>
+    rows.filter(
+      (entry) =>
+        entry.businessId === where.businessId &&
+        entry.createdAt >= where.createdAt.gte &&
+        entry.createdAt < where.createdAt.lt,
+    ),
+  );
+  vi.useFakeTimers();
+  vi.setSystemTime(end);
+  try {
+    const summary = await service.summary(user, "a", "last30");
+    expect(summary).toMatchObject({
+      period: "last30",
+      totalsByCurrency: [
+        {
+          currency: "EUR",
+          grossRevenueMinor: "500",
+          refundsMinor: "0",
+          platformRevenueMinor: "0",
+          netRevenueMinor: "500",
+        },
+        {
+          currency: "TRY",
+          grossRevenueMinor: "2000",
+          refundsMinor: "300",
+          platformRevenueMinor: "300",
+          netRevenueMinor: "1400",
+        },
+      ],
+    });
+    expect(ledger.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { businessId: "a", createdAt: { gte: start, lt: end } },
+      }),
+    );
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+      user,
+      "a",
+      "financial:read",
+    );
+    permissions.assertBusinessAccess.mockRejectedValueOnce(
+      new Error("Forbidden"),
+    );
+    await expect(service.summary(user, "b", "last30")).rejects.toThrow(
+      "Forbidden",
+    );
+    expect(ledger.findMany).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
