@@ -46,6 +46,8 @@ jobs:
         run: node -e "if (require('@playwright/test/package.json').version !== '1.64.1') throw new Error('Review the pinned browser image before upgrading Playwright')"
       - name: Exercise isolated customer and business screens
         run: node scripts/check-orzell-application.cjs apps/mobile/dist /tmp/orzell-application-review
+      - name: Check CRM history on mobile and desktop web
+        run: node scripts/check-crm-history.cjs apps/mobile/dist /tmp/orzell-application-review
       - name: Review service icons, prices and selection at three widths
         run: node scripts/check-service-cards.cjs apps/mobile/dist /tmp/orzell-application-review
       - name: Exercise shared product import and inventory workflow

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import {
   ApiError,
@@ -13,6 +13,8 @@ import {
   readAppointmentCustomers,
   readBusinessCustomer,
   readCustomerActivity,
+  readCustomerHistoryPage,
+  mergeCustomerHistory,
   readCustomerAppointment,
   type BusinessCustomer,
   type CustomerActivityItem,
@@ -82,6 +84,7 @@ function CustomerCard({
   button,
   back,
   activityAvailable,
+  pagedHistoryAvailable,
 }: {
   api: MvpApiClient;
   businessId: string;
@@ -89,6 +92,7 @@ function CustomerCard({
   button: ActionButton;
   back: () => void;
   activityAvailable: boolean;
+  pagedHistoryAvailable: boolean;
 }) {
   const { customer, summary } = detail;
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
@@ -99,30 +103,33 @@ function CustomerCard({
   } | null>(null);
   const [message, setMessage] = useState("");
 
+  const request = useRef(0);
+
   async function load(section: CustomerActivitySection, cursor?: string) {
+    const requestId = ++request.current;
     setMessage("");
     if (!cursor) setActivity(null);
     try {
-      const page = await readCustomerActivity(
-        api,
-        businessId,
-        customer.id,
-        section,
-        cursor,
-      );
+      const page =
+        section === "appointments" && pagedHistoryAvailable
+          ? await readCustomerHistoryPage(api, businessId, customer.id, cursor)
+          : await readCustomerActivity(
+              api,
+              businessId,
+              customer.id,
+              section,
+              cursor,
+            );
+      if (requestId !== request.current) return;
       setActivity((previous) => {
-        const items =
-          cursor && previous?.section === section
-            ? [
-                ...previous.items,
-                ...page.items.filter(
-                  (item) => !previous.items.some(({ id }) => id === item.id),
-                ),
-              ]
-            : page.items;
+        const items = mergeCustomerHistory<CustomerActivityItem>(
+          cursor && previous?.section === section ? previous.items : [],
+          page.items,
+        );
         return { section, items, nextCursor: page.nextCursor };
       });
     } catch (error) {
+      if (requestId !== request.current) return;
       if (error instanceof ApiError && error.status === 403) {
         setMessage("Bu geçmişi görüntüleme yetkiniz yok.");
         return;
@@ -302,6 +309,7 @@ export function BusinessCustomers({
         businessId={businessId}
         detail={detail}
         activityAvailable={activityAvailable}
+        pagedHistoryAvailable={result?.appointmentHistoryVersion === 1}
         button={button}
         back={() => setDetail(null)}
       />

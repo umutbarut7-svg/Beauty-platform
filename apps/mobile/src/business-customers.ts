@@ -18,6 +18,7 @@ type CustomerPage = {
   page: number;
   pages: number;
   activityVersion?: number;
+  appointmentHistoryVersion?: number;
 };
 
 export const hasCustomerActivity = (
@@ -173,6 +174,40 @@ export async function readCustomerActivity(
   )
     throw new Error("Customer activity scope mismatch");
   return page;
+}
+
+export async function readCustomerHistoryPage(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customerId: string,
+  after?: string,
+) {
+  const query = new URLSearchParams({ limit: "50" });
+  if (after) query.set("after", after);
+  const page = await api.request<{
+    items: CustomerAppointment[];
+    nextCursor: string | null;
+  }>(`${customerPath(businessId, customerId)}/history/page?${query}`);
+  if (page.items.some((row) => !belongsTo(row, businessId, customerId)))
+    throw new Error("Customer history scope mismatch");
+  if (after && after === page.nextCursor)
+    throw new Error("Customer history cursor did not advance");
+  return page;
+}
+
+export function mergeCustomerHistory<T extends { id: string }>(
+  previous: T[],
+  incoming: T[],
+): T[] {
+  const seen = new Set(previous.map(({ id }) => id));
+  return [
+    ...previous,
+    ...incoming.filter(({ id }) => {
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    }),
+  ];
 }
 
 export async function readCustomerAppointment(
