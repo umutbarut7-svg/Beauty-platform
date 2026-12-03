@@ -149,9 +149,11 @@ export default function App() {
   const [creatingBusiness, setCreatingBusiness] = useState(false);
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
+  const [revenuePeriod, setRevenuePeriod] = useState<"all" | "last30">("all");
   const [revenue, setRevenue] = useState<{
     status: string;
     currency?: string;
+    period?: string;
     grossRevenueMinor?: string;
     netRevenueMinor?: string;
   } | null>(null);
@@ -179,6 +181,7 @@ export default function App() {
     setBusinesses([]);
     setBusiness(null);
     setRevenue(null);
+    setRevenuePeriod("all");
     setIntent("");
     setTarget("");
     setSummary("");
@@ -250,8 +253,10 @@ export default function App() {
         } else if (screen === "insights" && mode === "business" && business) {
           setRevenue(null);
           const value = await api.request<typeof revenue>(
-            `/businesses/${business.id}/financial/summary`,
+            `/businesses/${business.id}/financial/summary${revenuePeriod === "last30" ? "?period=last30" : ""}`,
           );
+          if (revenuePeriod === "last30" && value?.period !== "last30")
+            throw new Error("Financial summary period unavailable");
           if (current) setRevenue(value);
         }
       } catch (error) {
@@ -266,7 +271,7 @@ export default function App() {
       setLoading(false);
     };
     // Identity and workspace determine ownership; input edits never repeat a read.
-  }, [user?.id, mode, screen, business?.id, refresh]);
+  }, [user?.id, mode, screen, business?.id, refresh, revenuePeriod]);
   function navigate(next: Screen) {
     if (busy) return;
     setNotice("");
@@ -1341,6 +1346,23 @@ export default function App() {
                   <>
                     <View style={styles.card}>
                       <Text style={styles.heading}>Gelir özeti</Text>
+                      <Text style={styles.small}>
+                        {revenuePeriod === "last30"
+                          ? "Son 30 gün"
+                          : "Tüm dönem"}
+                      </Text>
+                      {button(
+                        revenuePeriod === "last30"
+                          ? "Tüm dönem gelirini göster"
+                          : "Son 30 günlük geliri göster",
+                        async () => {
+                          setRevenue(null);
+                          setRevenuePeriod(
+                            revenuePeriod === "last30" ? "all" : "last30",
+                          );
+                        },
+                        true,
+                      )}
                       {revenue?.status === "AVAILABLE" ? (
                         <>
                           <Text style={styles.small}>Kayıtlı brüt gelir</Text>
