@@ -177,7 +177,21 @@ async function journey(browser, origin, output, engine) {
       }
     } else if (endpoint === "/businesses/business-1/appointments")
       value = bookings;
-    else if (endpoint === "/businesses/business-1/financial/ledger")
+    else if (
+      endpoint === "/businesses/business-1/financial/ledger/page" &&
+      url.searchParams.has("after")
+    ) {
+      assert.equal(url.searchParams.get("after"), "cash-2");
+      const older = {
+        id: "cash-3",
+        businessId: "business-1",
+        type: "COMMISSION",
+        amountMinor: "300",
+        currency: "TRY",
+        createdAt: "2026-12-03T09:00:00Z",
+      };
+      value = { items: [older, older], nextCursor: null };
+    } else if (endpoint === "/businesses/business-1/financial/ledger/page")
       value = {
         items: [
           {
@@ -197,6 +211,7 @@ async function journey(browser, origin, output, engine) {
             createdAt: "2026-12-03T11:00:00Z",
           },
         ],
+        nextCursor: "cash-2",
       };
     else if (endpoint.endsWith("/financial/summary"))
       value = {
@@ -386,6 +401,19 @@ async function journey(browser, origin, output, engine) {
     page.getByText("Tahsilat · ₺250,75", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(/^İade · .*5,00/)).toBeVisible();
+  await click("Daha fazla kasa hareketi göster");
+  await expect(page.getByText("Komisyon · ₺3,00", { exact: true })).toHaveCount(
+    1,
+  );
+  await expect(
+    page.getByText("Tahsilat · ₺250,75", { exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", {
+      name: "Daha fazla kasa hareketi göster",
+      exact: true,
+    }),
+  ).toHaveCount(0);
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Net gelir · ₺200,00", { exact: true }),
