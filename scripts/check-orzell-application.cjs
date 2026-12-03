@@ -480,7 +480,17 @@ async function journey(browser, origin, output, engine) {
   const collectionButton = page
     .getByRole("button", { name: "Tahsilat kaydını göster", exact: true })
     .and(page.locator("button:enabled"));
-  await collectionButton.click();
+  const [collectionResponse] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname.endsWith(
+          "/financial/appointments/completed-first/collection",
+        ) && response.request().method() === "GET",
+      { timeout: 10000 },
+    ),
+    collectionButton.click(),
+  ]);
+  assert.equal(collectionResponse.status(), 200);
   const received = page.getByLabel("Alınan tutar (TRY)", { exact: true });
   await received.fill("100,75");
   await click("POS");
