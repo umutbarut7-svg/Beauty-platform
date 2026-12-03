@@ -179,10 +179,70 @@ function fixture(
   return {
     service: new CustomersService(prisma, permissions),
     getLastList: () => lastList,
+    prisma,
   };
 }
 
 describe("CustomersService", () => {
+  it("pages 205 tied-time appointments and rejects foreign customer or business cursors", async () => {
+    const { service, prisma } = fixture();
+    const startsAt = new Date("2026-12-01T10:00:00Z");
+    const records = Array.from({ length: 205 }, (_, index) => ({
+      id: `history-${String(205 - index).padStart(3, "0")}`,
+      businessId: "a",
+      businessCustomerId: "customer-a",
+      startsAt,
+    }));
+    const foreign = [
+      {
+        ...records[0]!,
+        id: "other-customer",
+        businessCustomerId: "customer-b",
+      },
+      { ...records[0]!, id: "other-business", businessId: "b" },
+    ];
+    const inScope = (row: (typeof records)[number], where: any) =>
+      row.businessId === where.businessId &&
+      row.businessCustomerId === where.businessCustomerId;
+    prisma.appointment.findFirst = async ({ where }: any) =>
+      [...records, ...foreign].find(
+        (row) => row.id === where.id && inScope(row, where),
+      ) ?? null;
+    prisma.appointment.findMany = async ({ where, take, orderBy }: any) => {
+      expect(orderBy).toEqual([{ startsAt: "desc" }, { id: "desc" }]);
+      return [...records, ...foreign]
+        .filter(
+          (row) =>
+            inScope(row, where) &&
+            (!where.OR ||
+              row.startsAt < where.OR[0].startsAt.lt ||
+              (row.startsAt === where.OR[1].startsAt &&
+                row.id < where.OR[1].id.lt)),
+        )
+        .slice(0, take);
+    };
+    let after: string | undefined;
+    const received: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      const page = await service.historyPage(owner, "a", "customer-a", {
+        after,
+        limit: 50,
+      });
+      received.push(...page.items.map(({ id }) => id));
+      after = page.nextCursor ?? undefined;
+    }
+    expect(after).toBeUndefined();
+    expect(received).toEqual(records.map(({ id }) => id));
+    for (const row of foreign) {
+      await expect(
+        service.historyPage(owner, "a", "customer-a", {
+          after: row.id,
+          limit: 50,
+        }),
+      ).rejects.toThrow(NotFoundException);
+    }
+  });
+
   it("creates normalized tenant customers and rejects duplicate contacts", async () => {
     const { service } = fixture();
     await expect(
