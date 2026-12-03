@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from "@nestjs/common";
+import { Prisma, type CashShift } from "@prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -384,6 +385,120 @@ export class MonetizationService {
         ),
       );
   }
+  async cashShift(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    const [business, current, lastClosed] = await this.db.$transaction(
+      [
+        this.db.business.findUnique({
+          where: { id: businessId },
+          select: { currency: true },
+        }),
+        this.db.cashShift.findFirst({
+          where: { businessId, openBusinessId: businessId },
+        }),
+        this.db.cashShift.findFirst({
+          where: { businessId, openBusinessId: null },
+          orderBy: [{ closedAt: "desc" }, { id: "desc" }],
+        }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    if (!business) throw new NotFoundException("Business not found");
+    return {
+      businessId,
+      currency: business.currency,
+      current: current ? this.cashShiftReceipt(current) : null,
+      lastClosed: lastClosed ? this.cashShiftReceipt(lastClosed) : null,
+    };
+  }
+
+  async openCashShift(
+    user: AuthenticatedUser,
+    businessId: string,
+    amountMinor: string,
+    currency: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    const amount = this.cashCount(amountMinor);
+    const business = await this.db.business.findUnique({
+      where: { id: businessId },
+      select: { currency: true },
+    });
+    if (!business) throw new NotFoundException("Business not found");
+    if (currency !== business.currency)
+      throw new ConflictException("Business currency changed");
+    this.globalization.money(amount, currency);
+    try {
+      const shift = await this.db.cashShift.create({
+        data: {
+          businessId,
+          openBusinessId: businessId,
+          openingMinor: amount,
+          currency,
+          openedById: user.id,
+        },
+      });
+      return this.cashShiftReceipt(shift);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      )
+        throw new ConflictException("Cash shift is already open");
+      throw error;
+    }
+  }
+
+  async closeCashShift(
+    user: AuthenticatedUser,
+    businessId: string,
+    shiftId: string,
+    countedMinor: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    const [shift] = await this.db.cashShift.updateManyAndReturn({
+      where: { id: shiftId, businessId, openBusinessId: businessId },
+      data: {
+        openBusinessId: null,
+        countedClosingMinor: this.cashCount(countedMinor),
+        closedAt: new Date(),
+        closedById: user.id,
+      },
+    });
+    if (!shift) throw new ConflictException("Cash shift is not open");
+    return this.cashShiftReceipt(shift);
+  }
+
+  private cashCount(value: string) {
+    if (typeof value !== "string" || !/^(?:0|[1-9]\d{0,17})$/.test(value))
+      throw new BadRequestException("Invalid cash amount");
+    return BigInt(value);
+  }
+
+  private cashShiftReceipt(shift: CashShift) {
+    return {
+      id: shift.id,
+      businessId: shift.businessId,
+      currency: shift.currency,
+      openingMinor: shift.openingMinor.toString(),
+      countedClosingMinor: shift.countedClosingMinor?.toString() ?? null,
+      openedAt: shift.openedAt,
+      closedAt: shift.closedAt,
+    };
+  }
+
   async settlements(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
       user,

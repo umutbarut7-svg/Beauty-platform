@@ -352,6 +352,7 @@ model User {
 }
 
 model Business {
+  cashShifts                       CashShift[]
   supplierProfile                  SupplierProfile?
   b2bBuyerQuotes                   B2BQuoteRequest[]                 @relation("B2BBuyer")
   b2bSupplierQuotes                B2BQuoteRequest[]                 @relation("B2BSupplier")
@@ -3220,6 +3221,22 @@ model PromotionRedemption {
 
   @@unique([businessId, idempotencyKey])
   @@index([promotionId, userId, createdAt])
+}
+
+model CashShift {
+  id                  String    @id @default(cuid())
+  businessId          String
+  openBusinessId      String?   @unique
+  currency            String    @db.Char(3)
+  openingMinor        BigInt
+  countedClosingMinor BigInt?
+  openedAt            DateTime  @default(now())
+  closedAt            DateTime?
+  openedById          String
+  closedById          String?
+  business            Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, openedAt])
 }
 
 model FinancialLedgerEntry {

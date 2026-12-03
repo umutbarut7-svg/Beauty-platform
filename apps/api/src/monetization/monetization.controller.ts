@@ -5,6 +5,8 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   ForecastDto,
+  OpenCashShiftDto,
+  CloseCashShiftDto,
   RefundDto,
   SubscriptionTransitionDto,
   UsageIngestionDto,
@@ -66,6 +68,37 @@ export class MonetizationController {
     @Param("businessId", ResourceIdPipe) businessId: string,
   ) {
     return this.service.summary(user, businessId);
+  }
+  @Get("cash-shift") cashShift(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.cashShift(user, businessId);
+  }
+  @Post("cash-shift") openCashShift(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: OpenCashShiftDto,
+  ) {
+    return this.service.openCashShift(
+      user,
+      businessId,
+      dto.amountMinor,
+      dto.currency,
+    );
+  }
+  @Post("cash-shift/:shiftId/close") closeCashShift(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("shiftId", ResourceIdPipe) shiftId: string,
+    @Body() dto: CloseCashShiftDto,
+  ) {
+    return this.service.closeCashShift(
+      user,
+      businessId,
+      shiftId,
+      dto.countedMinor,
+    );
   }
   @Get("settlements") settlements(
     @CurrentUser() user: AuthenticatedUser,

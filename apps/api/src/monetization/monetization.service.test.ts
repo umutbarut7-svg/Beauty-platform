@@ -299,3 +299,64 @@ describe("MonetizationService", () => {
     });
   });
 });
+
+it("opens one currency-bound cash shift and closes only the authorized active record", async () => {
+  const { service, db, permissions } = fixture();
+  const open = {
+    id: "shift-1",
+    businessId: "a",
+    currency: "TRY",
+    openingMinor: 1250n,
+    countedClosingMinor: null,
+    openedAt: new Date(),
+    closedAt: null,
+  };
+  db.business = { findUnique: vi.fn().mockResolvedValue({ currency: "TRY" }) };
+  const create = vi.fn().mockResolvedValue(open);
+  const updateManyAndReturn = vi
+    .fn()
+    .mockResolvedValueOnce([
+      { ...open, countedClosingMinor: 2350n, closedAt: new Date() },
+    ])
+    .mockResolvedValueOnce([]);
+  db.cashShift = { create, updateManyAndReturn };
+  await expect(service.openCashShift(user, "a", "1250", "EUR")).rejects.toThrow(
+    "Business currency changed",
+  );
+  await expect(
+    service.openCashShift(user, "a", "1250", "TRY"),
+  ).resolves.toMatchObject({ openingMinor: "1250" });
+  expect(create).toHaveBeenCalledOnce();
+  expect(create).toHaveBeenCalledWith({
+    data: {
+      businessId: "a",
+      openBusinessId: "a",
+      openingMinor: 1250n,
+      currency: "TRY",
+      openedById: user.id,
+    },
+  });
+  await expect(
+    service.closeCashShift(user, "a", "shift-1", "2350"),
+  ).resolves.toMatchObject({ countedClosingMinor: "2350" });
+  expect(updateManyAndReturn).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: "shift-1", businessId: "a", openBusinessId: "a" },
+      data: expect.objectContaining({
+        openBusinessId: null,
+        countedClosingMinor: 2350n,
+        closedById: user.id,
+      }),
+    }),
+  );
+  await expect(
+    service.closeCashShift(user, "a", "shift-1", "2350"),
+  ).rejects.toThrow("Cash shift is not open");
+  permissions.assertBusinessAccess.mockRejectedValueOnce(
+    new Error("Forbidden"),
+  );
+  await expect(
+    service.closeCashShift(user, "b", "shift-1", "2350"),
+  ).rejects.toThrow("Forbidden");
+  expect(updateManyAndReturn).toHaveBeenCalledTimes(2);
+});
