@@ -54,7 +54,15 @@ export function matchSignals(
       ))
   )
     signals.push({ name: "service", score: 15 });
-  if (query.professionalId || query.professional)
+  const professionalName = normalizeSearchText(query.professional);
+  if (
+    candidate.staff.some((staff) =>
+      query.professionalId
+        ? staff.id === query.professionalId
+        : professionalName &&
+          normalizeSearchText(staff.displayName)?.includes(professionalName),
+    )
+  )
     signals.push({ name: "professional", score: 10 });
   return signals;
 }
