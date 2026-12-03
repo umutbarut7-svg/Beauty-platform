@@ -181,10 +181,13 @@ export class BeautyDNAService {
         businessId,
         businessCustomerId: customerId,
         status: "COMPLETED",
-        startsAt: { gte: new Date(now.getTime() - 730 * 86_400_000) },
+        startsAt: {
+          gte: new Date(now.getTime() - 730 * 86_400_000),
+          lte: now,
+        },
       },
       select: { id: true, serviceId: true, startsAt: true },
-      orderBy: { startsAt: "desc" },
+      orderBy: [{ startsAt: "desc" }, { id: "desc" }],
       take: 200,
     })) as Array<{ id: string; serviceId: string; startsAt: Date }>;
     const counts = new Map<string, typeof rows>();
