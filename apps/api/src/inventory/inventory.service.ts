@@ -508,6 +508,27 @@ export class InventoryService {
     businessId: string,
     productId: string,
   ) {
+    return this.loadHistory(user, businessId, productId, 100);
+  }
+
+  async historyPage(
+    user: AuthenticatedUser,
+    businessId: string,
+    productId: string,
+    after?: string,
+  ) {
+    const rows = await this.loadHistory(user, businessId, productId, 51, after);
+    const items = rows.slice(0, 50);
+    return { items, nextCursor: rows.length > 50 ? items.at(-1)!.id : null };
+  }
+
+  private async loadHistory(
+    user: AuthenticatedUser,
+    businessId: string,
+    productId: string,
+    take: number,
+    after?: string,
+  ) {
     await this.access(user, businessId);
     if (
       !(await this.db.catalogProduct.findFirst({
@@ -516,8 +537,27 @@ export class InventoryService {
       }))
     )
       throw new NotFoundException("Product not found");
+    const scope = { businessId, productId };
+    const anchor = after
+      ? await this.db.inventoryMovement.findFirst({
+          where: { ...scope, id: after },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (after && !anchor)
+      throw new NotFoundException("Movement cursor not found");
     const movements = await this.db.inventoryMovement.findMany({
-      where: { businessId, productId },
+      where: {
+        ...scope,
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
       select: {
         id: true,
         direction: true,
@@ -528,7 +568,7 @@ export class InventoryService {
         operation: { select: { type: true, response: true } },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 100,
+      take,
     });
     return movements.map(({ operation, ...movement }) => {
       const snapshot = operation.response as Record<
