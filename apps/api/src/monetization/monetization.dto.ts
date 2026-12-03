@@ -43,3 +43,9 @@ export class OpenCashShiftDto {
 export class CloseCashShiftDto {
   @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) countedMinor!: string;
 }
+
+export const appointmentTenders = ["CASH", "POS", "BANK_TRANSFER"] as const;
+export type AppointmentTender = (typeof appointmentTenders)[number];
+export class AppointmentCollectionDto {
+  @IsIn(appointmentTenders) method!: AppointmentTender;
+}
