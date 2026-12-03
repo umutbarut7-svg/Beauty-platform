@@ -15,7 +15,7 @@ async function journey(browser, origin, output, engine) {
     unexpected = [],
     calls = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  let appointmentPayment = null;
+  const appointmentPayments = [];
   let cashOpen = null;
   let cashClosed = null;
   const shiftPath = "/businesses/business-1/financial/cash-shift";
@@ -186,20 +186,38 @@ async function journey(browser, origin, output, engine) {
       "/businesses/business-1/financial/appointments/completed-first/collection"
     ) {
       if (request.method() === "POST") {
-        assert.equal(appointmentPayment, null);
-        assert.deepEqual(request.postDataJSON(), { method: "POS" });
-        appointmentPayment = {
-          id: "payment-first",
+        const payload = request.postDataJSON();
+        const expected =
+          appointmentPayments.length === 0
+            ? { method: "POS", amountMinor: "10075" }
+            : { method: "BANK_TRANSFER", amountMinor: "15000" };
+        const { requestId, ...payment } = payload;
+        assert.match(requestId, /^collection-/);
+        assert.deepEqual(payment, expected);
+        value = {
+          id: "payment-" + (appointmentPayments.length + 1),
           businessId: "business-1",
           appointmentId: "completed-first",
-          method: "POS",
-          amountMinor: "25075",
+          method: payment.method,
+          amountMinor: payment.amountMinor,
           currency: "TRY",
         };
-        value = appointmentPayment;
+        appointmentPayments.push(value);
         status = 201;
       } else {
-        value = { items: appointmentPayment ? [appointmentPayment] : [] };
+        value = {
+          businessId: "business-1",
+          appointmentId: "completed-first",
+          currency: "TRY",
+          remainingMinor: String(
+            25075 -
+              appointmentPayments.reduce(
+                (total, row) => total + Number(row.amountMinor),
+                0,
+              ),
+          ),
+          items: appointmentPayments,
+        };
       }
     } else if (endpoint === shiftPath && request.method() === "GET")
       value = {
@@ -463,11 +481,24 @@ async function journey(browser, origin, output, engine) {
     .getByRole("button", { name: "Tahsilat kaydını göster", exact: true })
     .and(page.locator("button:enabled"));
   await collectionButton.click();
+  const received = page.getByLabel("Alınan tutar (TRY)", { exact: true });
+  await received.fill("100,75");
   await click("POS");
   await click("POS tahsilatını kaydet");
-  await expect(page.getByText("POS · ₺250,75", { exact: true })).toHaveCount(1);
-  await collectionButton.click();
-  await expect(page.getByText("POS · ₺250,75", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("POS · ₺100,75", { exact: true })).toHaveCount(1);
+  await expect(
+    page.getByText("Kalan tahsilat · ₺150,00", { exact: true }),
+  ).toBeVisible();
+  await received.fill("150");
+  await click("Havale");
+  await click("Havale tahsilatını kaydet");
+  await expect(page.getByText("Havale · ₺150,00", { exact: true })).toHaveCount(
+    1,
+  );
+  await expect(
+    page.getByText("Kalan tahsilat · ₺0,00", { exact: true }),
+  ).toBeVisible();
+  await expect(received).toHaveCount(0);
   await summary.fill("Only the first appointment's draft");
   await second.click();
   await expect(summary).toHaveValue("");
