@@ -14,6 +14,7 @@ import type {
   CreateBusinessCustomerDto,
   CreateCustomerNoteDto,
   CustomerListQueryDto,
+  CustomerHistoryPageQueryDto,
   UpdateBusinessCustomerDto,
   UpdateCustomerNoteDto,
   CreateCustomerTagDto,
@@ -374,16 +375,66 @@ export class CustomersService {
     businessId: string,
     customerId: string,
   ) {
+    return this.loadHistory(user, businessId, customerId, 100);
+  }
+
+  async historyPage(
+    user: AuthenticatedUser,
+    businessId: string,
+    customerId: string,
+    { after, limit = 50 }: CustomerHistoryPageQueryDto,
+  ) {
+    const rows = await this.loadHistory(
+      user,
+      businessId,
+      customerId,
+      limit + 1,
+      after,
+    );
+    const items = rows.slice(0, limit);
+    return {
+      items,
+      nextCursor: rows.length > limit ? items.at(-1)!.id : null,
+    };
+  }
+
+  private async loadHistory(
+    user: AuthenticatedUser,
+    businessId: string,
+    customerId: string,
+    take: number,
+    after?: string,
+  ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "customer:read",
     );
     await this.scopedCustomer(businessId, customerId);
+    const scope = { businessId, businessCustomerId: customerId };
+    const anchor = after
+      ? await this.prisma.appointment.findFirst({
+          where: { ...scope, id: after },
+          select: { id: true, startsAt: true },
+        })
+      : null;
+    if (after && !anchor)
+      throw new NotFoundException("History cursor not found");
+
     return this.prisma.appointment.findMany({
-      where: { businessId, businessCustomerId: customerId },
+      where: {
+        ...scope,
+        ...(anchor
+          ? {
+              OR: [
+                { startsAt: { lt: anchor.startsAt } },
+                { startsAt: anchor.startsAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ startsAt: "desc" }, { id: "desc" }],
-      take: 100,
+      take,
       include: { service: true, staff: true, location: true },
     });
   }

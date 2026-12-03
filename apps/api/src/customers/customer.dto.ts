@@ -59,6 +59,10 @@ export class CustomerListQueryDto {
   @IsOptional() @IsString() @Matches(ID) tagId?: string;
   @IsOptional() @IsString() @Matches(ID) preferredStaffId?: string;
 }
+export class CustomerHistoryPageQueryDto {
+  @IsOptional() @IsString() @Matches(ID) after?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 50;
+}
 export class CreateCustomerNoteDto {
   @IsString() @MinLength(1) @MaxLength(2000) content!: string;
 }

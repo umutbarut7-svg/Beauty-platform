@@ -164,6 +164,64 @@ function fixture() {
 }
 
 describe("CustomersService", () => {
+  it("continues customer history across equal timestamps without losing the next record", async () => {
+    const { service, prisma } = fixture();
+    const startsAt = new Date("2026-12-01T10:00:00Z");
+    const first = { id: "r-b", startsAt };
+    const second = { id: "r-a", startsAt };
+    prisma.appointment.findMany = vi
+      .fn()
+      .mockResolvedValueOnce([first, second])
+      .mockResolvedValueOnce([second]);
+    prisma.appointment.findFirst = vi.fn().mockResolvedValue(first);
+
+    await expect(
+      service.historyPage(owner, "a", "customer-a", { limit: 1 }),
+    ).resolves.toEqual({
+      items: [first],
+      nextCursor: "r-b",
+    });
+    await expect(
+      service.historyPage(owner, "a", "customer-a", { after: "r-b", limit: 1 }),
+    ).resolves.toEqual({
+      items: [second],
+      nextCursor: null,
+    });
+    expect(prisma.appointment.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          businessId: "a",
+          businessCustomerId: "customer-a",
+          OR: [{ startsAt: { lt: startsAt } }, { startsAt, id: { lt: "r-b" } }],
+        },
+        orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+        take: 2,
+      }),
+    );
+  });
+
+  it("rejects a customer history cursor outside the current customer and business", async () => {
+    const { service, prisma } = fixture();
+    prisma.appointment.findFirst = vi.fn().mockResolvedValue(null);
+    prisma.appointment.findMany = vi.fn();
+
+    await expect(
+      service.historyPage(owner, "a", "customer-a", {
+        after: "foreign",
+        limit: 1,
+      }),
+    ).rejects.toThrow(NotFoundException);
+    expect(prisma.appointment.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: "foreign",
+        businessId: "a",
+        businessCustomerId: "customer-a",
+      },
+      select: { id: true, startsAt: true },
+    });
+    expect(prisma.appointment.findMany).not.toHaveBeenCalled();
+  });
+
   it("creates normalized tenant customers and rejects duplicate contacts", async () => {
     const { service } = fixture();
     await expect(
