@@ -17,6 +17,7 @@ import {
   CreateCustomerNoteDto,
   CustomerListQueryDto,
   CustomerActivityQueryDto,
+  CustomerHistoryPageQueryDto,
   UpdateBusinessCustomerDto,
   UpdateCustomerNoteDto,
   CreateCustomerTagDto,
@@ -91,6 +92,14 @@ export class CustomersController {
     @Param("customerId", ResourceIdPipe) customerId: string,
   ) {
     return this.customers.history(user, businessId, customerId);
+  }
+  @Get(":customerId/history/page") historyPage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Query() query: CustomerHistoryPageQueryDto,
+  ) {
+    return this.customers.historyPage(user, businessId, customerId, query);
   }
   @Get(":customerId/summary") summary(
     @CurrentUser() user: AuthenticatedUser,
