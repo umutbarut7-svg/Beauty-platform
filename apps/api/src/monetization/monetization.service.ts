@@ -548,13 +548,14 @@ export class MonetizationService {
         businessId,
         appointmentId,
       );
-      if (recorded.length) {
+      const [firstCharge] = recorded;
+      if (firstCharge) {
         if (
           recorded.length === 1 &&
-          recorded[0].idempotencyKey === key &&
-          recorded[0].tenderMethod === method
+          firstCharge.idempotencyKey === key &&
+          firstCharge.tenderMethod === method
         )
-          return this.collectionReceipt(recorded[0]);
+          return this.collectionReceipt(firstCharge);
         throw new ConflictException(
           "Appointment already has a recorded charge",
         );
