@@ -15,6 +15,7 @@ async function journey(browser, origin, output, engine) {
     unexpected = [],
     calls = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  let multiCurrencyRevenue = false;
   let bookings = [],
     deny = false,
     catalogueMode = "legacy",
@@ -178,12 +179,32 @@ async function journey(browser, origin, output, engine) {
     } else if (endpoint === "/businesses/business-1/appointments")
       value = bookings;
     else if (endpoint.endsWith("/financial/summary"))
-      value = {
-        status: "AVAILABLE",
-        currency: "TRY",
-        grossRevenueMinor: "25075",
-        netRevenueMinor: "20000",
-      };
+      value = multiCurrencyRevenue
+        ? {
+            status: "MULTI_CURRENCY_REQUIRES_FX",
+            totalsByCurrency: [
+              {
+                currency: "EUR",
+                grossRevenueMinor: "5000",
+                refundsMinor: "500",
+                platformRevenueMinor: "250",
+                netRevenueMinor: "4250",
+              },
+              {
+                currency: "TRY",
+                grossRevenueMinor: "25075",
+                refundsMinor: "3075",
+                platformRevenueMinor: "2000",
+                netRevenueMinor: "20000",
+              },
+            ],
+          }
+        : {
+            status: "AVAILABLE",
+            currency: "TRY",
+            grossRevenueMinor: "25075",
+            netRevenueMinor: "20000",
+          };
     else {
       unexpected.push(request.method() + " " + endpoint);
       return route.abort();
@@ -365,6 +386,24 @@ async function journey(browser, origin, output, engine) {
     page.getByText("Net gelir · ₺200,00", { exact: true }),
   ).toBeVisible();
   await shot("business-summary");
+  multiCurrencyRevenue = true;
+  await page
+    .getByRole("button", { name: "Gelir özetini yenile", exact: true })
+    .click();
+  await expect(
+    page.getByText("EUR · Kayıtlı brüt gelir", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("TRY · Kayıtlı brüt gelir", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/^Komisyon ve platform kesintileri ·/),
+  ).toHaveCount(2);
+  await expect(page.getByText(/^İadeler ·/)).toHaveCount(2);
+  await expect(page.getByText(/^Net gelir ·/)).toHaveCount(2);
+  await expect(
+    page.getByText("Net gelir · ₺200,00", { exact: true }),
+  ).toBeVisible();
   await tab("Randevular");
   await page.getByRole("button", { name: /Saç bakımı.*İptal edildi/ }).click();
   await expect(
