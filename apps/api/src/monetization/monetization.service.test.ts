@@ -439,3 +439,108 @@ it("requires a same-currency open cash shift for cash collection", async () => {
   );
   expect(create).not.toHaveBeenCalled();
 });
+
+it("splits a booking across tender methods, rejects excess and safely replays the same installment", async () => {
+  const { service, db } = fixture();
+  const rows: Array<{
+    id: string;
+    businessId: string;
+    sourceId: string;
+    idempotencyKey: string;
+    tenderMethod: string;
+    currency: string;
+    amountMinor: bigint;
+  }> = [];
+  const raw = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+  db.appointment = {
+    findFirst: vi.fn().mockResolvedValue({ price: "100.00", currency: "TRY" }),
+  };
+  db.currencyDefinition = { findUnique: vi.fn().mockResolvedValue(null) };
+  const create = vi.fn(async ({ data }) => {
+    const row = { ...data, id: `ledger-${rows.length + 1}` };
+    rows.push(row);
+    return row;
+  });
+  const groupBy = vi.fn(async () => [
+    {
+      currency: "TRY",
+      _sum: {
+        amountMinor: rows.reduce((sum, entry) => sum + entry.amountMinor, 0n),
+      },
+    },
+  ]);
+  db.financialLedgerEntry = {
+    create,
+    groupBy,
+    findFirst: vi.fn(
+      async ({ where }) =>
+        rows.find(
+          (row) =>
+            row.businessId === where.businessId &&
+            row.sourceId === where.sourceId &&
+            row.idempotencyKey === where.idempotencyKey,
+        ) ?? null,
+    ),
+  };
+  await expect(
+    service.collectAppointment(
+      user,
+      "a",
+      "booking",
+      "POS",
+      "4000",
+      "pos-first",
+    ),
+  ).resolves.toMatchObject({ id: "ledger-1", amountMinor: "4000" });
+  await expect(
+    service.collectAppointment(
+      user,
+      "a",
+      "booking",
+      "BANK_TRANSFER",
+      "6000",
+      "transfer-second",
+    ),
+  ).resolves.toMatchObject({ id: "ledger-2", amountMinor: "6000" });
+  await expect(
+    service.collectAppointment(
+      user,
+      "a",
+      "booking",
+      "POS",
+      "4000",
+      "pos-first",
+    ),
+  ).resolves.toMatchObject({ id: "ledger-1" });
+  await expect(
+    service.collectAppointment(
+      user,
+      "a",
+      "booking",
+      "POS",
+      "3999",
+      "pos-first",
+    ),
+  ).rejects.toThrow("request ID already used");
+  await expect(
+    service.collectAppointment(user, "a", "booking", "POS", "1", "extra"),
+  ).rejects.toThrow("exceeds remaining");
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(
+    raw.mock.calls.every(
+      ([, key]) =>
+        key === JSON.stringify(["appointment-collection", "a", "booking"]),
+    ),
+  ).toBe(true);
+  expect(groupBy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      by: ["currency"],
+      where: {
+        businessId: "a",
+        type: "CHARGE",
+        sourceType: { in: ["APPOINTMENT", "BOOKING"] },
+        sourceId: "booking",
+      },
+    }),
+  );
+});
