@@ -337,29 +337,42 @@ export class MonetizationService {
     const currencies = new Set(
       rows.map((x: { currency: string }) => x.currency),
     );
+    const totals = (entries: typeof rows) => {
+      const amount = (types: string[]) =>
+        entries
+          .filter((x: { type: string }) => types.includes(x.type))
+          .reduce(
+            (sum: bigint, x: { amountMinor: bigint }) =>
+              sum + BigInt(x.amountMinor),
+            0n,
+          );
+      const gross = amount(["CHARGE"]);
+      const refunds = amount(["REFUND"]);
+      const fees = amount(["COMMISSION", "PLATFORM_FEE"]);
+      return {
+        grossRevenueMinor: gross.toString(),
+        refundsMinor: refunds.toString(),
+        platformRevenueMinor: fees.toString(),
+        netRevenueMinor: (gross - refunds - fees).toString(),
+      };
+    };
     if (currencies.size > 1)
       return {
         status: "MULTI_CURRENCY_REQUIRES_FX",
         currencies: [...currencies],
+        totalsByCurrency: [...currencies].sort().map((currency) => ({
+          currency,
+          ...totals(
+            rows.filter(
+              (row: { currency: string }) => row.currency === currency,
+            ),
+          ),
+        })),
       };
-    const currency = [...currencies][0] ?? null;
-    const amount = (types: string[]) =>
-      rows
-        .filter((x: { type: string }) => types.includes(x.type))
-        .reduce(
-          (sum: bigint, x: { amountMinor: bigint }) =>
-            sum + BigInt(x.amountMinor),
-          0n,
-        );
     return {
       status: rows.length ? "AVAILABLE" : "INSUFFICIENT_DATA",
-      currency,
-      grossRevenueMinor: amount(["CHARGE"]).toString(),
-      refundsMinor: amount(["REFUND"]).toString(),
-      platformRevenueMinor: amount(["COMMISSION", "PLATFORM_FEE"]).toString(),
-      netRevenueMinor: (
-        amount(["CHARGE"]) - amount(["REFUND", "COMMISSION", "PLATFORM_FEE"])
-      ).toString(),
+      currency: [...currencies][0] ?? null,
+      ...totals(rows),
     };
   }
   forecast(
