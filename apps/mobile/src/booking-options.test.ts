@@ -4,6 +4,7 @@ import {
   hasUnknownStaffLocations,
   locationLabel,
   staffForBooking,
+  assertCancellationReceipt,
 } from "../booking-options";
 
 const catalog: MvpCatalog = {
@@ -102,4 +103,18 @@ describe("booking branch and service eligibility", () => {
       "Küçükyalı",
     );
   });
+});
+
+it("accepts cancellation only for the selected appointment and business", () => {
+  const selected = { id: "appointment-1", businessId: "salon-a" };
+  const receipt = { ...selected, status: "CANCELLED" };
+  expect(() => assertCancellationReceipt(selected, receipt)).not.toThrow();
+  for (const other of [
+    { ...receipt, businessId: "salon-b" },
+    { ...receipt, id: "appointment-2" },
+    { ...receipt, status: "CONFIRMED" },
+  ])
+    expect(() => assertCancellationReceipt(selected, other)).toThrow(
+      "Unexpected cancellation response",
+    );
 });
