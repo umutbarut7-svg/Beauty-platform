@@ -158,6 +158,7 @@ export default function App() {
       currency: string;
       grossRevenueMinor: string;
       refundsMinor: string;
+      platformRevenueMinor: string;
       netRevenueMinor: string;
     }>;
   } | null>(null);
@@ -1380,6 +1381,13 @@ export default function App() {
                               İadeler ·{" "}
                               {formatMinorUnits(
                                 total.refundsMinor,
+                                total.currency,
+                              )}
+                            </Text>
+                            <Text style={styles.small}>
+                              Komisyon ve platform kesintileri ·{" "}
+                              {formatMinorUnits(
+                                total.platformRevenueMinor,
                                 total.currency,
                               )}
                             </Text>
