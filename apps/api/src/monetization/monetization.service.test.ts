@@ -343,3 +343,57 @@ it("returns a bounded tenant-only cash ledger without provider metadata", async 
   await expect(service.ledger(user, "b")).rejects.toThrow("Forbidden");
   expect(ledger.findMany).toHaveBeenCalledTimes(1);
 });
+
+it("pages older cash records with a tenant-scoped cursor and timestamp tie-break", async () => {
+  const { service, db } = fixture();
+  const ledger = db.financialLedgerEntry as {
+    findMany: ReturnType<typeof vi.fn>;
+    findFirst: ReturnType<typeof vi.fn>;
+  };
+  const createdAt = new Date("2026-12-03T12:00:00Z");
+  const rows = Array.from({ length: 51 }, (_, i) => ({
+    id: `entry-${String(51 - i).padStart(2, "0")}`,
+    businessId: "a",
+    createdAt,
+    type: "CHARGE",
+    amountMinor: 500n,
+    currency: "EUR",
+  }));
+  ledger.findFirst = vi
+    .fn()
+    .mockResolvedValueOnce(rows[49])
+    .mockResolvedValueOnce(null);
+  ledger.findMany
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce(rows.slice(50));
+  const first = await service.ledgerPage(user, "a");
+  expect(first.items).toHaveLength(50);
+  expect(first.nextCursor).toBe("entry-02");
+  await expect(
+    service.ledgerPage(user, "a", first.nextCursor!),
+  ).resolves.toEqual({
+    items: [{ ...rows[50], amountMinor: "500" }],
+    nextCursor: null,
+  });
+  expect(ledger.findMany).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: {
+        businessId: "a",
+        OR: [
+          { createdAt: { lt: createdAt } },
+          { createdAt, id: { lt: "entry-02" } },
+        ],
+      },
+      take: 51,
+    }),
+  );
+  await expect(service.ledgerPage(user, "a", "foreign")).rejects.toThrow(
+    "Cash ledger cursor not found",
+  );
+  expect(ledger.findFirst).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: { businessId: "a", id: "foreign" },
+    }),
+  );
+  expect(ledger.findMany).toHaveBeenCalledTimes(2);
+});
