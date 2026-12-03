@@ -1597,6 +1597,7 @@ export default function App() {
                         businessId={selected.businessId}
                         appointmentId={selected.id}
                         button={button}
+                        input={input}
                       />
                     )}
                     {mode === "business" && selected.status === "COMPLETED" && (
