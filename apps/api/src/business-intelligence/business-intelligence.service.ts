@@ -109,6 +109,7 @@ export class BusinessIntelligenceService {
     const days = this.days(window),
       start = new Date(now.getTime() - days * 86_400_000),
       previousStart = new Date(start.getTime() - days * 86_400_000);
+    const appointmentLimit = 10_000;
     const rows = await this.db.appointment.findMany({
       where: { businessId: b, startsAt: { gte: previousStart, lt: now } },
       select: {
@@ -119,8 +120,13 @@ export class BusinessIntelligenceService {
         businessCustomerId: true,
         startsAt: true,
       },
-      take: 10000,
+      take: appointmentLimit + 1,
     });
+    if (rows.length > appointmentLimit) {
+      throw new BadRequestException(
+        "Too many appointments to calculate metrics for this window. Select a shorter window.",
+      );
+    }
     const current = rows.filter((x: any) => x.startsAt >= start),
       previous = rows.filter((x: any) => x.startsAt < start);
     const points = this.points(current, previous);

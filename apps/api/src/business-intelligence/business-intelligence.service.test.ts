@@ -91,6 +91,18 @@ describe("BusinessIntelligenceService", () => {
       }),
     ).rejects.toThrow("Malformed");
   });
+  it("rejects an oversized comparison window before publishing partial metrics", async () => {
+    const { db, s } = setup();
+    db.appointment.findMany = vi.fn().mockResolvedValue(Array(10_001));
+
+    await expect(s.recalculate(owner, "b", "MONTHLY")).rejects.toThrow(
+      "Select a shorter window",
+    );
+    expect(db.appointment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 10_001 }),
+    );
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
   it("keeps missing data distinct from a measured zero", () => {
     const { s } = setup();
     const missing = (s as any).points([], []);
