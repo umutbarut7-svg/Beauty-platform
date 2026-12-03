@@ -119,6 +119,23 @@ async function journey(browser, origin, output, engine) {
           }
         }
       }
+    } else if (
+      endpoint === "/businesses/business-1/products/product-0/movements/page" &&
+      method === "GET"
+    ) {
+      const rows = Array.from({ length: 51 }, (_, i) => ({
+        id: `history-${i + 1}`,
+        direction: "IN",
+        quantity: "1",
+        quantityAfter: "5",
+        reason: `Sentetik geçmiş ${String(i + 1).padStart(2, "0")}`,
+        createdAt: "2026-12-03T12:00:00Z",
+      }));
+      const after = url.searchParams.get("after");
+      assert.ok(after === null || after === "history-50");
+      value = after
+        ? { items: [rows[49], rows[50], rows[50]], nextCursor: null }
+        : { items: rows.slice(0, 50), nextCursor: "history-50" };
     } else if (endpoint.endsWith("/movements") && method === "GET")
       value = movements;
     else if (
@@ -278,6 +295,13 @@ async function journey(browser, origin, output, engine) {
   await button("Ürünü müşteri kataloğunda göster").click();
   await expect(button("Ürünü müşterilerden gizle")).toBeVisible();
   await button("Son stok hareketlerini yükle").click();
+  const historyRows = page.getByText(/Sentetik geçmiş \d{2}/);
+  await expect(historyRows).toHaveCount(50);
+  await button("Daha fazla stok hareketi göster").click();
+  await expect(historyRows).toHaveCount(51);
+  await expect(page.getByText(/Sentetik geçmiş 50/)).toHaveCount(1);
+  await expect(page.getByText(/Sentetik geçmiş 51/)).toHaveCount(1);
+  await expect(button("Daha fazla stok hareketi göster")).toHaveCount(0);
   assert.equal(movements.length, 3);
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({ width, height: 844 });
