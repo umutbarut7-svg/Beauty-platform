@@ -15,6 +15,9 @@ async function journey(browser, origin, output, engine) {
     unexpected = [],
     calls = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  let cashOpen = null;
+  let cashClosed = null;
+  const shiftPath = "/businesses/business-1/financial/cash-shift";
   let bookings = [],
     deny = false,
     catalogueMode = "legacy",
@@ -177,7 +180,39 @@ async function journey(browser, origin, output, engine) {
       }
     } else if (endpoint === "/businesses/business-1/appointments")
       value = bookings;
-    else if (endpoint.endsWith("/financial/summary"))
+    else if (endpoint === shiftPath && request.method() === "GET")
+      value = {
+        businessId: "business-1",
+        currency: "TRY",
+        current: cashOpen,
+        lastClosed: cashClosed,
+      };
+    else if (endpoint === shiftPath && request.method() === "POST") {
+      assert.equal(cashOpen, null);
+      assert.deepEqual(request.postDataJSON(), {
+        amountMinor: "125050",
+        currency: "TRY",
+      });
+      cashOpen = {
+        id: "shift-1",
+        businessId: "business-1",
+        currency: "TRY",
+        openingMinor: "125050",
+        countedClosingMinor: null,
+      };
+      value = cashOpen;
+      status = 201;
+    } else if (
+      endpoint === shiftPath + "/shift-1/close" &&
+      request.method() === "POST"
+    ) {
+      assert.ok(cashOpen);
+      assert.deepEqual(request.postDataJSON(), { countedMinor: "150075" });
+      cashClosed = { ...cashOpen, countedClosingMinor: "150075" };
+      cashOpen = null;
+      value = cashClosed;
+      status = 201;
+    } else if (endpoint.endsWith("/financial/summary"))
       value = {
         status: "AVAILABLE",
         currency: "TRY",
@@ -360,6 +395,17 @@ async function journey(browser, origin, output, engine) {
   ).toBeVisible();
   await shot("business");
   await tab("Özet");
+  await click("Kasa durumunu göster");
+  await expect(page.getByText("Kasa kapalı", { exact: true })).toBeVisible();
+  await page.getByLabel("Açılış nakdi (TRY)", { exact: true }).fill("1250,50");
+  await click("Kasayı aç");
+  await expect(page.getByText(/^Kasa açık · Açılış/)).toBeVisible();
+  await page.getByLabel("Sayılan nakit (TRY)", { exact: true }).fill("1500,75");
+  await click("Kasa sayımını kaydet ve kapat");
+  await expect(page.getByText("Kasa kapalı", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/^Son kapanış sayımı · .*1[.]500,75/),
+  ).toBeVisible();
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Net gelir · ₺200,00", { exact: true }),
