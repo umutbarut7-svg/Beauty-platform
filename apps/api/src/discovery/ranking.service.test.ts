@@ -67,6 +67,32 @@ describe("RankingService", () => {
       ]),
     );
   });
+  it.each([{ professionalId: "staff-a" }, { professional: "ADA" }])(
+    "requires candidate staff evidence for professional match %j",
+    (query) => {
+      const matches = ranking.rank(
+        [
+          candidate("other"),
+          candidate("match", {
+            staff: [
+              {
+                id: "staff-a",
+                displayName: "Ada Yılmaz",
+                title: null,
+                serviceIds: [],
+                completedAppointments: 0,
+              },
+            ],
+          }),
+        ],
+        query,
+      );
+
+      expect(matches[0]?.candidate.id).toBe("match");
+      expect(matches[0]?.signals).toContain("professional");
+      expect(matches[1]?.signals).not.toContain("professional");
+    },
+  );
   it("does not invent unknown rating, availability or distance", () => {
     const result = ranking.rank([candidate("a")], {})[0]!;
     expect(result).toMatchObject({ rating: null, distanceKm: null });
