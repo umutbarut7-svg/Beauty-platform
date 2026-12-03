@@ -459,11 +459,14 @@ async function journey(browser, origin, output, engine) {
   });
   await first.click();
   await expect(summary).toBeVisible();
-  await click("Tahsilat kaydını göster");
+  const collectionButton = page
+    .getByRole("button", { name: "Tahsilat kaydını göster", exact: true })
+    .and(page.locator("button:enabled"));
+  await collectionButton.click();
   await click("POS");
   await click("POS tahsilatını kaydet");
   await expect(page.getByText("POS · ₺250,75", { exact: true })).toHaveCount(1);
-  await click("Tahsilat kaydını göster");
+  await collectionButton.click();
   await expect(page.getByText("POS · ₺250,75", { exact: true })).toHaveCount(1);
   await summary.fill("Only the first appointment's draft");
   await second.click();
