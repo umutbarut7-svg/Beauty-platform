@@ -52,6 +52,15 @@ export class InventoryController {
   ) {
     return this.inventory.move(user, businessId, productId, dto);
   }
+  @Get(":productId/movements/page") historyPage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("productId", ResourceIdPipe) productId: string,
+    @Query() dto: ProductPageDto,
+  ) {
+    return this.inventory.historyPage(user, businessId, productId, dto.after);
+  }
+
   @Get(":productId/movements") history(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
