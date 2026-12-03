@@ -11,6 +11,8 @@ function database(
     invalidLocation?: boolean;
     inactiveStaff?: boolean;
     interval?: number;
+    duration?: number;
+    customDuration?: number;
   } = {},
 ) {
   const appointments = [
@@ -44,18 +46,22 @@ function database(
           ? null
           : {
               id: "service",
-              durationMinutes: 60,
+              durationMinutes: options.duration ?? 60,
               bufferBeforeMinutes: 15,
               bufferAfterMinutes: 15,
             },
     },
     staffService: {
       findFirst: async () =>
-        options.assigned === false ? null : { customDurationMinutes: null },
+        options.assigned === false
+          ? null
+          : { customDurationMinutes: options.customDuration ?? null },
     },
     staffProfileService: {
       findFirst: async () =>
-        options.assigned === false ? null : { customDurationMinutes: null },
+        options.assigned === false
+          ? null
+          : { customDurationMinutes: options.customDuration ?? null },
     },
     businessMember: {
       findFirst: async () => ({ id: "member", userId: "staff-user" }),
@@ -174,6 +180,15 @@ describe("AvailabilityService", () => {
       await expect(
         new AvailabilityService(db).calculate(request, db),
       ).rejects.toThrow("Invalid appointment interval");
+    },
+  );
+  it.each([{ duration: 0 }, { customDuration: -15 }])(
+    "rejects invalid effective appointment duration %j",
+    async (options) => {
+      const db = database(options);
+      await expect(
+        new AvailabilityService(db).calculate(request, db),
+      ).rejects.toThrow("Invalid appointment duration");
     },
   );
   it("returns no slots while the business is closed", async () => {
