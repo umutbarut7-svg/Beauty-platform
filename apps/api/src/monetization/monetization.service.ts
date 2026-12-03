@@ -7,7 +7,11 @@ import {
   Logger,
   NotFoundException,
 } from "@nestjs/common";
-import { Prisma, type CashShift } from "@prisma/client";
+import {
+  Prisma,
+  type CashShift,
+  type FinancialLedgerEntry,
+} from "@prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -16,6 +20,7 @@ import { GlobalizationEngine } from "../globalization/globalization-engine.servi
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
+import type { AppointmentTender } from "./monetization.dto.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 @Injectable()
 export class MonetizationService {
@@ -496,6 +501,153 @@ export class MonetizationService {
       countedClosingMinor: shift.countedClosingMinor?.toString() ?? null,
       openedAt: shift.openedAt,
       closedAt: shift.closedAt,
+    };
+  }
+
+  async appointmentCollection(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    const entries = await this.appointmentCharges(
+      this.db,
+      businessId,
+      appointmentId,
+    );
+    return {
+      items: entries.map((entry: FinancialLedgerEntry) =>
+        this.collectionReceipt(entry),
+      ),
+    };
+  }
+
+  async collectAppointment(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    method: AppointmentTender,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["appointment-collection", businessId, appointmentId]),
+      );
+      const key = `appointment-collection:${appointmentId}`;
+      const recorded = await this.appointmentCharges(
+        tx,
+        businessId,
+        appointmentId,
+      );
+      if (recorded.length) {
+        if (
+          recorded.length === 1 &&
+          recorded[0].idempotencyKey === key &&
+          recorded[0].tenderMethod === method
+        )
+          return this.collectionReceipt(recorded[0]);
+        throw new ConflictException(
+          "Appointment already has a recorded charge",
+        );
+      }
+      const booking = await tx.appointment.findFirst({
+        where: { id: appointmentId, businessId, status: "COMPLETED" },
+        select: { price: true, currency: true },
+      });
+      if (!booking)
+        throw new NotFoundException("Completed appointment not found");
+      const currency = await tx.currencyDefinition.findUnique({
+        where: { code: booking.currency },
+        select: { minorUnit: true },
+      });
+      const isoScale = Intl.supportedValuesOf("currency").includes(
+        booking.currency,
+      )
+        ? new Intl.NumberFormat("tr-TR", {
+            style: "currency",
+            currency: booking.currency,
+          }).resolvedOptions().maximumFractionDigits
+        : undefined;
+      const scale = currency?.minorUnit ?? isoScale;
+      if (
+        typeof scale !== "number" ||
+        !Number.isInteger(scale) ||
+        scale < 0 ||
+        scale > 6 ||
+        scale !== isoScale
+      )
+        throw new ConflictException(
+          "Appointment currency precision unavailable",
+        );
+      const minor = new Prisma.Decimal(booking.price).mul(10 ** scale);
+      if (!minor.isInteger() || !minor.gt(0))
+        throw new ConflictException("Appointment price is not collectible");
+      let cashShiftId: string | undefined;
+      if (method === "CASH") {
+        const shifts: Array<{ id: string }> = await tx.$queryRawUnsafe(
+          'SELECT id FROM "CashShift" WHERE "businessId" = $1 AND "openBusinessId" = $1 AND currency = $2 FOR UPDATE',
+          businessId,
+          booking.currency,
+        );
+        cashShiftId = shifts[0]?.id;
+        if (!cashShiftId)
+          throw new ConflictException(
+            "Open a cash shift in the appointment currency first",
+          );
+      }
+      const entry = await tx.financialLedgerEntry.create({
+        data: {
+          businessId,
+          type: "CHARGE",
+          amountMinor: BigInt(minor.toFixed(0)),
+          currency: booking.currency,
+          tenderMethod: method,
+          cashShiftId,
+          sourceType: "APPOINTMENT",
+          sourceId: appointmentId,
+          idempotencyKey: key,
+          reason: "MANUAL_APPOINTMENT_COLLECTION",
+          actorId: user.id,
+        },
+      });
+      return this.collectionReceipt(entry);
+    });
+  }
+
+  private appointmentCharges(
+    db: PrismaService,
+    businessId: string,
+    appointmentId: string,
+  ): Promise<FinancialLedgerEntry[]> {
+    return db.financialLedgerEntry.findMany({
+      where: {
+        businessId,
+        type: "CHARGE",
+        sourceType: { in: ["APPOINTMENT", "BOOKING"] },
+        sourceId: appointmentId,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 2,
+    });
+  }
+
+  private collectionReceipt(entry: FinancialLedgerEntry) {
+    return {
+      id: entry.id,
+      businessId: entry.businessId,
+      appointmentId: entry.sourceId,
+      amountMinor: entry.amountMinor.toString(),
+      currency: entry.currency,
+      method: entry.tenderMethod,
     };
   }
 
