@@ -238,3 +238,47 @@ export async function readAppointmentCustomers(
   }
   return { items: [...customers.values()], limited: rows.length >= 200 };
 }
+
+export type CustomerNote = {
+  id: string;
+  businessId: string;
+  customerId: string;
+  content: string;
+  createdAt: string;
+};
+
+export async function readCustomerNotes(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customerId: string,
+) {
+  const rows = await api.request<CustomerNote[]>(
+    `${customerPath(businessId, customerId)}/notes`,
+  );
+  if (
+    rows.some(
+      (row) => row.businessId !== businessId || row.customerId !== customerId,
+    )
+  )
+    throw new Error("Customer notes scope mismatch");
+  return rows;
+}
+
+export async function addCustomerNote(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customerId: string,
+  draft: string,
+) {
+  const content = draft.trim();
+  if (!content || content.length > 2000)
+    throw new Error("Invalid customer note");
+  const row = await api.request<CustomerNote>(
+    `${customerPath(businessId, customerId)}/notes`,
+    "POST",
+    { content },
+  );
+  if (row.businessId !== businessId || row.customerId !== customerId)
+    throw new Error("Customer notes scope mismatch");
+  return row;
+}

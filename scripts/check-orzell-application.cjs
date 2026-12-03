@@ -15,6 +15,24 @@ async function journey(browser, origin, output, engine) {
     unexpected = [],
     calls = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  const crmPath = "/businesses/business-1/customers";
+  const crmCustomer = {
+    id: "profile-a",
+    businessId: "business-1",
+    firstName: "Ada",
+    lastName: "CRM",
+  };
+  const crmNotes = [
+    {
+      id: "note-old",
+      businessId: "business-1",
+      customerId: "profile-a",
+      content: "Önceki sentetik not",
+      createdAt: "2026-12-03T10:00:00Z",
+    },
+  ];
+  let denyNoteWrite = true;
+  let foreignNoteRead = false;
   let bookings = [],
     deny = false,
     catalogueMode = "legacy",
@@ -168,6 +186,45 @@ async function journey(browser, origin, output, engine) {
     } else if (endpoint.endsWith("/cancel")) {
       bookings = bookings.map((b) => ({ ...b, status: "CANCELLED" }));
       value = bookings[0];
+    } else if (endpoint === crmPath) {
+      value = { items: [crmCustomer], page: 1, pages: 1, activityVersion: 1 };
+    } else if (endpoint === crmPath + "/profile-a") {
+      value = {
+        customer: crmCustomer,
+        summary: { completedAppointments: 1, upcomingAppointments: 0 },
+      };
+    } else if (
+      endpoint === crmPath + "/profile-a/notes" &&
+      request.method() === "GET"
+    ) {
+      value = foreignNoteRead
+        ? [
+            {
+              ...crmNotes[0],
+              businessId: "business-other",
+              content: "Yabancı işletme notu",
+            },
+          ]
+        : crmNotes;
+    } else if (
+      endpoint === crmPath + "/profile-a/notes" &&
+      request.method() === "POST"
+    ) {
+      assert.deepEqual(request.postDataJSON(), {
+        content: "Yeni sentetik not",
+      });
+      if (denyNoteWrite) {
+        status = 403;
+        value = { message: "Forbidden" };
+      } else {
+        value = {
+          ...crmNotes[0],
+          id: "note-new",
+          content: "Yeni sentetik not",
+        };
+        crmNotes.unshift(value);
+        status = 201;
+      }
     } else if (endpoint === "/mvp/v1/passport") value = { items: [] };
     else if (endpoint === "/businesses") {
       value = [business];
@@ -359,6 +416,35 @@ async function journey(browser, origin, output, engine) {
     page.getByRole("button", { name: "Deneme Salonu · Seçili ✓", exact: true }),
   ).toBeVisible();
   await shot("business");
+  await click("Müşteriler (CRM)");
+  await click("Müşterileri listele");
+  await click("Ada CRM");
+  await click("Müşteri notlarını göster");
+  await expect(page.getByText(/Önceki sentetik not/)).toBeVisible();
+  const noteInput = page.getByLabel("Yeni müşteri notu", { exact: true });
+  await noteInput.fill("Yeni sentetik not");
+  await click("Müşteri notunu kaydet");
+  await expect(
+    page.getByText("Müşteri notu ekleme yetkiniz yok.", { exact: true }),
+  ).toBeVisible();
+  await expect(noteInput).toHaveValue("Yeni sentetik not");
+  assert.equal(crmNotes.length, 1);
+  denyNoteWrite = false;
+  await click("Müşteri notunu kaydet");
+  await expect(page.getByText(/Yeni sentetik not/)).toBeVisible();
+  await expect(noteInput).toHaveValue("");
+  await click("Müşteri notlarını göster");
+  await expect(page.getByText(/Yeni sentetik not/)).toHaveCount(1);
+  foreignNoteRead = true;
+  await click("Müşteri notlarını göster");
+  await expect(
+    page.getByText("Bağlantı kurulamadı. Yeniden deneyin.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Yabancı işletme notu/)).toHaveCount(0);
+  await expect(page.getByText(/Yeni sentetik not/)).toHaveCount(1);
+  await click("Müşteri listesine dön");
+  await click("İşletmeme dön");
+
   await tab("Özet");
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
