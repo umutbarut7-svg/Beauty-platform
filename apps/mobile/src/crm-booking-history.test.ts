@@ -12,6 +12,7 @@ import {
   mergeCustomerHistory,
   readBusinessCustomer,
   type BusinessBooking,
+  type CustomerAppointment,
 } from "./business-customers";
 
 const booking: BusinessBooking = {
@@ -208,7 +209,7 @@ describe("CRM appointment screen pagination", () => {
       location: null,
       staff: null,
     }));
-    let items: typeof records = [];
+    let items: CustomerAppointment[] = [];
     let after: string | undefined;
     for (let start = 0; start < records.length; start += 50) {
       const pageRows = records.slice(start, start + 50);
