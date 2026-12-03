@@ -10,6 +10,7 @@ function database(
     businessOpen?: boolean;
     invalidLocation?: boolean;
     inactiveStaff?: boolean;
+    interval?: number;
   } = {},
 ) {
   const appointments = [
@@ -31,7 +32,10 @@ function database(
       findUnique: async () => ({
         timezone: "UTC",
         status: "ACTIVE",
-        settings: { bookingEnabled: true, appointmentIntervalMinutes: 30 },
+        settings: {
+          bookingEnabled: true,
+          appointmentIntervalMinutes: options.interval ?? 30,
+        },
       }),
     },
     service: {
@@ -163,6 +167,15 @@ describe("AvailabilityService", () => {
       "2030-01-07T09:30:00.000Z",
     );
   });
+  it.each([0, -15, 0.5])(
+    "rejects invalid appointment interval %s",
+    async (interval) => {
+      const db = database({ interval });
+      await expect(
+        new AvailabilityService(db).calculate(request, db),
+      ).rejects.toThrow("Invalid appointment interval");
+    },
+  );
   it("returns no slots while the business is closed", async () => {
     const db = database({ businessOpen: false });
     await expect(
