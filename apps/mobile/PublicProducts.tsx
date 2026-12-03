@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type {
-  MvpApiClient,
-  ProductPage,
-  PublicProduct,
-} from "@beauty-platform/types";
+import type { MvpApiClient, PublicProduct } from "@beauty-platform/types";
 import { AppText as Text, formatPrice, palette } from "./ui";
+import { readPublicProductPage } from "./src/public-product-page";
+
 export function PublicProducts({
   api,
   businessId,
@@ -21,19 +19,13 @@ export function PublicProducts({
   const [loaded, setLoaded] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
   async function load(more = false) {
-    const result = await api.request<ProductPage<PublicProduct>>(
-      `/mvp/v1/catalog/${businessId}/products${more && cursor ? `?after=${encodeURIComponent(cursor)}` : ""}`,
+    const result = await readPublicProductPage(
+      api,
+      businessId,
+      more ? cursor : null,
+      more ? items : [],
     );
-    setItems(
-      more
-        ? [
-            ...items,
-            ...result.items.filter(
-              (p) => !items.some((old) => old.id === p.id),
-            ),
-          ]
-        : result.items,
-    );
+    setItems(result.items);
     setCursor(result.nextCursor);
     setLoaded(true);
   }
