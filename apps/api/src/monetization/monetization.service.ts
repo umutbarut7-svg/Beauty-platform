@@ -324,14 +324,27 @@ export class MonetizationService {
       return record;
     });
   }
-  async summary(user: AuthenticatedUser, businessId: string) {
+  async summary(user: AuthenticatedUser, businessId: string, period?: string) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "financial:read",
     );
+    if (period !== undefined && period !== "last30")
+      throw new BadRequestException("Invalid financial summary period");
+    const end = new Date();
+    const periodScope =
+      period === "last30"
+        ? {
+            createdAt: {
+              gte: new Date(end.getTime() - 30 * 86_400_000),
+              lt: end,
+            },
+          }
+        : {};
+    const periodResponse = period ? { period } : {};
     const rows = await this.db.financialLedgerEntry.findMany({
-      where: { businessId },
+      where: { businessId, ...periodScope },
       select: { type: true, amountMinor: true, currency: true },
     });
     const currencies = new Set(
@@ -339,6 +352,7 @@ export class MonetizationService {
     );
     if (currencies.size > 1)
       return {
+        ...periodResponse,
         status: "MULTI_CURRENCY_REQUIRES_FX",
         currencies: [...currencies],
       };
@@ -352,6 +366,7 @@ export class MonetizationService {
           0n,
         );
     return {
+      ...periodResponse,
       status: rows.length ? "AVAILABLE" : "INSUFFICIENT_DATA",
       currency,
       grossRevenueMinor: amount(["CHARGE"]).toString(),
