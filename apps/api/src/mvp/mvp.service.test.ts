@@ -91,3 +91,54 @@ describe("MVP fail-closed boundaries (unit doubles only)", () => {
     ]);
   });
 });
+
+it("paginates published passport results without accepting a foreign cursor", async () => {
+  vi.stubEnv("STAGE33_MVP_ENABLED", "true");
+  const createdAt = new Date("2026-12-03T12:00:00Z");
+  const rows = Array.from({ length: 51 }, (_, i) => ({
+    id: `result-${51 - i}`,
+    createdAt,
+  }));
+  const findFirst = vi
+    .fn()
+    .mockResolvedValueOnce(rows[49])
+    .mockResolvedValueOnce(null);
+  const findMany = vi
+    .fn()
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce(rows.slice(50));
+  const service = new MvpService(
+    { beautyJobResult: { findFirst, findMany } } as never,
+    {} as never,
+    {} as never,
+  );
+  const first = await service.passport(user);
+  expect(first.items).toHaveLength(50);
+  expect(first.nextCursor).toBe("result-2");
+  await expect(
+    service.passport(user, first.nextCursor!),
+  ).resolves.toMatchObject({ items: [rows[50]], nextCursor: null });
+  await expect(service.passport(user, "foreign")).rejects.toThrow(
+    "Passport cursor not found",
+  );
+  expect(findFirst).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: {
+        id: "foreign",
+        passportPublishedAt: { not: null },
+        appointment: { customer: { userId: user.id }, status: "COMPLETED" },
+      },
+    }),
+  );
+  expect(findMany).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        OR: [
+          { createdAt: { lt: createdAt } },
+          { createdAt, id: { lt: "result-2" } },
+        ],
+      }),
+    }),
+  );
+  expect(findMany).toHaveBeenCalledTimes(2);
+});
