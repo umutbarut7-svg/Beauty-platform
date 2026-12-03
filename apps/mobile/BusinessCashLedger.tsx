@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import type { MvpApiClient } from "@beauty-platform/types";
+import { ApiError, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { formatMinorUnits } from "./presentation";
 
@@ -38,22 +38,41 @@ export function BusinessCashLedger({
   ) => ReactNode;
 }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  async function load(after?: string) {
+    const base = `/businesses/${encodeURIComponent(businessId)}/financial/ledger`;
+    if (!after) {
+      setEntries(null);
+      setCursor(null);
+    }
+    let page: { items: Entry[]; nextCursor?: string | null };
+    try {
+      page = await api.request(
+        `${base}/page${after ? `?after=${encodeURIComponent(after)}` : ""}`,
+      );
+    } catch (error) {
+      if (after || !(error instanceof ApiError) || error.status !== 404)
+        throw error;
+      page = await api.request(base);
+    }
+    if (page.items.some((entry) => entry.businessId !== businessId))
+      throw new Error("Financial ledger scope mismatch");
+    if (after && page.nextCursor === after)
+      throw new Error("Cash ledger cursor did not advance");
+    setEntries((previous) => [
+      ...new Map(
+        [...(after ? (previous ?? []) : []), ...page.items].map((entry) => [
+          entry.id,
+          entry,
+        ]),
+      ).values(),
+    ]);
+    setCursor(page.nextCursor ?? null);
+  }
   return (
     <View style={styles.group}>
       <Text style={styles.heading}>Kasa hareketleri</Text>
-      {button(
-        "Son kasa hareketlerini göster",
-        async () => {
-          setEntries(null);
-          const { items } = await api.request<{ items: Entry[] }>(
-            `/businesses/${encodeURIComponent(businessId)}/financial/ledger`,
-          );
-          if (items.some((entry) => entry.businessId !== businessId))
-            throw new Error("Financial ledger scope mismatch");
-          setEntries(items);
-        },
-        true,
-      )}
+      {button("Son kasa hareketlerini göster", () => load(), true)}
       {entries?.length === 0 && (
         <Text style={styles.detail}>Kayıtlı kasa hareketi yok.</Text>
       )}
@@ -68,6 +87,8 @@ export function BusinessCashLedger({
           </Text>
         </View>
       ))}
+      {cursor &&
+        button("Daha fazla kasa hareketi göster", () => load(cursor), true)}
     </View>
   );
 }
