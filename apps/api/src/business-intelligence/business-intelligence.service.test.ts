@@ -98,12 +98,43 @@ describe("BusinessIntelligenceService", () => {
       missing.find((x: any) => x.category === "BOOKINGS").value,
     ).toBeNull();
     const measured = [
-      { status: "COMPLETED", price: 10, businessCustomerId: "c" },
+      {
+        status: "COMPLETED",
+        price: 10,
+        currency: "TRY",
+        businessCustomerId: "c",
+      },
     ];
     const points = (s as any).points([], measured);
     expect(points.find((x: any) => x.category === "BOOKINGS").value).toBe(0);
     expect(points.find((x: any) => x.category === "REVENUE").value).toBe(0);
   });
+  it.each([
+    [["TRY", "EUR"], []],
+    [["TRY"], ["EUR"]],
+    [["TRY"], [null]],
+  ])(
+    "withholds monetary indicators for incomparable currencies (%j, %j)",
+    (current, previous) => {
+      const { s } = setup();
+      const rows = (currencies: Array<string | null>) =>
+        currencies.map((currency) => ({
+          status: "COMPLETED",
+          price: 100,
+          currency,
+        }));
+      const points = (s as any).points(rows(current), rows(previous));
+      for (const category of ["REVENUE", "AVERAGE_TICKET"]) {
+        expect(points.find((x: any) => x.category === category)).toMatchObject({
+          value: null,
+          previousValue: null,
+        });
+      }
+      expect(points.find((x: any) => x.category === "BOOKINGS").value).toBe(
+        current.length,
+      );
+    },
+  );
   it("rejects invalid experiment transitions", async () => {
     const { db, s } = setup();
     db.businessGrowthExperiment.findFirst.mockResolvedValue({

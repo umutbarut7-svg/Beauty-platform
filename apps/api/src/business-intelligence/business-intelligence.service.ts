@@ -115,6 +115,7 @@ export class BusinessIntelligenceService {
         id: true,
         status: true,
         price: true,
+        currency: true,
         businessCustomerId: true,
         startsAt: true,
       },
@@ -449,6 +450,17 @@ export class BusinessIntelligenceService {
   }
   private points(c: any[], p: any[]): MetricPoint[] {
     const hasCoverage = c.length > 0 || p.length > 0;
+    const completedCurrencies = new Set(
+      [...c, ...p]
+        .filter((row) => row.status === "COMPLETED")
+        .map((row) => row.currency),
+    );
+    const monetaryDataComparable =
+      completedCurrencies.size <= 1 &&
+      [...completedCurrencies].every(
+        (currency) =>
+          typeof currency === "string" && /^[A-Z]{3}$/.test(currency),
+      );
     const metric = (
       category: MetricCategory,
       fn: (x: any[]) => number | null,
@@ -475,13 +487,14 @@ export class BusinessIntelligenceService {
           : null,
       ),
       metric("REVENUE", (x) =>
-        hasCoverage
+        hasCoverage && monetaryDataComparable
           ? x
               .filter((y) => y.status === "COMPLETED")
               .reduce((a, y) => a + Number(y.price), 0)
           : null,
       ),
       metric("AVERAGE_TICKET", (x) => {
+        if (!monetaryDataComparable) return null;
         const z = x.filter((y) => y.status === "COMPLETED");
         return z.length
           ? z.reduce((a, y) => a + Number(y.price), 0) / z.length
