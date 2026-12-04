@@ -85,7 +85,7 @@ export class CustomerActivityPage {
     return this.limit + 1;
   }
 
-  where(field: "startsAt" | "changedAt") {
+  where(field: "startsAt" | "changedAt" | "createdAt") {
     const anchor = this.anchor;
     return anchor
       ? {
@@ -120,8 +120,10 @@ type CustomerPayment = {
   id: string;
   businessId: string;
   businessCustomerId: string;
-  appointmentId: string;
-  serviceName: string;
+  appointmentId: string | null;
+  ticketId: string | null;
+  serviceName: string | null;
+  tenderMethod: "CASH" | "POS" | "BANK_TRANSFER" | null;
   type: "CHARGE" | "REFUND";
   amountMinor: string;
   currency: string;
@@ -138,29 +140,39 @@ export async function customerPayments(
   // Ledger references are polymorphic. Verify the source discriminator,
   // the original charge for refunds, and the tenant at every join.
   const rows: CustomerPayment[] = await db.$queryRawUnsafe(
-    `SELECT entry.id, entry."businessId", a."businessCustomerId",
-            a.id AS "appointmentId", service.name AS "serviceName",
+    `WITH sources AS (
+       SELECT a.id, a.id AS "appointmentId", NULL::text AS "ticketId",
+              service.name AS "serviceName", ARRAY['APPOINTMENT', 'BOOKING'] AS kinds
+       FROM "Appointment" a
+       JOIN "Service" service ON service."businessId" = a."businessId" AND service.id = a."serviceId"
+       WHERE a."businessId" = $1 AND a."businessCustomerId" = $2
+       UNION ALL
+       SELECT ticket.id, NULL::text, ticket.id, NULL::text, ARRAY['RETAIL_TICKET']
+       FROM "AppointmentTicket" ticket
+       WHERE ticket."businessId" = $1 AND ticket."businessCustomerId" = $2
+         AND ticket."appointmentId" IS NULL
+     )
+     SELECT entry.id, entry."businessId", $2::text AS "businessCustomerId",
+            sources."appointmentId", sources."ticketId", sources."serviceName",
             entry.type::text AS type, entry."amountMinor"::text AS "amountMinor", entry.currency,
-            currency."minorUnit", entry."createdAt"
-     FROM "Appointment" a
-     JOIN "Service" service ON service."businessId" = a."businessId" AND service.id = a."serviceId"
-     JOIN "FinancialLedgerEntry" charge ON charge."businessId" = a."businessId"
-       AND charge.type = 'CHARGE' AND charge."sourceType" IN ('APPOINTMENT', 'BOOKING')
-       AND charge."sourceId" = a.id
+            entry."tenderMethod"::text AS "tenderMethod", currency."minorUnit", entry."createdAt"
+     FROM sources
+     JOIN "FinancialLedgerEntry" charge ON charge."businessId" = $1
+       AND charge.type = 'CHARGE' AND charge."sourceType" = ANY(sources.kinds)
+       AND charge."sourceId" = sources.id
      JOIN LATERAL (
        SELECT charge.id, charge."businessId", charge.type, charge."amountMinor",
-              charge.currency, charge."createdAt"
+              charge.currency, charge."tenderMethod", charge."createdAt"
        UNION ALL
        SELECT refund.id, refund."businessId", refund.type, refund."amountMinor",
-              refund.currency, refund."createdAt"
+              refund.currency, refund."tenderMethod", refund."createdAt"
        FROM "FinancialLedgerEntry" refund
        WHERE refund."businessId" = charge."businessId" AND refund.type = 'REFUND'
          AND refund."sourceType" = 'REFUND' AND refund."sourceId" = charge.id
          AND refund."reversalOfId" = charge.id
      ) entry ON true
      LEFT JOIN "CurrencyDefinition" currency ON currency.code = entry.currency
-     WHERE a."businessId" = $1 AND a."businessCustomerId" = $2
-       AND ($3::timestamp IS NULL OR (entry."createdAt", entry.id) < ($3::timestamp, $4::text))
+     WHERE ($3::timestamp IS NULL OR (entry."createdAt", entry.id) < ($3::timestamp, $4::text))
      ORDER BY entry."createdAt" DESC, entry.id DESC
      LIMIT $5`,
     businessId,

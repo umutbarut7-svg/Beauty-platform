@@ -2766,7 +2766,7 @@ describe("Shared appointment material consumption", () => {
   });
 });
 
-it("atomically reconciles walk-in and mixed ticket returns with stock and counted cash", async () => {
+it("reconciles customer sales, refunds, stock, staff activity and counted cash", async () => {
   const financial = `/businesses/${businessId}/financial`;
   const retail = `${financial}/retail-tickets`;
   const product = await db.catalogProduct.create({
@@ -2780,14 +2780,50 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
       stockQuantity: 3,
     },
   });
+  const profile = await db.businessCustomer.create({
+    data: { businessId, firstName: "Retail test" },
+  });
+  const otherProfile = await db.businessCustomer.create({
+    data: { businessId: otherBusinessId, firstName: "Other retail test" },
+  });
+  const cashier = await db.user.findUniqueOrThrow({
+    where: { email: `unassigned-${key}@example.test` },
+    select: { id: true },
+  });
+  await db.businessMember.upsert({
+    where: { userId_businessId: { businessId, userId: cashier.id } },
+    create: { businessId, userId: cashier.id, role: "BUSINESS_ADMIN" },
+    update: { role: "BUSINESS_ADMIN" },
+  });
+  await db.staff.upsert({
+    where: { businessId_userId: { businessId, userId: cashier.id } },
+    create: {
+      businessId,
+      userId: cashier.id,
+      firstName: "Test",
+      lastName: "Cashier",
+      displayName: "Test Cashier",
+      acceptsBookings: false,
+    },
+    update: { displayName: "Test Cashier", acceptsBookings: false },
+  });
   const walks = ["one", "two"].map((suffix) => ({
     currency: "TRY",
     requestId: `walk-${suffix}-${key}`,
+    businessCustomerId: profile.id,
     products: [{ productId: product.id, quantity: 2 }],
   }));
   expect((await request(retail, strangerToken, "POST", walks[0])).status).toBe(
     403,
   );
+  expect(
+    (
+      await request(retail, ownerToken, "POST", {
+        ...walks[0],
+        businessCustomerId: otherProfile.id,
+      })
+    ).status,
+  ).toBe(404);
   const sourceAppointment = await db.appointment.findUniqueOrThrow({
     where: { id: appointmentId },
     select: { customerId: true },
@@ -2796,6 +2832,7 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
     data: {
       businessId,
       customerId: sourceAppointment.customerId,
+      businessCustomerId: profile.id,
       serviceId,
       status: "COMPLETED",
       startsAt: new Date("2026-01-07T10:00:00Z"),
@@ -2812,6 +2849,7 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
   ]);
   const winner = concurrent.findIndex((response) => response.status === 201);
   const walk = concurrent[winner]!.body.ticket;
+  expect(walk.businessCustomerId).toBe(profile.id);
   expect((await create(retail, ownerToken, walks[winner])).ticket.id).toBe(
     walk.id,
   );
@@ -2923,8 +2961,13 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
   ).ticket;
   const paid = await create(`${mixed}/collection`, ownerToken, {
     method: "CASH",
-    amountMinor: "13550",
+    amountMinor: "13050",
     requestId: "mixed-paid",
+  });
+  await create(`${mixed}/collection`, unassignedToken, {
+    method: "BANK_TRANSFER",
+    amountMinor: "500",
+    requestId: "mixed-transfer",
   });
   expect(await stock()).toBe("1");
   await create(
@@ -2965,13 +3008,13 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
     ).status,
   ).toBe(409);
   const [firstMovement, replayed] = await Promise.all([
-    create(drawer, ownerToken, incoming),
-    create(drawer, ownerToken, incoming),
+    create(drawer, unassignedToken, incoming),
+    create(drawer, unassignedToken, incoming),
   ]);
   expect(replayed.id).toBe(firstMovement.id);
   expect(
     (
-      await request(drawer, ownerToken, "POST", {
+      await request(drawer, unassignedToken, "POST", {
         ...incoming,
         amountMinor: "201",
       })
@@ -2995,15 +3038,15 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
   ).toBe(409);
   const closePath = `${financial}/cash-shift/${shift.id}/close`;
   expect(
-    (await request(closePath, ownerToken, "POST", { countedMinor: "22600" }))
+    (await request(closePath, ownerToken, "POST", { countedMinor: "22100" }))
       .status,
   ).toBe(400);
   const closed = await create(closePath, ownerToken, {
-    countedMinor: "22600",
+    countedMinor: "22100",
     varianceReason: "Physical count note",
   });
   expect(closed).toMatchObject({
-    expectedClosingMinor: "22650",
+    expectedClosingMinor: "22150",
     closingVarianceMinor: "-50",
     closingVarianceReason: "Physical count note",
   });
@@ -3031,6 +3074,65 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
     }),
   ).rejects.toThrow();
 
+  const crm = `/businesses/${businessId}/customers/${profile.id}/activity`;
+  const sales = await request(`${crm}?section=sales`, ownerToken);
+  expect(sales.status).toBe(200);
+  expect(sales.body.items).toMatchObject(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: walk.id,
+        appointmentId: null,
+        lines: [expect.objectContaining({ returnedQuantity: 2 })],
+      }),
+      expect.objectContaining({
+        id: ticket.id,
+        appointmentId: appointment.id,
+        lines: [
+          expect.objectContaining({ returnedQuantity: 0 }),
+          expect.objectContaining({ returnedQuantity: 1 }),
+        ],
+      }),
+    ]),
+  );
+  const collected = await request(`${crm}?section=payments`, ownerToken);
+  expect(collected.status).toBe(200);
+  expect(collected.body.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: cash.id,
+        ticketId: walk.id,
+        appointmentId: null,
+        type: "CHARGE",
+        tenderMethod: "CASH",
+        amountMinor: "1500",
+      }),
+      expect.objectContaining({
+        ticketId: walk.id,
+        appointmentId: null,
+        type: "REFUND",
+        tenderMethod: "POS",
+        amountMinor: "500",
+      }),
+      expect.objectContaining({
+        id: paid.id,
+        appointmentId: appointment.id,
+        type: "CHARGE",
+        tenderMethod: "CASH",
+        amountMinor: "13050",
+      }),
+    ]),
+  );
+  expect((await request(`${crm}?section=payments`, strangerToken)).status).toBe(
+    403,
+  );
+  expect(
+    (
+      await request(
+        `${crm.replace(businessId, otherBusinessId)}?section=payments`,
+        ownerToken,
+      )
+    ).status,
+  ).toBe(404);
   const report = await request(`${financial}/daily-close`, ownerToken);
   expect(report.status).toBe(200);
   expect(report.body).toMatchObject({
@@ -3050,18 +3152,31 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
         refundedMinor: "3000",
         netMinor: "12550",
         tenders: expect.arrayContaining([
-          { method: "CASH", collectedMinor: "15050", refundedMinor: "2500" },
+          { method: "CASH", collectedMinor: "14550", refundedMinor: "2500" },
           { method: "POS", collectedMinor: "500", refundedMinor: "500" },
-          { method: "BANK_TRANSFER", collectedMinor: "0", refundedMinor: "0" },
+          {
+            method: "BANK_TRANSFER",
+            collectedMinor: "500",
+            refundedMinor: "0",
+          },
         ]),
         staff: expect.arrayContaining([
           expect.objectContaining({
             actorId: closed.closedById,
             ticketCount: 2,
-            cashInMinor: "200",
+            cashInMinor: "0",
             cashOutMinor: "100",
-            collectedMinor: "15550",
+            collectedMinor: "15050",
             refundedMinor: "3000",
+          }),
+          expect.objectContaining({
+            actorId: cashier.id,
+            name: "Test Cashier",
+            ticketCount: 0,
+            cashInMinor: "200",
+            cashOutMinor: "0",
+            collectedMinor: "500",
+            refundedMinor: "0",
           }),
         ]),
       }),
