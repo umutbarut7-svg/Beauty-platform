@@ -7,6 +7,10 @@ import {
   type ProductPage,
 } from "@beauty-platform/types";
 import { parseCashCount } from "./BusinessCashShift";
+import {
+  listBusinessCustomers,
+  type BusinessCustomer,
+} from "./src/business-customers";
 import { AppText as Text, formatMinorUnits } from "./ui";
 
 const methods = { CASH: "Nakit", POS: "POS", BANK_TRANSFER: "Havale" } as const;
@@ -16,6 +20,7 @@ type Ticket = {
   businessId: string;
   appointmentId: string | null;
   retailRequestId?: string | null;
+  businessCustomerId?: string | null;
   currency: string;
   lines: Array<{
     position: number;
@@ -35,6 +40,14 @@ type Receipt = {
   currency: string;
   method: Method | null;
 };
+
+function saleCustomerLabel(customer: BusinessCustomer) {
+  const name = [customer.firstName, customer.lastName]
+    .filter(Boolean)
+    .join(" ");
+  const identifier = customer.phone || customer.email || customer.accountEmail;
+  return [name, identifier].filter(Boolean).join(" · ") || customer.id;
+}
 
 export function AppointmentCollection({
   api,
@@ -58,6 +71,14 @@ export function AppointmentCollection({
   ) => ReactNode;
 }) {
   const retail = appointmentId === undefined;
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerOptions, setCustomerOptions] = useState<BusinessCustomer[]>(
+    [],
+  );
+  const [saleCustomer, setSaleCustomer] = useState<BusinessCustomer | null>(
+    null,
+  );
+  const [searchedCustomer, setSearchedCustomer] = useState(false);
   const [recent, setRecent] = useState<Ticket[]>([]);
   const [nextSale, setNextSale] = useState<string | null>(null);
   const retailKey = useRef<{ fingerprint: string; requestId: string } | null>(
@@ -166,7 +187,8 @@ export function AppointmentCollection({
       setMessage("Aynı para birimindeki ürünleri seçin.");
       return;
     }
-    const fingerprint = JSON.stringify([currency, products]);
+    const customerId = saleCustomer?.id;
+    const fingerprint = JSON.stringify([currency, products, customerId]);
     if (retailKey.current && retailKey.current.fingerprint !== fingerprint) {
       setMessage(
         "Önce önceki satış kaydını kontrol edin veya aynı ürünlerle tekrar gönderin.",
@@ -181,18 +203,25 @@ export function AppointmentCollection({
       const receipt = await api.request<{ ticket: Ticket }>(
         retailPath,
         "POST",
-        { products, currency, requestId },
+        {
+          products,
+          currency,
+          requestId,
+          ...(customerId ? { businessCustomerId: customerId } : {}),
+        },
       );
       if (
         receipt.ticket.businessId !== businessId ||
         receipt.ticket.appointmentId !== null ||
         receipt.ticket.retailRequestId !== requestId ||
+        (receipt.ticket.businessCustomerId ?? undefined) !== customerId ||
         receipt.ticket.currency !== currency
       )
         throw new Error("Retail ticket scope mismatch");
       retailKey.current = null;
       setTicket(receipt.ticket);
       setProductDrafts({});
+      setSaleCustomer(null);
     } catch (error) {
       if (
         error instanceof ApiError &&
@@ -345,6 +374,7 @@ export function AppointmentCollection({
     if (recovered) {
       retailKey.current = null;
       setProductDrafts({});
+      setSaleCustomer(null);
       selectRetailTicket(recovered);
     }
   }
@@ -436,6 +466,65 @@ export function AppointmentCollection({
         )}
       {ticket === null && (
         <View style={{ gap: 6 }}>
+          {retail && (
+            <>
+              {saleCustomer ? (
+                <>
+                  <Text>Müşteri · {saleCustomerLabel(saleCustomer)}</Text>
+                  {button(
+                    "Müşteri seçimini kaldır",
+                    async () => setSaleCustomer(null),
+                    true,
+                  )}
+                </>
+              ) : (
+                <>
+                  {input(
+                    "Müşteri ara (isteğe bağlı)",
+                    customerSearch,
+                    (value) => {
+                      setCustomerSearch(value);
+                      setSearchedCustomer(false);
+                      setCustomerOptions([]);
+                    },
+                  )}
+                  {button(
+                    "Satış için müşteri ara",
+                    async () => {
+                      const search = customerSearch.trim();
+                      if (!search) return;
+                      const page = await listBusinessCustomers(
+                        api,
+                        businessId,
+                        search,
+                        1,
+                      );
+                      setSearchedCustomer(true);
+                      setCustomerOptions(page.items);
+                    },
+                    true,
+                  )}
+                  {searchedCustomer && !customerOptions.length && (
+                    <Text>Müşteri bulunamadı.</Text>
+                  )}
+                  {customerOptions.map((customer) => (
+                    <View key={customer.id}>
+                      {button(
+                        saleCustomerLabel(customer),
+                        async () => {
+                          setSaleCustomer(customer);
+                          setCustomerOptions([]);
+                          setCustomerSearch("");
+                          setSearchedCustomer(false);
+                        },
+                        true,
+                      )}
+                    </View>
+                  ))}
+                </>
+              )}
+            </>
+          )}
           {button("Adisyon için ürünleri göster", () => loadProducts(), true)}
           {catalog.map((product) => (
             <View key={product.id}>

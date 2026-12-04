@@ -70,6 +70,49 @@ describe("CRM appointment history", () => {
     ).resolves.toEqual({ items: [linked], nextCursor: null });
   });
 
+  it("loads retail and appointment tickets only for the selected customer card", async () => {
+    const path = customerPath + "/activity?section=sales";
+    const sale = {
+      id: "ticket-a",
+      businessId: "salon-a",
+      businessCustomerId: "profile-a",
+      appointmentId: null,
+      currency: "TRY",
+      createdAt: "2026-11-28T10:00:00Z",
+      lines: [
+        {
+          position: 1,
+          label: "Şampuan",
+          unitAmountMinor: "5000",
+          quantity: 2,
+          returnedQuantity: 1,
+        },
+      ],
+    };
+    await expect(
+      readCustomerActivity(
+        client({ items: [sale], nextCursor: null }, path),
+        "salon-a",
+        "profile-a",
+        "sales",
+      ),
+    ).resolves.toMatchObject({ items: [sale] });
+    await expect(
+      readCustomerActivity(
+        client(
+          {
+            items: [{ ...sale, businessCustomerId: "profile-b" }],
+            nextCursor: null,
+          },
+          path,
+        ),
+        "salon-a",
+        "profile-a",
+        "sales",
+      ),
+    ).rejects.toThrow("scope mismatch");
+  });
+
   it("rejects cross-customer rows and foreign appointment references", async () => {
     const path = customerPath + "/activity?section=operations";
     await expect(

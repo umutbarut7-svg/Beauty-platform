@@ -85,7 +85,7 @@ export class CustomerActivityPage {
     return this.limit + 1;
   }
 
-  where(field: "startsAt" | "changedAt") {
+  where(field: "startsAt" | "changedAt" | "createdAt") {
     const anchor = this.anchor;
     return anchor
       ? {

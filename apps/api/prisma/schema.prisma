@@ -757,6 +757,7 @@ model BusinessCustomer {
   business                Business                    @relation(fields: [businessId], references: [id], onDelete: Cascade)
   userCustomer            Customer?                   @relation(fields: [userCustomerId], references: [id], onDelete: SetNull)
   appointments            Appointment[]
+  salesTickets            AppointmentTicket[]
   customerNotes           CustomerNote[]
   tags                    CustomerTagAssignment[]
   segmentMemberships      CustomerSegmentMembership[]
@@ -1397,22 +1398,25 @@ model Appointment {
 }
 
 model AppointmentTicket {
-  id              String                  @id @default(cuid())
-  businessId      String
-  appointmentId   String?
-  retailRequestId String?
-  currency        String                  @db.Char(3)
-  createdAt       DateTime                @default(now())
-  createdById     String
-  business        Business                @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  appointment     Appointment?            @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
-  lines           AppointmentTicketLine[]
-  returns         TicketLineReturn[]
+  id                 String                  @id @default(cuid())
+  businessId         String
+  appointmentId      String?
+  businessCustomerId String?
+  retailRequestId    String?
+  currency           String                  @db.Char(3)
+  createdAt          DateTime                @default(now())
+  createdById        String
+  business           Business                @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  appointment        Appointment?            @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
+  customer           BusinessCustomer?       @relation(fields: [businessId, businessCustomerId], references: [businessId, id], onDelete: Restrict)
+  lines              AppointmentTicketLine[]
+  returns            TicketLineReturn[]
 
   @@unique([businessId, appointmentId])
   @@unique([businessId, retailRequestId])
   @@unique([businessId, id])
   @@index([businessId, createdAt, id])
+  @@index([businessId, businessCustomerId, createdAt, id])
 }
 
 model AppointmentTicketLine {

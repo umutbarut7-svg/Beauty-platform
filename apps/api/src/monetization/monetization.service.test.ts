@@ -899,3 +899,35 @@ it("replays a returned ticket line exactly and rejects conflicting reuse without
     vi.unstubAllEnvs();
   }
 });
+
+it("validates a walk-in sale customer within the same business before changing stock", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  try {
+    const { db, permissions, service } = fixture();
+    db.appointmentTicket = { findUnique: vi.fn().mockResolvedValue(null) };
+    const findCustomer = vi.fn().mockResolvedValue(null);
+    db.businessCustomer = { findFirst: findCustomer };
+    const findProduct = vi.fn();
+    db.catalogProduct = { findFirst: findProduct };
+    await expect(
+      service.createRetailTicket(user, "a", {
+        requestId: "retail-customer",
+        currency: "TRY",
+        businessCustomerId: "foreign",
+        products: [{ productId: "retail", quantity: 1 }],
+      }),
+    ).rejects.toThrow("Business customer not found");
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+      user,
+      "a",
+      "customer:read",
+    );
+    expect(findCustomer).toHaveBeenCalledWith({
+      where: { businessId: "a", id: "foreign", archivedAt: null },
+      select: { id: true },
+    });
+    expect(findProduct).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
