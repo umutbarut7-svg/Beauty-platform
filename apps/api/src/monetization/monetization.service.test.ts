@@ -544,3 +544,74 @@ it("splits a booking across tender methods, rejects excess and safely replays th
     }),
   );
 });
+
+it("creates one tenant-scoped service ticket from the completed appointment snapshot", async () => {
+  const { service, db, permissions } = fixture();
+  db.appointment = {
+    findFirst: vi.fn().mockResolvedValue({
+      price: "1250.50",
+      currency: "TRY",
+      serviceId: "service-1",
+      service: { name: "Saç bakımı" },
+    }),
+  };
+  db.currencyDefinition = { findUnique: vi.fn().mockResolvedValue(null) };
+  const stored = {
+    id: "ticket-1",
+    businessId: "a",
+    appointmentId: "booking",
+    currency: "TRY",
+    createdAt: new Date(),
+    lines: [
+      {
+        position: 1,
+        kind: "SERVICE",
+        referenceId: "service-1",
+        label: "Saç bakımı",
+        quantity: 1,
+        unitAmountMinor: 125050n,
+      },
+    ],
+  };
+  const findUnique = vi
+    .fn()
+    .mockResolvedValueOnce(null)
+    .mockResolvedValue(stored);
+  const create = vi.fn().mockResolvedValue(stored);
+  db.appointmentTicket = { findUnique, create };
+  const first = await service.createAppointmentTicket(user, "a", "booking");
+  expect(first).toMatchObject({
+    ticket: {
+      id: "ticket-1",
+      lines: [{ label: "Saç bakımı", unitAmountMinor: "125050" }],
+    },
+  });
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        businessId: "a",
+        appointmentId: "booking",
+        createdById: user.id,
+        lines: { create: stored.lines[0] },
+      }),
+    }),
+  );
+  expect(await service.createAppointmentTicket(user, "a", "booking")).toEqual(
+    first,
+  );
+  expect(await service.appointmentTicket(user, "a", "booking")).toEqual(first);
+  expect(findUnique).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: {
+        businessId_appointmentId: { businessId: "a", appointmentId: "booking" },
+      },
+    }),
+  );
+  permissions.assertBusinessAccess.mockRejectedValueOnce(
+    new Error("Forbidden"),
+  );
+  await expect(
+    service.createAppointmentTicket(user, "b", "booking"),
+  ).rejects.toThrow("Forbidden");
+  expect(create).toHaveBeenCalledOnce();
+});
