@@ -234,6 +234,33 @@ async function journey(browser, origin, output, engine) {
       };
     else if (
       endpoint ===
+      "/businesses/business-1/appointments/booking-1/self-reschedule"
+    ) {
+      if (request.method() === "GET") {
+        assert.equal(url.searchParams.get("date"), rescheduleDay);
+        value = {
+          businessId: business.id,
+          appointmentId: "booking-1",
+          date: rescheduleDay,
+          timezone: "Europe/Istanbul",
+          currentStartsAt: startsAt,
+          items: [
+            { startsAt: newStart, endsAt: rescheduleDay + "T12:30:00.000Z" },
+          ],
+        };
+      } else {
+        assert.equal(request.method(), "PATCH");
+        assert.deepEqual(request.postDataJSON(), {
+          startsAt: newStart,
+          expectedStartsAt: startsAt,
+        });
+        bookings = bookings.map((item) =>
+          item.id === "booking-1" ? { ...item, startsAt: newStart } : item,
+        );
+        value = bookings.find((item) => item.id === "booking-1");
+      }
+    } else if (
+      endpoint ===
       "/businesses/business-1/appointments/reschedule-one/reschedule-options"
     ) {
       assert.equal(url.searchParams.get("date"), rescheduleDay);
@@ -597,6 +624,19 @@ async function journey(browser, origin, output, engine) {
     ).length,
     1,
   );
+  await click("Randevu saatini değiştir");
+  await page
+    .getByLabel("Yeni randevu günü (YYYY-AA-GG)", { exact: true })
+    .fill(rescheduleDay);
+  await click("Yeni saatleri göster");
+  await click("Yeni saat · 15:00");
+  await expect(
+    page.getByText("Randevudaki mevcut fiyat korunur."),
+  ).toBeVisible();
+  await click("Yeni randevu saatini onayla");
+  await expect(page.getByText(/Randevu saati güncellendi/)).toBeVisible();
+  await click("Randevu saatini değiştir");
+  await click("Saat düzenlemeyi kapat");
   await shot("bookings");
   await click("Randevuyu iptal et");
   assert.equal(calls.filter((c) => c.endpoint.endsWith("/cancel")).length, 0);
