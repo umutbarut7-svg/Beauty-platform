@@ -23,6 +23,7 @@ export function AppointmentReschedule({
   button,
   input,
   onUpdated,
+  self = false,
 }: {
   api: MvpApiClient;
   appointment: MvpBooking;
@@ -36,6 +37,7 @@ export function AppointmentReschedule({
     value: string,
     change: (value: string) => void,
   ) => ReactNode;
+  self?: boolean;
   onUpdated: (appointment: MvpBooking) => void;
 }) {
   const [opened, setOpened] = useState(false);
@@ -60,7 +62,7 @@ export function AppointmentReschedule({
       return;
     }
     const result = await api.request<Options>(
-      `${path}/reschedule-options?date=${encodeURIComponent(date)}`,
+      `${path}/${self ? "self-reschedule" : "reschedule-options"}?date=${encodeURIComponent(date)}`,
     );
     if (
       result.businessId !== appointment.businessId ||
@@ -89,10 +91,14 @@ export function AppointmentReschedule({
   async function save() {
     if (!options || !slot || options.date !== date) return;
     try {
-      const updated = await api.request<MvpBooking>(path, "PATCH", {
-        startsAt: slot.startsAt,
-        expectedStartsAt: options.currentStartsAt,
-      });
+      const updated = await api.request<MvpBooking>(
+        self ? `${path}/self-reschedule` : path,
+        "PATCH",
+        {
+          startsAt: slot.startsAt,
+          expectedStartsAt: options.currentStartsAt,
+        },
+      );
       if (
         updated.businessId !== appointment.businessId ||
         updated.id !== appointment.id ||
@@ -155,7 +161,9 @@ export function AppointmentReschedule({
           {slot && (
             <>
               <Text>
-                Hizmet fiyatı güncel tarifeye göre yeniden hesaplanır.
+                {self
+                  ? "Randevudaki mevcut fiyat korunur."
+                  : "Hizmet fiyatı güncel tarifeye göre yeniden hesaplanır."}
               </Text>
               {button("Yeni randevu saatini onayla", save)}
             </>

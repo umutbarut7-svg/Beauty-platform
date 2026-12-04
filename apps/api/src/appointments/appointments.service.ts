@@ -384,12 +384,23 @@ export class AppointmentsService {
     businessId: string,
     appointmentId: string,
     date: string,
+    self = false,
   ) {
     const actor = await this.actor(user, businessId);
-    if (!actor.manages && actor.membership?.role !== "STAFF")
+    if (!self && !actor.manages && actor.membership?.role !== "STAFF")
       throw new ForbiddenException("Appointment management denied");
     const appointment = await this.scopedAppointment(businessId, appointmentId);
-    if (!actor.manages && appointment.staffMemberId !== actor.membership?.id)
+    if (self)
+      await this.assertSelfReschedule(
+        this.prisma,
+        businessId,
+        actor.customer?.id,
+        appointment,
+      );
+    else if (
+      !actor.manages &&
+      appointment.staffMemberId !== actor.membership?.id
+    )
       throw new ForbiddenException(
         "Staff can only update their own appointments",
       );
@@ -435,7 +446,10 @@ export class AppointmentsService {
     businessId: string,
     appointmentId: string,
     dto: UpdateAppointmentDto,
+    self = false,
   ) {
+    if (self && (!dto.startsAt || !dto.expectedStartsAt))
+      throw new BadRequestException("Both appointment times are required");
     if (dto.expectedStartsAt && !dto.startsAt)
       throw new BadRequestException("A new appointment start is required");
     const reschedules = Boolean(
@@ -449,10 +463,20 @@ export class AppointmentsService {
       return this.changeStatus(user, businessId, appointmentId, dto.status);
     }
     const actor = await this.actor(user, businessId);
-    if (!actor.manages && actor.membership?.role !== "STAFF")
+    if (!self && !actor.manages && actor.membership?.role !== "STAFF")
       throw new ForbiddenException("Appointment management denied");
     const appointment = await this.scopedAppointment(businessId, appointmentId);
-    if (!actor.manages && appointment.staffMemberId !== actor.membership?.id)
+    if (self)
+      await this.assertSelfReschedule(
+        this.prisma,
+        businessId,
+        actor.customer?.id,
+        appointment,
+      );
+    else if (
+      !actor.manages &&
+      appointment.staffMemberId !== actor.membership?.id
+    )
       throw new ForbiddenException(
         "Staff can only update their own appointments",
       );
@@ -508,7 +532,26 @@ export class AppointmentsService {
             where: { id: appointmentId, businessId },
           });
           if (!current) throw new NotFoundException("Appointment not found");
-          if (!actor.manages && current.staffMemberId !== actor.membership?.id)
+          if (self) {
+            await this.assertSelfReschedule(
+              tx,
+              businessId,
+              actor.customer?.id,
+              current,
+            );
+            if (
+              current.staffId !== appointment.staffId ||
+              current.staffMemberId !== appointment.staffMemberId ||
+              current.locationId !== appointment.locationId ||
+              current.serviceId !== appointment.serviceId
+            )
+              throw new ConflictException(
+                "Appointment assignment changed; reload availability",
+              );
+          } else if (
+            !actor.manages &&
+            current.staffMemberId !== actor.membership?.id
+          )
             throw new ForbiddenException(
               "Staff can only update their own appointments",
             );
@@ -610,8 +653,10 @@ export class AppointmentsService {
               locationId,
               startsAt: new Date(slot.startsAt),
               endsAt: new Date(slot.endsAt),
-              price: assignment.customPrice ?? assignment.service.price,
-              currency: assignment.service.currency,
+              price: self
+                ? current.price
+                : (assignment.customPrice ?? assignment.service.price),
+              currency: self ? current.currency : assignment.service.currency,
               customerNote: dto.customerNote,
               internalNote: dto.internalNote,
             },
@@ -628,6 +673,33 @@ export class AppointmentsService {
       throw error;
     }
   }
+  private async assertSelfReschedule(
+    tx: PrismaService,
+    businessId: string,
+    customerId: string | undefined,
+    appointment: { customerId: string; startsAt: Date; status: string },
+  ) {
+    if (!customerId || customerId !== appointment.customerId)
+      throw new NotFoundException("Appointment not found");
+    if (
+      !["PENDING", "CONFIRMED"].includes(appointment.status) ||
+      appointment.startsAt.getTime() <= Date.now()
+    )
+      throw new ConflictException(
+        "Appointment cannot be rescheduled in its current status",
+      );
+    const settings = await tx.businessSettings.findUnique({
+      where: { businessId },
+    });
+    if (!settings?.cancellationEnabled)
+      throw new ForbiddenException("Customer schedule changes are disabled");
+    if (
+      appointment.startsAt.getTime() - Date.now() <
+      settings.cancellationWindowMinutes * 60000
+    )
+      throw new ConflictException("Customer schedule change window has closed");
+  }
+
   async cancel(
     user: AuthenticatedUser,
     businessId: string,

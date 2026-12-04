@@ -127,3 +127,12 @@ export class UpdateStaffTimeOffDto {
   type?: "BREAK" | "TIME_OFF" | "BLOCKED" | "OTHER";
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
+
+export class SelfRescheduleDto {
+  @IsDateString({ strict: true })
+  @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
+  startsAt!: string;
+  @IsDateString({ strict: true })
+  @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
+  expectedStartsAt!: string;
+}

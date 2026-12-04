@@ -17,6 +17,7 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   AvailabilityQueryDto,
   CancelAppointmentDto,
+  SelfRescheduleDto,
   CreateAppointmentDto,
   CreateStaffTimeOffDto,
   ReplaceStaffWorkingHoursDto,
@@ -73,6 +74,48 @@ export class AppointmentsController {
       appointmentId,
       date,
     );
+  }
+  @Get("appointments/:appointmentId/self-reschedule")
+  selfRescheduleOptions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Query("date") date: string,
+  ) {
+    return this.appointments.rescheduleOptions(
+      user,
+      businessId,
+      appointmentId,
+      date,
+      true,
+    );
+  }
+  @Patch("appointments/:appointmentId/self-reschedule")
+  async selfReschedule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: SelfRescheduleDto,
+  ) {
+    const row = await this.appointments.update(
+      user,
+      businessId,
+      appointmentId,
+      {
+        startsAt: dto.startsAt,
+        expectedStartsAt: dto.expectedStartsAt,
+      },
+      true,
+    );
+    return {
+      id: row.id,
+      businessId: row.businessId,
+      startsAt: row.startsAt,
+      status: row.status,
+      price: row.price,
+      currency: row.currency,
+      service: { name: row.service.name },
+    };
   }
   @Patch("appointments/:appointmentId") update(
     @CurrentUser() user: AuthenticatedUser,

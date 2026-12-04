@@ -1527,38 +1527,40 @@ export default function App() {
                           true,
                         )
                       ))}
+                    {((mode === "business" &&
+                      business?.id === selected.businessId) ||
+                      (mode === "customer" &&
+                        Date.parse(selected.startsAt) > Date.now())) &&
+                      ["PENDING", "CONFIRMED"].includes(selected.status) && (
+                        <AppointmentReschedule
+                          key={`reschedule:${selected.businessId}:${selected.id}`}
+                          api={api}
+                          self={mode === "customer"}
+                          appointment={selected}
+                          button={button}
+                          input={input}
+                          onUpdated={(updated) => {
+                            setSelected(updated);
+                            setBookings((items) =>
+                              items
+                                .map((item) =>
+                                  item.id === updated.id &&
+                                  item.businessId === updated.businessId
+                                    ? updated
+                                    : item,
+                                )
+                                .sort(
+                                  (first, second) =>
+                                    Date.parse(second.startsAt) -
+                                    Date.parse(first.startsAt),
+                                ),
+                            );
+                            setCancelTarget(null);
+                          }}
+                        />
+                      )}
                     {mode === "business" && (
                       <>
-                        {business?.id === selected.businessId &&
-                          ["PENDING", "CONFIRMED"].includes(
-                            selected.status,
-                          ) && (
-                            <AppointmentReschedule
-                              key={`reschedule:${selected.businessId}:${selected.id}`}
-                              api={api}
-                              appointment={selected}
-                              button={button}
-                              input={input}
-                              onUpdated={(updated) => {
-                                setSelected(updated);
-                                setBookings((items) =>
-                                  items
-                                    .map((item) =>
-                                      item.id === updated.id &&
-                                      item.businessId === updated.businessId
-                                        ? updated
-                                        : item,
-                                    )
-                                    .sort(
-                                      (first, second) =>
-                                        Date.parse(second.startsAt) -
-                                        Date.parse(first.startsAt),
-                                    ),
-                                );
-                                setCancelTarget(null);
-                              }}
-                            />
-                          )}
                         {(transitions[selected.status] ?? []).map((status) =>
                           status === "CANCELLED" ? (
                             cancelTarget === selected.id ? (

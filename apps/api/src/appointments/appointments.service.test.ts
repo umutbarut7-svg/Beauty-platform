@@ -410,6 +410,75 @@ describe("AppointmentsService", () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(history).toHaveLength(0);
   });
+  it("lets the owning customer move a booking at the original price and rejects stale or unauthorized edits", async () => {
+    const { service, appointment } = fixture();
+    Object.assign(appointment, { price: "65.00", currency: "TRY" });
+    const startsAt = "2030-01-07T10:00:00.000Z";
+    const expectedStartsAt = appointment.startsAt.toISOString();
+    await expect(
+      service.rescheduleOptions(
+        customerUser,
+        "business",
+        "appointment",
+        "2030-01-07",
+        true,
+      ),
+    ).resolves.toMatchObject({
+      currentStartsAt: expectedStartsAt,
+      items: [{ startsAt }],
+    });
+    await expect(
+      service.update(
+        owner,
+        "business",
+        "appointment",
+        { startsAt, expectedStartsAt },
+        true,
+      ),
+    ).rejects.toThrow("Appointment not found");
+    await expect(
+      service.update(
+        customerUser,
+        "foreign",
+        "appointment",
+        { startsAt, expectedStartsAt },
+        true,
+      ),
+    ).rejects.toThrow("Appointment not found");
+    await expect(
+      service.update(
+        customerUser,
+        "business",
+        "appointment",
+        { startsAt, expectedStartsAt },
+        true,
+      ),
+    ).resolves.toMatchObject({
+      startsAt: new Date(startsAt),
+      price: "65.00",
+      currency: "TRY",
+    });
+    await expect(
+      service.update(
+        customerUser,
+        "business",
+        "appointment",
+        { startsAt, expectedStartsAt: "2028-01-01T10:00:00.000Z" },
+        true,
+      ),
+    ).rejects.toThrow("Appointment time changed");
+    appointment.startsAt = new Date(Date.now() + 60_000);
+    await expect(
+      service.rescheduleOptions(
+        customerUser,
+        "business",
+        "appointment",
+        "2030-01-07",
+        true,
+      ),
+    ).rejects.toThrow("window has closed");
+  });
+
   it("lists scoped reschedule options, and rejects a stale appointment when saving", async () => {
     const { service, appointment } = fixture();
     const expected = appointment.startsAt.toISOString();
