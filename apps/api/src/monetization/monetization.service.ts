@@ -34,6 +34,8 @@ import type {
   CashDrawerMovementDto,
 } from "./monetization.dto.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
+import { staffFinancialReport } from "./staff-financial-report.js";
+
 @Injectable()
 export class MonetizationService {
   private readonly logger = new Logger(MonetizationService.name);
@@ -1019,8 +1021,8 @@ export class MonetizationService {
           lt: start.plus({ days: 1 }).toJSDate(),
         };
         const where = { businessId, createdAt: period };
-        const [entries, drawer, discounts, tickets, shifts] = await Promise.all(
-          [
+        const [entries, drawer, discounts, tickets, shifts, personnel] =
+          await Promise.all([
             tx.financialLedgerEntry.groupBy({
               by: ["currency", "type", "tenderMethod", "actorId"],
               where: {
@@ -1060,8 +1062,8 @@ export class MonetizationService {
               },
               orderBy: [{ openedAt: "asc" }, { id: "asc" }],
             }),
-          ],
-        );
+            staffFinancialReport(tx, businessId, period.gte, period.lt, false),
+          ]);
         const actorIds = new Set<string>();
         for (const row of entries) if (row.actorId) actorIds.add(row.actorId);
         for (const row of drawer) actorIds.add(row.actorId);
@@ -1084,6 +1086,7 @@ export class MonetizationService {
         );
         const currencies = new Set([
           tenant.currency as string,
+          ...personnel.map((row) => row.currency),
           ...entries.map((row) => row.currency),
           ...drawer.map((row) => row.currency),
           ...discounts.map((row) => row.currency),
@@ -1136,6 +1139,8 @@ export class MonetizationService {
                 discounts.find((row) => row.currency === currency)?._sum
                   .amountMinor ?? 0n
               ).toString(),
+              personnel:
+                personnel.find((row) => row.currency === currency) ?? null,
               netMinor: (charges - refunds - commission - fees).toString(),
               tenders: (["CASH", "POS", "BANK_TRANSFER", null] as const).map(
                 (method) => {

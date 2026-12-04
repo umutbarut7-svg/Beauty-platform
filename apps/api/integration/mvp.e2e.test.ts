@@ -3403,4 +3403,41 @@ it("reports services by performer and preserves the commission rate effective at
       reward.id,
     ),
   ).rejects.toThrow();
+  await create(`${earnings}/bonus`, ownerToken, {
+    ...bonus,
+    amountMinor: "500",
+    requestId: "unpaid-bonus",
+  });
+  const payroll = await request(`${path}?month=${month}`, ownerToken);
+  expect(payroll.body.rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        staffId: member.id,
+        posted: [
+          expect.objectContaining({
+            currency: "TRY",
+            accruedMinor: "4255",
+            paidMinor: "3755",
+            unpaidMinor: "500",
+          }),
+        ],
+      }),
+    ]),
+  );
+  const closing = await request(
+    `/businesses/${businessId}/financial/daily-close`,
+    ownerToken,
+  );
+  expect(closing.body.totals).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        currency: "TRY",
+        personnel: expect.objectContaining({
+          accruedMinor: "4255",
+          paidMinor: "3755",
+          unpaidMinor: "500",
+        }),
+      }),
+    ]),
+  );
 });
