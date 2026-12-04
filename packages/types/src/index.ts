@@ -104,6 +104,7 @@ export interface DiscoverySearchQuery {
   serviceTypeId?: string;
   capability?: string;
   professionalSkill?: string;
+  verifiedResultSkill?: string;
   serviceId?: string;
   service?: string;
   professionalId?: string;

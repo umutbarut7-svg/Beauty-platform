@@ -102,7 +102,26 @@ export class DatabaseSearchProvider implements SearchProvider {
             },
           }
         : {}),
-      ...(q.serviceId || (q.professionalSkill && needsServiceFilter)
+      ...(q.verifiedResultSkill
+        ? {
+            intelligenceProfile: {
+              is: {
+                status: "ACTIVE",
+                skills: {
+                  some: {
+                    status: "ACTIVE",
+                    skillCode: q.verifiedResultSkill,
+                    verifiedResultCount: { gt: 0 },
+                    evidence: { some: { sourceType: "RESULT_VERIFIED" } },
+                  },
+                },
+              },
+            },
+          }
+        : {}),
+      ...(q.serviceId ||
+      q.verifiedResultSkill ||
+      (q.professionalSkill && needsServiceFilter)
         ? { services: { some: { isActive: true, service: serviceWhere } } }
         : {}),
     };
@@ -120,6 +139,7 @@ export class DatabaseSearchProvider implements SearchProvider {
         : {}),
       ...(q.entityType === "PROFESSIONAL" ||
       q.professionalSkill ||
+      q.verifiedResultSkill ||
       q.professionalId ||
       q.professional
         ? { staff: { some: staffWhere } }
@@ -334,33 +354,48 @@ export class DatabaseSearchProvider implements SearchProvider {
         reviews: { select: { rating: true } },
       },
     });
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      slug: r.slug,
-      description: r.description,
-      logoUrl: r.logoUrl,
-      city: r.city ?? r.locations[0]?.city ?? null,
-      district: r.district ?? r.locations[0]?.district ?? null,
-      latitude: r.latitude === null ? null : Number(r.latitude),
-      longitude: r.longitude === null ? null : Number(r.longitude),
-      isVerified: r.isVerified,
-      locations: r.locations.map((location) => ({
-        ...location,
-        latitude: location.latitude === null ? null : Number(location.latitude),
-        longitude:
-          location.longitude === null ? null : Number(location.longitude),
-      })),
-      categories: r.serviceCategories,
-      services: r.services.map((s) => ({ ...s, price: String(s.price) })),
-      staff: r.staff.map(({ services, _count, ...staff }) => ({
-        ...staff,
-        serviceIds: services.map((service) => service.serviceId),
-        completedAppointments: _count.appointments,
-      })),
-      ratings: r.reviews.map((x) => x.rating),
-      nextAvailabilityAt: null,
-      availableStaffIds: [],
-    }));
+    return rows
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        description: r.description,
+        logoUrl: r.logoUrl,
+        city: r.city ?? r.locations[0]?.city ?? null,
+        district: r.district ?? r.locations[0]?.district ?? null,
+        latitude: r.latitude === null ? null : Number(r.latitude),
+        longitude: r.longitude === null ? null : Number(r.longitude),
+        isVerified: r.isVerified,
+        locations: r.locations.map((location) => ({
+          ...location,
+          latitude:
+            location.latitude === null ? null : Number(location.latitude),
+          longitude:
+            location.longitude === null ? null : Number(location.longitude),
+        })),
+        categories: r.serviceCategories,
+        services: r.services
+          .filter(
+            (service) =>
+              !q.verifiedResultSkill ||
+              r.staff.some((staff) =>
+                staff.services.some(
+                  ({ serviceId }) => serviceId === service.id,
+                ),
+              ),
+          )
+          .map((s) => ({ ...s, price: String(s.price) })),
+        staff: r.staff.map(({ services, _count, ...staff }) => ({
+          ...staff,
+          serviceIds: services.map((service) => service.serviceId),
+          completedAppointments: _count.appointments,
+        })),
+        ratings: r.reviews.map((x) => x.rating),
+        nextAvailabilityAt: null,
+        availableStaffIds: [],
+      }))
+      .filter(
+        (candidate) => !q.verifiedResultSkill || candidate.services.length > 0,
+      );
   }
 }

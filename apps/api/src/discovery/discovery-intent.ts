@@ -29,6 +29,7 @@ export function intentToSearchQuery(
     serviceTypeId: intent.serviceTypeId,
     capability: intent.capability,
     professionalSkill: intent.professionalSkill,
+    verifiedResultSkill: intent.verifiedResultSkill,
     categoryId: intent.categoryId,
     category: intent.category,
     serviceId: intent.serviceId,

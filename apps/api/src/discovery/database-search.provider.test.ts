@@ -103,3 +103,46 @@ it("requires a single bookable professional to meet the requested identity, skil
     },
   });
 });
+
+it("requires an active professional profile with verified evidence for the exact requested result", async () => {
+  let query: any;
+  const provider = new DatabaseSearchProvider({
+    business: {
+      findMany: async (args: any) => {
+        query = args;
+        return [];
+      },
+    },
+  } as any);
+  const result = await provider.searchCandidates({
+    service: "colour",
+    verifiedResultSkill: "BALAYAGE",
+    city: "Istanbul",
+    maxPrice: 500,
+  });
+  expect(result).toEqual([]);
+  expect(query.where).toMatchObject({ isPublic: true, status: "ACTIVE" });
+  expect(query.where.staff.some).toEqual(query.select.staff.where);
+  expect(query.where.staff.some).toMatchObject({
+    intelligenceProfile: {
+      is: {
+        status: "ACTIVE",
+        skills: {
+          some: {
+            status: "ACTIVE",
+            skillCode: "BALAYAGE",
+            verifiedResultCount: { gt: 0 },
+            evidence: { some: { sourceType: "RESULT_VERIFIED" } },
+          },
+        },
+      },
+    },
+    services: {
+      some: {
+        isActive: true,
+        service: { name: { contains: "colour" }, price: { lte: 500 } },
+      },
+    },
+  });
+  expect(query.select.staff.select).not.toHaveProperty("intelligenceProfile");
+});

@@ -70,21 +70,30 @@ async function journey(browser, origin, output, engine) {
     else if (endpoint === "/auth/logout") value = { ok: true };
     else if (endpoint === "/discovery/match") {
       assert.equal(request.method(), "POST");
-      const { source, query } = request.postDataJSON();
+      const {
+        source,
+        query,
+        service: requestedService,
+        verifiedResultSkill,
+      } = request.postDataJSON();
       assert.equal(source, "TEXT");
+      if (verifiedResultSkill) {
+        assert.equal(requestedService, "Saç");
+        assert.equal(verifiedResultSkill, "BALAYAGE");
+      }
+      const noMatch = query === "none" || Boolean(verifiedResultSkill);
       value = {
-        meta: { noMatch: query === "none" },
-        items:
-          query === "none"
-            ? []
-            : [
-                {
-                  businessId: business.id,
-                  name: business.name,
-                  city: "İstanbul",
-                  verified: false,
-                },
-              ],
+        meta: { noMatch },
+        items: noMatch
+          ? []
+          : [
+              {
+                businessId: business.id,
+                name: business.name,
+                city: "İstanbul",
+                verified: false,
+              },
+            ],
       };
     } else if (endpoint === "/mvp/v1/catalog/business-1")
       value = {
@@ -234,6 +243,18 @@ async function journey(browser, origin, output, engine) {
     page.getByText("Henüz sonuç bulamadık", { exact: true }),
   ).toBeVisible();
   await search.fill("Saç");
+  const resultSkill = page.getByLabel("Doğrulanmış sonuç kodu", {
+    exact: true,
+  });
+  await resultSkill.fill("balayage");
+  await click("Ara");
+  await expect(
+    page.getByText("Henüz sonuç bulamadık", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Deneme Salonu hizmetlerini gör" }),
+  ).toHaveCount(0);
+  await resultSkill.fill("");
   await click("Ara");
   await click("Deneme Salonu hizmetlerini gör");
   await click("Saç bakımı hizmetini seç");
