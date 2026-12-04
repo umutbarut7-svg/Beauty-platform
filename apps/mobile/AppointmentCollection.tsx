@@ -166,7 +166,8 @@ export function AppointmentCollection({
               if (
                 row.businessId !== businessId ||
                 row.appointmentId !== appointmentId ||
-                (payload.amountMinor && row.amountMinor !== payload.amountMinor) ||
+                (payload.amountMinor &&
+                  row.amountMinor !== payload.amountMinor) ||
                 (balance && row.currency !== balance.currency)
               )
                 throw new Error("Appointment collection scope mismatch");
