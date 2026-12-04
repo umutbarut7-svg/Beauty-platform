@@ -125,6 +125,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [intent, setIntent] = useState("");
+  const [resultSkill, setResultSkill] = useState("");
   const [target, setTarget] = useState("");
   const [matches, setMatches] = useState<DiscoverySearchResponse["items"]>([]);
   const [searched, setSearched] = useState(false);
@@ -180,6 +181,7 @@ export default function App() {
     setBusiness(null);
     setRevenue(null);
     setIntent("");
+    setResultSkill("");
     setTarget("");
     setSummary("");
     setCancelTarget(null);
@@ -368,10 +370,21 @@ export default function App() {
     setCatalog(null);
     setMatches([]);
     setSearched(false);
+    const query = intent.trim();
+    const verifiedResultSkill = resultSkill.trim().toUpperCase();
+    if (
+      verifiedResultSkill &&
+      (!query || !/^[A-Z][A-Z0-9_]{1,63}$/.test(verifiedResultSkill))
+    ) {
+      setNotice("Hizmeti ve geçerli bir sonuç kodunu girin (ör. BALAYAGE).");
+      return;
+    }
     const response = await api.request<DiscoverySearchResponse>(
       "/discovery/match",
       "POST",
-      { source: "TEXT", query: intent.trim(), limit: 20 },
+      verifiedResultSkill
+        ? { source: "TEXT", service: query, verifiedResultSkill, limit: 20 }
+        : { source: "TEXT", query, limit: 20 },
     );
     setMatches(response.meta.noMatch ? [] : response.items);
     setSearched(true);
@@ -648,6 +661,16 @@ export default function App() {
                         maxLength={120}
                         returnKeyType="search"
                         onSubmitEditing={() => void run(search)}
+                      />
+                      <TextInput
+                        accessibilityLabel="Doğrulanmış sonuç kodu"
+                        placeholder="Sonuç kodu (isteğe bağlı)"
+                        placeholderTextColor={palette.muted}
+                        value={resultSkill}
+                        onChangeText={setResultSkill}
+                        editable={!busy}
+                        style={styles.searchInput}
+                        maxLength={64}
                       />
                       {button("Ara", search)}
                     </View>

@@ -32,7 +32,7 @@ export class DiscoveryAvailabilityService {
               (slot) =>
                 new Date(slot.startsAt).getTime() >= from &&
                 new Date(slot.endsAt).getTime() <= to &&
-                (!query.professionalSkill ||
+                (!(query.professionalSkill || query.verifiedResultSkill) ||
                   candidate.staff.some((staff) => staff.id === slot.staffId)),
             );
             if (!matching.length) return null;
