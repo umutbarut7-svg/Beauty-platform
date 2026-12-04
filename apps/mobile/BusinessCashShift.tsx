@@ -10,6 +10,8 @@ type Receipt = {
   currency: string;
   openingMinor: string;
   countedClosingMinor: string | null;
+  expectedClosingMinor?: string | null;
+  closingVarianceMinor?: string | null;
 };
 type Snapshot = {
   businessId: string;
@@ -70,6 +72,8 @@ export function BusinessCashShift({
   };
   const current = snapshot?.current;
   const currency = current?.currency ?? snapshot?.currency;
+  const last = snapshot?.lastClosed;
+  const variance = last?.closingVarianceMinor;
   return (
     <View style={styles.group}>
       <Text style={styles.heading}>Kasa açılış ve kapanış</Text>
@@ -89,6 +93,27 @@ export function BusinessCashShift({
               ? `Kasa açık · Açılış ${formatMinorUnits(current.openingMinor, currency)}`
               : "Kasa kapalı"}
           </Text>
+          {current?.expectedClosingMinor != null && (
+            <Text>
+              Beklenen nakit ·{" "}
+              {formatMinorUnits(current.expectedClosingMinor, current.currency)}
+            </Text>
+          )}
+          {last?.expectedClosingMinor != null &&
+            variance != null &&
+            /^-?\d+$/.test(variance) && (
+              <>
+                <Text>
+                  Son kapanış beklenen nakit ·{" "}
+                  {formatMinorUnits(last.expectedClosingMinor, last.currency)}
+                </Text>
+                <Text>
+                  {variance === "0"
+                    ? "Kasa sayımı mutabık"
+                    : `${variance.startsWith("-") ? "Kasa açığı" : "Kasa fazlası"} · ${formatMinorUnits(variance.replace(/^-/, ""), last.currency)}`}
+                </Text>
+              </>
+            )}
           {snapshot.lastClosed && (
             <Text>
               Son kapanış sayımı ·{" "}

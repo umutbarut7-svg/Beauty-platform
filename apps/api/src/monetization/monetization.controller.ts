@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -7,6 +7,8 @@ import {
   ForecastDto,
   AppointmentCollectionDto,
   AppointmentTicketDto,
+  RetailTicketDto,
+  TicketLineReturnDto,
   OpenCashShiftDto,
   CloseCashShiftDto,
   RefundDto,
@@ -145,6 +147,62 @@ export class MonetizationController {
       dto?.products,
     );
   }
+  @Get("retail-tickets") retailTickets(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("after") after?: string,
+  ) {
+    return this.service.retailTickets(user, businessId, after);
+  }
+
+  @Post("retail-tickets") createRetailTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: RetailTicketDto,
+  ) {
+    return this.service.createRetailTicket(user, businessId, dto);
+  }
+
+  @Get("retail-tickets/:ticketId/collection") retailCollection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("ticketId", ResourceIdPipe) ticketId: string,
+  ) {
+    return this.service.appointmentCollection(user, businessId, ticketId, true);
+  }
+
+  @Post("retail-tickets/:ticketId/collection") collectRetail(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("ticketId", ResourceIdPipe) ticketId: string,
+    @Body() dto: AppointmentCollectionDto,
+  ) {
+    return this.service.collectAppointment(
+      user,
+      businessId,
+      ticketId,
+      dto.method,
+      dto.amountMinor,
+      dto.requestId,
+      true,
+    );
+  }
+  @Post("tickets/:ticketId/lines/:position/returns") returnTicketLine(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("ticketId", ResourceIdPipe) ticketId: string,
+    @Param("position") position: string,
+    @Body() dto: TicketLineReturnDto,
+  ) {
+    return this.service.returnTicketLine(
+      user,
+      businessId,
+      ticketId,
+      Number(position),
+      dto,
+    );
+  }
+
   @Get("settlements") settlements(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

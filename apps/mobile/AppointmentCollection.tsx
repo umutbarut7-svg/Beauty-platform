@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import type {
-  CatalogProduct,
-  MvpApiClient,
-  ProductPage,
+import {
+  ApiError,
+  type CatalogProduct,
+  type MvpApiClient,
+  type ProductPage,
 } from "@beauty-platform/types";
 import { parseCashCount } from "./BusinessCashShift";
 import { AppText as Text, formatMinorUnits } from "./ui";
@@ -13,20 +14,23 @@ type Method = keyof typeof methods;
 type Ticket = {
   id: string;
   businessId: string;
-  appointmentId: string;
+  appointmentId: string | null;
+  retailRequestId?: string | null;
   currency: string;
   lines: Array<{
     position: number;
     kind: string;
     label: string;
     quantity: number;
+    returnedQuantity?: number;
     unitAmountMinor: string;
   }>;
 };
 type Receipt = {
   id: string;
   businessId: string;
-  appointmentId: string;
+  appointmentId?: string;
+  ticketId?: string;
   amountMinor: string;
   currency: string;
   method: Method | null;
@@ -46,15 +50,36 @@ export function AppointmentCollection({
     change: (value: string) => void,
   ) => ReactNode;
   businessId: string;
-  appointmentId: string;
+  appointmentId?: string;
   button: (
     label: string,
     action: () => Promise<void>,
     secondary?: boolean,
   ) => ReactNode;
 }) {
+  const retail = appointmentId === undefined;
+  const [recent, setRecent] = useState<Ticket[]>([]);
+  const [nextSale, setNextSale] = useState<string | null>(null);
+  const retailKey = useRef<{ fingerprint: string; requestId: string } | null>(
+    null,
+  );
   const [ticket, setTicket] = useState<Ticket | null | undefined>(undefined);
   const [items, setItems] = useState<Receipt[] | null>(null);
+  const [returnLine, setReturnLine] = useState<Ticket["lines"][number] | null>(
+    null,
+  );
+  const [returnQuantity, setReturnQuantity] = useState("");
+  const [returnReason, setReturnReason] = useState("");
+  const [restock, setRestock] = useState(false);
+  const [returnAmounts, setReturnAmounts] = useState<Record<string, string>>(
+    {},
+  );
+  const [returnMessage, setReturnMessage] = useState("");
+  const lineReturnKeys = useRef(new Map<string, string>());
+  const [refundTarget, setRefundTarget] = useState<Receipt | null>(null);
+  const [refundDraft, setRefundDraft] = useState("");
+  const [refundMessage, setRefundMessage] = useState("");
+  const refundKeys = useRef(new Map<string, string>());
   const [balance, setBalance] = useState<{
     currency: string;
     remainingMinor: string;
@@ -68,8 +93,13 @@ export function AppointmentCollection({
   const [message, setMessage] = useState("");
   const requestKeys = useRef(new Map<string, string>());
   const [method, setMethod] = useState<Method | null>(null);
-  const path = `/businesses/${encodeURIComponent(businessId)}/financial/appointments/${encodeURIComponent(appointmentId)}/collection`;
-  const ticketPath = `/businesses/${encodeURIComponent(businessId)}/financial/appointments/${encodeURIComponent(appointmentId)}/ticket`;
+  const financialPath = `/businesses/${encodeURIComponent(businessId)}/financial`;
+  const retailPath = `${financialPath}/retail-tickets`;
+  const appointmentPath = `${financialPath}/appointments/${encodeURIComponent(appointmentId ?? "")}`;
+  const path = retail
+    ? `${retailPath}/${encodeURIComponent(ticket?.id ?? "")}/collection`
+    : `${appointmentPath}/collection`;
+  const ticketPath = `${appointmentPath}/ticket`;
   async function loadTicket(
     method: "GET" | "POST",
     products?: Array<{ productId: string; quantity: number }>,
@@ -116,22 +146,224 @@ export function AppointmentCollection({
       return;
     }
     setMessage("");
-    await loadTicket(
-      "POST",
-      selected.map(([productId, quantity]) => ({
-        productId,
-        quantity: Number(quantity),
-      })),
+    const products = selected.map(([productId, quantity]) => ({
+      productId,
+      quantity: Number(quantity),
+    }));
+    if (!retail) {
+      await loadTicket("POST", products);
+      await refresh();
+      return;
+    }
+    const currencies = new Set(
+      products.map(
+        ({ productId }) =>
+          catalog.find((product) => product.id === productId)?.currency,
+      ),
     );
-    await refresh();
+    const [currency] = currencies;
+    if (!currency || currencies.size !== 1) {
+      setMessage("Aynı para birimindeki ürünleri seçin.");
+      return;
+    }
+    const fingerprint = JSON.stringify([currency, products]);
+    if (retailKey.current && retailKey.current.fingerprint !== fingerprint) {
+      setMessage(
+        "Önce önceki satış kaydını kontrol edin veya aynı ürünlerle tekrar gönderin.",
+      );
+      return;
+    }
+    const requestId =
+      retailKey.current?.requestId ??
+      `retail-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    retailKey.current = { fingerprint, requestId };
+    try {
+      const receipt = await api.request<{ ticket: Ticket }>(
+        retailPath,
+        "POST",
+        { products, currency, requestId },
+      );
+      if (
+        receipt.ticket.businessId !== businessId ||
+        receipt.ticket.appointmentId !== null ||
+        receipt.ticket.retailRequestId !== requestId ||
+        receipt.ticket.currency !== currency
+      )
+        throw new Error("Retail ticket scope mismatch");
+      retailKey.current = null;
+      setTicket(receipt.ticket);
+      setProductDrafts({});
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        [400, 403, 404, 409].includes(error.status)
+      )
+        retailKey.current = null;
+      throw error;
+    }
   }
-  function setScoped(rows: Receipt[]) {
+
+  function openLineReturn(line: Ticket["lines"][number] | null) {
+    setReturnLine(line);
+    setReturnQuantity("");
+    setReturnReason("");
+    setRestock(false);
+    setReturnAmounts({});
+    setReturnMessage("");
+  }
+
+  async function saveLineReturn() {
+    if (!ticket || !returnLine) return;
+    const quantity = Number(returnQuantity);
+    const reason = returnReason.trim();
+    const allocations: Array<{ originalEntryId: string; amountMinor: string }> =
+      [];
+    try {
+      if (
+        !Number.isSafeInteger(quantity) ||
+        quantity < 1 ||
+        quantity > returnLine.quantity - (returnLine.returnedQuantity ?? 0) ||
+        !reason
+      )
+        throw new Error();
+      for (const row of items ?? []) {
+        if (!row.method || !returnAmounts[row.id]?.trim()) continue;
+        const amountMinor = parseCashCount(
+          returnAmounts[row.id]!,
+          ticket.currency,
+        );
+        if (
+          amountMinor === "0" ||
+          BigInt(amountMinor) > BigInt(row.amountMinor)
+        )
+          throw new Error();
+        allocations.push({ originalEntryId: row.id, amountMinor });
+      }
+      if (
+        allocations.reduce(
+          (sum, part) => sum + BigInt(part.amountMinor),
+          0n,
+        ) !==
+        BigInt(returnLine.unitAmountMinor) * BigInt(quantity)
+      )
+        throw new Error();
+    } catch {
+      setReturnMessage(
+        "Adet, iade nedeni ve ödeme yöntemlerine ayrılan tutarları kontrol edin.",
+      );
+      return;
+    }
+    const position = returnLine.position;
+    const payload = { quantity, reason, restock, allocations };
+    const fingerprint = JSON.stringify([ticket.id, position, payload]);
+    const requestId =
+      lineReturnKeys.current.get(fingerprint) ??
+      `line-return-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    lineReturnKeys.current.set(fingerprint, requestId);
+    const receipt = await api.request<{
+      businessId: string;
+      ticketId: string;
+      position: number;
+      quantity: number;
+      restocked: boolean;
+    }>(
+      `${financialPath}/tickets/${encodeURIComponent(ticket.id)}/lines/${position}/returns`,
+      "POST",
+      { ...payload, requestId },
+    );
     if (
-      rows.some(
-        (row) =>
-          row.businessId !== businessId || row.appointmentId !== appointmentId,
+      receipt.businessId !== businessId ||
+      receipt.ticketId !== ticket.id ||
+      receipt.position !== position ||
+      receipt.quantity !== quantity ||
+      receipt.restocked !== restock
+    )
+      throw new Error("Ticket return scope mismatch");
+    lineReturnKeys.current.delete(fingerprint);
+    setTicket((current) =>
+      current?.id === ticket.id
+        ? {
+            ...current,
+            lines: current.lines.map((line) =>
+              line.position === position
+                ? {
+                    ...line,
+                    returnedQuantity: (line.returnedQuantity ?? 0) + quantity,
+                  }
+                : line,
+            ),
+          }
+        : current,
+    );
+    openLineReturn(null);
+    setReturnMessage("Kalem iadesi kaydedildi.");
+  }
+
+  function resetCollection() {
+    setItems(null);
+    setBalance(null);
+    setMethod(null);
+    setDraft("");
+    setMessage("");
+    setRefundTarget(null);
+    setRefundMessage("");
+    openLineReturn(null);
+  }
+
+  function selectRetailTicket(next: Ticket | null) {
+    resetCollection();
+    setTicket(next);
+  }
+
+  async function loadRetailTickets(after?: string) {
+    const query = after ? `?after=${encodeURIComponent(after)}` : "";
+    const result = await api.request<{
+      items: Ticket[];
+      nextCursor: string | null;
+    }>(`${retailPath}${query}`);
+    if (
+      result.items.some(
+        (item) => item.businessId !== businessId || item.appointmentId !== null,
       )
     )
+      throw new Error("Retail ticket scope mismatch");
+    setRecent((current) =>
+      after
+        ? [
+            ...current,
+            ...result.items.filter(
+              (item) => !current.some((row) => row.id === item.id),
+            ),
+          ]
+        : result.items,
+    );
+    setNextSale(result.nextCursor);
+    const pendingRequest = retailKey.current?.requestId;
+    const recovered =
+      pendingRequest &&
+      result.items.find((item) => item.retailRequestId === pendingRequest);
+    if (recovered) {
+      retailKey.current = null;
+      setProductDrafts({});
+      selectRetailTicket(recovered);
+    }
+  }
+
+  function matchesScope(row: {
+    businessId?: string;
+    appointmentId?: string;
+    ticketId?: string;
+  }) {
+    return (
+      row.businessId === businessId &&
+      (retail
+        ? row.ticketId === ticket?.id
+        : row.appointmentId === appointmentId)
+    );
+  }
+
+  function setScoped(rows: Receipt[]) {
+    if (rows.some((row) => !matchesScope(row)))
       throw new Error("Appointment collection scope mismatch");
     setItems(rows);
   }
@@ -140,13 +372,13 @@ export function AppointmentCollection({
       items: Receipt[];
       businessId?: string;
       appointmentId?: string;
+      ticketId?: string;
       currency?: string;
       remainingMinor?: string;
     }>(path);
     if (value.remainingMinor !== undefined) {
       if (
-        value.businessId !== businessId ||
-        value.appointmentId !== appointmentId ||
+        !matchesScope(value) ||
         !value.currency ||
         !/^\d+$/.test(value.remainingMinor)
       )
@@ -163,14 +395,45 @@ export function AppointmentCollection({
   }
   return (
     <View style={{ gap: 10 }}>
-      {button(
-        "Randevu adisyonunu göster",
-        async () => {
-          setTicket(undefined);
-          await loadTicket("GET");
-        },
-        true,
+      {retail && (
+        <>
+          <Text style={{ fontWeight: "600" }}>Randevusuz ürün satışı</Text>
+          {button(
+            "Yeni ürün satışı",
+            async () => selectRetailTicket(null),
+            true,
+          )}
+          {button(
+            "Son ürün satışlarını göster",
+            () => loadRetailTickets(),
+            true,
+          )}
+          {recent.map((item) => (
+            <View key={item.id}>
+              {button(
+                `Satışı aç · ${item.lines.map((line) => line.label).join(", ")} · ${item.id.slice(-6)}`,
+                async () => selectRetailTicket(item),
+                true,
+              )}
+            </View>
+          ))}
+          {nextSale &&
+            button(
+              "Daha eski satışlar",
+              () => loadRetailTickets(nextSale),
+              true,
+            )}
+        </>
       )}
+      {!retail &&
+        button(
+          "Randevu adisyonunu göster",
+          async () => {
+            setTicket(undefined);
+            await loadTicket("GET");
+          },
+          true,
+        )}
       {ticket === null && (
         <View style={{ gap: 6 }}>
           {button("Adisyon için ürünleri göster", () => loadProducts(), true)}
@@ -189,9 +452,17 @@ export function AppointmentCollection({
           ))}
           {nextProduct &&
             button("Daha fazla ürün", () => loadProducts(nextProduct), true)}
+          {retail && catalog.length > 0 && (
+            <Text>Adisyon oluşturulduğunda ürünler stoktan düşer.</Text>
+          )}
           {Object.values(productDrafts).some(Boolean)
-            ? button("Ürünlerle adisyon oluştur", saveMixedTicket, true)
-            : button(
+            ? button(
+                retail ? "Ürün satışını kaydet" : "Ürünlerle adisyon oluştur",
+                saveMixedTicket,
+                true,
+              )
+            : !retail &&
+              button(
                 "Hizmet adisyonunu oluştur",
                 () => loadTicket("POST"),
                 true,
@@ -202,36 +473,190 @@ export function AppointmentCollection({
       {ticket && (
         <View style={{ gap: 6 }}>
           <Text style={{ fontWeight: "600" }}>
-            {ticket.lines.some((line) => line.kind === "PRODUCT")
-              ? "Hizmet ve ürün adisyonu"
-              : "Hizmet adisyonu"}
+            {retail
+              ? "Ürün satış adisyonu"
+              : ticket.lines.some((line) => line.kind === "PRODUCT")
+                ? "Hizmet ve ürün adisyonu"
+                : "Hizmet adisyonu"}
           </Text>
           {ticket.lines.map((line) => (
-            <Text key={line.position}>
-              {line.quantity} × {line.label} ·{" "}
-              {formatMinorUnits(line.unitAmountMinor, ticket.currency)}
-            </Text>
+            <View key={line.position}>
+              <Text>
+                {line.quantity} × {line.label} ·{" "}
+                {formatMinorUnits(line.unitAmountMinor, ticket.currency)}
+              </Text>
+              {!!line.returnedQuantity && (
+                <Text>İade edilen adet · {line.returnedQuantity}</Text>
+              )}
+              {items?.some((row) => row.method) &&
+                line.quantity > (line.returnedQuantity ?? 0) &&
+                line.unitAmountMinor !== "0" &&
+                button(
+                  `${line.label} iadesini aç`,
+                  async () => openLineReturn(line),
+                  true,
+                )}
+            </View>
           ))}
         </View>
       )}
-      <Text style={{ fontWeight: "600" }}>Randevu tahsilatı</Text>
-      {button(
-        "Tahsilat kaydını göster",
-        async () => {
-          setItems(null);
-          setMethod(null);
-          setBalance(null);
-          setMessage("");
-          await refresh();
-        },
-        true,
-      )}
-      {items?.map((row) => (
-        <Text key={row.id}>
-          {row.method ? methods[row.method] : "Tahsilat"} ·{" "}
-          {formatMinorUnits(row.amountMinor, row.currency)}
+      {(!retail || ticket) && (
+        <Text style={{ fontWeight: "600" }}>
+          {retail ? "Satış tahsilatı" : "Randevu tahsilatı"}
         </Text>
+      )}
+      {(!retail || ticket) &&
+        button(
+          "Tahsilat kaydını göster",
+          async () => {
+            setItems(null);
+            setMethod(null);
+            setBalance(null);
+            setMessage("");
+            setRefundTarget(null);
+            setRefundMessage("");
+            await refresh();
+          },
+          true,
+        )}
+      {items?.map((row) => (
+        <View key={row.id}>
+          <Text>
+            {row.method ? methods[row.method] : "Tahsilat"} ·{" "}
+            {formatMinorUnits(row.amountMinor, row.currency)}
+          </Text>
+          {!retail &&
+            !ticket?.lines.some((line) => line.kind === "PRODUCT") &&
+            row.method === "CASH" &&
+            button(
+              "Nakit iade kaydını aç",
+              async () => {
+                setRefundTarget(row);
+                setRefundDraft("");
+                setRefundMessage("");
+              },
+              true,
+            )}
+        </View>
       ))}
+      {returnLine && ticket && (
+        <View style={{ gap: 6 }}>
+          <Text>
+            {returnLine.label} · İade edilebilir adet{" "}
+            {returnLine.quantity - (returnLine.returnedQuantity ?? 0)}
+          </Text>
+          {input("İade adedi", returnQuantity, setReturnQuantity)}
+          {input("İade nedeni", returnReason, setReturnReason)}
+          {returnLine.kind === "PRODUCT" &&
+            button(
+              restock
+                ? "Satılabilir ürün stoğa eklenecek"
+                : "Satılabilir ürünü stoğa ekle",
+              async () => setRestock((value) => !value),
+              !restock,
+            )}
+          <Text>
+            Yapılmış iadeyi, ilk tahsilatın ödeme yöntemlerine göre kaydedin.
+          </Text>
+          {items
+            ?.filter((row) => row.method)
+            .map((row) => (
+              <View key={row.id}>
+                {input(
+                  `${methods[row.method!]} iadesi · ${formatMinorUnits(row.amountMinor, row.currency)} · ${row.id.slice(-6)}`,
+                  returnAmounts[row.id] ?? "",
+                  (value) =>
+                    setReturnAmounts((current) => ({
+                      ...current,
+                      [row.id]: value,
+                    })),
+                )}
+              </View>
+            ))}
+          {button("Yapılmış kalem iadesini kaydet", saveLineReturn)}
+          {button(
+            "Kalem iadesini kapat",
+            async () => openLineReturn(null),
+            true,
+          )}
+        </View>
+      )}
+      {!!returnMessage && (
+        <Text accessibilityRole="alert">{returnMessage}</Text>
+      )}
+      {refundTarget && (
+        <>
+          {input(
+            `Elden iade tutarı (${refundTarget.currency})`,
+            refundDraft,
+            setRefundDraft,
+          )}
+          {button(
+            "Yapılmış nakit iadeyi kaydet",
+            async () => {
+              let amountMinor: string;
+              try {
+                amountMinor = parseCashCount(
+                  refundDraft,
+                  refundTarget.currency,
+                );
+                if (
+                  amountMinor === "0" ||
+                  BigInt(amountMinor) > BigInt(refundTarget.amountMinor)
+                )
+                  throw new Error();
+              } catch {
+                setRefundMessage("Geçerli bir iade tutarı girin.");
+                return;
+              }
+              const fingerprint = `${refundTarget.id}:${amountMinor}`;
+              const idempotencyKey =
+                refundKeys.current.get(fingerprint) ??
+                `cash-refund-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+              refundKeys.current.set(fingerprint, idempotencyKey);
+              const receipt = await api.request<{
+                businessId: string;
+                originalEntryId: string;
+                amountMinor: string;
+                currency: string;
+              }>(
+                `/businesses/${encodeURIComponent(businessId)}/financial/refunds`,
+                "POST",
+                {
+                  originalEntryId: refundTarget.id,
+                  amountMinor,
+                  idempotencyKey,
+                  reason: "MANUAL_CASH_REFUND",
+                },
+              );
+              if (
+                receipt.businessId !== businessId ||
+                receipt.originalEntryId !== refundTarget.id ||
+                receipt.amountMinor !== amountMinor ||
+                receipt.currency !== refundTarget.currency
+              )
+                throw new Error("Cash refund receipt scope mismatch");
+              refundKeys.current.delete(fingerprint);
+              setRefundTarget(null);
+              setRefundDraft("");
+              setRefundMessage("Nakit iade kaydı oluşturuldu.");
+            },
+            true,
+          )}
+          {button(
+            "İade kaydını kapat",
+            async () => {
+              setRefundTarget(null);
+              setRefundDraft("");
+              setRefundMessage("");
+            },
+            true,
+          )}
+        </>
+      )}
+      {!!refundMessage && (
+        <Text accessibilityRole="alert">{refundMessage}</Text>
+      )}
       {balance && (
         <Text>
           Kalan tahsilat ·{" "}
@@ -283,7 +708,7 @@ export function AppointmentCollection({
                   );
                   return;
                 }
-                fingerprint = `${method}:${amountMinor}`;
+                fingerprint = `${path}:${method}:${amountMinor}`;
                 const requestId =
                   requestKeys.current.get(fingerprint) ??
                   `collection-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -294,8 +719,7 @@ export function AppointmentCollection({
               if (row.method !== method)
                 throw new Error("Unexpected appointment collection method");
               if (
-                row.businessId !== businessId ||
-                row.appointmentId !== appointmentId ||
+                !matchesScope(row) ||
                 (payload.amountMinor &&
                   row.amountMinor !== payload.amountMinor) ||
                 (balance && row.currency !== balance.currency)

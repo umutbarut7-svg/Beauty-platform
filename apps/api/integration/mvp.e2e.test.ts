@@ -2765,3 +2765,188 @@ describe("Shared appointment material consumption", () => {
     );
   });
 });
+
+it("atomically reconciles walk-in and mixed ticket returns with stock and counted cash", async () => {
+  const financial = `/businesses/${businessId}/financial`;
+  const retail = `${financial}/retail-tickets`;
+  const product = await db.catalogProduct.create({
+    data: {
+      businessId,
+      sku: `RETAIL-${key}`,
+      name: "Retail fixture",
+      price: "10",
+      currency: "TRY",
+      unit: "UNIT",
+      stockQuantity: 3,
+    },
+  });
+  const walks = ["one", "two"].map((suffix) => ({
+    currency: "TRY",
+    requestId: `walk-${suffix}-${key}`,
+    products: [{ productId: product.id, quantity: 2 }],
+  }));
+  expect((await request(retail, strangerToken, "POST", walks[0])).status).toBe(
+    403,
+  );
+  const concurrent = await Promise.all(
+    walks.map((payload) => request(retail, ownerToken, "POST", payload)),
+  );
+  expect(concurrent.map((response) => response.status).sort()).toEqual([
+    201, 409,
+  ]);
+  const winner = concurrent.findIndex((response) => response.status === 201);
+  const walk = concurrent[winner]!.body.ticket;
+  expect((await create(retail, ownerToken, walks[winner])).ticket.id).toBe(
+    walk.id,
+  );
+  const stock = async () =>
+    (
+      await db.catalogProduct.findUniqueOrThrow({ where: { id: product.id } })
+    ).stockQuantity.toString();
+  expect(await stock()).toBe("1");
+  const walkCollection = `${retail}/${walk.id}/collection`;
+  expect(
+    (
+      await request(
+        walkCollection.replace(businessId, otherBusinessId),
+        ownerToken,
+      )
+    ).status,
+  ).toBe(404);
+  const shift = await create(`${financial}/cash-shift`, ownerToken, {
+    currency: "TRY",
+    amountMinor: "10000",
+  });
+  const cashInput = {
+    method: "CASH",
+    amountMinor: "1500",
+    requestId: "walk-cash",
+  };
+  const cash = await create(walkCollection, ownerToken, cashInput);
+  expect((await create(walkCollection, ownerToken, cashInput)).id).toBe(
+    cash.id,
+  );
+  const pos = await create(walkCollection, ownerToken, {
+    method: "POS",
+    amountMinor: "500",
+    requestId: "walk-pos",
+  });
+  expect(
+    (
+      await request(walkCollection, ownerToken, "POST", {
+        method: "BANK_TRANSFER",
+        amountMinor: "1",
+        requestId: "walk-excess",
+      })
+    ).status,
+  ).toBe(409);
+  const walkReturn = `${financial}/tickets/${walk.id}/lines/1/returns`;
+  const split = {
+    requestId: "walk-return",
+    quantity: 1,
+    restock: true,
+    reason: "Unused retail item",
+    allocations: [
+      { originalEntryId: cash.id, amountMinor: "500" },
+      { originalEntryId: pos.id, amountMinor: "500" },
+    ],
+  };
+  expect((await request(walkReturn, strangerToken, "POST", split)).status).toBe(
+    403,
+  );
+  expect(
+    (
+      await request(
+        walkReturn.replace(businessId, otherBusinessId),
+        ownerToken,
+        "POST",
+        split,
+      )
+    ).status,
+  ).toBe(404);
+  const replays = await Promise.all([
+    create(walkReturn, ownerToken, split),
+    create(walkReturn, ownerToken, split),
+  ]);
+  expect(replays[0].id).toBe(replays[1].id);
+  expect(await stock()).toBe("2");
+  expect(
+    await db.refundRecord.count({
+      where: { businessId, ticketReturnId: replays[0].id },
+    }),
+  ).toBe(2);
+  expect(
+    (
+      await request(walkReturn, ownerToken, "POST", {
+        ...split,
+        requestId: "walk-excess-refund",
+      })
+    ).status,
+  ).toBe(409);
+  await create(walkReturn, ownerToken, {
+    ...split,
+    requestId: "walk-full-return",
+    restock: false,
+    allocations: [{ originalEntryId: cash.id, amountMinor: "1000" }],
+  });
+  expect(await stock()).toBe("2");
+  expect(
+    (
+      await request(walkReturn, ownerToken, "POST", {
+        ...split,
+        requestId: "walk-excess-quantity",
+      })
+    ).status,
+  ).toBe(409);
+
+  const appointment = await db.appointment.create({
+    data: {
+      businessId,
+      customerId,
+      serviceId,
+      status: "COMPLETED",
+      startsAt: new Date("2026-01-07T10:00:00Z"),
+      endsAt: new Date("2026-01-07T11:00:00Z"),
+      price: "125.50",
+      currency: "TRY",
+    },
+  });
+  const mixed = `${financial}/appointments/${appointment.id}`;
+  const ticket = (
+    await create(`${mixed}/ticket`, ownerToken, {
+      products: [{ productId: product.id, quantity: 1 }],
+    })
+  ).ticket;
+  const paid = await create(`${mixed}/collection`, ownerToken, {
+    method: "CASH",
+    amountMinor: "13550",
+    requestId: "mixed-paid",
+  });
+  expect(await stock()).toBe("1");
+  await create(
+    `${financial}/tickets/${ticket.id}/lines/2/returns`,
+    ownerToken,
+    {
+      requestId: "mixed-return",
+      quantity: 1,
+      restock: true,
+      reason: "Unused item",
+      allocations: [{ originalEntryId: paid.id, amountMinor: "1000" }],
+    },
+  );
+  expect(await stock()).toBe("2");
+  expect(
+    await db.inventoryMovement.count({
+      where: { businessId, productId: product.id, direction: "IN" },
+    }),
+  ).toBe(2);
+  const closed = await create(
+    `${financial}/cash-shift/${shift.id}/close`,
+    ownerToken,
+    { countedMinor: "22500" },
+  );
+  expect(closed).toMatchObject({
+    expectedClosingMinor: "22550",
+    closingVarianceMinor: "-50",
+  });
+});

@@ -490,6 +490,7 @@ model Business {
   governanceEvents                 GovernanceEvent[]
   resources                        PlatformResource[]
   resourceTypes                    PlatformResourceType[]
+  tickets                          AppointmentTicket[]
 
   @@index([isPublic, status, city, district])
   @@index([isPublic, isVerified])
@@ -1396,16 +1397,22 @@ model Appointment {
 }
 
 model AppointmentTicket {
-  id            String                  @id @default(cuid())
-  businessId    String
-  appointmentId String
-  currency      String                  @db.Char(3)
-  createdAt     DateTime                @default(now())
-  createdById   String
-  appointment   Appointment             @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
-  lines         AppointmentTicketLine[]
+  id              String                  @id @default(cuid())
+  businessId      String
+  appointmentId   String?
+  retailRequestId String?
+  currency        String                  @db.Char(3)
+  createdAt       DateTime                @default(now())
+  createdById     String
+  business        Business                @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  appointment     Appointment?            @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
+  lines           AppointmentTicketLine[]
+  returns         TicketLineReturn[]
 
   @@unique([businessId, appointmentId])
+  @@unique([businessId, retailRequestId])
+  @@unique([businessId, id])
+  @@index([businessId, createdAt, id])
 }
 
 model AppointmentTicketLine {
@@ -1418,7 +1425,29 @@ model AppointmentTicketLine {
   unitAmountMinor BigInt
   ticket          AppointmentTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
 
+  returns TicketLineReturn[]
+
   @@id([ticketId, position])
+}
+
+model TicketLineReturn {
+  id          String                @id @default(cuid())
+  businessId  String
+  ticketId    String
+  position    Int
+  quantity    Int
+  restocked   Boolean
+  requestId   String
+  requestHash String
+  actorId     String
+  createdAt   DateTime              @default(now())
+  line        AppointmentTicketLine @relation(fields: [ticketId, position], references: [ticketId, position], onDelete: Restrict)
+  refunds     RefundRecord[]
+  ticket      AppointmentTicket     @relation(fields: [businessId, ticketId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, requestId])
+  @@index([businessId, ticketId, position])
 }
 
 model AppointmentStatusHistory {
@@ -3257,17 +3286,19 @@ enum LedgerTenderMethod {
 }
 
 model CashShift {
-  id                  String    @id @default(cuid())
-  businessId          String
-  openBusinessId      String?   @unique
-  currency            String    @db.Char(3)
-  openingMinor        BigInt
-  countedClosingMinor BigInt?
-  openedAt            DateTime  @default(now())
-  closedAt            DateTime?
-  openedById          String
-  closedById          String?
-  business            Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id                   String    @id @default(cuid())
+  businessId           String
+  openBusinessId       String?   @unique
+  currency             String    @db.Char(3)
+  openingMinor         BigInt
+  expectedClosingMinor BigInt?
+  closingVarianceMinor BigInt?
+  countedClosingMinor  BigInt?
+  openedAt             DateTime  @default(now())
+  closedAt             DateTime?
+  openedById           String
+  closedById           String?
+  business             Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
   collections FinancialLedgerEntry[]
 
@@ -3317,7 +3348,11 @@ model RefundRecord {
   business        Business             @relation(fields: [businessId], references: [id], onDelete: Restrict)
   originalEntry   FinancialLedgerEntry @relation(fields: [originalEntryId], references: [id], onDelete: Restrict)
 
+  ticketReturnId String?
+  ticketReturn   TicketLineReturn? @relation(fields: [businessId, ticketReturnId], references: [businessId, id], onDelete: Restrict)
+
   @@unique([businessId, idempotencyKey])
+  @@index([businessId, ticketReturnId])
   @@index([businessId, originalEntryId])
 }
 

@@ -12,6 +12,7 @@ import {
   Prisma,
   type CashShift,
   type FinancialLedgerEntry,
+  type TicketLineReturn,
 } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
@@ -26,6 +27,8 @@ import { MonetizationEngine } from "./monetization-engine.service.js";
 import type {
   AppointmentTender,
   TicketProductDto,
+  RetailTicketDto,
+  TicketLineReturnDto,
 } from "./monetization.dto.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 @Injectable()
@@ -279,50 +282,28 @@ export class MonetizationService {
           );
         return prior;
       }
-      await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        `refund:${businessId}:${input.originalEntryId}`,
-      );
       const original = await tx.financialLedgerEntry.findFirst({
         where: { id: input.originalEntryId, businessId, type: "CHARGE" },
       });
       if (!original) throw new NotFoundException("Charge not found");
-      const refunded = await tx.refundRecord.aggregate({
-        where: { businessId, originalEntryId: original.id },
-        _sum: { amountMinor: true },
-      });
-      if (
-        input.amountMinor <= 0n ||
-        BigInt(refunded._sum.amountMinor ?? 0) + input.amountMinor >
-          BigInt(original.amountMinor)
-      )
-        throw new ConflictException("Refund exceeds refundable amount");
-      const reversal = await tx.financialLedgerEntry.create({
-        data: {
-          businessId,
-          type: "REFUND",
-          amountMinor: input.amountMinor,
-          currency: original.currency,
-          sourceType: "REFUND",
-          sourceId: original.id,
-          idempotencyKey: `ledger:${input.idempotencyKey}`,
-          reason: input.reason,
-          actorId: user.id,
-          reversalOfId: original.id,
-        },
-      });
-      const record = await tx.refundRecord.create({
-        data: {
-          businessId,
-          originalEntryId: original.id,
-          ledgerEntryId: reversal.id,
-          amountMinor: input.amountMinor,
-          currency: original.currency,
-          idempotencyKey: input.idempotencyKey,
-          reason: input.reason,
-          actorId: user.id,
-        },
-      });
+      if (original.sourceType === "RETAIL_TICKET")
+        throw new ConflictException("Use a ticket line return for this sale");
+      if (["APPOINTMENT", "BOOKING"].includes(original.sourceType)) {
+        await this.lockCollection(tx, businessId, original.sourceId, false);
+        const mixed = await tx.appointmentTicket.findFirst({
+          where: {
+            businessId,
+            appointmentId: original.sourceId,
+            lines: { some: { kind: "PRODUCT" } },
+          },
+          select: { id: true },
+        });
+        if (mixed)
+          throw new ConflictException("Use a ticket line return for this sale");
+      }
+      await this.lockChargeRefund(tx, businessId, input.originalEntryId);
+      await this.assertRefundAmount(tx, original, input.amountMinor);
+      const record = await this.writeRefund(tx, user, original, input);
       await this.audit.record({
         businessId,
         actorId: user.id,
@@ -336,6 +317,316 @@ export class MonetizationService {
       return record;
     });
   }
+  private lockChargeRefund(
+    tx: PrismaService,
+    businessId: string,
+    entryId: string,
+  ) {
+    return tx.$queryRawUnsafe(
+      "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+      `refund:${businessId}:${entryId}`,
+    );
+  }
+
+  private lockCollection(
+    tx: PrismaService,
+    businessId: string,
+    id: string,
+    retail: boolean,
+  ) {
+    return tx.$queryRawUnsafe(
+      "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+      JSON.stringify([
+        retail ? "retail-collection" : "appointment-collection",
+        businessId,
+        id,
+      ]),
+    );
+  }
+
+  private async assertRefundAmount(
+    tx: PrismaService,
+    original: FinancialLedgerEntry,
+    amountMinor: bigint,
+  ) {
+    const refunded = await tx.refundRecord.aggregate({
+      where: { businessId: original.businessId, originalEntryId: original.id },
+      _sum: { amountMinor: true },
+    });
+    if (
+      amountMinor <= 0n ||
+      BigInt(refunded._sum.amountMinor ?? 0) + amountMinor >
+        original.amountMinor
+    )
+      throw new ConflictException("Refund exceeds refundable amount");
+  }
+
+  private async writeRefund(
+    tx: PrismaService,
+    user: AuthenticatedUser,
+    original: FinancialLedgerEntry,
+    input: { amountMinor: bigint; idempotencyKey: string; reason: string },
+    ticketReturnId?: string,
+  ) {
+    const businessId = original.businessId;
+    const cashShiftId =
+      original.tenderMethod === "CASH"
+        ? await this.lockOpenCashShift(tx, businessId, original.currency)
+        : undefined;
+    const reversal = await tx.financialLedgerEntry.create({
+      data: {
+        businessId,
+        type: "REFUND",
+        amountMinor: input.amountMinor,
+        currency: original.currency,
+        tenderMethod: original.tenderMethod ?? undefined,
+        cashShiftId,
+        sourceType: "REFUND",
+        sourceId: original.id,
+        idempotencyKey: `ledger:${input.idempotencyKey}`,
+        reason: input.reason,
+        actorId: user.id,
+        reversalOfId: original.id,
+      },
+    });
+    return tx.refundRecord.create({
+      data: {
+        businessId,
+        originalEntryId: original.id,
+        ticketReturnId,
+        ledgerEntryId: reversal.id,
+        amountMinor: input.amountMinor,
+        currency: original.currency,
+        idempotencyKey: input.idempotencyKey,
+        reason: input.reason,
+        actorId: user.id,
+      },
+    });
+  }
+
+  async returnTicketLine(
+    user: AuthenticatedUser,
+    businessId: string,
+    ticketId: string,
+    position: number,
+    input: TicketLineReturnDto,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    if (input.restock) {
+      if (!inventoryEnabled())
+        throw new ServiceUnavailableException("INVENTORY_DISABLED");
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "inventory:manage",
+      );
+    }
+    const reason = input.reason.trim();
+    const allocations = [...input.allocations].sort((a, b) =>
+      a.originalEntryId.localeCompare(b.originalEntryId, "en"),
+    );
+    if (
+      !Number.isSafeInteger(position) ||
+      position < 1 ||
+      position > 21 ||
+      !reason ||
+      new Set(allocations.map((item) => item.originalEntryId)).size !==
+        allocations.length
+    )
+      throw new BadRequestException("Invalid ticket return");
+    const requestHash = createHash("sha256")
+      .update(
+        JSON.stringify([
+          ticketId,
+          position,
+          input.quantity,
+          input.restock,
+          reason,
+          allocations.map(({ originalEntryId, amountMinor }) => [
+            originalEntryId,
+            amountMinor,
+          ]),
+        ]),
+      )
+      .digest("hex");
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        await tx.$queryRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+          JSON.stringify(["ticket-return", businessId, input.requestId]),
+        );
+        const where = {
+          businessId_requestId: { businessId, requestId: input.requestId },
+        };
+        const previous = await tx.ticketLineReturn.findUnique({ where });
+        if (previous) {
+          if (previous.requestHash !== requestHash)
+            throw new ConflictException("Return request ID already used");
+          return this.ticketReturnReceipt(previous);
+        }
+        const ticket = await tx.appointmentTicket.findFirst({
+          where: { id: ticketId, businessId },
+          include: { lines: { where: { position } } },
+        });
+        const line = ticket?.lines[0];
+        if (!ticket || !line)
+          throw new NotFoundException("Ticket line not found");
+        const saleId = ticket.appointmentId ?? ticket.id;
+        const retail = ticket.appointmentId === null;
+        await this.lockCollection(tx, businessId, saleId, retail);
+        const returned = await tx.ticketLineReturn.aggregate({
+          where: { businessId, ticketId, position },
+          _sum: { quantity: true },
+        });
+        if (
+          input.quantity <= 0 ||
+          (returned._sum.quantity ?? 0) + input.quantity > line.quantity
+        )
+          throw new ConflictException("Return exceeds sold quantity");
+        const amountMinor = line.unitAmountMinor * BigInt(input.quantity);
+        if (
+          amountMinor <= 0n ||
+          allocations.reduce(
+            (total, part) => total + BigInt(part.amountMinor),
+            0n,
+          ) !== amountMinor
+        )
+          throw new ConflictException(
+            "Refund allocation must match the ticket line price",
+          );
+        const paidEntries = [];
+        for (const allocation of allocations) {
+          await this.lockChargeRefund(
+            tx,
+            businessId,
+            allocation.originalEntryId,
+          );
+          const original = await tx.financialLedgerEntry.findFirst({
+            where: {
+              ...this.appointmentChargeScope(businessId, saleId, retail),
+              id: allocation.originalEntryId,
+              currency: ticket.currency,
+              tenderMethod: { not: null },
+            },
+          });
+          if (!original?.tenderMethod)
+            throw new NotFoundException(
+              "Manual collection for this ticket not found",
+            );
+          const amount = BigInt(allocation.amountMinor);
+          await this.assertRefundAmount(tx, original, amount);
+          paidEntries.push({ original, amountMinor: amount });
+        }
+        const record = await tx.ticketLineReturn.create({
+          data: {
+            businessId,
+            ticketId,
+            position,
+            quantity: input.quantity,
+            restocked: input.restock,
+            requestId: input.requestId,
+            requestHash,
+            actorId: user.id,
+          },
+        });
+        for (const entry of paidEntries) {
+          await this.writeRefund(
+            tx,
+            user,
+            entry.original,
+            {
+              amountMinor: entry.amountMinor,
+              idempotencyKey: `ticket-return:${record.id}:${entry.original.id}`,
+              reason,
+            },
+            record.id,
+          );
+        }
+        if (input.restock) {
+          if (line.kind !== "PRODUCT")
+            throw new ConflictException("Only products can be restocked");
+          await this.restockTicketProduct(
+            tx,
+            user,
+            businessId,
+            line.referenceId,
+            record,
+          );
+        }
+        return this.ticketReturnReceipt(record);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
+  private async restockTicketProduct(
+    tx: PrismaService,
+    user: AuthenticatedUser,
+    businessId: string,
+    productId: string,
+    record: TicketLineReturn,
+  ) {
+    const product = await tx.catalogProduct.findFirst({
+      where: { id: productId, businessId, isActive: true, unit: "UNIT" },
+    });
+    if (!product)
+      throw new ConflictException("Product is not eligible for restock");
+    const quantity = new Prisma.Decimal(record.quantity);
+    const after = product.stockQuantity.plus(quantity);
+    if (after.gt("999999999999.999"))
+      throw new ConflictException("Stock limit exceeded");
+    const changed = await tx.catalogProduct.updateMany({
+      where: { id: product.id, businessId, revision: product.revision },
+      data: { stockQuantity: after, revision: { increment: 1 } },
+    });
+    if (changed.count !== 1)
+      throw new ConflictException("Stock changed; retry the return");
+    const keyHash = createHash("sha256")
+      .update(JSON.stringify(["ticket-return", record.id]))
+      .digest("hex");
+    const operation = await tx.inventoryOperation.create({
+      data: {
+        businessId,
+        actorId: user.id,
+        type: "MOVEMENT",
+        keyHash,
+        requestHash: record.requestHash,
+        response: {
+          kind: "TICKET_RETURN",
+          ticketId: record.ticketId,
+          returnId: record.id,
+          quantityAfter: after.toString(),
+        },
+      },
+    });
+    await tx.inventoryMovement.create({
+      data: {
+        businessId,
+        productId,
+        operationId: operation.id,
+        direction: "IN",
+        quantity,
+        quantityAfter: after,
+        reason: "TICKET_RETURN",
+      },
+    });
+  }
+
+  private ticketReturnReceipt(record: TicketLineReturn) {
+    return {
+      id: record.id,
+      businessId: record.businessId,
+      ticketId: record.ticketId,
+      position: record.position,
+      quantity: record.quantity,
+      restocked: record.restocked,
+    };
+  }
+
   async summary(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -402,29 +693,38 @@ export class MonetizationService {
       businessId,
       "financial:read",
     );
-    const [business, current, lastClosed] = await this.db.$transaction(
-      [
-        this.db.business.findUnique({
-          where: { id: businessId },
-          select: { currency: true },
-        }),
-        this.db.cashShift.findFirst({
-          where: { businessId, openBusinessId: businessId },
-        }),
-        this.db.cashShift.findFirst({
-          where: { businessId, openBusinessId: null },
-          orderBy: [{ closedAt: "desc" }, { id: "desc" }],
-        }),
-      ],
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        const [business, current, lastClosed] = await Promise.all([
+          tx.business.findUnique({
+            where: { id: businessId },
+            select: { currency: true },
+          }),
+          tx.cashShift.findFirst({
+            where: { businessId, openBusinessId: businessId },
+          }),
+          tx.cashShift.findFirst({
+            where: { businessId, openBusinessId: null },
+            orderBy: [{ closedAt: "desc" }, { id: "desc" }],
+          }),
+        ]);
+        if (!business) throw new NotFoundException("Business not found");
+        return {
+          businessId,
+          currency: business.currency,
+          current: current
+            ? {
+                ...this.cashShiftReceipt(current),
+                expectedClosingMinor: (
+                  await this.expectedCash(tx, current)
+                ).toString(),
+              }
+            : null,
+          lastClosed: lastClosed ? this.cashShiftReceipt(lastClosed) : null,
+        };
+      },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    if (!business) throw new NotFoundException("Business not found");
-    return {
-      businessId,
-      currency: business.currency,
-      current: current ? this.cashShiftReceipt(current) : null,
-      lastClosed: lastClosed ? this.cashShiftReceipt(lastClosed) : null,
-    };
   }
 
   async openCashShift(
@@ -479,17 +779,70 @@ export class MonetizationService {
       businessId,
       "financial:manage",
     );
-    const [shift] = await this.db.cashShift.updateManyAndReturn({
-      where: { id: shiftId, businessId, openBusinessId: businessId },
-      data: {
-        openBusinessId: null,
-        countedClosingMinor: this.cashCount(countedMinor),
-        closedAt: new Date(),
-        closedById: user.id,
+    const counted = this.cashCount(countedMinor);
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        const [shift] = await tx.cashShift.updateManyAndReturn({
+          where: { id: shiftId, businessId, openBusinessId: businessId },
+          data: {
+            openBusinessId: null,
+            countedClosingMinor: counted,
+            closedAt: new Date(),
+            closedById: user.id,
+          },
+        });
+        if (!shift) throw new ConflictException("Cash shift is not open");
+        // The update holds the same row lock used by cash collections and refunds.
+        const expected = await this.expectedCash(tx, shift);
+        const finalized = await tx.cashShift.update({
+          where: { id: shift.id, businessId },
+          data: {
+            expectedClosingMinor: expected,
+            closingVarianceMinor: counted - expected,
+          },
+        });
+        return this.cashShiftReceipt(finalized);
       },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
+  private async expectedCash(tx: PrismaService, shift: CashShift) {
+    const totals: Array<{
+      type: string;
+      _sum: { amountMinor: bigint | null };
+    }> = await tx.financialLedgerEntry.groupBy({
+      by: ["type"],
+      where: {
+        businessId: shift.businessId,
+        cashShiftId: shift.id,
+        currency: shift.currency,
+        tenderMethod: "CASH",
+        type: { in: ["CHARGE", "REFUND"] },
+      },
+      _sum: { amountMinor: true },
     });
-    if (!shift) throw new ConflictException("Cash shift is not open");
-    return this.cashShiftReceipt(shift);
+    const amount = (type: string) =>
+      totals.find((row) => row.type === type)?._sum.amountMinor ?? 0n;
+    return shift.openingMinor + amount("CHARGE") - amount("REFUND");
+  }
+
+  private async lockOpenCashShift(
+    tx: PrismaService,
+    businessId: string,
+    currency: string,
+  ) {
+    const shifts: Array<{ id: string }> = await tx.$queryRawUnsafe(
+      'SELECT id FROM "CashShift" WHERE "businessId" = $1 AND "openBusinessId" = $1 AND currency = $2 FOR UPDATE',
+      businessId,
+      currency,
+    );
+    const shift = shifts[0];
+    if (!shift)
+      throw new ConflictException(
+        "Open a cash shift in the appointment currency first",
+      );
+    return shift.id;
   }
 
   private cashCount(value: string) {
@@ -505,6 +858,8 @@ export class MonetizationService {
       currency: shift.currency,
       openingMinor: shift.openingMinor.toString(),
       countedClosingMinor: shift.countedClosingMinor?.toString() ?? null,
+      expectedClosingMinor: shift.expectedClosingMinor?.toString() ?? null,
+      closingVarianceMinor: shift.closingVarianceMinor?.toString() ?? null,
       openedAt: shift.openedAt,
       closedAt: shift.closedAt,
     };
@@ -514,20 +869,22 @@ export class MonetizationService {
     user: AuthenticatedUser,
     businessId: string,
     appointmentId: string,
+    retail = false,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "financial:read",
     );
-    const where = this.appointmentChargeScope(businessId, appointmentId);
-    const [booking, entries, paid, total] = await this.db.$transaction(
+    const where = this.appointmentChargeScope(
+      businessId,
+      appointmentId,
+      retail,
+    );
+    const [{ currency, total }, entries, paid] = await this.db.$transaction(
       async (tx: PrismaService) => {
-        const [booking, entries, paid] = await Promise.all([
-          tx.appointment.findFirst({
-            where: { id: appointmentId, businessId, status: "COMPLETED" },
-            select: { price: true, currency: true },
-          }),
+        const [sale, entries, paid] = await Promise.all([
+          this.collectionValue(tx, businessId, appointmentId, retail),
           tx.financialLedgerEntry.findMany({
             where,
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -539,23 +896,15 @@ export class MonetizationService {
             _sum: { amountMinor: true },
           }),
         ]);
-        if (!booking)
-          throw new NotFoundException("Completed appointment not found");
-        const total = await this.appointmentCollectionTotal(
-          tx,
-          businessId,
-          appointmentId,
-          booking,
-        );
-        return [booking, entries, paid, total] as const;
+        return [sale, entries, paid] as const;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    const remaining = total - this.paidAppointmentMinor(paid, booking.currency);
+    const remaining = total - this.paidAppointmentMinor(paid, currency);
     return {
       businessId,
-      appointmentId,
-      currency: booking.currency,
+      ...(retail ? { ticketId: appointmentId } : { appointmentId }),
+      currency,
       remainingMinor: (remaining > 0n ? remaining : 0n).toString(),
       items: entries.map((entry: FinancialLedgerEntry) =>
         this.collectionReceipt(entry),
@@ -570,6 +919,7 @@ export class MonetizationService {
     method: AppointmentTender,
     amountMinor?: string,
     requestId?: string,
+    retail = false,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -577,6 +927,7 @@ export class MonetizationService {
       "financial:manage",
     );
     if (
+      (retail && !amountMinor) ||
       (amountMinor === undefined) !== (requestId === undefined) ||
       (amountMinor !== undefined && !/^[1-9]\d{0,17}$/.test(amountMinor)) ||
       (requestId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
@@ -587,14 +938,15 @@ export class MonetizationService {
     const part = amountMinor === undefined ? undefined : BigInt(amountMinor);
     return this.db.$transaction(
       async (tx: PrismaService) => {
-        await tx.$queryRawUnsafe(
-          "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-          JSON.stringify(["appointment-collection", businessId, appointmentId]),
-        );
+        await this.lockCollection(tx, businessId, appointmentId, retail);
         const key = requestId
-          ? `appointment-installment:${appointmentId}:${requestId}`
+          ? `${retail ? "retail-installment" : "appointment-installment"}:${appointmentId}:${requestId}`
           : `appointment-collection:${appointmentId}`;
-        const scope = this.appointmentChargeScope(businessId, appointmentId);
+        const scope = this.appointmentChargeScope(
+          businessId,
+          appointmentId,
+          retail,
+        );
         if (part !== undefined) {
           const existing = await tx.financialLedgerEntry.findFirst({
             where: { ...scope, idempotencyKey: key },
@@ -626,17 +978,11 @@ export class MonetizationService {
             );
           }
         }
-        const booking = await tx.appointment.findFirst({
-          where: { id: appointmentId, businessId, status: "COMPLETED" },
-          select: { price: true, currency: true },
-        });
-        if (!booking)
-          throw new NotFoundException("Completed appointment not found");
-        const total = await this.appointmentCollectionTotal(
+        const { currency, total } = await this.collectionValue(
           tx,
           businessId,
           appointmentId,
-          booking,
+          retail,
         );
         const amount = part ?? total;
         if (amount <= 0n)
@@ -647,39 +993,29 @@ export class MonetizationService {
             where: scope,
             _sum: { amountMinor: true },
           });
-          if (
-            this.paidAppointmentMinor(paid, booking.currency) + amount >
-            total
-          )
+          if (this.paidAppointmentMinor(paid, currency) + amount > total)
             throw new ConflictException(
               "Collection exceeds remaining appointment balance",
             );
         }
-        let cashShiftId: string | undefined;
-        if (method === "CASH") {
-          const shifts: Array<{ id: string }> = await tx.$queryRawUnsafe(
-            'SELECT id FROM "CashShift" WHERE "businessId" = $1 AND "openBusinessId" = $1 AND currency = $2 FOR UPDATE',
-            businessId,
-            booking.currency,
-          );
-          cashShiftId = shifts[0]?.id;
-          if (!cashShiftId)
-            throw new ConflictException(
-              "Open a cash shift in the appointment currency first",
-            );
-        }
+        const cashShiftId =
+          method === "CASH"
+            ? await this.lockOpenCashShift(tx, businessId, currency)
+            : undefined;
         const entry = await tx.financialLedgerEntry.create({
           data: {
             businessId,
             type: "CHARGE",
             amountMinor: amount,
-            currency: booking.currency,
+            currency,
             tenderMethod: method,
             cashShiftId,
-            sourceType: "APPOINTMENT",
+            sourceType: retail ? "RETAIL_TICKET" : "APPOINTMENT",
             sourceId: appointmentId,
             idempotencyKey: key,
-            reason: "MANUAL_APPOINTMENT_COLLECTION",
+            reason: retail
+              ? "MANUAL_RETAIL_COLLECTION"
+              : "MANUAL_APPOINTMENT_COLLECTION",
             actorId: user.id,
           },
         });
@@ -701,11 +1037,17 @@ export class MonetizationService {
     });
   }
 
-  private appointmentChargeScope(businessId: string, appointmentId: string) {
+  private appointmentChargeScope(
+    businessId: string,
+    appointmentId: string,
+    retail = false,
+  ) {
     return {
       businessId,
       type: "CHARGE" as const,
-      sourceType: { in: ["APPOINTMENT", "BOOKING"] },
+      sourceType: {
+        in: retail ? ["RETAIL_TICKET"] : ["APPOINTMENT", "BOOKING"],
+      },
       sourceId: appointmentId,
     };
   }
@@ -721,24 +1063,50 @@ export class MonetizationService {
     return groups[0]?._sum.amountMinor ?? 0n;
   }
 
-  private async appointmentCollectionTotal(
-    tx: PrismaService,
-    businessId: string,
-    appointmentId: string,
-    booking: { currency: string; price: Prisma.Decimal | string },
+  private ticketTotal(
+    lines: Array<{ unitAmountMinor: bigint; quantity: number }>,
   ) {
-    const ticket = await tx.appointmentTicket.findUnique({
-      where: { businessId_appointmentId: { businessId, appointmentId } },
-      include: { lines: true },
-    });
-    if (!ticket?.lines.some((line) => line.kind === "PRODUCT"))
-      return this.appointmentAmount(tx, booking);
-    if (ticket.currency !== booking.currency)
-      throw new ConflictException("Ticket currency does not match appointment");
-    return ticket.lines.reduce(
+    return lines.reduce(
       (total, line) => total + line.unitAmountMinor * BigInt(line.quantity),
       0n,
     );
+  }
+
+  private async collectionValue(
+    tx: PrismaService,
+    businessId: string,
+    id: string,
+    retail: boolean,
+  ) {
+    if (retail) {
+      const ticket = await tx.appointmentTicket.findFirst({
+        where: { id, businessId, appointmentId: null },
+        include: { lines: true },
+      });
+      if (!ticket) throw new NotFoundException("Retail ticket not found");
+      return {
+        currency: ticket.currency,
+        total: this.ticketTotal(ticket.lines),
+      };
+    }
+    const booking = await tx.appointment.findFirst({
+      where: { id, businessId, status: "COMPLETED" },
+      select: { price: true, currency: true },
+    });
+    if (!booking)
+      throw new NotFoundException("Completed appointment not found");
+    const ticket = await tx.appointmentTicket.findUnique({
+      where: { businessId_appointmentId: { businessId, appointmentId: id } },
+      include: { lines: true },
+    });
+    if (!ticket?.lines.some((line) => line.kind === "PRODUCT"))
+      return {
+        currency: booking.currency,
+        total: await this.appointmentAmount(tx, booking),
+      };
+    if (ticket.currency !== booking.currency)
+      throw new ConflictException("Ticket currency does not match appointment");
+    return { currency: ticket.currency, total: this.ticketTotal(ticket.lines) };
   }
 
   private async appointmentAmount(
@@ -776,7 +1144,9 @@ export class MonetizationService {
     return {
       id: entry.id,
       businessId: entry.businessId,
-      appointmentId: entry.sourceId,
+      ...(entry.sourceType === "RETAIL_TICKET"
+        ? { ticketId: entry.sourceId }
+        : { appointmentId: entry.sourceId }),
       amountMinor: entry.amountMinor.toString(),
       currency: entry.currency,
       method: entry.tenderMethod,
@@ -795,7 +1165,12 @@ export class MonetizationService {
     );
     const ticket = await this.db.appointmentTicket.findUnique({
       where: { businessId_appointmentId: { businessId, appointmentId } },
-      include: { lines: { orderBy: { position: "asc" } } },
+      include: {
+        lines: {
+          orderBy: { position: "asc" },
+          include: { returns: { select: { quantity: true } } },
+        },
+      },
     });
     return { ticket: ticket ? this.ticketReceipt(ticket) : null };
   }
@@ -805,6 +1180,73 @@ export class MonetizationService {
     businessId: string,
     appointmentId: string,
     products?: TicketProductDto[],
+  ) {
+    return this.createTicket(user, businessId, appointmentId, products);
+  }
+
+  async retailTickets(
+    user: AuthenticatedUser,
+    businessId: string,
+    after?: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    const scope = { businessId, appointmentId: null };
+    if (after) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(after))
+        throw new BadRequestException("Invalid retail history cursor");
+      const anchor = await this.db.appointmentTicket.findFirst({
+        where: { ...scope, id: after },
+        select: { id: true },
+      });
+      if (!anchor)
+        throw new NotFoundException("Retail history cursor not found");
+    }
+    const tickets = await this.db.appointmentTicket.findMany({
+      where: scope,
+      ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 31,
+      include: {
+        lines: {
+          orderBy: { position: "asc" },
+          include: { returns: { select: { quantity: true } } },
+        },
+      },
+    });
+    return {
+      items: tickets.slice(0, 30).map((ticket) => this.ticketReceipt(ticket)),
+      nextCursor: tickets.length > 30 ? tickets[29]!.id : null,
+    };
+  }
+
+  async createRetailTicket(
+    user: AuthenticatedUser,
+    businessId: string,
+    input: RetailTicketDto,
+  ) {
+    if (!input.products?.length)
+      throw new BadRequestException(
+        "Retail sale requires at least one product",
+      );
+    return this.createTicket(
+      user,
+      businessId,
+      undefined,
+      input.products,
+      input,
+    );
+  }
+
+  private async createTicket(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string | undefined,
+    products?: TicketProductDto[],
+    retail?: RetailTicketDto,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -837,10 +1279,26 @@ export class MonetizationService {
       async (tx: PrismaService) => {
         await tx.$queryRawUnsafe(
           "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-          JSON.stringify(["appointment-collection", businessId, appointmentId]),
+          JSON.stringify([
+            retail ? "retail-ticket" : "appointment-collection",
+            businessId,
+            retail?.requestId ?? appointmentId,
+          ]),
         );
         const previous = await tx.appointmentTicket.findUnique({
-          where: { businessId_appointmentId: { businessId, appointmentId } },
+          where: retail
+            ? {
+                businessId_retailRequestId: {
+                  businessId,
+                  retailRequestId: retail.requestId,
+                },
+              }
+            : {
+                businessId_appointmentId: {
+                  businessId,
+                  appointmentId: appointmentId!,
+                },
+              },
           include: { lines: { orderBy: { position: "asc" } } },
         });
         if (previous) {
@@ -848,31 +1306,35 @@ export class MonetizationService {
             (line) => line.kind === "PRODUCT",
           );
           if (
-            products &&
-            (recorded.length !== items.length ||
-              recorded.some(
-                (line, index) =>
-                  line.referenceId !== items[index]?.productId ||
-                  line.quantity !== items[index]?.quantity,
-              ))
+            (retail ? previous.currency !== retail.currency : false) ||
+            (products &&
+              (recorded.length !== items.length ||
+                recorded.some(
+                  (line, index) =>
+                    line.referenceId !== items[index]?.productId ||
+                    line.quantity !== items[index]?.quantity,
+                )))
           )
             throw new ConflictException(
               "Appointment ticket already issued with different products",
             );
           return { ticket: this.ticketReceipt(previous) };
         }
-        const appointment = await tx.appointment.findFirst({
-          where: { id: appointmentId, businessId, status: "COMPLETED" },
-          select: {
-            currency: true,
-            price: true,
-            serviceId: true,
-            service: { select: { name: true } },
-          },
-        });
-        if (!appointment)
+        const appointment = retail
+          ? null
+          : await tx.appointment.findFirst({
+              where: { id: appointmentId, businessId, status: "COMPLETED" },
+              select: {
+                currency: true,
+                price: true,
+                serviceId: true,
+                service: { select: { name: true } },
+              },
+            });
+        if (!retail && !appointment)
           throw new NotFoundException("Completed appointment not found");
-        const serviceLine = {
+        const currency = retail?.currency ?? appointment!.currency;
+        const serviceLine = appointment && {
           position: 1,
           kind: "SERVICE",
           referenceId: appointment.serviceId,
@@ -880,7 +1342,7 @@ export class MonetizationService {
           quantity: 1,
           unitAmountMinor: await this.appointmentAmount(tx, appointment),
         };
-        const lines = [serviceLine];
+        const lines = serviceLine ? [serviceLine] : [];
         for (const item of items) {
           const product = await tx.catalogProduct.findFirst({
             where: {
@@ -892,9 +1354,9 @@ export class MonetizationService {
           });
           if (!product)
             throw new NotFoundException("Active retail product not found");
-          if (product.currency !== appointment.currency)
+          if (product.currency !== currency)
             throw new ConflictException(
-              "Product currency does not match appointment",
+              "Product currency does not match ticket",
             );
           const unitAmountMinor = await this.appointmentAmount(tx, product);
           if (unitAmountMinor <= 0n)
@@ -919,15 +1381,21 @@ export class MonetizationService {
               type: "MOVEMENT",
               keyHash: hash(
                 JSON.stringify([
-                  "appointment-ticket-product",
-                  appointmentId,
+                  retail
+                    ? "retail-ticket-product"
+                    : "appointment-ticket-product",
+                  retail?.requestId ?? appointmentId,
                   product.id,
                 ]),
               ),
               requestHash: hash(JSON.stringify([product.id, item.quantity])),
               response: {
-                kind: "APPOINTMENT_TICKET_PRODUCT",
-                appointmentId,
+                kind: retail
+                  ? "RETAIL_TICKET_PRODUCT"
+                  : "APPOINTMENT_TICKET_PRODUCT",
+                ...(retail
+                  ? { retailRequestId: retail.requestId }
+                  : { appointmentId: appointmentId! }),
                 productId: product.id,
                 quantity: item.quantity,
                 quantityAfter: after.toString(),
@@ -942,7 +1410,9 @@ export class MonetizationService {
               direction: "OUT",
               quantity,
               quantityAfter: after,
-              reason: "APPOINTMENT_TICKET_PRODUCT",
+              reason: retail
+                ? "RETAIL_TICKET_PRODUCT"
+                : "APPOINTMENT_TICKET_PRODUCT",
             },
           });
           lines.push({
@@ -958,9 +1428,12 @@ export class MonetizationService {
           data: {
             businessId,
             appointmentId,
-            currency: appointment.currency,
+            retailRequestId: retail?.requestId,
+            currency,
             createdById: user.id,
-            lines: { create: items.length ? lines : serviceLine },
+            lines: {
+              create: items.length || !serviceLine ? lines : serviceLine,
+            },
           },
           include: { lines: { orderBy: { position: "asc" } } },
         });
@@ -971,12 +1444,17 @@ export class MonetizationService {
   }
 
   private ticketReceipt(
-    ticket: Prisma.AppointmentTicketGetPayload<{ include: { lines: true } }>,
+    ticket: Prisma.AppointmentTicketGetPayload<Record<string, never>> & {
+      lines: (Prisma.AppointmentTicketLineGetPayload<Record<string, never>> & {
+        returns?: Array<{ quantity: number }>;
+      })[];
+    },
   ) {
     return {
       id: ticket.id,
       businessId: ticket.businessId,
       appointmentId: ticket.appointmentId,
+      retailRequestId: ticket.retailRequestId,
       currency: ticket.currency,
       createdAt: ticket.createdAt,
       lines: ticket.lines.map((line) => ({
@@ -984,6 +1462,8 @@ export class MonetizationService {
         kind: line.kind,
         label: line.label,
         quantity: line.quantity,
+        returnedQuantity:
+          line.returns?.reduce((total, item) => total + item.quantity, 0) ?? 0,
         unitAmountMinor: line.unitAmountMinor.toString(),
       })),
     };

@@ -140,6 +140,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     promotionRedemption: any;
     financialLedgerEntry: any;
     appointmentTicket: PrismaPackage.PrismaClient["appointmentTicket"];
+    ticketLineReturn: PrismaPackage.PrismaClient["ticketLineReturn"];
     cashShift: PrismaPackage.PrismaClient["cashShift"];
     refundRecord: any;
     financialCreditGrant: any;
