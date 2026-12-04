@@ -211,23 +211,8 @@ export function AppointmentCollection({
               const row = await api.request<Receipt>(path, "POST", payload);
               if (row.method !== method)
                 throw new Error("Unexpected appointment collection method");
-              if (
-                row.businessId !== businessId ||
-                row.appointmentId !== appointmentId ||
-                (payload.amountMinor && row.amountMinor !== payload.amountMinor) ||
-                (balance && row.currency !== balance.currency)
-              )
-                throw new Error("Appointment collection scope mismatch");
-              if (fingerprint) requestKeys.current.delete(fingerprint);
-              setDraft("");
+              setScoped([row]);
               setMethod(null);
-              if (balance) {
-                setItems(null);
-                setBalance(null);
-                await refresh();
-              } else {
-                setScoped([row]);
-              }
             })}
         </>
       )}
