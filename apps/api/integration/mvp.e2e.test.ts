@@ -2790,11 +2790,14 @@ it("reconciles customer sales, refunds, stock, staff activity and counted cash",
     where: { email: `unassigned-${key}@example.test` },
     select: { id: true },
   });
-  await db.businessMember.create({
-    data: { businessId, userId: cashier.id, role: "BUSINESS_ADMIN" },
+  await db.businessMember.upsert({
+    where: { userId_businessId: { businessId, userId: cashier.id } },
+    create: { businessId, userId: cashier.id, role: "BUSINESS_ADMIN" },
+    update: { role: "BUSINESS_ADMIN" },
   });
-  await db.staff.create({
-    data: {
+  await db.staff.upsert({
+    where: { businessId_userId: { businessId, userId: cashier.id } },
+    create: {
       businessId,
       userId: cashier.id,
       firstName: "Test",
@@ -2802,6 +2805,7 @@ it("reconciles customer sales, refunds, stock, staff activity and counted cash",
       displayName: "Test Cashier",
       acceptsBookings: false,
     },
+    update: { displayName: "Test Cashier", acceptsBookings: false },
   });
   const walks = ["one", "two"].map((suffix) => ({
     currency: "TRY",
