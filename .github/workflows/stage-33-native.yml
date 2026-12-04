@@ -55,8 +55,18 @@ jobs:
         if: matrix.platform == 'android'
         working-directory: apps/mobile/android
         run: |
+          set -o pipefail
           java -version
-          ./gradlew --init-script ../../../scripts/stage33-foojay.init.gradle :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
+          args=(--init-script ../../../scripts/stage33-foojay.init.gradle :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2)
+          log=$(mktemp)
+          if ./gradlew "${args[@]}" 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          if ! grep -Eq 'could not resolve plugin artifact.*org.jetbrains.kotlin:kotlin-gradle-plugin:2[.]1[.]20' "$log"; then
+            exit 1
+          fi
+          echo "Retrying the pinned Kotlin plugin through its published marker."
+          ./gradlew "${args[@]}" -Dorzell.kotlin.useMarker=true --refresh-dependencies
       - name: Install iOS pods
         if: matrix.platform == 'ios'
         working-directory: apps/mobile/ios
