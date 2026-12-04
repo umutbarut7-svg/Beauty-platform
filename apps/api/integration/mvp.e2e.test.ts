@@ -2788,6 +2788,22 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
   expect((await request(retail, strangerToken, "POST", walks[0])).status).toBe(
     403,
   );
+  const sourceAppointment = await db.appointment.findUniqueOrThrow({
+    where: { id: appointmentId },
+    select: { customerId: true },
+  });
+  const appointment = await db.appointment.create({
+    data: {
+      businessId,
+      customerId: sourceAppointment.customerId,
+      serviceId,
+      status: "COMPLETED",
+      startsAt: new Date("2026-01-07T10:00:00Z"),
+      endsAt: new Date("2026-01-07T11:00:00Z"),
+      price: "125.50",
+      currency: "TRY",
+    },
+  });
   const concurrent = await Promise.all(
     walks.map((payload) => request(retail, ownerToken, "POST", payload)),
   );
@@ -2899,18 +2915,6 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
     ).status,
   ).toBe(409);
 
-  const appointment = await db.appointment.create({
-    data: {
-      businessId,
-      customerId,
-      serviceId,
-      status: "COMPLETED",
-      startsAt: new Date("2026-01-07T10:00:00Z"),
-      endsAt: new Date("2026-01-07T11:00:00Z"),
-      price: "125.50",
-      currency: "TRY",
-    },
-  });
   const mixed = `${financial}/appointments/${appointment.id}`;
   const ticket = (
     await create(`${mixed}/ticket`, ownerToken, {
