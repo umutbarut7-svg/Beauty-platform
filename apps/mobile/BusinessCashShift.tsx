@@ -49,6 +49,13 @@ type DailyClose = {
     platformFeeMinor: string;
     discountMinor: string;
     netMinor: string;
+    personnel?: {
+      currency: string;
+      accruedMinor: string;
+      paidMinor: string;
+      unpaidMinor: string;
+      productMinor: string;
+    } | null;
     tenders: Array<{
       method: "CASH" | "POS" | "BANK_TRANSFER" | null;
       collectedMinor: string;
@@ -401,6 +408,23 @@ export function BusinessCashShift({
                   Komisyon · {money(total.commissionMinor)} · Platform ücreti ·{" "}
                   {money(total.platformFeeMinor)}
                 </Text>
+                {total.personnel && (
+                  <>
+                    <Text>
+                      Personel tahakkuku · {money(total.personnel.accruedMinor)}
+                    </Text>
+                    <Text>
+                      Personel ödemesi · {money(total.personnel.paidMinor)}
+                    </Text>
+                    <Text>
+                      Dönem sonu ödenmemiş ·{" "}
+                      {money(total.personnel.unpaidMinor)}
+                    </Text>
+                    <Text>
+                      Brüt ürün bedeli · {money(total.personnel.productMinor)}
+                    </Text>
+                  </>
+                )}
                 <Text>Günlük net gelir · {money(total.netMinor)}</Text>
                 {total.staff.map((row) => (
                   <Text key={row.actorId ?? "automatic"}>

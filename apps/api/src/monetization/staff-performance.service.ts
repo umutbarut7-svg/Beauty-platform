@@ -25,6 +25,11 @@ type ValueRow = {
   value: Prisma.Decimal;
 };
 
+import {
+  staffFinancialReport,
+  type StaffFinancialRow,
+} from "./staff-financial-report.js";
+
 @Injectable()
 export class StaffPerformanceService {
   constructor(
@@ -149,11 +154,12 @@ export class StaffPerformanceService {
           start.toJSDate(),
           start.plus({ months: 1 }).toJSDate(),
         ] as const;
-        const [staff, counts, values, rates]: [
+        const [staff, counts, values, rates, financial]: [
           StaffRow[],
           CountRow[],
           ValueRow[],
           StaffCommissionRate[],
+          StaffFinancialRow[],
         ] = await Promise.all([
           tx.staff.findMany({
             where: { businessId },
@@ -174,7 +180,7 @@ export class StaffPerformanceService {
           ),
           tx.$queryRawUnsafe(
             `SELECT a."staffId", a.currency, rate."basisPoints",
-                  count(*)::int AS count, sum(a.price) AS value
+                  count(*)::int AS count, a.price AS value
            FROM "Appointment" a
            LEFT JOIN LATERAL (
              SELECT r."basisPoints" FROM "StaffCommissionRate" r
@@ -185,7 +191,7 @@ export class StaffPerformanceService {
            WHERE a."businessId" = $1 AND a."staffId" IS NOT NULL AND a.status = 'COMPLETED'
              AND COALESCE(a."completedAt", a."startsAt") >= $2
              AND COALESCE(a."completedAt", a."startsAt") < $3
-           GROUP BY a."staffId", a.currency, rate."basisPoints"`,
+           GROUP BY a."staffId", a.currency, rate."basisPoints", a.price`,
             ...bounds,
           ),
           tx.$queryRawUnsafe(
@@ -193,6 +199,7 @@ export class StaffPerformanceService {
            WHERE "businessId" = $1 ORDER BY "staffId", "effectiveAt" DESC, id DESC`,
             businessId,
           ),
+          staffFinancialReport(tx, ...bounds, true),
         ]);
         const rows = staff.map((member) => {
           const activity = counts.filter((row) => row.staffId === member.id);
@@ -220,16 +227,17 @@ export class StaffPerformanceService {
               preview: 0n,
               withoutRate: 0,
             };
-            previous.serviceValue += subtotal;
+            previous.serviceValue += subtotal * BigInt(value.count);
             if (value.basisPoints === null) previous.withoutRate += value.count;
             else
-              previous.preview += this.engine.commission(
-                { amountMinor: subtotal, currency: value.currency },
-                {
-                  fixedMinor: 0n,
-                  percentageBasisPoints: BigInt(value.basisPoints),
-                },
-              ).amountMinor;
+              previous.preview +=
+                this.engine.commission(
+                  { amountMinor: subtotal, currency: value.currency },
+                  {
+                    fixedMinor: 0n,
+                    percentageBasisPoints: BigInt(value.basisPoints),
+                  },
+                ).amountMinor * BigInt(value.count);
             earnings.set(value.currency, previous);
           }
           return {
@@ -243,6 +251,7 @@ export class StaffPerformanceService {
             noShow:
               activity.find((row) => row.status === "NO_SHOW")?.count ?? 0,
             currentRate,
+            posted: financial.filter((row) => row.staffId === member.id),
             totals: [...earnings.entries()]
               .sort(([a], [b]) => a.localeCompare(b))
               .map(([currency, info]) => ({

@@ -25,6 +25,13 @@ type StaffPerformance = {
     cancelled: number;
     noShow: number;
     currentRate: Rate | null;
+    posted?: Array<{
+      currency: string;
+      accruedMinor: string;
+      paidMinor: string;
+      unpaidMinor: string;
+      productMinor: string;
+    }>;
     totals: Array<{
       currency: string;
       completedServiceMinor: string;
@@ -167,6 +174,26 @@ export function BusinessStaffPerformance({
                       {total.withoutRate} tamamlanan hizmette oran kaydı yok.
                     </Text>
                   )}
+                </View>
+              ))}
+              {row.posted?.map((entry) => (
+                <View key={entry.currency}>
+                  <Text>
+                    Dönemde tahakkuk ·{" "}
+                    {formatMinorUnits(entry.accruedMinor, entry.currency)}
+                  </Text>
+                  <Text>
+                    Dönemde ödenen ·{" "}
+                    {formatMinorUnits(entry.paidMinor, entry.currency)}
+                  </Text>
+                  <Text>
+                    Dönem sonu ödenmemiş ·{" "}
+                    {formatMinorUnits(entry.unpaidMinor, entry.currency)}
+                  </Text>
+                  <Text>
+                    Açtığı adisyonlardaki brüt ürün bedeli ·{" "}
+                    {formatMinorUnits(entry.productMinor, entry.currency)}
+                  </Text>
                 </View>
               ))}
               {button(

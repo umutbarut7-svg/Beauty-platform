@@ -15,7 +15,7 @@ describe("staff performance", () => {
     const query = vi
       .fn()
       .mockResolvedValueOnce([
-        { staffId: "staff-a", status: "COMPLETED", count: 3 },
+        { staffId: "staff-a", status: "COMPLETED", count: 5 },
       ])
       .mockResolvedValueOnce([
         {
@@ -36,11 +36,21 @@ describe("staff performance", () => {
           staffId: "staff-a",
           currency: "EUR",
           basisPoints: 1000,
-          count: 1,
-          value: new Prisma.Decimal("10"),
+          count: 3,
+          value: new Prisma.Decimal("0.05"),
         },
       ])
-      .mockResolvedValueOnce([{ staffId: "staff-a", basisPoints: 7500 }]);
+      .mockResolvedValueOnce([{ staffId: "staff-a", basisPoints: 7500 }])
+      .mockResolvedValueOnce([
+        {
+          staffId: "staff-a",
+          currency: "TRY",
+          accruedMinor: "2500",
+          paidMinor: "1000",
+          unpaidMinor: "1500",
+          productMinor: "500",
+        },
+      ]);
     const db = {
       business: {
         findUnique: vi.fn().mockResolvedValue({ timezone: "Europe/Istanbul" }),
@@ -68,13 +78,22 @@ describe("staff performance", () => {
       new Date("2026-12-31T21:00:00.000Z"),
     ]);
     expect(result.rows[0]).toMatchObject({
-      completed: 3,
+      completed: 5,
       currentRate: { basisPoints: 7500 },
+      posted: [
+        {
+          currency: "TRY",
+          accruedMinor: "2500",
+          paidMinor: "1000",
+          unpaidMinor: "1500",
+          productMinor: "500",
+        },
+      ],
       totals: [
         {
           currency: "EUR",
-          completedServiceMinor: "1000",
-          commissionPreviewMinor: "100",
+          completedServiceMinor: "15",
+          commissionPreviewMinor: "3",
           withoutRate: 0,
         },
         {
