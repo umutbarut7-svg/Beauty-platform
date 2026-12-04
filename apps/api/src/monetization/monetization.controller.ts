@@ -119,6 +119,8 @@ export class MonetizationController {
       businessId,
       appointmentId,
       dto.method,
+      dto.amountMinor,
+      dto.requestId,
     );
   }
   @Get("settlements") settlements(

@@ -514,12 +514,35 @@ export class MonetizationService {
       businessId,
       "financial:read",
     );
-    const entries = await this.appointmentCharges(
-      this.db,
+    const where = this.appointmentChargeScope(businessId, appointmentId);
+    const [booking, entries, paid] = await this.db.$transaction(
+      [
+        this.db.appointment.findFirst({
+          where: { id: appointmentId, businessId, status: "COMPLETED" },
+          select: { price: true, currency: true },
+        }),
+        this.db.financialLedgerEntry.findMany({
+          where,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 50,
+        }),
+        this.db.financialLedgerEntry.groupBy({
+          by: ["currency"],
+          where,
+          _sum: { amountMinor: true },
+        }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    if (!booking)
+      throw new NotFoundException("Completed appointment not found");
+    const total = await this.appointmentAmount(this.db, booking);
+    const remaining = total - this.paidAppointmentMinor(paid, booking.currency);
+    return {
       businessId,
       appointmentId,
-    );
-    return {
+      currency: booking.currency,
+      remainingMinor: (remaining > 0n ? remaining : 0n).toString(),
       items: entries.map((entry: FinancialLedgerEntry) =>
         this.collectionReceipt(entry),
       ),
@@ -531,97 +554,120 @@ export class MonetizationService {
     businessId: string,
     appointmentId: string,
     method: AppointmentTender,
+    amountMinor?: string,
+    requestId?: string,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "financial:manage",
     );
-    return this.db.$transaction(async (tx: PrismaService) => {
-      await tx.$queryRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        JSON.stringify(["appointment-collection", businessId, appointmentId]),
+    if (
+      (amountMinor === undefined) !== (requestId === undefined) ||
+      (amountMinor !== undefined && !/^[1-9]\d{0,17}$/.test(amountMinor)) ||
+      (requestId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
+    )
+      throw new BadRequestException(
+        "Partial collection requires a valid amount and request ID",
       );
-      const key = `appointment-collection:${appointmentId}`;
-      const recorded = await this.appointmentCharges(
-        tx,
-        businessId,
-        appointmentId,
-      );
-      const [firstCharge] = recorded;
-      if (firstCharge) {
-        if (
-          recorded.length === 1 &&
-          firstCharge.idempotencyKey === key &&
-          firstCharge.tenderMethod === method
-        )
-          return this.collectionReceipt(firstCharge);
-        throw new ConflictException(
-          "Appointment already has a recorded charge",
+    const part = amountMinor === undefined ? undefined : BigInt(amountMinor);
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        await tx.$queryRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+          JSON.stringify(["appointment-collection", businessId, appointmentId]),
         );
-      }
-      const booking = await tx.appointment.findFirst({
-        where: { id: appointmentId, businessId, status: "COMPLETED" },
-        select: { price: true, currency: true },
-      });
-      if (!booking)
-        throw new NotFoundException("Completed appointment not found");
-      const currency = await tx.currencyDefinition.findUnique({
-        where: { code: booking.currency },
-        select: { minorUnit: true },
-      });
-      const isoScale = Intl.supportedValuesOf("currency").includes(
-        booking.currency,
-      )
-        ? new Intl.NumberFormat("tr-TR", {
-            style: "currency",
-            currency: booking.currency,
-          }).resolvedOptions().maximumFractionDigits
-        : undefined;
-      const scale = currency?.minorUnit ?? isoScale;
-      if (
-        typeof scale !== "number" ||
-        !Number.isInteger(scale) ||
-        scale < 0 ||
-        scale > 6 ||
-        scale !== isoScale
-      )
-        throw new ConflictException(
-          "Appointment currency precision unavailable",
-        );
-      const minor = new Prisma.Decimal(booking.price).mul(10 ** scale);
-      if (!minor.isInteger() || !minor.gt(0))
-        throw new ConflictException("Appointment price is not collectible");
-      let cashShiftId: string | undefined;
-      if (method === "CASH") {
-        const shifts: Array<{ id: string }> = await tx.$queryRawUnsafe(
-          'SELECT id FROM "CashShift" WHERE "businessId" = $1 AND "openBusinessId" = $1 AND currency = $2 FOR UPDATE',
-          businessId,
-          booking.currency,
-        );
-        cashShiftId = shifts[0]?.id;
-        if (!cashShiftId)
-          throw new ConflictException(
-            "Open a cash shift in the appointment currency first",
+        const key = requestId
+          ? `appointment-installment:${appointmentId}:${requestId}`
+          : `appointment-collection:${appointmentId}`;
+        const scope = this.appointmentChargeScope(businessId, appointmentId);
+        if (part !== undefined) {
+          const existing = await tx.financialLedgerEntry.findFirst({
+            where: { ...scope, idempotencyKey: key },
+          });
+          if (existing) {
+            if (
+              existing.tenderMethod !== method ||
+              BigInt(existing.amountMinor) !== part
+            )
+              throw new ConflictException("Collection request ID already used");
+            return this.collectionReceipt(existing);
+          }
+        } else {
+          const recorded = await this.appointmentCharges(
+            tx,
+            businessId,
+            appointmentId,
           );
-      }
-      const entry = await tx.financialLedgerEntry.create({
-        data: {
-          businessId,
-          type: "CHARGE",
-          amountMinor: BigInt(minor.toFixed(0)),
-          currency: booking.currency,
-          tenderMethod: method,
-          cashShiftId,
-          sourceType: "APPOINTMENT",
-          sourceId: appointmentId,
-          idempotencyKey: key,
-          reason: "MANUAL_APPOINTMENT_COLLECTION",
-          actorId: user.id,
-        },
-      });
-      return this.collectionReceipt(entry);
-    });
+          const [firstCharge] = recorded;
+          if (firstCharge) {
+            if (
+              recorded.length === 1 &&
+              firstCharge.idempotencyKey === key &&
+              firstCharge.tenderMethod === method
+            )
+              return this.collectionReceipt(firstCharge);
+            throw new ConflictException(
+              "Appointment already has a recorded charge",
+            );
+          }
+        }
+        const booking = await tx.appointment.findFirst({
+          where: { id: appointmentId, businessId, status: "COMPLETED" },
+          select: { price: true, currency: true },
+        });
+        if (!booking)
+          throw new NotFoundException("Completed appointment not found");
+        const total = await this.appointmentAmount(tx, booking);
+        const amount = part ?? total;
+        if (amount <= 0n)
+          throw new ConflictException("Appointment price is not collectible");
+        if (part !== undefined) {
+          const paid = await tx.financialLedgerEntry.groupBy({
+            by: ["currency"],
+            where: scope,
+            _sum: { amountMinor: true },
+          });
+          if (
+            this.paidAppointmentMinor(paid, booking.currency) + amount >
+            total
+          )
+            throw new ConflictException(
+              "Collection exceeds remaining appointment balance",
+            );
+        }
+        let cashShiftId: string | undefined;
+        if (method === "CASH") {
+          const shifts: Array<{ id: string }> = await tx.$queryRawUnsafe(
+            'SELECT id FROM "CashShift" WHERE "businessId" = $1 AND "openBusinessId" = $1 AND currency = $2 FOR UPDATE',
+            businessId,
+            booking.currency,
+          );
+          cashShiftId = shifts[0]?.id;
+          if (!cashShiftId)
+            throw new ConflictException(
+              "Open a cash shift in the appointment currency first",
+            );
+        }
+        const entry = await tx.financialLedgerEntry.create({
+          data: {
+            businessId,
+            type: "CHARGE",
+            amountMinor: amount,
+            currency: booking.currency,
+            tenderMethod: method,
+            cashShiftId,
+            sourceType: "APPOINTMENT",
+            sourceId: appointmentId,
+            idempotencyKey: key,
+            reason: "MANUAL_APPOINTMENT_COLLECTION",
+            actorId: user.id,
+          },
+        });
+        return this.collectionReceipt(entry);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   private appointmentCharges(
@@ -630,15 +676,61 @@ export class MonetizationService {
     appointmentId: string,
   ): Promise<FinancialLedgerEntry[]> {
     return db.financialLedgerEntry.findMany({
-      where: {
-        businessId,
-        type: "CHARGE",
-        sourceType: { in: ["APPOINTMENT", "BOOKING"] },
-        sourceId: appointmentId,
-      },
+      where: this.appointmentChargeScope(businessId, appointmentId),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 2,
     });
+  }
+
+  private appointmentChargeScope(businessId: string, appointmentId: string) {
+    return {
+      businessId,
+      type: "CHARGE" as const,
+      sourceType: { in: ["APPOINTMENT", "BOOKING"] },
+      sourceId: appointmentId,
+    };
+  }
+
+  private paidAppointmentMinor(
+    groups: Array<{ currency: string; _sum: { amountMinor: bigint | null } }>,
+    currency: string,
+  ) {
+    if (groups.some((group) => group.currency !== currency))
+      throw new ConflictException(
+        "Appointment collection currencies do not match",
+      );
+    return groups[0]?._sum.amountMinor ?? 0n;
+  }
+
+  private async appointmentAmount(
+    tx: PrismaService,
+    booking: { currency: string; price: Prisma.Decimal | string },
+  ) {
+    const currency = await tx.currencyDefinition.findUnique({
+      where: { code: booking.currency },
+      select: { minorUnit: true },
+    });
+    const isoScale = Intl.supportedValuesOf("currency").includes(
+      booking.currency,
+    )
+      ? new Intl.NumberFormat("tr-TR", {
+          style: "currency",
+          currency: booking.currency,
+        }).resolvedOptions().maximumFractionDigits
+      : undefined;
+    const scale = currency?.minorUnit ?? isoScale;
+    if (
+      typeof scale !== "number" ||
+      !Number.isInteger(scale) ||
+      scale < 0 ||
+      scale > 6 ||
+      scale !== isoScale
+    )
+      throw new ConflictException("Appointment currency precision unavailable");
+    const minor = new Prisma.Decimal(booking.price).mul(10 ** scale);
+    if (!minor.isInteger() || minor.lt(0))
+      throw new ConflictException("Appointment price is not collectible");
+    return BigInt(minor.toFixed(0));
   }
 
   private collectionReceipt(entry: FinancialLedgerEntry) {

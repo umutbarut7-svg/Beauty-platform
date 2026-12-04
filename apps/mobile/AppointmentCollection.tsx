@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
+import { parseCashCount } from "./BusinessCashShift";
 import { AppText as Text, formatMinorUnits } from "./ui";
 
 const methods = { CASH: "Nakit", POS: "POS", BANK_TRANSFER: "Havale" } as const;
@@ -19,8 +20,14 @@ export function AppointmentCollection({
   businessId,
   appointmentId,
   button,
+  input,
 }: {
   api: MvpApiClient;
+  input: (
+    label: string,
+    value: string,
+    change: (value: string) => void,
+  ) => ReactNode;
   businessId: string;
   appointmentId: string;
   button: (
@@ -30,6 +37,13 @@ export function AppointmentCollection({
   ) => ReactNode;
 }) {
   const [items, setItems] = useState<Receipt[] | null>(null);
+  const [balance, setBalance] = useState<{
+    currency: string;
+    remainingMinor: string;
+  } | null>(null);
+  const [draft, setDraft] = useState("");
+  const [message, setMessage] = useState("");
+  const requestKeys = useRef(new Map<string, string>());
   const [method, setMethod] = useState<Method | null>(null);
   const path = `/businesses/${encodeURIComponent(businessId)}/financial/appointments/${encodeURIComponent(appointmentId)}/collection`;
   function setScoped(rows: Receipt[]) {
@@ -42,6 +56,32 @@ export function AppointmentCollection({
       throw new Error("Appointment collection scope mismatch");
     setItems(rows);
   }
+  async function refresh() {
+    const value = await api.request<{
+      items: Receipt[];
+      businessId?: string;
+      appointmentId?: string;
+      currency?: string;
+      remainingMinor?: string;
+    }>(path);
+    if (value.remainingMinor !== undefined) {
+      if (
+        value.businessId !== businessId ||
+        value.appointmentId !== appointmentId ||
+        !value.currency ||
+        !/^\d+$/.test(value.remainingMinor)
+      )
+        throw new Error("Appointment balance scope mismatch");
+      setScoped(value.items);
+      setBalance({
+        currency: value.currency,
+        remainingMinor: value.remainingMinor,
+      });
+    } else {
+      setScoped(value.items);
+      setBalance(null);
+    }
+  }
   return (
     <View style={{ gap: 10 }}>
       <Text style={{ fontWeight: "600" }}>Randevu tahsilatı</Text>
@@ -50,8 +90,9 @@ export function AppointmentCollection({
         async () => {
           setItems(null);
           setMethod(null);
-          const value = await api.request<{ items: Receipt[] }>(path);
-          setScoped(value.items);
+          setBalance(null);
+          setMessage("");
+          await refresh();
         },
         true,
       )}
@@ -61,11 +102,22 @@ export function AppointmentCollection({
           {formatMinorUnits(row.amountMinor, row.currency)}
         </Text>
       ))}
-      {items?.length === 0 && (
+      {balance && (
+        <Text>
+          Kalan tahsilat ·{" "}
+          {formatMinorUnits(balance.remainingMinor, balance.currency)}
+        </Text>
+      )}
+      {(balance
+        ? balance.remainingMinor !== "0" && items !== null
+        : items?.length === 0) && (
         <>
-          <Text>
-            Randevu tutarının tamamı için alınmış bir ödemeyi kaydedin.
-          </Text>
+          <Text>Alınmış ödemeyi seçtiğiniz yöntemle kaydedin.</Text>
+          {balance &&
+            input(`Alınan tutar (${balance.currency})`, draft, (value) =>
+              setDraft(value.slice(0, 24)),
+            )}
+          {!!message && <Text accessibilityRole="alert">{message}</Text>}
           <View style={{ gap: 8 }}>
             {(Object.keys(methods) as Method[]).map((value) => (
               <View key={value}>
@@ -79,11 +131,56 @@ export function AppointmentCollection({
           </View>
           {method &&
             button(`${methods[method]} tahsilatını kaydet`, async () => {
-              const row = await api.request<Receipt>(path, "POST", { method });
+              setMessage("");
+              let payload: {
+                method: Method;
+                amountMinor?: string;
+                requestId?: string;
+              } = { method };
+              let fingerprint: string | undefined;
+              if (balance) {
+                let amountMinor: string;
+                try {
+                  amountMinor = parseCashCount(draft, balance.currency);
+                  if (
+                    amountMinor === "0" ||
+                    BigInt(amountMinor) > BigInt(balance.remainingMinor)
+                  )
+                    throw new Error();
+                } catch {
+                  setMessage(
+                    "Kalan tutarı aşmayan pozitif bir tahsilat girin.",
+                  );
+                  return;
+                }
+                fingerprint = `${method}:${amountMinor}`;
+                const requestId =
+                  requestKeys.current.get(fingerprint) ??
+                  `collection-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                requestKeys.current.set(fingerprint, requestId);
+                payload = { method, amountMinor, requestId };
+              }
+              const row = await api.request<Receipt>(path, "POST", payload);
               if (row.method !== method)
                 throw new Error("Unexpected appointment collection method");
-              setScoped([row]);
+              if (
+                row.businessId !== businessId ||
+                row.appointmentId !== appointmentId ||
+                (payload.amountMinor &&
+                  row.amountMinor !== payload.amountMinor) ||
+                (balance && row.currency !== balance.currency)
+              )
+                throw new Error("Appointment collection scope mismatch");
+              if (fingerprint) requestKeys.current.delete(fingerprint);
+              setDraft("");
               setMethod(null);
+              if (balance) {
+                setItems(null);
+                setBalance(null);
+                await refresh();
+              } else {
+                setScoped([row]);
+              }
             })}
         </>
       )}
