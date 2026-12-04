@@ -6,6 +6,18 @@ import { AppText as Text, formatMinorUnits } from "./ui";
 
 const methods = { CASH: "Nakit", POS: "POS", BANK_TRANSFER: "Havale" } as const;
 type Method = keyof typeof methods;
+type Ticket = {
+  id: string;
+  businessId: string;
+  appointmentId: string;
+  currency: string;
+  lines: Array<{
+    position: number;
+    label: string;
+    quantity: number;
+    unitAmountMinor: string;
+  }>;
+};
 type Receipt = {
   id: string;
   businessId: string;
@@ -36,6 +48,7 @@ export function AppointmentCollection({
     secondary?: boolean,
   ) => ReactNode;
 }) {
+  const [ticket, setTicket] = useState<Ticket | null | undefined>(undefined);
   const [items, setItems] = useState<Receipt[] | null>(null);
   const [balance, setBalance] = useState<{
     currency: string;
@@ -46,6 +59,20 @@ export function AppointmentCollection({
   const requestKeys = useRef(new Map<string, string>());
   const [method, setMethod] = useState<Method | null>(null);
   const path = `/businesses/${encodeURIComponent(businessId)}/financial/appointments/${encodeURIComponent(appointmentId)}/collection`;
+  const ticketPath = `/businesses/${encodeURIComponent(businessId)}/financial/appointments/${encodeURIComponent(appointmentId)}/ticket`;
+  async function loadTicket(method: "GET" | "POST") {
+    const value = await api.request<{ ticket: Ticket | null }>(
+      ticketPath,
+      method,
+    );
+    if (
+      value.ticket &&
+      (value.ticket.businessId !== businessId ||
+        value.ticket.appointmentId !== appointmentId)
+    )
+      throw new Error("Appointment ticket scope mismatch");
+    setTicket(value.ticket);
+  }
   function setScoped(rows: Receipt[]) {
     if (
       rows.some(
@@ -84,6 +111,27 @@ export function AppointmentCollection({
   }
   return (
     <View style={{ gap: 10 }}>
+      {button(
+        "Randevu adisyonunu göster",
+        async () => {
+          setTicket(undefined);
+          await loadTicket("GET");
+        },
+        true,
+      )}
+      {ticket === null &&
+        button("Hizmet adisyonunu oluştur", () => loadTicket("POST"), true)}
+      {ticket && (
+        <View style={{ gap: 6 }}>
+          <Text style={{ fontWeight: "600" }}>Hizmet adisyonu</Text>
+          {ticket.lines.map((line) => (
+            <Text key={line.position}>
+              {line.quantity} × {line.label} ·{" "}
+              {formatMinorUnits(line.unitAmountMinor, ticket.currency)}
+            </Text>
+          ))}
+        </View>
+      )}
       <Text style={{ fontWeight: "600" }}>Randevu tahsilatı</Text>
       {button(
         "Tahsilat kaydını göster",

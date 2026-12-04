@@ -1344,6 +1344,7 @@ model StaffTimeOff {
 }
 
 model Appointment {
+  ticket                AppointmentTicket?
   beautyJobResult       BeautyJobResult?
   id                    String                     @id @default(cuid())
   businessId            String
@@ -1392,6 +1393,32 @@ model Appointment {
   @@index([businessId, locationId, startsAt])
   @@index([customerId, startsAt])
   @@index([businessId, businessCustomerId, startsAt])
+}
+
+model AppointmentTicket {
+  id            String                  @id @default(cuid())
+  businessId    String
+  appointmentId String
+  currency      String                  @db.Char(3)
+  createdAt     DateTime                @default(now())
+  createdById   String
+  appointment   Appointment             @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
+  lines         AppointmentTicketLine[]
+
+  @@unique([businessId, appointmentId])
+}
+
+model AppointmentTicketLine {
+  ticketId        String
+  position        Int
+  kind            String
+  referenceId     String
+  label           String
+  quantity        Int
+  unitAmountMinor BigInt
+  ticket          AppointmentTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+
+  @@id([ticketId, position])
 }
 
 model AppointmentStatusHistory {

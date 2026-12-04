@@ -123,6 +123,25 @@ export class MonetizationController {
       dto.requestId,
     );
   }
+  @Get("appointments/:appointmentId/ticket") appointmentTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.service.appointmentTicket(user, businessId, appointmentId);
+  }
+
+  @Post("appointments/:appointmentId/ticket") createAppointmentTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.service.createAppointmentTicket(
+      user,
+      businessId,
+      appointmentId,
+    );
+  }
   @Get("settlements") settlements(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

@@ -16,6 +16,7 @@ async function journey(browser, origin, output, engine) {
     calls = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const appointmentPayments = [];
+  let appointmentTicket = null;
   let cashOpen = null;
   let cashClosed = null;
   const shiftPath = "/businesses/business-1/financial/cash-shift";
@@ -182,6 +183,28 @@ async function journey(browser, origin, output, engine) {
     } else if (endpoint === "/businesses/business-1/appointments")
       value = bookings;
     else if (
+      endpoint ===
+      "/businesses/business-1/financial/appointments/completed-first/ticket"
+    ) {
+      if (request.method() === "POST") {
+        appointmentTicket = {
+          id: "ticket-first",
+          businessId: "business-1",
+          appointmentId: "completed-first",
+          currency: "TRY",
+          lines: [
+            {
+              position: 1,
+              label: "İlk bakım",
+              quantity: 1,
+              unitAmountMinor: "25075",
+            },
+          ],
+        };
+        status = 201;
+      }
+      value = { ticket: appointmentTicket };
+    } else if (
       endpoint ===
       "/businesses/business-1/financial/appointments/completed-first/collection"
     ) {
@@ -477,6 +500,15 @@ async function journey(browser, origin, output, engine) {
   });
   await first.click();
   await expect(summary).toBeVisible();
+  await click("Randevu adisyonunu göster");
+  await click("Hizmet adisyonunu oluştur");
+  await expect(
+    page.getByText("1 × İlk bakım · ₺250,75", { exact: true }),
+  ).toBeVisible();
+  await click("Randevu adisyonunu göster");
+  await expect(
+    page.getByText("1 × İlk bakım · ₺250,75", { exact: true }),
+  ).toHaveCount(1);
   const collectionButton = page
     .getByRole("button", { name: "Tahsilat kaydını göster", exact: true })
     .and(page.locator("button:enabled"));

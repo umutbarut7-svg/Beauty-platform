@@ -744,6 +744,99 @@ export class MonetizationService {
     };
   }
 
+  async appointmentTicket(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    const ticket = await this.db.appointmentTicket.findUnique({
+      where: { businessId_appointmentId: { businessId, appointmentId } },
+      include: { lines: { orderBy: { position: "asc" } } },
+    });
+    return { ticket: ticket ? this.ticketReceipt(ticket) : null };
+  }
+
+  async createAppointmentTicket(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        await tx.$queryRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+          JSON.stringify(["appointment-collection", businessId, appointmentId]),
+        );
+        const previous = await tx.appointmentTicket.findUnique({
+          where: { businessId_appointmentId: { businessId, appointmentId } },
+          include: { lines: { orderBy: { position: "asc" } } },
+        });
+        if (previous) return { ticket: this.ticketReceipt(previous) };
+        const appointment = await tx.appointment.findFirst({
+          where: { id: appointmentId, businessId, status: "COMPLETED" },
+          select: {
+            currency: true,
+            price: true,
+            serviceId: true,
+            service: { select: { name: true } },
+          },
+        });
+        if (!appointment)
+          throw new NotFoundException("Completed appointment not found");
+        const ticket = await tx.appointmentTicket.create({
+          data: {
+            businessId,
+            appointmentId,
+            currency: appointment.currency,
+            createdById: user.id,
+            lines: {
+              create: {
+                position: 1,
+                kind: "SERVICE",
+                referenceId: appointment.serviceId,
+                label: appointment.service.name,
+                quantity: 1,
+                unitAmountMinor: await this.appointmentAmount(tx, appointment),
+              },
+            },
+          },
+          include: { lines: { orderBy: { position: "asc" } } },
+        });
+        return { ticket: this.ticketReceipt(ticket) };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
+  private ticketReceipt(
+    ticket: Prisma.AppointmentTicketGetPayload<{ include: { lines: true } }>,
+  ) {
+    return {
+      id: ticket.id,
+      businessId: ticket.businessId,
+      appointmentId: ticket.appointmentId,
+      currency: ticket.currency,
+      createdAt: ticket.createdAt,
+      lines: ticket.lines.map((line) => ({
+        position: line.position,
+        kind: line.kind,
+        label: line.label,
+        quantity: line.quantity,
+        unitAmountMinor: line.unitAmountMinor.toString(),
+      })),
+    };
+  }
+
   async settlements(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
       user,
