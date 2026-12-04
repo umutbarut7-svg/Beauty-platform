@@ -57,3 +57,22 @@ describe("DiscoveryAvailabilityService", () => {
     );
   });
 });
+
+it("does not recommend a salon when only an unqualified professional has slots", async () => {
+  const calculate = vi.fn().mockResolvedValue([
+    {
+      startsAt: "2026-10-01T09:00:00Z",
+      endsAt: "2026-10-01T09:30:00Z",
+      staffId: "other-staff",
+    },
+  ]);
+  const service = new DiscoveryAvailabilityService({ calculate } as never);
+  expect(
+    await service.resolve([candidate], {
+      professionalSkill: "balayage",
+      serviceId: "service-a",
+      availableFrom: "2026-10-01T08:00:00Z",
+      availableTo: "2026-10-01T10:00:00Z",
+    }),
+  ).toEqual([]);
+});

@@ -58,11 +58,12 @@ async function journey(browser, origin, output, engine) {
         refreshToken: "synthetic",
         user: { id: "user-1", role: "CUSTOMER" },
       };
-    else if (request.method() !== "GET") {
+    else if (request.method() !== "GET" && endpoint !== "/discovery/match") {
       writes.push(endpoint);
       return route.abort();
-    } else if (endpoint === "/discovery/search")
+    } else if (endpoint === "/discovery/match")
       body = {
+        meta: { noMatch: false },
         items: [
           { businessId: "business-1", name: "Deneme Salonu", verified: false },
         ],
