@@ -122,6 +122,14 @@ export class MonetizationController {
   ) {
     return this.service.dailyClose(user, businessId, day);
   }
+  @Get("monthly-close") monthlyClose(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("month") month?: string,
+  ) {
+    return this.service.monthlyClose(user, businessId, month);
+  }
+
   @Get("appointments/:appointmentId/collection") appointmentCollection(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

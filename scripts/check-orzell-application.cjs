@@ -346,11 +346,16 @@ async function journey(browser, origin, output, engine) {
       cashOpen.expectedClosingMinor = "160075";
       drawerMovements.push(value);
       status = 201;
-    } else if (endpoint.endsWith("/financial/daily-close")) {
+    } else if (
+      endpoint.endsWith("/financial/daily-close") ||
+      endpoint.endsWith("/financial/monthly-close")
+    ) {
+      const monthly = endpoint.endsWith("/monthly-close");
+      if (monthly) assert.equal(url.searchParams.get("month"), "2026-12");
       value = {
         businessId: business.id,
         timezone: "Europe/Istanbul",
-        day: "2026-12-04",
+        ...(monthly ? { month: "2026-12" } : { day: "2026-12-04" }),
         shifts: [],
         totals: [
           {
@@ -617,6 +622,13 @@ async function journey(browser, origin, output, engine) {
     page.getByText("Günlük net gelir · ₺200,00", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(/Deneme Uzmanı · 1 adisyon/)).toBeVisible();
+  await page
+    .getByLabel("Finans raporu ayı (YYYY-AA)", { exact: true })
+    .fill("2026-12");
+  await click("Aylık finans raporunu göster");
+  await expect(
+    page.getByText("Aylık net gelir · ₺200,00", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Net gelir · ₺200,00", { exact: true }),

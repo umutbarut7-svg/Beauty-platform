@@ -302,6 +302,114 @@ describe("MonetizationService", () => {
   });
 });
 
+it("reports a business-local month with exact tender, refund, fee and drawer totals by currency", async () => {
+  const { service, db, permissions } = fixture();
+  db.business = {
+    findUnique: vi
+      .fn()
+      .mockResolvedValue({ currency: "EUR", timezone: "Europe/Berlin" }),
+  };
+  const entries = vi.fn().mockResolvedValue([
+    {
+      currency: "EUR",
+      type: "CHARGE",
+      tenderMethod: "POS",
+      actorId: user.id,
+      _sum: { amountMinor: 10000n },
+    },
+    {
+      currency: "EUR",
+      type: "REFUND",
+      tenderMethod: "POS",
+      actorId: user.id,
+      _sum: { amountMinor: 500n },
+    },
+    {
+      currency: "EUR",
+      type: "COMMISSION",
+      tenderMethod: null,
+      actorId: user.id,
+      _sum: { amountMinor: 250n },
+    },
+    {
+      currency: "EUR",
+      type: "PLATFORM_FEE",
+      tenderMethod: null,
+      actorId: null,
+      _sum: { amountMinor: 50n },
+    },
+    {
+      currency: "TRY",
+      type: "CHARGE",
+      tenderMethod: "CASH",
+      actorId: user.id,
+      _sum: { amountMinor: 20000n },
+    },
+  ]);
+  db.financialLedgerEntry = { groupBy: entries };
+  db.cashDrawerMovement = {
+    groupBy: vi.fn().mockResolvedValue([
+      {
+        currency: "TRY",
+        direction: "OUT",
+        actorId: user.id,
+        _sum: { amountMinor: 150n },
+      },
+    ]),
+  };
+  db.promotionRedemption = {
+    groupBy: vi
+      .fn()
+      .mockResolvedValue([{ currency: "EUR", _sum: { amountMinor: 1000n } }]),
+  };
+  db.appointmentTicket = { groupBy: vi.fn().mockResolvedValue([]) };
+  const findShifts = vi.fn();
+  db.cashShift = { findMany: findShifts };
+  db.staff = { findMany: vi.fn().mockResolvedValue([]) };
+  const report = await service.monthlyClose(user, "a", "2026-03");
+  expect(report).toMatchObject({
+    businessId: "a",
+    month: "2026-03",
+    shifts: [],
+    totals: [
+      {
+        currency: "EUR",
+        netMinor: "9200",
+        refundedMinor: "500",
+        commissionMinor: "250",
+        platformFeeMinor: "50",
+        discountMinor: "1000",
+        tenders: expect.arrayContaining([
+          { method: "POS", collectedMinor: "10000", refundedMinor: "500" },
+        ]),
+      },
+      {
+        currency: "TRY",
+        netMinor: "20000",
+        cashInMinor: "0",
+        cashOutMinor: "150",
+      },
+    ],
+  });
+  expect(entries).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        businessId: "a",
+        createdAt: {
+          gte: new Date("2026-02-28T23:00:00Z"),
+          lt: new Date("2026-03-31T22:00:00Z"),
+        },
+      }),
+    }),
+  );
+  expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+    user,
+    "a",
+    "financial:read",
+  );
+  expect(findShifts).not.toHaveBeenCalled();
+});
+
 it("opens one currency-bound cash shift and closes only the authorized active record", async () => {
   const { service, db, permissions } = fixture();
   const open = {

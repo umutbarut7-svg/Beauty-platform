@@ -960,17 +960,34 @@ export class MonetizationService {
     );
   }
 
-  async dailyClose(user: AuthenticatedUser, businessId: string, day?: string) {
+  dailyClose(user: AuthenticatedUser, businessId: string, day?: string) {
+    return this.financialReport(user, businessId, "day", day);
+  }
+
+  monthlyClose(user: AuthenticatedUser, businessId: string, month?: string) {
+    return this.financialReport(user, businessId, "month", month);
+  }
+
+  private async financialReport(
+    user: AuthenticatedUser,
+    businessId: string,
+    periodKind: "day" | "month",
+    date?: string,
+  ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "financial:read",
     );
+    const monthly = periodKind === "month";
+    const dateFormat = monthly
+      ? /^\d{4}-(?:0[1-9]|1[0-2])$/
+      : /^\d{4}-\d{2}-\d{2}$/;
     if (
-      day !== undefined &&
-      (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day))
+      date !== undefined &&
+      (typeof date !== "string" || !dateFormat.test(date))
     )
-      throw new BadRequestException("Invalid closing day");
+      throw new BadRequestException("Invalid financial reporting period");
     return this.db.$transaction(
       async (tx: PrismaService) => {
         const tenant = await tx.business.findUnique({
@@ -978,17 +995,21 @@ export class MonetizationService {
           select: { timezone: true, currency: true },
         });
         if (!tenant) throw new NotFoundException("Business not found");
-        const local = day
-          ? DateTime.fromISO(day, { zone: tenant.timezone })
+        const selectedDay = date && (monthly ? `${date}-01` : date);
+        const local = selectedDay
+          ? DateTime.fromISO(selectedDay, { zone: tenant.timezone })
           : DateTime.now().setZone(tenant.timezone);
-        if (!local.isValid || (day && local.toISODate() !== day))
+        if (
+          !local.isValid ||
+          (selectedDay && local.toISODate() !== selectedDay)
+        )
           throw new BadRequestException(
-            "Invalid closing day or business timezone",
+            "Invalid financial period or business timezone",
           );
-        const start = local.startOf("day");
+        const start = local.startOf(periodKind);
         const period = {
           gte: start.toJSDate(),
-          lt: start.plus({ days: 1 }).toJSDate(),
+          lt: start.plus(monthly ? { months: 1 } : { days: 1 }).toJSDate(),
         };
         const where = { businessId, createdAt: period };
         const [entries, drawer, discounts, tickets, shifts] = await Promise.all(
@@ -1025,13 +1046,15 @@ export class MonetizationService {
               where,
               _count: { _all: true },
             }),
-            tx.cashShift.findMany({
-              where: {
-                businessId,
-                OR: [{ openedAt: period }, { closedAt: period }],
-              },
-              orderBy: [{ openedAt: "asc" }, { id: "asc" }],
-            }),
+            monthly
+              ? []
+              : tx.cashShift.findMany({
+                  where: {
+                    businessId,
+                    OR: [{ openedAt: period }, { closedAt: period }],
+                  },
+                  orderBy: [{ openedAt: "asc" }, { id: "asc" }],
+                }),
           ],
         );
         const actorIds = new Set<string>();
@@ -1063,7 +1086,9 @@ export class MonetizationService {
         ]);
         return {
           businessId,
-          day: start.toISODate(),
+          ...(monthly
+            ? { month: start.toFormat("yyyy-MM") }
+            : { day: start.toISODate() }),
           timezone: tenant.timezone as string,
           shifts: shifts.map((shift) => ({
             ...this.cashShiftReceipt(shift),
@@ -1109,6 +1134,8 @@ export class MonetizationService {
                   .amountMinor ?? 0n
               ).toString(),
               netMinor: (charges - refunds - commission - fees).toString(),
+              cashInMinor: cashAmount(cash, "IN").toString(),
+              cashOutMinor: cashAmount(cash, "OUT").toString(),
               tenders: (["CASH", "POS", "BANK_TRANSFER", null] as const).map(
                 (method) => {
                   const rows = ledger.filter(
@@ -1121,21 +1148,27 @@ export class MonetizationService {
                   };
                 },
               ),
-              staff: [...relevantActors].map((actorId) => {
-                const rows = ledger.filter((row) => row.actorId === actorId);
-                const movements = cash.filter((row) => row.actorId === actorId);
-                return {
-                  actorId,
-                  name: staffNames.get(actorId) ?? null,
-                  ticketCount:
-                    sales.find((row) => row.createdById === actorId)?._count
-                      ._all ?? 0,
-                  collectedMinor: amount(rows, "CHARGE").toString(),
-                  refundedMinor: amount(rows, "REFUND").toString(),
-                  cashInMinor: cashAmount(movements, "IN").toString(),
-                  cashOutMinor: cashAmount(movements, "OUT").toString(),
-                };
-              }),
+              staff: [...relevantActors]
+                .sort((first, second) =>
+                  (first ?? "").localeCompare(second ?? ""),
+                )
+                .map((actorId) => {
+                  const rows = ledger.filter((row) => row.actorId === actorId);
+                  const movements = cash.filter(
+                    (row) => row.actorId === actorId,
+                  );
+                  return {
+                    actorId,
+                    name: staffNames.get(actorId) ?? null,
+                    ticketCount:
+                      sales.find((row) => row.createdById === actorId)?._count
+                        ._all ?? 0,
+                    collectedMinor: amount(rows, "CHARGE").toString(),
+                    refundedMinor: amount(rows, "REFUND").toString(),
+                    cashInMinor: cashAmount(movements, "IN").toString(),
+                    cashOutMinor: cashAmount(movements, "OUT").toString(),
+                  };
+                }),
             };
           }),
         };
