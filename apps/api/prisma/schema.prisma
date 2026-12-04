@@ -1199,6 +1199,8 @@ model Staff {
 
   commissionRates StaffCommissionRate[]
 
+  staffEarnings StaffEarning[]
+
   @@unique([businessId, userId])
   @@unique([businessId, id])
   @@index([businessId, isActive, acceptsBookings, sortOrder])
@@ -1389,6 +1391,8 @@ model Appointment {
   cancelledBy           User?                      @relation("AppointmentCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
   statusHistory         AppointmentStatusHistory[]
   notifications         Notification[]
+
+  staffEarning StaffEarning?
 
   @@unique([businessId, id])
   @@index([businessId, startsAt, status])
@@ -3332,6 +3336,9 @@ model StaffCommissionRate {
   effectiveAt DateTime @default(now())
   staff       Staff    @relation(fields: [businessId, staffId], references: [businessId, id], onDelete: Restrict)
 
+  staffEarnings StaffEarning[]
+
+  @@unique([businessId, staffId, id])
   @@unique([businessId, requestId])
   @@index([businessId, staffId, effectiveAt, id])
 }
@@ -3349,6 +3356,9 @@ model CashDrawerMovement {
   createdAt   DateTime            @default(now())
   shift       CashShift           @relation(fields: [businessId, shiftId, currency], references: [businessId, id, currency], onDelete: Restrict)
 
+  staffEarningPayment StaffEarningPayment?
+
+  @@unique([businessId, id])
   @@unique([businessId, requestId])
   @@index([businessId, shiftId, createdAt])
   @@index([businessId, createdAt])
@@ -4559,4 +4569,45 @@ model B2BQuoteRequest {
   @@unique([buyerBusinessId, keyHash])
   @@index([buyerBusinessId, createdAt])
   @@index([supplierBusinessId, createdAt])
+}
+
+model StaffEarning {
+  id            String               @id
+  businessId    String
+  staffId       String
+  appointmentId String?
+  requestId     String?
+  rateId        String?
+  basisPoints   Int?
+  serviceMinor  BigInt?
+  currency      String               @db.Char(3)
+  amountMinor   BigInt
+  reason        String
+  actorId       String
+  createdAt     DateTime             @default(now())
+  staff         Staff                @relation(fields: [businessId, staffId], references: [businessId, id], onDelete: Restrict, onUpdate: NoAction)
+  appointment   Appointment?         @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict, onUpdate: NoAction)
+  rate          StaffCommissionRate? @relation(fields: [businessId, staffId, rateId], references: [businessId, staffId, id], onDelete: Restrict, onUpdate: NoAction)
+  payment       StaffEarningPayment?
+
+  @@unique([businessId, id])
+  @@unique([businessId, appointmentId])
+  @@unique([businessId, requestId])
+  @@index([businessId, staffId, createdAt(sort: Desc), id(sort: Desc)], map: "StaffEarning_history_idx")
+}
+
+model StaffEarningPayment {
+  businessId String
+  earningId  String
+  method     String
+  reference  String
+  actorId    String
+  drawerId   String?
+  createdAt  DateTime            @default(now())
+  earning    StaffEarning        @relation(fields: [businessId, earningId], references: [businessId, id], onDelete: Restrict, onUpdate: NoAction)
+  drawer     CashDrawerMovement? @relation(fields: [businessId, drawerId], references: [businessId, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([businessId, earningId])
+  @@unique([businessId, method, reference])
+  @@unique([businessId, drawerId])
 }

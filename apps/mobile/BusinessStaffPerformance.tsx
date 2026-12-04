@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, formatMinorUnits } from "./ui";
+import { BusinessStaffEarnings } from "./BusinessStaffEarnings";
 
 type Rate = {
   businessId: string;
@@ -56,6 +57,7 @@ export function BusinessStaffPerformance({
 }) {
   const [report, setReport] = useState<StaffPerformance | null>(null);
   const [month, setMonth] = useState("");
+  const [earningStaff, setEarningStaff] = useState<string | null>(null);
   const [staffId, setStaffId] = useState<string | null>(null);
   const [rate, setRate] = useState("");
   const [reason, setReason] = useState("");
@@ -167,6 +169,27 @@ export function BusinessStaffPerformance({
                   )}
                 </View>
               ))}
+              {button(
+                earningStaff === row.staffId
+                  ? "Hareketleri kapat"
+                  : `${row.name} prim ve ödeme kayıtları`,
+                async () =>
+                  setEarningStaff((current) =>
+                    current === row.staffId ? null : row.staffId,
+                  ),
+                true,
+              )}
+              {earningStaff === row.staffId && (
+                <BusinessStaffEarnings
+                  api={api}
+                  businessId={businessId}
+                  staffId={row.staffId}
+                  canManage={report.canManage}
+                  active={row.isActive}
+                  button={button}
+                  input={input}
+                />
+              )}
               {row.currentRate && (
                 <Text>
                   Güncel oran · %
