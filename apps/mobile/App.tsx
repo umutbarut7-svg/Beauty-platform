@@ -1592,7 +1592,7 @@ export default function App() {
                     )}
                     {mode === "business" && selected.status === "COMPLETED" && (
                       <AppointmentCollection
-                        key={`${selected.businessId}:${selected.id}`}
+                        key={`collection:${selected.businessId}:${selected.id}`}
                         api={api}
                         businessId={selected.businessId}
                         appointmentId={selected.id}
