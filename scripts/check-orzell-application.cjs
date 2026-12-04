@@ -20,6 +20,7 @@ async function journey(browser, origin, output, engine) {
   let cashOpen = null;
   let cashClosed = null;
   const drawerMovements = [];
+  let commissionRate = null;
   const shiftPath = "/businesses/business-1/financial/cash-shift";
   let bookings = [],
     deny = false,
@@ -346,6 +347,49 @@ async function journey(browser, origin, output, engine) {
       cashOpen.expectedClosingMinor = "160075";
       drawerMovements.push(value);
       status = 201;
+    } else if (endpoint.endsWith("/financial/staff-performance")) {
+      value = {
+        businessId: business.id,
+        month: "2026-12",
+        timezone: "Europe/Istanbul",
+        canManage: true,
+        rows: [
+          {
+            staffId: "staff-one",
+            name: "Deneme Uzmanı",
+            isActive: true,
+            scheduled: 3,
+            completed: 2,
+            cancelled: 1,
+            noShow: 0,
+            currentRate: commissionRate,
+            totals: [
+              {
+                currency: "TRY",
+                completedServiceMinor: "12550",
+                commissionPreviewMinor: "1255",
+                withoutRate: 0,
+              },
+            ],
+          },
+        ],
+      };
+    } else if (
+      endpoint.endsWith(
+        "/financial/staff-performance/staff-one/commission-rate",
+      )
+    ) {
+      const { requestId, ...rate } = request.postDataJSON();
+      assert.match(requestId, /^staff-rate-/);
+      assert.deepEqual(rate, { basisPoints: 1250, reason: "Yeni dönem oranı" });
+      commissionRate = {
+        ...rate,
+        businessId: business.id,
+        staffId: "staff-one",
+        effectiveAt: "2026-12-04T10:00:00Z",
+      };
+      value = commissionRate;
+      status = 201;
     } else if (endpoint.endsWith("/financial/daily-close")) {
       value = {
         businessId: business.id,
@@ -617,6 +661,23 @@ async function journey(browser, origin, output, engine) {
     page.getByText("Günlük net gelir · ₺200,00", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(/Deneme Uzmanı · 1 adisyon/)).toBeVisible();
+  await click("Personel raporunu göster");
+  await expect(
+    page.getByText("Tahmini komisyon · ₺12,55", { exact: true }),
+  ).toBeVisible();
+  await click("Deneme Uzmanı komisyon oranını düzenle");
+  await page.getByLabel("Komisyon oranı (%)", { exact: true }).fill("12,50");
+  await page
+    .getByLabel("Oran değişikliği gerekçesi", { exact: true })
+    .fill("Yeni dönem oranı");
+  await click("Komisyon oranını kaydet");
+  await expect(
+    page.getByText("Güncel oran · %12,5 · Yeni dönem oranı", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Tahmini komisyon · ₺12,55", { exact: true }),
+  ).toBeVisible();
+
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Net gelir · ₺200,00", { exact: true }),

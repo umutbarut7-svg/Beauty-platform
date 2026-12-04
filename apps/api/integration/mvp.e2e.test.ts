@@ -3190,3 +3190,131 @@ it("reconciles customer sales, refunds, stock, staff activity and counted cash",
     (await request(`${financial}/daily-close`, strangerToken)).status,
   ).toBe(403);
 });
+
+it("reports services by performer and preserves the commission rate effective at completion", async () => {
+  const path = `/businesses/${businessId}/financial/staff-performance`;
+  const member = await db.staff.create({
+    data: {
+      businessId,
+      firstName: "Test",
+      lastName: "Performer",
+      displayName: "Test Performer",
+    },
+  });
+  const input = {
+    basisPoints: 1000,
+    reason: "Synthetic initial rate",
+    requestId: "initial-staff-rate",
+  };
+  expect(
+    (
+      await request(
+        `${path}/${member.id}/commission-rate`,
+        strangerToken,
+        "POST",
+        input,
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await request(
+        `${path.replace(businessId, otherBusinessId)}/${member.id}/commission-rate`,
+        ownerToken,
+        "POST",
+        input,
+      )
+    ).status,
+  ).toBe(404);
+  const rate = await create(
+    `${path}/${member.id}/commission-rate`,
+    ownerToken,
+    input,
+  );
+  expect(
+    (await create(`${path}/${member.id}/commission-rate`, ownerToken, input))
+      .id,
+  ).toBe(rate.id);
+  expect(
+    (
+      await request(
+        `${path}/${member.id}/commission-rate`,
+        ownerToken,
+        "POST",
+        { ...input, basisPoints: 2000 },
+      )
+    ).status,
+  ).toBe(409);
+  const { customerId: accountId } = await db.appointment.findUniqueOrThrow({
+    where: { id: appointmentId },
+    select: { customerId: true },
+  });
+  const effectiveAt = new Date(rate.effectiveAt).getTime();
+  for (const [delta, price] of [
+    [-1, "100"],
+    [0, "125.50"],
+  ] as const) {
+    const completedAt = new Date(effectiveAt + delta);
+    await db.appointment.create({
+      data: {
+        businessId,
+        staffId: member.id,
+        customerId: accountId,
+        serviceId,
+        status: "COMPLETED",
+        startsAt: completedAt,
+        endsAt: new Date(effectiveAt + 1800_000),
+        completedAt,
+        price,
+        currency: "TRY",
+      },
+    });
+  }
+  await create(`${path}/${member.id}/commission-rate`, ownerToken, {
+    ...input,
+    basisPoints: 2000,
+    reason: "Synthetic future rate",
+    requestId: "next-staff-rate",
+  });
+  const month = new Date(effectiveAt).toISOString().slice(0, 7);
+  const report = await request(`${path}?month=${month}`, ownerToken);
+  expect(report.status).toBe(200);
+  expect(report.body).toMatchObject({
+    businessId,
+    month,
+    canManage: true,
+    rows: expect.arrayContaining([
+      expect.objectContaining({
+        staffId: member.id,
+        completed: 2,
+        scheduled: 2,
+        currentRate: expect.objectContaining({
+          basisPoints: 2000,
+          reason: "Synthetic future rate",
+        }),
+        totals: [
+          {
+            currency: "TRY",
+            completedServiceMinor: "22550",
+            commissionPreviewMinor: "1255",
+            withoutRate: 1,
+          },
+        ],
+      }),
+    ]),
+  });
+  await expect(
+    db.staffCommissionRate.delete({ where: { id: rate.id } }),
+  ).rejects.toThrow();
+  expect((await request(path, strangerToken)).status).toBe(403);
+  expect(
+    (
+      await request(
+        `${path.replace(businessId, otherBusinessId)}?month=${month}`,
+        ownerToken,
+      )
+    ).body.rows,
+  ).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ staffId: member.id })]),
+  );
+});
