@@ -709,6 +709,7 @@ async function journey(browser, origin, output, engine) {
   bookings.push({
     ...bookings[0],
     id: "reschedule-one",
+    startsAt,
     service: { ...service, name: "Saat değişimi" },
     status: "CONFIRMED",
   });
