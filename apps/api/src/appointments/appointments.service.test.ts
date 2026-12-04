@@ -410,6 +410,50 @@ describe("AppointmentsService", () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(history).toHaveLength(0);
   });
+  it("lists scoped reschedule options, and rejects a stale appointment when saving", async () => {
+    const { service, appointment } = fixture();
+    const expected = appointment.startsAt.toISOString();
+    await expect(
+      service.rescheduleOptions(owner, "business", "appointment", "2030-01-07"),
+    ).resolves.toMatchObject({
+      businessId: "business",
+      appointmentId: "appointment",
+      currentStartsAt: expected,
+      timezone: "UTC",
+      items: [{ startsAt: "2030-01-07T10:00:00.000Z" }],
+    });
+    await expect(
+      service.rescheduleOptions(
+        customerUser,
+        "business",
+        "appointment",
+        "2030-01-07",
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.rescheduleOptions(owner, "foreign", "appointment", "2030-01-07"),
+    ).rejects.toThrow("Appointment not found");
+    appointment.startsAt = new Date("2030-01-06T10:00:00.000Z");
+    await expect(
+      service.update(owner, "business", "appointment", {
+        startsAt: "2030-01-07T10:00:00.000Z",
+        expectedStartsAt: expected,
+      }),
+    ).rejects.toThrow("Appointment time changed");
+    await expect(
+      service.update(owner, "business", "appointment", {
+        startsAt: "2030-01-07T10:00:00.000Z",
+        expectedStartsAt: appointment.startsAt.toISOString(),
+      }),
+    ).resolves.toMatchObject({
+      startsAt: new Date("2030-01-07T10:00:00.000Z"),
+    });
+    appointment.status = "CHECKED_IN";
+    await expect(
+      service.rescheduleOptions(owner, "business", "appointment", "2030-01-07"),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
   it("reschedules atomically and refreshes the service snapshot", async () => {
     await expect(
       fixture().service.update(owner, "business", "appointment", {

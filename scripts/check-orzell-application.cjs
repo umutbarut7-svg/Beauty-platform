@@ -32,6 +32,11 @@ async function journey(browser, origin, output, engine) {
   const startsAt =
     new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10) +
     "T10:00:00.000Z";
+  const rescheduleDay = new Date(Date.now() + 86400000 * 5)
+    .toISOString()
+    .slice(0, 10);
+  const newStart = rescheduleDay + "T12:00:00.000Z";
+  let rescheduleAttempts = 0;
   const business = {
     id: "business-1",
     name: "Deneme Salonu",
@@ -228,6 +233,39 @@ async function journey(browser, origin, output, engine) {
         nextCursor: null,
       };
     else if (
+      endpoint ===
+      "/businesses/business-1/appointments/reschedule-one/reschedule-options"
+    ) {
+      assert.equal(url.searchParams.get("date"), rescheduleDay);
+      value = {
+        businessId: business.id,
+        appointmentId: "reschedule-one",
+        date: rescheduleDay,
+        timezone: "Europe/Istanbul",
+        currentStartsAt: startsAt,
+        items: [
+          { startsAt: newStart, endsAt: rescheduleDay + "T12:30:00.000Z" },
+        ],
+      };
+    } else if (
+      endpoint === "/businesses/business-1/appointments/reschedule-one" &&
+      request.method() === "PATCH"
+    ) {
+      assert.deepEqual(request.postDataJSON(), {
+        startsAt: newStart,
+        expectedStartsAt: startsAt,
+      });
+      rescheduleAttempts++;
+      if (rescheduleAttempts === 1) {
+        status = 409;
+        value = { message: "Requested reschedule slot is unavailable" };
+      } else {
+        bookings = bookings.map((item) =>
+          item.id === "reschedule-one" ? { ...item, startsAt: newStart } : item,
+        );
+        value = bookings.find((item) => item.id === "reschedule-one");
+      }
+    } else if (
       endpoint ===
       "/businesses/business-1/financial/appointments/completed-first/ticket"
     ) {
@@ -627,6 +665,30 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByRole("button", { name: "İşlemi başlat", exact: true }),
   ).toHaveCount(0);
+
+  bookings.push({
+    ...bookings[0],
+    id: "reschedule-one",
+    service: { ...service, name: "Saat değişimi" },
+    status: "CONFIRMED",
+  });
+  await click("Randevuları yenile");
+  await page.getByRole("button", { name: /Saat değişimi.*Onaylandı/ }).click();
+  await click("Randevu saatini değiştir");
+  await page
+    .getByLabel("Yeni randevu günü (YYYY-AA-GG)", { exact: true })
+    .fill(rescheduleDay);
+  await click("Yeni saatleri göster");
+  await click("Yeni saat · 15:00");
+  await click("Yeni randevu saatini onayla");
+  await expect(
+    page.getByText(/Randevu veya saat müsaitliği değişti/),
+  ).toBeVisible();
+  await click("Yeni saatleri göster");
+  await click("Yeni saat · 15:00");
+  await click("Yeni randevu saatini onayla");
+  await expect(page.getByText(/Randevu saati güncellendi/)).toBeVisible();
+  assert.equal(rescheduleAttempts, 2);
 
   // Result drafts belong to one selected appointment; a failed read is not absence.
   const completed = (id, name) => ({

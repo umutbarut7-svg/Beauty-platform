@@ -61,6 +61,19 @@ export class AppointmentsController {
   ) {
     return this.appointments.create(user, businessId, dto);
   }
+  @Get("appointments/:appointmentId/reschedule-options") rescheduleOptions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Query("date") date: string,
+  ) {
+    return this.appointments.rescheduleOptions(
+      user,
+      businessId,
+      appointmentId,
+      date,
+    );
+  }
   @Patch("appointments/:appointmentId") update(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

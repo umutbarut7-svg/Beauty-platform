@@ -30,6 +30,7 @@ import { BusinessSetup } from "./BusinessSetup";
 import { ServiceChoice } from "./ServiceChoice";
 import { ProductInventory } from "./ProductInventory";
 import { AppointmentCollection } from "./AppointmentCollection";
+import { AppointmentReschedule } from "./AppointmentReschedule";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
 import { PublicProducts } from "./PublicProducts";
@@ -1528,6 +1529,36 @@ export default function App() {
                       ))}
                     {mode === "business" && (
                       <>
+                        {business?.id === selected.businessId &&
+                          ["PENDING", "CONFIRMED"].includes(
+                            selected.status,
+                          ) && (
+                            <AppointmentReschedule
+                              key={`reschedule:${selected.businessId}:${selected.id}`}
+                              api={api}
+                              appointment={selected}
+                              button={button}
+                              input={input}
+                              onUpdated={(updated) => {
+                                setSelected(updated);
+                                setBookings((items) =>
+                                  items
+                                    .map((item) =>
+                                      item.id === updated.id &&
+                                      item.businessId === updated.businessId
+                                        ? updated
+                                        : item,
+                                    )
+                                    .sort(
+                                      (first, second) =>
+                                        Date.parse(second.startsAt) -
+                                        Date.parse(first.startsAt),
+                                    ),
+                                );
+                                setCancelTarget(null);
+                              }}
+                            />
+                          )}
                         {(transitions[selected.status] ?? []).map((status) =>
                           status === "CANCELLED" ? (
                             cancelTarget === selected.id ? (
