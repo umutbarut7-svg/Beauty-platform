@@ -379,12 +379,65 @@ export class AppointmentsService {
     return created.id;
   }
 
+  async rescheduleOptions(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    date: string,
+  ) {
+    const actor = await this.actor(user, businessId);
+    if (!actor.manages && actor.membership?.role !== "STAFF")
+      throw new ForbiddenException("Appointment management denied");
+    const appointment = await this.scopedAppointment(businessId, appointmentId);
+    if (!actor.manages && appointment.staffMemberId !== actor.membership?.id)
+      throw new ForbiddenException(
+        "Staff can only update their own appointments",
+      );
+    if (!["PENDING", "CONFIRMED"].includes(appointment.status))
+      throw new ConflictException(
+        "Appointment cannot be rescheduled in its current status",
+      );
+    const staffMemberId = appointment.staffId ?? appointment.staffMemberId;
+    if (!staffMemberId || !appointment.locationId)
+      throw new BadRequestException("Staff member and location are required");
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date))
+      throw new BadRequestException("Invalid reschedule date");
+    const business = await this.prisma.business.findUnique({
+      where: { id: businessId },
+      select: { timezone: true },
+    });
+    if (!business) throw new NotFoundException("Business not found");
+    const timezone: string = business.timezone;
+    const day = DateTime.fromISO(date, { zone: timezone });
+    if (!day.isValid || day.toISODate() !== date)
+      throw new BadRequestException("Invalid reschedule date");
+    const slots = await this.availability.calculate({
+      businessId,
+      serviceId: appointment.serviceId,
+      staffMemberId,
+      locationId: appointment.locationId,
+      date,
+      excludeAppointmentId: appointmentId,
+    });
+    const currentStart = appointment.startsAt.getTime();
+    return {
+      businessId,
+      appointmentId,
+      date,
+      timezone,
+      currentStartsAt: appointment.startsAt.toISOString(),
+      items: slots.filter((slot) => Date.parse(slot.startsAt) !== currentStart),
+    };
+  }
+
   async update(
     user: AuthenticatedUser,
     businessId: string,
     appointmentId: string,
     dto: UpdateAppointmentDto,
   ) {
+    if (dto.expectedStartsAt && !dto.startsAt)
+      throw new BadRequestException("A new appointment start is required");
     const reschedules = Boolean(
       dto.startsAt || dto.staffMemberId || dto.serviceId || dto.locationId,
     );
@@ -459,6 +512,21 @@ export class AppointmentsService {
             throw new ForbiddenException(
               "Staff can only update their own appointments",
             );
+          if (
+            dto.expectedStartsAt &&
+            current.startsAt.getTime() !== Date.parse(dto.expectedStartsAt)
+          )
+            throw new ConflictException(
+              "Appointment time changed; reload availability",
+            );
+          if (
+            dto.expectedStartsAt &&
+            !["PENDING", "CONFIRMED"].includes(current.status)
+          )
+            throw new ConflictException(
+              "Appointment cannot be rescheduled in its current status",
+            );
+
           if (["COMPLETED", "CANCELLED", "NO_SHOW"].includes(current.status))
             throw new ConflictException(
               "Terminal appointments cannot be rescheduled",
