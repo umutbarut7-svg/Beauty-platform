@@ -37,6 +37,10 @@ export function AppointmentCollection({
   ) => ReactNode;
 }) {
   const [items, setItems] = useState<Receipt[] | null>(null);
+  const [refundTarget, setRefundTarget] = useState<Receipt | null>(null);
+  const [refundDraft, setRefundDraft] = useState("");
+  const [refundMessage, setRefundMessage] = useState("");
+  const refundKeys = useRef(new Map<string, string>());
   const [balance, setBalance] = useState<{
     currency: string;
     remainingMinor: string;
@@ -92,16 +96,103 @@ export function AppointmentCollection({
           setMethod(null);
           setBalance(null);
           setMessage("");
+          setRefundTarget(null);
+          setRefundMessage("");
           await refresh();
         },
         true,
       )}
       {items?.map((row) => (
-        <Text key={row.id}>
-          {row.method ? methods[row.method] : "Tahsilat"} ·{" "}
-          {formatMinorUnits(row.amountMinor, row.currency)}
-        </Text>
+        <View key={row.id}>
+          <Text>
+            {row.method ? methods[row.method] : "Tahsilat"} ·{" "}
+            {formatMinorUnits(row.amountMinor, row.currency)}
+          </Text>
+          {row.method === "CASH" &&
+            button(
+              "Nakit iade kaydını aç",
+              async () => {
+                setRefundTarget(row);
+                setRefundDraft("");
+                setRefundMessage("");
+              },
+              true,
+            )}
+        </View>
       ))}
+      {refundTarget && (
+        <>
+          {input(
+            `Elden iade tutarı (${refundTarget.currency})`,
+            refundDraft,
+            setRefundDraft,
+          )}
+          {button(
+            "Yapılmış nakit iadeyi kaydet",
+            async () => {
+              let amountMinor: string;
+              try {
+                amountMinor = parseCashCount(
+                  refundDraft,
+                  refundTarget.currency,
+                );
+                if (
+                  amountMinor === "0" ||
+                  BigInt(amountMinor) > BigInt(refundTarget.amountMinor)
+                )
+                  throw new Error();
+              } catch {
+                setRefundMessage("Geçerli bir iade tutarı girin.");
+                return;
+              }
+              const fingerprint = `${refundTarget.id}:${amountMinor}`;
+              const idempotencyKey =
+                refundKeys.current.get(fingerprint) ??
+                `cash-refund-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+              refundKeys.current.set(fingerprint, idempotencyKey);
+              const receipt = await api.request<{
+                businessId: string;
+                originalEntryId: string;
+                amountMinor: string;
+                currency: string;
+              }>(
+                `/businesses/${encodeURIComponent(businessId)}/financial/refunds`,
+                "POST",
+                {
+                  originalEntryId: refundTarget.id,
+                  amountMinor,
+                  idempotencyKey,
+                  reason: "MANUAL_CASH_REFUND",
+                },
+              );
+              if (
+                receipt.businessId !== businessId ||
+                receipt.originalEntryId !== refundTarget.id ||
+                receipt.amountMinor !== amountMinor ||
+                receipt.currency !== refundTarget.currency
+              )
+                throw new Error("Cash refund receipt scope mismatch");
+              refundKeys.current.delete(fingerprint);
+              setRefundTarget(null);
+              setRefundDraft("");
+              setRefundMessage("Nakit iade kaydı oluşturuldu.");
+            },
+            true,
+          )}
+          {button(
+            "İade kaydını kapat",
+            async () => {
+              setRefundTarget(null);
+              setRefundDraft("");
+              setRefundMessage("");
+            },
+            true,
+          )}
+        </>
+      )}
+      {!!refundMessage && (
+        <Text accessibilityRole="alert">{refundMessage}</Text>
+      )}
       {balance && (
         <Text>
           Kalan tahsilat ·{" "}
