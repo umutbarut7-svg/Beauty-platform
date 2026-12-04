@@ -319,7 +319,18 @@ it("opens one currency-bound cash shift and closes only the authorized active re
       { ...open, countedClosingMinor: 2350n, closedAt: new Date() },
     ])
     .mockResolvedValueOnce([]);
-  db.cashShift = { create, updateManyAndReturn };
+  const groupBy = vi.fn().mockResolvedValue([
+    { type: "CHARGE", _sum: { amountMinor: 1500n } },
+    { type: "REFUND", _sum: { amountMinor: 200n } },
+  ]);
+  Object.assign(db.financialLedgerEntry as object, { groupBy });
+  const update = vi.fn().mockImplementation(({ data }) => ({
+    ...open,
+    countedClosingMinor: 2350n,
+    closedAt: new Date(),
+    ...data,
+  }));
+  db.cashShift = { create, updateManyAndReturn, update };
   await expect(service.openCashShift(user, "a", "1250", "EUR")).rejects.toThrow(
     "Business currency changed",
   );
@@ -338,7 +349,26 @@ it("opens one currency-bound cash shift and closes only the authorized active re
   });
   await expect(
     service.closeCashShift(user, "a", "shift-1", "2350"),
-  ).resolves.toMatchObject({ countedClosingMinor: "2350" });
+  ).resolves.toMatchObject({
+    countedClosingMinor: "2350",
+    expectedClosingMinor: "2550",
+    closingVarianceMinor: "-200",
+  });
+  expect(groupBy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        businessId: "a",
+        cashShiftId: "shift-1",
+        currency: "TRY",
+        tenderMethod: "CASH",
+        type: { in: ["CHARGE", "REFUND"] },
+      },
+    }),
+  );
+  expect(update).toHaveBeenCalledWith({
+    where: { id: "shift-1", businessId: "a" },
+    data: { expectedClosingMinor: 2550n, closingVarianceMinor: -200n },
+  });
   expect(updateManyAndReturn).toHaveBeenCalledWith(
     expect.objectContaining({
       where: { id: "shift-1", businessId: "a", openBusinessId: "a" },
@@ -543,4 +573,47 @@ it("splits a booking across tender methods, rejects excess and safely replays th
       },
     }),
   );
+});
+
+it("links a cash refund to the current same-currency shift and the original charge", async () => {
+  const { service, db } = fixture();
+  const raw = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+  raw
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: "current-shift" }]);
+  const ledger = db.financialLedgerEntry as {
+    findFirst: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+  };
+  ledger.findFirst.mockResolvedValueOnce({
+    id: "charge",
+    currency: "TRY",
+    amountMinor: 500n,
+    tenderMethod: "CASH",
+    cashShiftId: "older-shift",
+  });
+  await service.refund(user, "a", {
+    originalEntryId: "charge",
+    amountMinor: 125n,
+    idempotencyKey: "cash-return",
+    reason: "MANUAL_CASH_REFUND",
+  });
+  expect(raw).toHaveBeenLastCalledWith(
+    expect.stringContaining("FOR UPDATE"),
+    "a",
+    "TRY",
+  );
+  expect(ledger.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      businessId: "a",
+      type: "REFUND",
+      currency: "TRY",
+      amountMinor: 125n,
+      tenderMethod: "CASH",
+      cashShiftId: "current-shift",
+      reversalOfId: "charge",
+      actorId: user.id,
+    }),
+  });
 });
