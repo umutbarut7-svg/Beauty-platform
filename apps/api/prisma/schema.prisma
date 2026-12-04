@@ -1197,6 +1197,8 @@ model Staff {
   categoryAssignments    ProfessionalCategoryAssignment[]
   serviceTypeAssignments ProfessionalServiceTypeAssignment[]
 
+  commissionRates StaffCommissionRate[]
+
   @@unique([businessId, userId])
   @@unique([businessId, id])
   @@index([businessId, isActive, acceptsBookings, sortOrder])
@@ -3317,6 +3319,21 @@ model CashShift {
 enum CashDrawerDirection {
   IN
   OUT
+}
+
+model StaffCommissionRate {
+  id          String   @id @default(cuid())
+  businessId  String
+  staffId     String
+  basisPoints Int
+  reason      String
+  actorId     String
+  requestId   String
+  effectiveAt DateTime @default(now())
+  staff       Staff    @relation(fields: [businessId, staffId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([businessId, requestId])
+  @@index([businessId, staffId, effectiveAt, id])
 }
 
 model CashDrawerMovement {

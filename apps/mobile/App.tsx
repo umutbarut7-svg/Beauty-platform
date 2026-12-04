@@ -34,6 +34,7 @@ import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
 import { PublicProducts } from "./PublicProducts";
 import { BusinessCashShift } from "./BusinessCashShift";
+import { BusinessStaffPerformance } from "./BusinessStaffPerformance";
 import { BusinessDemand } from "./BusinessDemand";
 import { VisualJourney } from "./VisualJourney";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
@@ -1390,6 +1391,15 @@ export default function App() {
                     </View>
                     <View style={styles.card}>
                       <BusinessCashShift
+                        key={business.id}
+                        api={api}
+                        businessId={business.id}
+                        button={button}
+                        input={input}
+                      />
+                    </View>
+                    <View style={styles.card}>
+                      <BusinessStaffPerformance
                         key={business.id}
                         api={api}
                         businessId={business.id}
