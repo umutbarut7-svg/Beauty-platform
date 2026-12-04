@@ -1,4 +1,5 @@
 import { MonetizationController } from "./monetization.controller.js";
+import { Prisma } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 import { GlobalizationEngine } from "../globalization/globalization-engine.service.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
@@ -14,6 +15,7 @@ function fixture() {
   };
   const db: Record<string, unknown> = {
     $queryRawUnsafe: vi.fn(),
+    appointmentTicket: { findUnique: vi.fn().mockResolvedValue(null) },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
     tenantGlobalizationProfile: {
       findFirst: vi.fn().mockResolvedValue({ marketId: "m" }),
@@ -614,4 +616,119 @@ it("creates one tenant-scoped service ticket from the completed appointment snap
     service.createAppointmentTicket(user, "b", "booking"),
   ).rejects.toThrow("Forbidden");
   expect(create).toHaveBeenCalledOnce();
+});
+
+it("issues one mixed ticket and reduces tenant stock once, with the mixed balance used for split payment", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  try {
+    const { service, db, permissions } = fixture();
+    db.appointment = {
+      findFirst: vi.fn().mockResolvedValue({
+        price: "10",
+        currency: "TRY",
+        serviceId: "service",
+        service: { name: "Bakım" },
+      }),
+    };
+    db.currencyDefinition = { findUnique: vi.fn().mockResolvedValue(null) };
+    const findProduct = vi.fn().mockResolvedValue({
+      id: "retail",
+      name: "Şampuan",
+      currency: "TRY",
+      price: "2.50",
+      revision: 4,
+      stockQuantity: new Prisma.Decimal(2),
+    });
+    const decrement = vi.fn().mockResolvedValue({ count: 1 });
+    db.catalogProduct = { findFirst: findProduct, updateMany: decrement };
+    const stockEvent = vi.fn().mockResolvedValue({ id: "operation" });
+    const movement = vi.fn();
+    db.inventoryOperation = { create: stockEvent };
+    db.inventoryMovement = { create: movement };
+    let ticket: unknown = null;
+    const findUnique = vi.fn(() => ticket);
+    const create = vi.fn(({ data }) => {
+      ticket = { ...data, id: "ticket", lines: data.lines.create };
+      return ticket;
+    });
+    db.appointmentTicket = { findUnique, create };
+    const products = [{ productId: "retail", quantity: 2 }];
+    await expect(
+      service.createAppointmentTicket(user, "a", "booking", products),
+    ).resolves.toMatchObject({
+      ticket: {
+        lines: [
+          { kind: "SERVICE", unitAmountMinor: "1000" },
+          { kind: "PRODUCT", unitAmountMinor: "250", quantity: 2 },
+        ],
+      },
+    });
+    expect(findProduct).toHaveBeenCalledWith({
+      where: {
+        id: "retail",
+        businessId: "a",
+        isActive: true,
+        unit: "UNIT",
+      },
+    });
+    expect(decrement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "retail", businessId: "a", revision: 4 },
+      }),
+    );
+    expect(stockEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ actorId: user.id, businessId: "a" }),
+      }),
+    );
+    expect(movement).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        operationId: "operation",
+        businessId: "a",
+        productId: "retail",
+        direction: "OUT",
+        quantityAfter: new Prisma.Decimal(0),
+      }),
+    });
+    await service.createAppointmentTicket(user, "a", "booking", products);
+    await expect(
+      service.createAppointmentTicket(user, "a", "booking", [
+        { productId: "retail", quantity: 1 },
+      ]),
+    ).rejects.toThrow("different products");
+    expect(stockEvent).toHaveBeenCalledOnce();
+    expect(movement).toHaveBeenCalledOnce();
+    const charge = vi.fn(({ data }) => ({ ...data, id: "charge" }));
+    db.financialLedgerEntry = {
+      findFirst: vi.fn().mockResolvedValue(null),
+      groupBy: vi
+        .fn()
+        .mockResolvedValue([{ currency: "TRY", _sum: { amountMinor: 1000n } }]),
+      create: charge,
+    };
+    await expect(
+      service.collectAppointment(user, "a", "booking", "POS", "501", "excess"),
+    ).rejects.toThrow("exceeds remaining");
+    await expect(
+      service.collectAppointment(user, "a", "booking", "POS", "500", "balance"),
+    ).resolves.toMatchObject({ amountMinor: "500" });
+    expect(charge).toHaveBeenCalledOnce();
+    ticket = null;
+    decrement.mockClear();
+    await expect(
+      service.createAppointmentTicket(user, "a", "booking", [
+        { productId: "retail", quantity: 3 },
+      ]),
+    ).rejects.toThrow("Insufficient stock");
+    expect(decrement).not.toHaveBeenCalled();
+    permissions.assertBusinessAccess
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Forbidden"));
+    await expect(
+      service.createAppointmentTicket(user, "b", "booking", products),
+    ).rejects.toThrow("Forbidden");
+    expect(create).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
