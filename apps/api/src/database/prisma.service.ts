@@ -195,6 +195,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     retentionPolicy: any;
     enforcementAction: any;
     governanceEvent: any;
+    $executeRawUnsafe: PrismaPackage.PrismaClient["$executeRawUnsafe"];
     $queryRawUnsafe: any;
     $transaction: any;
   };

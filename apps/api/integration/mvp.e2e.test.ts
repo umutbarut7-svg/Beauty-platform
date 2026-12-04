@@ -3317,4 +3317,90 @@ it("reports services by performer and preserves the commission rate effective at
   ).not.toEqual(
     expect.arrayContaining([expect.objectContaining({ staffId: member.id })]),
   );
+  const earnings = `${path}/${member.id}/earnings`;
+  const eligible = await request(earnings, ownerToken);
+  expect(eligible.status).toBe(200);
+  expect(eligible.body.candidates).toHaveLength(1);
+  const commission = `${earnings}/commission/${eligible.body.candidates[0].id}`;
+  const accruals = await Promise.all([
+    create(commission, ownerToken, {}),
+    create(commission, ownerToken, {}),
+  ]);
+  expect(accruals[0]).toMatchObject({ amountMinor: "1255", basisPoints: 1000 });
+  expect(accruals[1].id).toBe(accruals[0].id);
+  const bank = { method: "BANK_TRANSFER", reference: "synthetic-01" };
+  const payment = `${earnings}/${accruals[0].id}/payment`;
+  expect((await request(payment, strangerToken, "POST", bank)).status).toBe(
+    403,
+  );
+  const paid = await Promise.all([
+    create(payment, ownerToken, bank),
+    create(payment, ownerToken, bank),
+  ]);
+  expect(paid[0].payment).toMatchObject({
+    method: "BANK_TRANSFER",
+    reference: "SYNTHETIC-01",
+  });
+  expect(paid[1]).toEqual(paid[0]);
+  expect(
+    (
+      await request(payment, ownerToken, "POST", {
+        ...bank,
+        reference: "other",
+      })
+    ).status,
+  ).toBe(409);
+  const bonus = {
+    currency: "TRY",
+    amountMinor: "2500",
+    reason: "Synthetic bonus",
+    requestId: "staff-bonus-fixture",
+  };
+  const reward = await create(`${earnings}/bonus`, ownerToken, bonus);
+  expect((await create(`${earnings}/bonus`, ownerToken, bonus)).id).toBe(
+    reward.id,
+  );
+  const cashPayment = `${earnings}/${reward.id}/payment`;
+  expect((await request(cashPayment, ownerToken, "POST", bank)).status).toBe(
+    409,
+  );
+  const cash = { method: "CASH", reference: "cash-01" };
+  expect((await request(cashPayment, ownerToken, "POST", cash)).status).toBe(
+    409,
+  );
+  const drawer = `/businesses/${businessId}/financial/cash-shift`;
+  const shift = await create(drawer, ownerToken, {
+    currency: "TRY",
+    amountMinor: "10000",
+  });
+  const recorded = await create(cashPayment, ownerToken, cash);
+  expect((await create(cashPayment, ownerToken, cash)).payment).toEqual(
+    recorded.payment,
+  );
+  expect(
+    await db.cashDrawerMovement.findUnique({
+      where: { id: recorded.payment.drawerId },
+    }),
+  ).toMatchObject({ direction: "OUT", amountMinor: 2500n });
+  const closed = await create(`${drawer}/${shift.id}/close`, ownerToken, {
+    countedMinor: "7500",
+  });
+  expect(closed).toMatchObject({
+    expectedClosingMinor: "7500",
+    closingVarianceMinor: "0",
+  });
+  const history = await request(earnings, ownerToken);
+  expect(history.body.items).toHaveLength(2);
+  expect(history.body.candidates).toHaveLength(0);
+  expect(
+    (await request(earnings.replace(businessId, otherBusinessId), ownerToken))
+      .status,
+  ).toBe(404);
+  await expect(
+    db.$executeRawUnsafe(
+      'DELETE FROM "StaffEarningPayment" WHERE "businessId"=$1 AND "earningId"=$2',
+      businessId,
+      reward.id,
+    ),
+  ).rejects.toThrow();
 });

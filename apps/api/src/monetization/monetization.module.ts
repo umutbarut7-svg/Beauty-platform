@@ -7,13 +7,20 @@ import { MonetizationEngine } from "./monetization-engine.service.js";
 import { MonetizationService } from "./monetization.service.js";
 import { StaffPerformanceController } from "./staff-performance.controller.js";
 import { StaffPerformanceService } from "./staff-performance.service.js";
+import { StaffEarningsController } from "./staff-earnings.controller.js";
+import { StaffEarningsService } from "./staff-earnings.service.js";
 @Module({
   imports: [AuthModule, GlobalizationModule],
-  controllers: [MonetizationController, StaffPerformanceController],
+  controllers: [
+    MonetizationController,
+    StaffPerformanceController,
+    StaffEarningsController,
+  ],
   providers: [
     MonetizationEngine,
     MonetizationService,
     StaffPerformanceService,
+    StaffEarningsService,
     ResourceIdPipe,
   ],
   exports: [MonetizationEngine, MonetizationService],

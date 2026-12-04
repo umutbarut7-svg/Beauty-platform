@@ -891,6 +891,34 @@ export class MonetizationService {
     );
   }
 
+  async recordStaffCashPayment(
+    tx: PrismaService,
+    businessId: string,
+    currency: string,
+    amountMinor: bigint,
+    actorId: string,
+    earningId: string,
+  ) {
+    const shiftId = await this.lockOpenCashShift(tx, businessId, currency);
+    const shift = await tx.cashShift.findUniqueOrThrow({
+      where: { id: shiftId, businessId },
+    });
+    if (amountMinor <= 0n || amountMinor > (await this.expectedCash(tx, shift)))
+      throw new ConflictException("Staff payment exceeds expected drawer cash");
+    return tx.cashDrawerMovement.create({
+      data: {
+        businessId,
+        currency,
+        shiftId,
+        amountMinor,
+        actorId,
+        direction: "OUT",
+        reason: `Personel ödemesi · ${earningId}`,
+        requestId: `staff-payment:${earningId}`,
+      },
+    });
+  }
+
   private cashMovementReceipt(row: CashDrawerMovement) {
     return {
       id: row.id,
