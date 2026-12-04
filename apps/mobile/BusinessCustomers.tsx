@@ -5,7 +5,13 @@ import {
   type MvpApiClient,
   type MvpBooking,
 } from "@beauty-platform/types";
-import { AppText as Text, formatPrice, palette, statusLabels } from "./ui";
+import {
+  AppText as Text,
+  formatMinorUnits,
+  formatPrice,
+  palette,
+  statusLabels,
+} from "./ui";
 import {
   customerPaymentAmount,
   hasCustomerActivity,
@@ -31,6 +37,11 @@ const sections: Array<[CustomerActivitySection, string, string]> = [
   ["appointments", "Randevular", "Randevu kaydı bulunamadı."],
   ["services", "Alınan hizmetler", "Tamamlanan hizmet kaydı bulunamadı."],
   [
+    "sales",
+    "Satış ve hizmet adisyonları",
+    "Müşteriye bağlı adisyon bulunamadı.",
+  ],
+  [
     "payments",
     "Tahsilatlar ve iadeler",
     "Randevuya bağlı tahsilat veya iade kaydı bulunamadı.",
@@ -53,7 +64,9 @@ const date = (value: string) => new Date(value).toLocaleString("tr-TR");
 const status = (value: string) =>
   statusLabels[value] ?? "Durum bilgisi alınamadı";
 
-function activityLabel(item: CustomerActivityItem) {
+function activityLabel(
+  item: Exclude<CustomerActivityItem, { lines: unknown }>,
+) {
   if ("appointment" in item)
     return `${item.appointment.service.name} · ${date(item.changedAt)} · ${item.fromStatus ? `${status(item.fromStatus)} → ` : ""}${status(item.toStatus)}`;
   if ("appointmentId" in item)
@@ -209,25 +222,45 @@ function CustomerCard({
           )}
           {activity.items.map((item) => (
             <View key={item.id}>
-              {button(
-                activityLabel(item),
-                async () => {
-                  const appointmentId =
-                    "appointment" in item
-                      ? item.appointment.id
-                      : "appointmentId" in item
-                        ? item.appointmentId
-                        : item.id;
-                  setSelected(
-                    await readCustomerAppointment(
-                      api,
-                      businessId,
-                      customer.id,
-                      appointmentId,
-                    ),
-                  );
-                },
-                true,
+              {"lines" in item ? (
+                <>
+                  <Text style={{ fontWeight: "600" }}>
+                    {item.appointmentId
+                      ? "Randevu adisyonu"
+                      : "Ürün satış adisyonu"}{" "}
+                    · {date(item.createdAt)}
+                  </Text>
+                  {item.lines.map((line) => (
+                    <Text key={line.position}>
+                      {line.quantity} × {line.label} ·{" "}
+                      {formatMinorUnits(line.unitAmountMinor, item.currency)}
+                      {line.returnedQuantity
+                        ? ` · İade ${line.returnedQuantity}`
+                        : ""}
+                    </Text>
+                  ))}
+                </>
+              ) : (
+                button(
+                  activityLabel(item),
+                  async () => {
+                    const appointmentId =
+                      "appointment" in item
+                        ? item.appointment.id
+                        : "appointmentId" in item
+                          ? item.appointmentId
+                          : item.id;
+                    setSelected(
+                      await readCustomerAppointment(
+                        api,
+                        businessId,
+                        customer.id,
+                        appointmentId,
+                      ),
+                    );
+                  },
+                  true,
+                )
               )}
             </View>
           ))}

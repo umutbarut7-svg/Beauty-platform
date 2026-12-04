@@ -76,6 +76,7 @@ export class AppointmentTicketDto {
 }
 
 export class RetailTicketDto extends AppointmentTicketDto {
+  @IsOptional() @IsString() @Matches(ID) businessCustomerId?: string;
   @IsString() @Matches(ID) requestId!: string;
   @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
 }

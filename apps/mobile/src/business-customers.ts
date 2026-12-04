@@ -89,7 +89,7 @@ export function businessBookingEmail(
 }
 
 export type CustomerActivitySection =
-  "appointments" | "services" | "payments" | "operations";
+  "appointments" | "services" | "sales" | "payments" | "operations";
 
 export type CustomerAppointment = MvpBooking & {
   businessCustomerId: string;
@@ -127,8 +127,24 @@ type CustomerOperation = {
   toStatus: string;
 };
 
+export type CustomerSale = {
+  id: string;
+  businessId: string;
+  businessCustomerId: string;
+  appointmentId: string | null;
+  currency: string;
+  createdAt: string;
+  lines: Array<{
+    position: number;
+    label: string;
+    unitAmountMinor: string;
+    quantity: number;
+    returnedQuantity: number;
+  }>;
+};
+
 export type CustomerActivityItem =
-  CustomerAppointment | CustomerPayment | CustomerOperation;
+  CustomerAppointment | CustomerPayment | CustomerOperation | CustomerSale;
 type ActivityPage = {
   items: CustomerActivityItem[];
   nextCursor: string | null;
@@ -168,7 +184,11 @@ export async function readCustomerActivity(
         );
       if ("appointment" in row || !belongsTo(row, businessId, customerId))
         return true;
-      return (section === "payments") !== "appointmentId" in row;
+      if (section === "sales")
+        return !("lines" in row && Array.isArray(row.lines));
+      return (
+        "lines" in row || (section === "payments") !== "appointmentId" in row
+      );
     })
   )
     throw new Error("Customer activity scope mismatch");

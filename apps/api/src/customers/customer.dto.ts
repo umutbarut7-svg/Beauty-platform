@@ -84,6 +84,7 @@ export class UpdateCustomerTagDto {
 export const CUSTOMER_ACTIVITY_SECTIONS = [
   "appointments",
   "services",
+  "sales",
   "payments",
   "operations",
 ] as const;

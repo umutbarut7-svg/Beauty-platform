@@ -425,7 +425,7 @@ export class CustomersService {
       businessId,
       "customer:read",
     );
-    if (query.section === "payments")
+    if (query.section === "payments" || query.section === "sales")
       await this.permissions.assertBusinessAccess(
         user,
         businessId,
@@ -447,6 +447,52 @@ export class CustomersService {
     const appointment = { businessId, businessCustomerId: customerId };
     if (query.section === "payments")
       return customerPayments(this.prisma, businessId, customerId, page);
+    if (query.section === "sales") {
+      const tickets = await this.prisma.appointmentTicket.findMany({
+        where: {
+          businessId,
+          AND: [
+            { OR: [{ businessCustomerId: customerId }, { appointment }] },
+            page.where("createdAt"),
+          ],
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: page.take,
+        select: {
+          id: true,
+          appointmentId: true,
+          currency: true,
+          createdAt: true,
+          lines: {
+            orderBy: { position: "asc" },
+            select: {
+              position: true,
+              label: true,
+              kind: true,
+              quantity: true,
+              unitAmountMinor: true,
+              returns: { select: { quantity: true } },
+            },
+          },
+        },
+      });
+      return page.result(
+        tickets.map((ticket) => ({
+          ...ticket,
+          businessId,
+          businessCustomerId: customerId,
+          lines: ticket.lines.map(({ returns, ...line }) => ({
+            ...line,
+            unitAmountMinor: line.unitAmountMinor.toString(),
+            returnedQuantity: returns.reduce(
+              (total, row) => total + row.quantity,
+              0,
+            ),
+          })),
+        })),
+        (ticket) => ticket.createdAt,
+      );
+    }
     if (query.section === "operations") {
       const rows: CustomerOperation[] =
         await this.prisma.appointmentStatusHistory.findMany({
