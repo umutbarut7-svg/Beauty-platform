@@ -1,11 +1,18 @@
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
+  IsInt,
+  Max,
+  Min,
+  ValidateNested,
   IsIn,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
 } from "class-validator";
+import { Type } from "class-transformer";
 import { SUBSCRIPTION_STATUSES } from "./monetization.types.js";
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MINOR = /^[1-9]\d{0,18}$/;
@@ -50,4 +57,18 @@ export class AppointmentCollectionDto {
   @IsIn(appointmentTenders) method!: AppointmentTender;
   @IsOptional() @IsString() @Matches(/^[1-9]\d{0,17}$/) amountMinor?: string;
   @IsOptional() @IsString() @Matches(ID) requestId?: string;
+}
+
+export class TicketProductDto {
+  @IsString() @Matches(ID) productId!: string;
+  @IsInt() @Min(1) @Max(1000) quantity!: number;
+}
+
+export class AppointmentTicketDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => TicketProductDto)
+  products?: TicketProductDto[];
 }
