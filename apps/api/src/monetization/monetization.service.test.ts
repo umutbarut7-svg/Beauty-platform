@@ -360,3 +360,82 @@ it("opens one currency-bound cash shift and closes only the authorized active re
   ).rejects.toThrow("Forbidden");
   expect(updateManyAndReturn).toHaveBeenCalledTimes(2);
 });
+
+it("links a single exact collection to the completed appointment and reuses identical retries", async () => {
+  const { service, db } = fixture();
+  const charge = {
+    id: "entry",
+    businessId: "a",
+    sourceId: "booking",
+    idempotencyKey: "appointment-collection:booking",
+    tenderMethod: "POS",
+    currency: "TRY",
+    amountMinor: 125050n,
+  };
+  const findMany = vi
+    .fn()
+    .mockResolvedValueOnce([])
+    .mockResolvedValue([charge]);
+  const create = vi.fn().mockResolvedValue(charge);
+  db.financialLedgerEntry = { findMany, create };
+  const findFirst = vi
+    .fn()
+    .mockResolvedValue({ price: "1250.50", currency: "TRY" });
+  db.appointment = { findFirst };
+  db.currencyDefinition = {
+    findUnique: vi.fn().mockResolvedValue(null),
+  };
+  await expect(
+    service.collectAppointment(user, "a", "booking", "POS"),
+  ).resolves.toMatchObject({
+    appointmentId: "booking",
+    method: "POS",
+    amountMinor: "125050",
+  });
+  expect(findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: "booking", businessId: "a", status: "COMPLETED" },
+    }),
+  );
+  expect(create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      businessId: "a",
+      type: "CHARGE",
+      sourceType: "APPOINTMENT",
+      sourceId: "booking",
+      actorId: user.id,
+      tenderMethod: "POS",
+      amountMinor: 125050n,
+    }),
+  });
+  await expect(
+    service.collectAppointment(user, "a", "booking", "POS"),
+  ).resolves.toMatchObject({ id: "entry" });
+  await expect(
+    service.collectAppointment(user, "a", "booking", "BANK_TRANSFER"),
+  ).rejects.toThrow("already has a recorded charge");
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("requires a same-currency open cash shift for cash collection", async () => {
+  const { service, db } = fixture();
+  const create = vi.fn();
+  db.financialLedgerEntry = { findMany: vi.fn().mockResolvedValue([]), create };
+  db.appointment = {
+    findFirst: vi.fn().mockResolvedValue({ price: "10.00", currency: "TRY" }),
+  };
+  db.currencyDefinition = {
+    findUnique: vi.fn().mockResolvedValue({ minorUnit: 2 }),
+  };
+  const raw = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+  raw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+  await expect(
+    service.collectAppointment(user, "a", "booking", "CASH"),
+  ).rejects.toThrow("Open a cash shift");
+  expect(raw).toHaveBeenLastCalledWith(
+    expect.stringContaining("FOR UPDATE"),
+    "a",
+    "TRY",
+  );
+  expect(create).not.toHaveBeenCalled();
+});

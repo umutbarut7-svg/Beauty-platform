@@ -3223,6 +3223,12 @@ model PromotionRedemption {
   @@index([promotionId, userId, createdAt])
 }
 
+enum LedgerTenderMethod {
+  CASH
+  POS
+  BANK_TRANSFER
+}
+
 model CashShift {
   id                  String    @id @default(cuid())
   businessId          String
@@ -3236,6 +3242,8 @@ model CashShift {
   closedById          String?
   business            Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
+  collections FinancialLedgerEntry[]
+
   @@index([businessId, openedAt])
 }
 
@@ -3243,6 +3251,9 @@ model FinancialLedgerEntry {
   id             String                   @id @default(cuid())
   businessId     String
   type           FinancialLedgerEntryType
+  tenderMethod   LedgerTenderMethod?
+  cashShiftId    String?
+  cashShift      CashShift?               @relation(fields: [cashShiftId], references: [id], onDelete: Restrict)
   amountMinor    BigInt
   currency       String                   @db.Char(3)
   revenueStream  String?
@@ -3262,6 +3273,7 @@ model FinancialLedgerEntry {
   @@unique([businessId, idempotencyKey])
   @@index([businessId, type, createdAt])
   @@index([sourceType, sourceId])
+  @@index([cashShiftId])
 }
 
 model RefundRecord {

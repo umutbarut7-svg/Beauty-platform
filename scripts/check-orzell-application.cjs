@@ -15,6 +15,7 @@ async function journey(browser, origin, output, engine) {
     unexpected = [],
     calls = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  let appointmentPayment = null;
   let cashOpen = null;
   let cashClosed = null;
   const shiftPath = "/businesses/business-1/financial/cash-shift";
@@ -180,7 +181,27 @@ async function journey(browser, origin, output, engine) {
       }
     } else if (endpoint === "/businesses/business-1/appointments")
       value = bookings;
-    else if (endpoint === shiftPath && request.method() === "GET")
+    else if (
+      endpoint ===
+      "/businesses/business-1/financial/appointments/completed-first/collection"
+    ) {
+      if (request.method() === "POST") {
+        assert.equal(appointmentPayment, null);
+        assert.deepEqual(request.postDataJSON(), { method: "POS" });
+        appointmentPayment = {
+          id: "payment-first",
+          businessId: "business-1",
+          appointmentId: "completed-first",
+          method: "POS",
+          amountMinor: "25075",
+          currency: "TRY",
+        };
+        value = appointmentPayment;
+        status = 201;
+      } else {
+        value = { items: appointmentPayment ? [appointmentPayment] : [] };
+      }
+    } else if (endpoint === shiftPath && request.method() === "GET")
       value = {
         businessId: "business-1",
         currency: "TRY",
@@ -437,6 +458,26 @@ async function journey(browser, origin, output, engine) {
     exact: true,
   });
   await first.click();
+  await expect(summary).toBeVisible();
+  const collectionButton = page
+    .getByRole("button", { name: "Tahsilat kaydını göster", exact: true })
+    .and(page.locator("button:enabled"));
+  const [collectionResponse] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname.endsWith(
+          "/financial/appointments/completed-first/collection",
+        ) && response.request().method() === "GET",
+      { timeout: 10000 },
+    ),
+    collectionButton.click(),
+  ]);
+  assert.equal(collectionResponse.status(), 200);
+  await click("POS");
+  await click("POS tahsilatını kaydet");
+  await expect(page.getByText("POS · ₺250,75", { exact: true })).toHaveCount(1);
+  await collectionButton.click();
+  await expect(page.getByText("POS · ₺250,75", { exact: true })).toHaveCount(1);
   await summary.fill("Only the first appointment's draft");
   await second.click();
   await expect(summary).toHaveValue("");

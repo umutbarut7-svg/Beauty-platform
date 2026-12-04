@@ -29,6 +29,7 @@ import { BusinessCustomers } from "./BusinessCustomers";
 import { BusinessSetup } from "./BusinessSetup";
 import { ServiceChoice } from "./ServiceChoice";
 import { ProductInventory } from "./ProductInventory";
+import { AppointmentCollection } from "./AppointmentCollection";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
 import { PublicProducts } from "./PublicProducts";
@@ -1588,6 +1589,15 @@ export default function App() {
                             </>
                           )}
                       </>
+                    )}
+                    {mode === "business" && selected.status === "COMPLETED" && (
+                      <AppointmentCollection
+                        key={`collection:${selected.businessId}:${selected.id}`}
+                        api={api}
+                        businessId={selected.businessId}
+                        appointmentId={selected.id}
+                        button={button}
+                      />
                     )}
                     {mode === "business" && selected.status === "COMPLETED" && (
                       <AppointmentMaterials

@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   ForecastDto,
+  AppointmentCollectionDto,
   OpenCashShiftDto,
   CloseCashShiftDto,
   RefundDto,
@@ -98,6 +99,26 @@ export class MonetizationController {
       businessId,
       shiftId,
       dto.countedMinor,
+    );
+  }
+  @Get("appointments/:appointmentId/collection") appointmentCollection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.service.appointmentCollection(user, businessId, appointmentId);
+  }
+  @Post("appointments/:appointmentId/collection") collectAppointment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: AppointmentCollectionDto,
+  ) {
+    return this.service.collectAppointment(
+      user,
+      businessId,
+      appointmentId,
+      dto.method,
     );
   }
   @Get("settlements") settlements(
