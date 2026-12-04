@@ -891,6 +891,82 @@ export class MonetizationService {
     );
   }
 
+  async cashDrawerHistory(
+    user: AuthenticatedUser,
+    businessId: string,
+    shiftId: string,
+    after?: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (
+      after !== undefined &&
+      (typeof after !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(after))
+    )
+      throw new BadRequestException("Invalid drawer history cursor");
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        const shift = await tx.cashShift.findFirst({
+          where: { businessId, id: shiftId },
+          select: { id: true, currency: true },
+        });
+        if (!shift) throw new NotFoundException("Cash shift not found");
+        const scope = { businessId, shiftId };
+        const anchor = after
+          ? await tx.cashDrawerMovement.findFirst({
+              where: { ...scope, id: after },
+              select: { id: true, createdAt: true },
+            })
+          : null;
+        if (after && !anchor)
+          throw new NotFoundException("Drawer history cursor not found");
+        const rows = await tx.cashDrawerMovement.findMany({
+          where: {
+            ...scope,
+            ...(anchor
+              ? {
+                  OR: [
+                    { createdAt: { lt: anchor.createdAt } },
+                    { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+                  ],
+                }
+              : {}),
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 31,
+        });
+        const page = rows.slice(0, 30);
+        const staff: Array<{ userId: string | null; displayName: string }> =
+          page.length
+            ? await tx.staff.findMany({
+                where: {
+                  businessId,
+                  userId: { in: [...new Set(page.map((row) => row.actorId))] },
+                },
+                select: { userId: true, displayName: true },
+              })
+            : [];
+        const names = new Map(
+          staff.map((row) => [row.userId, row.displayName]),
+        );
+        return {
+          businessId,
+          shiftId,
+          currency: shift.currency,
+          items: page.map((row) => ({
+            ...this.cashMovementReceipt(row),
+            actorName: names.get(row.actorId) ?? null,
+          })),
+          nextCursor: rows.length > 30 ? page.at(-1)!.id : null,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   private cashMovementReceipt(row: CashDrawerMovement) {
     return {
       id: row.id,
