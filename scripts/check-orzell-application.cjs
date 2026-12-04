@@ -247,7 +247,12 @@ async function journey(browser, origin, output, engine) {
     ) {
       assert.ok(cashOpen);
       assert.deepEqual(request.postDataJSON(), { countedMinor: "150075" });
-      cashClosed = { ...cashOpen, countedClosingMinor: "150075" };
+      cashClosed = {
+        ...cashOpen,
+        countedClosingMinor: "150075",
+        expectedClosingMinor: "160075",
+        closingVarianceMinor: "-10000",
+      };
       cashOpen = null;
       value = cashClosed;
       status = 201;
@@ -445,6 +450,10 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByText(/^Son kapanış sayımı · .*1[.]500,75/),
   ).toBeVisible();
+  await expect(
+    page.getByText(/^Son kapanış beklenen nakit · .*1[.]600,75/),
+  ).toBeVisible();
+  await expect(page.getByText(/^Kasa açığı · .*100,00/)).toBeVisible();
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Net gelir · ₺200,00", { exact: true }),
