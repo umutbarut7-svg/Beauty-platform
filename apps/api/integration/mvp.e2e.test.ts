@@ -2772,7 +2772,7 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
   const product = await db.catalogProduct.create({
     data: {
       businessId,
-      sku: `RETAIL-${key}`,
+      sku: `RETAIL-${key.toUpperCase()}`,
       name: "Retail fixture",
       price: "10",
       currency: "TRY",
