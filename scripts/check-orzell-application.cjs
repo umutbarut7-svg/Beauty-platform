@@ -182,11 +182,37 @@ async function journey(browser, origin, output, engine) {
       }
     } else if (endpoint === "/businesses/business-1/appointments")
       value = bookings;
+    else if (endpoint === "/businesses/business-1/products")
+      value = {
+        items: [
+          {
+            id: "retail-1",
+            name: "Şampuan",
+            unit: "UNIT",
+            price: "25.00",
+            currency: "TRY",
+            isActive: true,
+          },
+          {
+            id: "inactive",
+            name: "Pasif ürün",
+            unit: "UNIT",
+            price: "25.00",
+            currency: "TRY",
+            isActive: false,
+          },
+        ],
+        nextCursor: null,
+      };
     else if (
       endpoint ===
       "/businesses/business-1/financial/appointments/completed-first/ticket"
     ) {
       if (request.method() === "POST") {
+        assert.equal(appointmentTicket, null);
+        assert.deepEqual(request.postDataJSON(), {
+          products: [{ productId: "retail-1", quantity: 2 }],
+        });
         appointmentTicket = {
           id: "ticket-first",
           businessId: "business-1",
@@ -195,9 +221,17 @@ async function journey(browser, origin, output, engine) {
           lines: [
             {
               position: 1,
+              kind: "SERVICE",
               label: "İlk bakım",
               quantity: 1,
               unitAmountMinor: "25075",
+            },
+            {
+              position: 2,
+              kind: "PRODUCT",
+              label: "Şampuan",
+              quantity: 2,
+              unitAmountMinor: "2500",
             },
           ],
         };
@@ -213,7 +247,7 @@ async function journey(browser, origin, output, engine) {
         const expected =
           appointmentPayments.length === 0
             ? { method: "POS", amountMinor: "10075" }
-            : { method: "BANK_TRANSFER", amountMinor: "15000" };
+            : { method: "BANK_TRANSFER", amountMinor: "20000" };
         const { requestId, ...payment } = payload;
         assert.match(requestId, /^collection-/);
         assert.deepEqual(payment, expected);
@@ -233,7 +267,7 @@ async function journey(browser, origin, output, engine) {
           appointmentId: "completed-first",
           currency: "TRY",
           remainingMinor: String(
-            25075 -
+            30075 -
               appointmentPayments.reduce(
                 (total, row) => total + Number(row.amountMinor),
                 0,
@@ -501,7 +535,15 @@ async function journey(browser, origin, output, engine) {
   await first.click();
   await expect(summary).toBeVisible();
   await click("Randevu adisyonunu göster");
-  await click("Hizmet adisyonunu oluştur");
+  await click("Adisyon için ürünleri göster");
+  await expect(page.getByLabel(/Pasif ürün/)).toHaveCount(0);
+  await page
+    .getByLabel("Şampuan · 25.00 TRY · adet", { exact: true })
+    .fill("2");
+  await click("Ürünlerle adisyon oluştur");
+  await expect(
+    page.getByText("2 × Şampuan · ₺25,00", { exact: true }),
+  ).toHaveCount(1);
   await expect(
     page.getByText("1 × İlk bakım · ₺250,75", { exact: true }),
   ).toBeVisible();
@@ -529,12 +571,12 @@ async function journey(browser, origin, output, engine) {
   await click("POS tahsilatını kaydet");
   await expect(page.getByText("POS · ₺100,75", { exact: true })).toHaveCount(1);
   await expect(
-    page.getByText("Kalan tahsilat · ₺150,00", { exact: true }),
+    page.getByText("Kalan tahsilat · ₺200,00", { exact: true }),
   ).toBeVisible();
-  await received.fill("150");
+  await received.fill("200");
   await click("Havale");
   await click("Havale tahsilatını kaydet");
-  await expect(page.getByText("Havale · ₺150,00", { exact: true })).toHaveCount(
+  await expect(page.getByText("Havale · ₺200,00", { exact: true })).toHaveCount(
     1,
   );
   await expect(

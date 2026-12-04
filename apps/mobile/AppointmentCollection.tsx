@@ -1,6 +1,10 @@
 import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import type { MvpApiClient } from "@beauty-platform/types";
+import type {
+  CatalogProduct,
+  MvpApiClient,
+  ProductPage,
+} from "@beauty-platform/types";
 import { parseCashCount } from "./BusinessCashShift";
 import { AppText as Text, formatMinorUnits } from "./ui";
 
@@ -13,6 +17,7 @@ type Ticket = {
   currency: string;
   lines: Array<{
     position: number;
+    kind: string;
     label: string;
     quantity: number;
     unitAmountMinor: string;
@@ -54,16 +59,25 @@ export function AppointmentCollection({
     currency: string;
     remainingMinor: string;
   } | null>(null);
+  const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
+  const [nextProduct, setNextProduct] = useState<string | null>(null);
+  const [productDrafts, setProductDrafts] = useState<Record<string, string>>(
+    {},
+  );
   const [draft, setDraft] = useState("");
   const [message, setMessage] = useState("");
   const requestKeys = useRef(new Map<string, string>());
   const [method, setMethod] = useState<Method | null>(null);
   const path = `/businesses/${encodeURIComponent(businessId)}/financial/appointments/${encodeURIComponent(appointmentId)}/collection`;
   const ticketPath = `/businesses/${encodeURIComponent(businessId)}/financial/appointments/${encodeURIComponent(appointmentId)}/ticket`;
-  async function loadTicket(method: "GET" | "POST") {
+  async function loadTicket(
+    method: "GET" | "POST",
+    products?: Array<{ productId: string; quantity: number }>,
+  ) {
     const value = await api.request<{ ticket: Ticket | null }>(
       ticketPath,
       method,
+      products && { products },
     );
     if (
       value.ticket &&
@@ -72,6 +86,44 @@ export function AppointmentCollection({
     )
       throw new Error("Appointment ticket scope mismatch");
     setTicket(value.ticket);
+  }
+  async function loadProducts(after?: string) {
+    const query = after ? `?after=${encodeURIComponent(after)}` : "";
+    const page = await api.request<ProductPage<CatalogProduct>>(
+      `/businesses/${encodeURIComponent(businessId)}/products${query}`,
+    );
+    setCatalog((current) => [
+      ...(after ? current : []),
+      ...page.items.filter(
+        (product) =>
+          product.isActive &&
+          product.unit === "UNIT" &&
+          (!after || !current.some((item) => item.id === product.id)),
+      ),
+    ]);
+    setNextProduct(page.nextCursor);
+  }
+  async function saveMixedTicket() {
+    const selected = Object.entries(productDrafts).filter(
+      ([, quantity]) => quantity !== "",
+    );
+    if (
+      !selected.length ||
+      selected.length > 20 ||
+      selected.some(([, quantity]) => !/^(?:[1-9]\d{0,2}|1000)$/.test(quantity))
+    ) {
+      setMessage("En fazla 20 ürün seçin ve her biri için 1–1000 adet girin.");
+      return;
+    }
+    setMessage("");
+    await loadTicket(
+      "POST",
+      selected.map(([productId, quantity]) => ({
+        productId,
+        quantity: Number(quantity),
+      })),
+    );
+    await refresh();
   }
   function setScoped(rows: Receipt[]) {
     if (
@@ -119,11 +171,41 @@ export function AppointmentCollection({
         },
         true,
       )}
-      {ticket === null &&
-        button("Hizmet adisyonunu oluştur", () => loadTicket("POST"), true)}
+      {ticket === null && (
+        <View style={{ gap: 6 }}>
+          {button("Adisyon için ürünleri göster", () => loadProducts(), true)}
+          {catalog.map((product) => (
+            <View key={product.id}>
+              {input(
+                `${product.name} · ${product.price} ${product.currency} · adet`,
+                productDrafts[product.id] ?? "",
+                (quantity) =>
+                  setProductDrafts((current) => ({
+                    ...current,
+                    [product.id]: quantity.slice(0, 4),
+                  })),
+              )}
+            </View>
+          ))}
+          {nextProduct &&
+            button("Daha fazla ürün", () => loadProducts(nextProduct), true)}
+          {Object.values(productDrafts).some(Boolean)
+            ? button("Ürünlerle adisyon oluştur", saveMixedTicket, true)
+            : button(
+                "Hizmet adisyonunu oluştur",
+                () => loadTicket("POST"),
+                true,
+              )}
+          {!!message && <Text accessibilityRole="alert">{message}</Text>}
+        </View>
+      )}
       {ticket && (
         <View style={{ gap: 6 }}>
-          <Text style={{ fontWeight: "600" }}>Hizmet adisyonu</Text>
+          <Text style={{ fontWeight: "600" }}>
+            {ticket.lines.some((line) => line.kind === "PRODUCT")
+              ? "Hizmet ve ürün adisyonu"
+              : "Hizmet adisyonu"}
+          </Text>
           {ticket.lines.map((line) => (
             <Text key={line.position}>
               {line.quantity} × {line.label} ·{" "}

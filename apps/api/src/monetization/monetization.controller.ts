@@ -6,6 +6,7 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   ForecastDto,
   AppointmentCollectionDto,
+  AppointmentTicketDto,
   OpenCashShiftDto,
   CloseCashShiftDto,
   RefundDto,
@@ -135,11 +136,13 @@ export class MonetizationController {
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: AppointmentTicketDto,
   ) {
     return this.service.createAppointmentTicket(
       user,
       businessId,
       appointmentId,
+      dto?.products,
     );
   }
   @Get("settlements") settlements(

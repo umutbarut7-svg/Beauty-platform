@@ -6,12 +6,15 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import {
   Prisma,
   type CashShift,
   type FinancialLedgerEntry,
 } from "@prisma/client";
+import { createHash } from "node:crypto";
+import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -20,7 +23,10 @@ import { GlobalizationEngine } from "../globalization/globalization-engine.servi
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
-import type { AppointmentTender } from "./monetization.dto.js";
+import type {
+  AppointmentTender,
+  TicketProductDto,
+} from "./monetization.dto.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 @Injectable()
 export class MonetizationService {
@@ -515,28 +521,36 @@ export class MonetizationService {
       "financial:read",
     );
     const where = this.appointmentChargeScope(businessId, appointmentId);
-    const [booking, entries, paid] = await this.db.$transaction(
-      [
-        this.db.appointment.findFirst({
-          where: { id: appointmentId, businessId, status: "COMPLETED" },
-          select: { price: true, currency: true },
-        }),
-        this.db.financialLedgerEntry.findMany({
-          where,
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: 50,
-        }),
-        this.db.financialLedgerEntry.groupBy({
-          by: ["currency"],
-          where,
-          _sum: { amountMinor: true },
-        }),
-      ],
+    const [booking, entries, paid, total] = await this.db.$transaction(
+      async (tx: PrismaService) => {
+        const [booking, entries, paid] = await Promise.all([
+          tx.appointment.findFirst({
+            where: { id: appointmentId, businessId, status: "COMPLETED" },
+            select: { price: true, currency: true },
+          }),
+          tx.financialLedgerEntry.findMany({
+            where,
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: 50,
+          }),
+          tx.financialLedgerEntry.groupBy({
+            by: ["currency"],
+            where,
+            _sum: { amountMinor: true },
+          }),
+        ]);
+        if (!booking)
+          throw new NotFoundException("Completed appointment not found");
+        const total = await this.appointmentCollectionTotal(
+          tx,
+          businessId,
+          appointmentId,
+          booking,
+        );
+        return [booking, entries, paid, total] as const;
+      },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    if (!booking)
-      throw new NotFoundException("Completed appointment not found");
-    const total = await this.appointmentAmount(this.db, booking);
     const remaining = total - this.paidAppointmentMinor(paid, booking.currency);
     return {
       businessId,
@@ -618,7 +632,12 @@ export class MonetizationService {
         });
         if (!booking)
           throw new NotFoundException("Completed appointment not found");
-        const total = await this.appointmentAmount(tx, booking);
+        const total = await this.appointmentCollectionTotal(
+          tx,
+          businessId,
+          appointmentId,
+          booking,
+        );
         const amount = part ?? total;
         if (amount <= 0n)
           throw new ConflictException("Appointment price is not collectible");
@@ -702,6 +721,26 @@ export class MonetizationService {
     return groups[0]?._sum.amountMinor ?? 0n;
   }
 
+  private async appointmentCollectionTotal(
+    tx: PrismaService,
+    businessId: string,
+    appointmentId: string,
+    booking: { currency: string; price: Prisma.Decimal | string },
+  ) {
+    const ticket = await tx.appointmentTicket.findUnique({
+      where: { businessId_appointmentId: { businessId, appointmentId } },
+      include: { lines: true },
+    });
+    if (!ticket?.lines.some((line) => line.kind === "PRODUCT"))
+      return this.appointmentAmount(tx, booking);
+    if (ticket.currency !== booking.currency)
+      throw new ConflictException("Ticket currency does not match appointment");
+    return ticket.lines.reduce(
+      (total, line) => total + line.unitAmountMinor * BigInt(line.quantity),
+      0n,
+    );
+  }
+
   private async appointmentAmount(
     tx: PrismaService,
     booking: { currency: string; price: Prisma.Decimal | string },
@@ -765,12 +804,35 @@ export class MonetizationService {
     user: AuthenticatedUser,
     businessId: string,
     appointmentId: string,
+    products?: TicketProductDto[],
   ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "financial:manage",
     );
+    const items = [...(products ?? [])].sort((first, second) =>
+      first.productId.localeCompare(second.productId, "en"),
+    );
+    if (items.length) {
+      if (
+        items.length > 20 ||
+        items.some(
+          ({ quantity }) =>
+            !Number.isInteger(quantity) || quantity < 1 || quantity > 1000,
+        )
+      )
+        throw new BadRequestException("Invalid retail sale quantity");
+      if (!inventoryEnabled())
+        throw new ServiceUnavailableException("INVENTORY_DISABLED");
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "inventory:manage",
+      );
+      if (new Set(items.map((item) => item.productId)).size !== items.length)
+        throw new BadRequestException("Use each product only once");
+    }
     return this.db.$transaction(
       async (tx: PrismaService) => {
         await tx.$queryRawUnsafe(
@@ -781,7 +843,24 @@ export class MonetizationService {
           where: { businessId_appointmentId: { businessId, appointmentId } },
           include: { lines: { orderBy: { position: "asc" } } },
         });
-        if (previous) return { ticket: this.ticketReceipt(previous) };
+        if (previous) {
+          const recorded = previous.lines.filter(
+            (line) => line.kind === "PRODUCT",
+          );
+          if (
+            products &&
+            (recorded.length !== items.length ||
+              recorded.some(
+                (line, index) =>
+                  line.referenceId !== items[index]?.productId ||
+                  line.quantity !== items[index]?.quantity,
+              ))
+          )
+            throw new ConflictException(
+              "Appointment ticket already issued with different products",
+            );
+          return { ticket: this.ticketReceipt(previous) };
+        }
         const appointment = await tx.appointment.findFirst({
           where: { id: appointmentId, businessId, status: "COMPLETED" },
           select: {
@@ -793,22 +872,95 @@ export class MonetizationService {
         });
         if (!appointment)
           throw new NotFoundException("Completed appointment not found");
+        const serviceLine = {
+          position: 1,
+          kind: "SERVICE",
+          referenceId: appointment.serviceId,
+          label: appointment.service.name,
+          quantity: 1,
+          unitAmountMinor: await this.appointmentAmount(tx, appointment),
+        };
+        const lines = [serviceLine];
+        for (const item of items) {
+          const product = await tx.catalogProduct.findFirst({
+            where: {
+              id: item.productId,
+              businessId,
+              isActive: true,
+              unit: "UNIT",
+            },
+          });
+          if (!product)
+            throw new NotFoundException("Active retail product not found");
+          if (product.currency !== appointment.currency)
+            throw new ConflictException(
+              "Product currency does not match appointment",
+            );
+          const unitAmountMinor = await this.appointmentAmount(tx, product);
+          if (unitAmountMinor <= 0n)
+            throw new ConflictException("Product has no collectible price");
+          const quantity = new Prisma.Decimal(item.quantity);
+          const after = product.stockQuantity.minus(quantity);
+          if (after.lt(0)) throw new ConflictException("Insufficient stock");
+          const changed = await tx.catalogProduct.updateMany({
+            where: { id: product.id, businessId, revision: product.revision },
+            data: { stockQuantity: after, revision: { increment: 1 } },
+          });
+          if (changed.count !== 1)
+            throw new ConflictException(
+              "Stock changed; reload before confirming",
+            );
+          const hash = (value: string) =>
+            createHash("sha256").update(value).digest("hex");
+          const operation = await tx.inventoryOperation.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              type: "MOVEMENT",
+              keyHash: hash(
+                JSON.stringify([
+                  "appointment-ticket-product",
+                  appointmentId,
+                  product.id,
+                ]),
+              ),
+              requestHash: hash(JSON.stringify([product.id, item.quantity])),
+              response: {
+                kind: "APPOINTMENT_TICKET_PRODUCT",
+                appointmentId,
+                productId: product.id,
+                quantity: item.quantity,
+                quantityAfter: after.toString(),
+              },
+            },
+          });
+          await tx.inventoryMovement.create({
+            data: {
+              businessId,
+              productId: product.id,
+              operationId: operation.id,
+              direction: "OUT",
+              quantity,
+              quantityAfter: after,
+              reason: "APPOINTMENT_TICKET_PRODUCT",
+            },
+          });
+          lines.push({
+            position: lines.length + 1,
+            kind: "PRODUCT",
+            referenceId: product.id,
+            label: product.name,
+            quantity: item.quantity,
+            unitAmountMinor,
+          });
+        }
         const ticket = await tx.appointmentTicket.create({
           data: {
             businessId,
             appointmentId,
             currency: appointment.currency,
             createdById: user.id,
-            lines: {
-              create: {
-                position: 1,
-                kind: "SERVICE",
-                referenceId: appointment.serviceId,
-                label: appointment.service.name,
-                quantity: 1,
-                unitAmountMinor: await this.appointmentAmount(tx, appointment),
-              },
-            },
+            lines: { create: items.length ? lines : serviceLine },
           },
           include: { lines: { orderBy: { position: "asc" } } },
         });
