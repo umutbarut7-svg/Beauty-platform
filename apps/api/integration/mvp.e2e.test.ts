@@ -3182,6 +3182,25 @@ it("reconciles customer sales, refunds, stock, staff activity and counted cash",
       }),
     ]),
   });
+  const month = report.body.day.slice(0, 7);
+  const monthly = await request(
+    `${financial}/monthly-close?month=${month}`,
+    ownerToken,
+  );
+  expect(monthly.status).toBe(200);
+  expect(monthly.body).toMatchObject({
+    businessId,
+    month,
+    shifts: [],
+    totals: report.body.totals,
+  });
+  expect(
+    (await request(`${financial}/monthly-close?month=2026-13`, ownerToken))
+      .status,
+  ).toBe(400);
+  expect(
+    (await request(`${financial}/monthly-close`, strangerToken)).status,
+  ).toBe(403);
   expect(
     (await request(`${financial}/daily-close?day=2026-02-30`, ownerToken))
       .status,

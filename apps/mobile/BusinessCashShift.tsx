@@ -36,9 +36,10 @@ type Movement = {
   reason: string;
   actorId: string;
 };
-type DailyClose = {
+type CloseReport = {
   businessId: string;
-  day: string;
+  day?: string;
+  month?: string;
   timezone: string;
   shifts: Receipt[];
   totals: Array<{
@@ -49,6 +50,8 @@ type DailyClose = {
     platformFeeMinor: string;
     discountMinor: string;
     netMinor: string;
+    cashInMinor?: string;
+    cashOutMinor?: string;
     tenders: Array<{
       method: "CASH" | "POS" | "BANK_TRANSFER" | null;
       collectedMinor: string;
@@ -115,7 +118,8 @@ export function BusinessCashShift({
   const [movementReason, setMovementReason] = useState("");
   const movementKeys = useRef(new Map<string, string>());
   const [day, setDay] = useState("");
-  const [report, setReport] = useState<DailyClose | null>(null);
+  const [month, setMonth] = useState("");
+  const [report, setReport] = useState<CloseReport | null>(null);
   const base = `/businesses/${encodeURIComponent(businessId)}/financial/cash-shift`;
   const reload = async () => {
     setSnapshot(null);
@@ -182,18 +186,21 @@ export function BusinessCashShift({
     await reload();
   }
 
-  async function readReport() {
-    const date = day.trim();
+  async function readReport(period: "day" | "month") {
+    const monthly = period === "month";
+    const date = (monthly ? month : day).trim();
     setReport(null);
-    const next = await api.request<DailyClose>(
-      `/businesses/${encodeURIComponent(businessId)}/financial/daily-close${date ? `?day=${encodeURIComponent(date)}` : ""}`,
+    const route = monthly ? "monthly-close" : "daily-close";
+    const next = await api.request<CloseReport>(
+      `/businesses/${encodeURIComponent(businessId)}/financial/${route}${date ? `?${period}=${encodeURIComponent(date)}` : ""}`,
     );
     if (
       next.businessId !== businessId ||
-      (date && next.day !== date) ||
+      !next[period] ||
+      (date && next[period] !== date) ||
       next.shifts.some((shift) => shift.businessId !== businessId)
     )
-      throw new Error("Daily closing scope mismatch");
+      throw new Error("Financial report scope mismatch");
     setReport(next);
   }
   return (
@@ -339,11 +346,15 @@ export function BusinessCashShift({
       {input("Rapor tarihi (YYYY-AA-GG)", day, (value) =>
         setDay(value.slice(0, 10)),
       )}
-      {button("Günlük kapanış raporunu göster", readReport, true)}
+      {button("Günlük kapanış raporunu göster", () => readReport("day"), true)}
+      {input("Finans raporu ayı (YYYY-AA)", month, (value) =>
+        setMonth(value.slice(0, 7)),
+      )}
+      {button("Aylık finans raporunu göster", () => readReport("month"), true)}
       {report && (
         <View style={styles.group}>
           <Text style={styles.heading}>
-            {report.day} · {report.timezone}
+            {report.month ?? report.day} · {report.timezone}
           </Text>
           {report.shifts.map((shift) => (
             <View key={shift.id}>
@@ -401,7 +412,17 @@ export function BusinessCashShift({
                   Komisyon · {money(total.commissionMinor)} · Platform ücreti ·{" "}
                   {money(total.platformFeeMinor)}
                 </Text>
-                <Text>Günlük net gelir · {money(total.netMinor)}</Text>
+                <Text>
+                  {report.month ? "Aylık" : "Günlük"} net gelir ·{" "}
+                  {money(total.netMinor)}
+                </Text>
+                {total.cashInMinor !== undefined &&
+                  total.cashOutMinor !== undefined && (
+                    <Text>
+                      Kasa girişleri · {money(total.cashInMinor)} · Kasa
+                      çıkışları · {money(total.cashOutMinor)}
+                    </Text>
+                  )}
                 {total.staff.map((row) => (
                   <Text key={row.actorId ?? "automatic"}>
                     {row.name ?? row.actorId ?? "Otomatik işlem"} ·{" "}

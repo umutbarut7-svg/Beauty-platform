@@ -6,7 +6,8 @@ gradle.beforeSettings { settings ->
     }
     // Use the same module as the published Kotlin marker POM.
     settings.pluginManagement.resolutionStrategy.eachPlugin {
-        if (requested.id.id == 'org.jetbrains.kotlin.jvm' && requested.version == '2.1.20') {
+        if (!Boolean.getBoolean('orzell.kotlin.useMarker') &&
+            requested.id.id == 'org.jetbrains.kotlin.jvm' && requested.version == '2.1.20') {
             useModule('org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.20')
         }
     }
