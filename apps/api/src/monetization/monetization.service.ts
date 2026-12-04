@@ -291,12 +291,18 @@ export class MonetizationService {
           BigInt(original.amountMinor)
       )
         throw new ConflictException("Refund exceeds refundable amount");
+      const cashShiftId =
+        original.tenderMethod === "CASH"
+          ? await this.lockOpenCashShift(tx, businessId, original.currency)
+          : undefined;
       const reversal = await tx.financialLedgerEntry.create({
         data: {
           businessId,
           type: "REFUND",
           amountMinor: input.amountMinor,
           currency: original.currency,
+          tenderMethod: original.tenderMethod ?? undefined,
+          cashShiftId,
           sourceType: "REFUND",
           sourceId: original.id,
           idempotencyKey: `ledger:${input.idempotencyKey}`,
@@ -396,29 +402,38 @@ export class MonetizationService {
       businessId,
       "financial:read",
     );
-    const [business, current, lastClosed] = await this.db.$transaction(
-      [
-        this.db.business.findUnique({
-          where: { id: businessId },
-          select: { currency: true },
-        }),
-        this.db.cashShift.findFirst({
-          where: { businessId, openBusinessId: businessId },
-        }),
-        this.db.cashShift.findFirst({
-          where: { businessId, openBusinessId: null },
-          orderBy: [{ closedAt: "desc" }, { id: "desc" }],
-        }),
-      ],
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        const [business, current, lastClosed] = await Promise.all([
+          tx.business.findUnique({
+            where: { id: businessId },
+            select: { currency: true },
+          }),
+          tx.cashShift.findFirst({
+            where: { businessId, openBusinessId: businessId },
+          }),
+          tx.cashShift.findFirst({
+            where: { businessId, openBusinessId: null },
+            orderBy: [{ closedAt: "desc" }, { id: "desc" }],
+          }),
+        ]);
+        if (!business) throw new NotFoundException("Business not found");
+        return {
+          businessId,
+          currency: business.currency,
+          current: current
+            ? {
+                ...this.cashShiftReceipt(current),
+                expectedClosingMinor: (
+                  await this.expectedCash(tx, current)
+                ).toString(),
+              }
+            : null,
+          lastClosed: lastClosed ? this.cashShiftReceipt(lastClosed) : null,
+        };
+      },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    if (!business) throw new NotFoundException("Business not found");
-    return {
-      businessId,
-      currency: business.currency,
-      current: current ? this.cashShiftReceipt(current) : null,
-      lastClosed: lastClosed ? this.cashShiftReceipt(lastClosed) : null,
-    };
   }
 
   async openCashShift(
@@ -473,17 +488,70 @@ export class MonetizationService {
       businessId,
       "financial:manage",
     );
-    const [shift] = await this.db.cashShift.updateManyAndReturn({
-      where: { id: shiftId, businessId, openBusinessId: businessId },
-      data: {
-        openBusinessId: null,
-        countedClosingMinor: this.cashCount(countedMinor),
-        closedAt: new Date(),
-        closedById: user.id,
+    const counted = this.cashCount(countedMinor);
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        const [shift] = await tx.cashShift.updateManyAndReturn({
+          where: { id: shiftId, businessId, openBusinessId: businessId },
+          data: {
+            openBusinessId: null,
+            countedClosingMinor: counted,
+            closedAt: new Date(),
+            closedById: user.id,
+          },
+        });
+        if (!shift) throw new ConflictException("Cash shift is not open");
+        // The update holds the same row lock used by cash collections and refunds.
+        const expected = await this.expectedCash(tx, shift);
+        const finalized = await tx.cashShift.update({
+          where: { id: shift.id, businessId },
+          data: {
+            expectedClosingMinor: expected,
+            closingVarianceMinor: counted - expected,
+          },
+        });
+        return this.cashShiftReceipt(finalized);
       },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
+  private async expectedCash(tx: PrismaService, shift: CashShift) {
+    const totals: Array<{
+      type: string;
+      _sum: { amountMinor: bigint | null };
+    }> = await tx.financialLedgerEntry.groupBy({
+      by: ["type"],
+      where: {
+        businessId: shift.businessId,
+        cashShiftId: shift.id,
+        currency: shift.currency,
+        tenderMethod: "CASH",
+        type: { in: ["CHARGE", "REFUND"] },
+      },
+      _sum: { amountMinor: true },
     });
-    if (!shift) throw new ConflictException("Cash shift is not open");
-    return this.cashShiftReceipt(shift);
+    const amount = (type: string) =>
+      totals.find((row) => row.type === type)?._sum.amountMinor ?? 0n;
+    return shift.openingMinor + amount("CHARGE") - amount("REFUND");
+  }
+
+  private async lockOpenCashShift(
+    tx: PrismaService,
+    businessId: string,
+    currency: string,
+  ) {
+    const shifts: Array<{ id: string }> = await tx.$queryRawUnsafe(
+      'SELECT id FROM "CashShift" WHERE "businessId" = $1 AND "openBusinessId" = $1 AND currency = $2 FOR UPDATE',
+      businessId,
+      currency,
+    );
+    const shift = shifts[0];
+    if (!shift)
+      throw new ConflictException(
+        "Open a cash shift in the appointment currency first",
+      );
+    return shift.id;
   }
 
   private cashCount(value: string) {
@@ -499,6 +567,8 @@ export class MonetizationService {
       currency: shift.currency,
       openingMinor: shift.openingMinor.toString(),
       countedClosingMinor: shift.countedClosingMinor?.toString() ?? null,
+      expectedClosingMinor: shift.expectedClosingMinor?.toString() ?? null,
+      closingVarianceMinor: shift.closingVarianceMinor?.toString() ?? null,
       openedAt: shift.openedAt,
       closedAt: shift.closedAt,
     };
@@ -636,19 +706,10 @@ export class MonetizationService {
               "Collection exceeds remaining appointment balance",
             );
         }
-        let cashShiftId: string | undefined;
-        if (method === "CASH") {
-          const shifts: Array<{ id: string }> = await tx.$queryRawUnsafe(
-            'SELECT id FROM "CashShift" WHERE "businessId" = $1 AND "openBusinessId" = $1 AND currency = $2 FOR UPDATE',
-            businessId,
-            booking.currency,
-          );
-          cashShiftId = shifts[0]?.id;
-          if (!cashShiftId)
-            throw new ConflictException(
-              "Open a cash shift in the appointment currency first",
-            );
-        }
+        const cashShiftId =
+          method === "CASH"
+            ? await this.lockOpenCashShift(tx, businessId, booking.currency)
+            : undefined;
         const entry = await tx.financialLedgerEntry.create({
           data: {
             businessId,
