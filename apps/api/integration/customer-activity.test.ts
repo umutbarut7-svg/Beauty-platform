@@ -121,6 +121,114 @@ describe("customer card on PostgreSQL", () => {
               changedById: ownerId,
             },
           });
+          const apptSale = await tx.appointmentTicket.create({
+            data: {
+              businessId,
+              appointmentId,
+              currency: "TRY",
+              createdById: ownerId,
+              lines: {
+                create: {
+                  position: 1,
+                  kind: "SERVICE",
+                  referenceId: offering.id,
+                  label: "Kesim",
+                  quantity: 1,
+                  unitAmountMinor: 10000n,
+                },
+              },
+            },
+          });
+          const retailSale = await tx.appointmentTicket.create({
+            data: {
+              businessId,
+              retailRequestId: "retail-profile",
+              businessCustomerId: profile.id,
+              currency: "TRY",
+              createdById: ownerId,
+              lines: {
+                create: {
+                  position: 1,
+                  kind: "PRODUCT",
+                  referenceId: "retail-fixture",
+                  label: "Şampuan",
+                  quantity: 2,
+                  unitAmountMinor: 5000n,
+                },
+              },
+            },
+          });
+          await tx.appointmentTicket.create({
+            data: {
+              businessId,
+              retailRequestId: "retail-other",
+              businessCustomerId: manual.id,
+              currency: "TRY",
+              createdById: ownerId,
+            },
+          });
+          const sales = await service.activity(owner, businessId, profile.id, {
+            section: "sales",
+            limit: 1,
+          });
+          expect(sales.nextCursor).not.toBeNull();
+          const nextSale = await service.activity(
+            owner,
+            businessId,
+            profile.id,
+            {
+              section: "sales",
+              limit: 1,
+              cursor: sales.nextCursor!,
+            },
+          );
+          expect(nextSale.nextCursor).toBeNull();
+          expect([...sales.items, ...nextSale.items]).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                id: apptSale.id,
+                businessCustomerId: profile.id,
+                appointmentId,
+                lines: [
+                  expect.objectContaining({
+                    label: "Kesim",
+                    unitAmountMinor: "10000",
+                  }),
+                ],
+              }),
+              expect.objectContaining({
+                id: retailSale.id,
+                businessCustomerId: profile.id,
+                appointmentId: null,
+                lines: [
+                  expect.objectContaining({
+                    label: "Şampuan",
+                    quantity: 2,
+                    unitAmountMinor: "5000",
+                  }),
+                ],
+              }),
+            ]),
+          );
+          await expect(
+            service.activity(staff, businessId, profile.id, {
+              section: "sales",
+              limit: 5,
+            }),
+          ).rejects.toThrow("Insufficient permission");
+          await expect(
+            service.activity(owner, otherId, profile.id, {
+              section: "sales",
+              limit: 5,
+            }),
+          ).rejects.toThrow("not found");
+          await expect(
+            service.activity(owner, businessId, manual.id, {
+              section: "sales",
+              limit: 1,
+              cursor: sales.nextCursor!,
+            }),
+          ).rejects.toThrow("cursor");
           const ledger = {
             businessId,
             currency: "TRY",

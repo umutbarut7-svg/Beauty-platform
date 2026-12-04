@@ -1573,6 +1573,12 @@ export class MonetizationService {
       businessId,
       "financial:manage",
     );
+    if (retail?.businessCustomerId)
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "customer:read",
+      );
     const items = [...(products ?? [])].sort((first, second) =>
       first.productId.localeCompare(second.productId, "en"),
     );
@@ -1626,7 +1632,11 @@ export class MonetizationService {
             (line) => line.kind === "PRODUCT",
           );
           if (
-            (retail ? previous.currency !== retail.currency : false) ||
+            (retail
+              ? previous.currency !== retail.currency ||
+                previous.businessCustomerId !==
+                  (retail.businessCustomerId ?? null)
+              : false) ||
             (products &&
               (recorded.length !== items.length ||
                 recorded.some(
@@ -1639,6 +1649,18 @@ export class MonetizationService {
               "Appointment ticket already issued with different products",
             );
           return { ticket: this.ticketReceipt(previous) };
+        }
+        if (retail?.businessCustomerId) {
+          const customer = await tx.businessCustomer.findFirst({
+            where: {
+              id: retail.businessCustomerId,
+              businessId,
+              archivedAt: null,
+            },
+            select: { id: true },
+          });
+          if (!customer)
+            throw new NotFoundException("Business customer not found");
         }
         const appointment = retail
           ? null
@@ -1749,6 +1771,7 @@ export class MonetizationService {
             businessId,
             appointmentId,
             retailRequestId: retail?.requestId,
+            businessCustomerId: retail?.businessCustomerId,
             currency,
             createdById: user.id,
             lines: {
@@ -1775,6 +1798,7 @@ export class MonetizationService {
       businessId: ticket.businessId,
       appointmentId: ticket.appointmentId,
       retailRequestId: ticket.retailRequestId,
+      businessCustomerId: ticket.businessCustomerId,
       currency: ticket.currency,
       createdAt: ticket.createdAt,
       lines: ticket.lines.map((line) => ({
