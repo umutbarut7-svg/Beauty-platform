@@ -11,6 +11,7 @@ import {
   TicketLineReturnDto,
   OpenCashShiftDto,
   CloseCashShiftDto,
+  CashDrawerMovementDto,
   RefundDto,
   SubscriptionTransitionDto,
   UsageIngestionDto,
@@ -102,7 +103,24 @@ export class MonetizationController {
       businessId,
       shiftId,
       dto.countedMinor,
+      dto.varianceReason,
     );
+  }
+  @Post("cash-shift/:shiftId/movements") moveCashDrawer(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("shiftId", ResourceIdPipe) shiftId: string,
+    @Body() dto: CashDrawerMovementDto,
+  ) {
+    return this.service.moveCashDrawer(user, businessId, shiftId, dto);
+  }
+
+  @Get("daily-close") dailyClose(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("day") day?: string,
+  ) {
+    return this.service.dailyClose(user, businessId, day);
   }
   @Get("appointments/:appointmentId/collection") appointmentCollection(
     @CurrentUser() user: AuthenticatedUser,

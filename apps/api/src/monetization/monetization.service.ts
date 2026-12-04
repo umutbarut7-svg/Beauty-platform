@@ -11,9 +11,11 @@ import {
 import {
   Prisma,
   type CashShift,
+  type CashDrawerMovement,
   type FinancialLedgerEntry,
   type TicketLineReturn,
 } from "@prisma/client";
+import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -29,6 +31,7 @@ import type {
   TicketProductDto,
   RetailTicketDto,
   TicketLineReturnDto,
+  CashDrawerMovementDto,
 } from "./monetization.dto.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 @Injectable()
@@ -709,9 +712,18 @@ export class MonetizationService {
           }),
         ]);
         if (!business) throw new NotFoundException("Business not found");
+        const selected = current ?? lastClosed;
+        const movements = selected
+          ? await tx.cashDrawerMovement.findMany({
+              where: { businessId, shiftId: selected.id },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              take: 20,
+            })
+          : [];
         return {
           businessId,
           currency: business.currency,
+          movements: movements.map((row) => this.cashMovementReceipt(row)),
           current: current
             ? {
                 ...this.cashShiftReceipt(current),
@@ -773,6 +785,7 @@ export class MonetizationService {
     businessId: string,
     shiftId: string,
     countedMinor: string,
+    varianceReason?: string,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -780,25 +793,28 @@ export class MonetizationService {
       "financial:manage",
     );
     const counted = this.cashCount(countedMinor);
+    const reason = varianceReason?.trim();
+    if (reason && reason.length > 500)
+      throw new BadRequestException("Cash difference reason is too long");
     return this.db.$transaction(
       async (tx: PrismaService) => {
-        const [shift] = await tx.cashShift.updateManyAndReturn({
-          where: { id: shiftId, businessId, openBusinessId: businessId },
+        const shift = await this.lockSelectedCashShift(tx, businessId, shiftId);
+        const expected = await this.expectedCash(tx, shift);
+        const variance = counted - expected;
+        if (variance !== 0n && !reason)
+          throw new BadRequestException(
+            "A reason is required for a cash difference",
+          );
+        const finalized = await tx.cashShift.update({
+          where: { id: shift.id, businessId },
           data: {
             openBusinessId: null,
             countedClosingMinor: counted,
             closedAt: new Date(),
             closedById: user.id,
-          },
-        });
-        if (!shift) throw new ConflictException("Cash shift is not open");
-        // The update holds the same row lock used by cash collections and refunds.
-        const expected = await this.expectedCash(tx, shift);
-        const finalized = await tx.cashShift.update({
-          where: { id: shift.id, businessId },
-          data: {
             expectedClosingMinor: expected,
-            closingVarianceMinor: counted - expected,
+            closingVarianceMinor: variance,
+            closingVarianceReason: variance === 0n ? null : reason,
           },
         });
         return this.cashShiftReceipt(finalized);
@@ -807,24 +823,325 @@ export class MonetizationService {
     );
   }
 
-  private async expectedCash(tx: PrismaService, shift: CashShift) {
-    const totals: Array<{
-      type: string;
-      _sum: { amountMinor: bigint | null };
-    }> = await tx.financialLedgerEntry.groupBy({
-      by: ["type"],
-      where: {
-        businessId: shift.businessId,
-        cashShiftId: shift.id,
-        currency: shift.currency,
-        tenderMethod: "CASH",
-        type: { in: ["CHARGE", "REFUND"] },
+  async moveCashDrawer(
+    user: AuthenticatedUser,
+    businessId: string,
+    shiftId: string,
+    input: CashDrawerMovementDto,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    const amount = this.cashCount(input.amountMinor);
+    const reason = input.reason.trim();
+    if (!reason || reason.length > 500 || amount <= 0n)
+      throw new BadRequestException(
+        "A positive cash amount and reason are required",
+      );
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        await tx.$queryRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+          JSON.stringify(["cash-drawer", businessId, input.requestId]),
+        );
+        const previous = await tx.cashDrawerMovement.findUnique({
+          where: {
+            businessId_requestId: { businessId, requestId: input.requestId },
+          },
+        });
+        if (previous) {
+          if (
+            previous.shiftId !== shiftId ||
+            previous.actorId !== user.id ||
+            previous.amountMinor !== amount ||
+            previous.reason !== reason ||
+            previous.direction !== input.direction
+          )
+            throw new ConflictException(
+              "Cash movement request ID already used",
+            );
+          return this.cashMovementReceipt(previous);
+        }
+        const shift = await this.lockSelectedCashShift(tx, businessId, shiftId);
+        if (
+          input.direction === "OUT" &&
+          amount > (await this.expectedCash(tx, shift))
+        )
+          throw new ConflictException(
+            "Cash payout exceeds expected drawer cash",
+          );
+        return this.cashMovementReceipt(
+          await tx.cashDrawerMovement.create({
+            data: {
+              businessId,
+              shiftId,
+              currency: shift.currency,
+              actorId: user.id,
+              amountMinor: amount,
+              direction: input.direction,
+              reason,
+              requestId: input.requestId,
+            },
+          }),
+        );
       },
-      _sum: { amountMinor: true },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
+  private cashMovementReceipt(row: CashDrawerMovement) {
+    return {
+      id: row.id,
+      businessId: row.businessId,
+      shiftId: row.shiftId,
+      currency: row.currency,
+      direction: row.direction,
+      amountMinor: row.amountMinor.toString(),
+      reason: row.reason,
+      actorId: row.actorId,
+      createdAt: row.createdAt,
+    };
+  }
+
+  private async lockSelectedCashShift(
+    tx: PrismaService,
+    businessId: string,
+    shiftId: string,
+  ) {
+    const found: Array<{ id: string }> = await tx.$queryRawUnsafe(
+      'SELECT id FROM "CashShift" WHERE id = $1 AND "businessId" = $2 AND "openBusinessId" = $2 FOR UPDATE',
+      shiftId,
+      businessId,
+    );
+    if (!found[0]) throw new ConflictException("Cash shift is not open");
+    return tx.cashShift.findUniqueOrThrow({
+      where: { id: shiftId, businessId },
     });
+  }
+
+  private async expectedCash(tx: PrismaService, shift: CashShift) {
+    const scope = { businessId: shift.businessId, currency: shift.currency };
+    const [totals, movements] = await Promise.all([
+      tx.financialLedgerEntry.groupBy({
+        by: ["type"],
+        where: {
+          ...scope,
+          cashShiftId: shift.id,
+          tenderMethod: "CASH",
+          type: { in: ["CHARGE", "REFUND"] },
+        },
+        _sum: { amountMinor: true },
+      }) as Promise<
+        Array<
+          Pick<FinancialLedgerEntry, "type"> & {
+            _sum: { amountMinor: bigint | null };
+          }
+        >
+      >,
+      tx.cashDrawerMovement.groupBy({
+        by: ["direction"],
+        where: { ...scope, shiftId: shift.id },
+        _sum: { amountMinor: true },
+      }),
+    ]);
     const amount = (type: string) =>
       totals.find((row) => row.type === type)?._sum.amountMinor ?? 0n;
-    return shift.openingMinor + amount("CHARGE") - amount("REFUND");
+    const drawer = (direction: "IN" | "OUT") =>
+      movements.find((row) => row.direction === direction)?._sum.amountMinor ??
+      0n;
+    return (
+      shift.openingMinor +
+      amount("CHARGE") -
+      amount("REFUND") +
+      drawer("IN") -
+      drawer("OUT")
+    );
+  }
+
+  async dailyClose(user: AuthenticatedUser, businessId: string, day?: string) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (
+      day !== undefined &&
+      (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day))
+    )
+      throw new BadRequestException("Invalid closing day");
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        const tenant = await tx.business.findUnique({
+          where: { id: businessId },
+          select: { timezone: true, currency: true },
+        });
+        if (!tenant) throw new NotFoundException("Business not found");
+        const local = day
+          ? DateTime.fromISO(day, { zone: tenant.timezone })
+          : DateTime.now().setZone(tenant.timezone);
+        if (!local.isValid || (day && local.toISODate() !== day))
+          throw new BadRequestException(
+            "Invalid closing day or business timezone",
+          );
+        const start = local.startOf("day");
+        const period = {
+          gte: start.toJSDate(),
+          lt: start.plus({ days: 1 }).toJSDate(),
+        };
+        const where = { businessId, createdAt: period };
+        const [entries, drawer, discounts, tickets, shifts] = await Promise.all(
+          [
+            tx.financialLedgerEntry.groupBy({
+              by: ["currency", "type", "tenderMethod", "actorId"],
+              where: {
+                ...where,
+                type: {
+                  in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
+                },
+              },
+              _sum: { amountMinor: true },
+            }) as Promise<
+              Array<
+                Pick<
+                  FinancialLedgerEntry,
+                  "currency" | "type" | "tenderMethod" | "actorId"
+                > & { _sum: { amountMinor: bigint | null } }
+              >
+            >,
+            tx.cashDrawerMovement.groupBy({
+              by: ["currency", "direction", "actorId"],
+              where,
+              _sum: { amountMinor: true },
+            }),
+            tx.promotionRedemption.groupBy({
+              by: ["currency"],
+              where,
+              _sum: { amountMinor: true },
+            }),
+            tx.appointmentTicket.groupBy({
+              by: ["currency", "createdById"],
+              where,
+              _count: { _all: true },
+            }),
+            tx.cashShift.findMany({
+              where: {
+                businessId,
+                OR: [{ openedAt: period }, { closedAt: period }],
+              },
+              orderBy: [{ openedAt: "asc" }, { id: "asc" }],
+            }),
+          ],
+        );
+        const actorIds = new Set<string>();
+        for (const row of entries) if (row.actorId) actorIds.add(row.actorId);
+        for (const row of drawer) actorIds.add(row.actorId);
+        for (const row of tickets) actorIds.add(row.createdById);
+        for (const shift of shifts) {
+          actorIds.add(shift.openedById);
+          if (shift.closedById) actorIds.add(shift.closedById);
+        }
+        const staff: Array<{ userId: string | null; displayName: string }> =
+          actorIds.size
+            ? await tx.staff.findMany({
+                where: { businessId, userId: { in: [...actorIds] } },
+                orderBy: [{ isActive: "desc" }, { id: "asc" }],
+                distinct: ["userId"],
+                select: { userId: true, displayName: true },
+              })
+            : [];
+        const staffNames = new Map(
+          staff.map((row) => [row.userId, row.displayName]),
+        );
+        const currencies = new Set([
+          tenant.currency as string,
+          ...entries.map((row) => row.currency),
+          ...drawer.map((row) => row.currency),
+          ...discounts.map((row) => row.currency),
+          ...tickets.map((row) => row.currency),
+        ]);
+        return {
+          businessId,
+          day: start.toISODate(),
+          timezone: tenant.timezone as string,
+          shifts: shifts.map((shift) => ({
+            ...this.cashShiftReceipt(shift),
+            openedByName: staffNames.get(shift.openedById) ?? null,
+            closedByName: staffNames.get(shift.closedById) ?? null,
+          })),
+          totals: [...currencies].sort().map((currency) => {
+            const ledger = entries.filter((row) => row.currency === currency);
+            const cash = drawer.filter((row) => row.currency === currency);
+            const sales = tickets.filter((row) => row.currency === currency);
+            const amount = (rows: typeof ledger, type: string) =>
+              rows.reduce(
+                (sum, row) =>
+                  sum + (row.type === type ? (row._sum.amountMinor ?? 0n) : 0n),
+                0n,
+              );
+            const cashAmount = (rows: typeof cash, direction: "IN" | "OUT") =>
+              rows.reduce(
+                (sum, row) =>
+                  sum +
+                  (row.direction === direction
+                    ? (row._sum.amountMinor ?? 0n)
+                    : 0n),
+                0n,
+              );
+            const charges = amount(ledger, "CHARGE");
+            const refunds = amount(ledger, "REFUND");
+            const commission = amount(ledger, "COMMISSION");
+            const fees = amount(ledger, "PLATFORM_FEE");
+            const relevantActors = new Set([
+              ...ledger.map((row) => row.actorId),
+              ...cash.map((row) => row.actorId),
+              ...sales.map((row) => row.createdById),
+            ]);
+            return {
+              currency,
+              collectedMinor: charges.toString(),
+              refundedMinor: refunds.toString(),
+              commissionMinor: commission.toString(),
+              platformFeeMinor: fees.toString(),
+              discountMinor: (
+                discounts.find((row) => row.currency === currency)?._sum
+                  .amountMinor ?? 0n
+              ).toString(),
+              netMinor: (charges - refunds - commission - fees).toString(),
+              tenders: (["CASH", "POS", "BANK_TRANSFER", null] as const).map(
+                (method) => {
+                  const rows = ledger.filter(
+                    (row) => row.tenderMethod === method,
+                  );
+                  return {
+                    method,
+                    collectedMinor: amount(rows, "CHARGE").toString(),
+                    refundedMinor: amount(rows, "REFUND").toString(),
+                  };
+                },
+              ),
+              staff: [...relevantActors].map((actorId) => {
+                const rows = ledger.filter((row) => row.actorId === actorId);
+                const movements = cash.filter((row) => row.actorId === actorId);
+                return {
+                  actorId,
+                  name: staffNames.get(actorId) ?? null,
+                  ticketCount:
+                    sales.find((row) => row.createdById === actorId)?._count
+                      ._all ?? 0,
+                  collectedMinor: amount(rows, "CHARGE").toString(),
+                  refundedMinor: amount(rows, "REFUND").toString(),
+                  cashInMinor: cashAmount(movements, "IN").toString(),
+                  cashOutMinor: cashAmount(movements, "OUT").toString(),
+                };
+              }),
+            };
+          }),
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   private async lockOpenCashShift(
@@ -860,6 +1177,9 @@ export class MonetizationService {
       countedClosingMinor: shift.countedClosingMinor?.toString() ?? null,
       expectedClosingMinor: shift.expectedClosingMinor?.toString() ?? null,
       closingVarianceMinor: shift.closingVarianceMinor?.toString() ?? null,
+      closingVarianceReason: shift.closingVarianceReason ?? null,
+      openedById: shift.openedById,
+      closedById: shift.closedById,
       openedAt: shift.openedAt,
       closedAt: shift.closedAt,
     };

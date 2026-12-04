@@ -2944,13 +2944,134 @@ it("atomically reconciles walk-in and mixed ticket returns with stock and counte
       where: { businessId, productId: product.id, direction: "IN" },
     }),
   ).toBe(2);
-  const closed = await create(
-    `${financial}/cash-shift/${shift.id}/close`,
-    ownerToken,
-    { countedMinor: "22500" },
+  const drawer = `${financial}/cash-shift/${shift.id}/movements`;
+  const incoming = {
+    direction: "IN",
+    amountMinor: "200",
+    reason: "Opening change top-up",
+    requestId: "drawer-in",
+  };
+  expect((await request(drawer, strangerToken, "POST", incoming)).status).toBe(
+    403,
   );
-  expect(closed).toMatchObject({
-    expectedClosingMinor: "22550",
-    closingVarianceMinor: "-50",
+  expect(
+    (
+      await request(
+        drawer.replace(businessId, otherBusinessId),
+        ownerToken,
+        "POST",
+        incoming,
+      )
+    ).status,
+  ).toBe(409);
+  const [firstMovement, replayed] = await Promise.all([
+    create(drawer, ownerToken, incoming),
+    create(drawer, ownerToken, incoming),
+  ]);
+  expect(replayed.id).toBe(firstMovement.id);
+  expect(
+    (
+      await request(drawer, ownerToken, "POST", {
+        ...incoming,
+        amountMinor: "201",
+      })
+    ).status,
+  ).toBe(409);
+  await create(drawer, ownerToken, {
+    direction: "OUT",
+    amountMinor: "100",
+    reason: "Cash expense",
+    requestId: "drawer-out",
   });
+  expect(
+    (
+      await request(drawer, ownerToken, "POST", {
+        direction: "OUT",
+        amountMinor: "30000",
+        reason: "Too much cash",
+        requestId: "drawer-too-high",
+      })
+    ).status,
+  ).toBe(409);
+  const closePath = `${financial}/cash-shift/${shift.id}/close`;
+  expect(
+    (await request(closePath, ownerToken, "POST", { countedMinor: "22600" }))
+      .status,
+  ).toBe(400);
+  const closed = await create(closePath, ownerToken, {
+    countedMinor: "22600",
+    varianceReason: "Physical count note",
+  });
+  expect(closed).toMatchObject({
+    expectedClosingMinor: "22650",
+    closingVarianceMinor: "-50",
+    closingVarianceReason: "Physical count note",
+  });
+  expect(
+    (
+      await request(drawer, ownerToken, "POST", {
+        ...incoming,
+        requestId: "drawer-after-close",
+      })
+    ).status,
+  ).toBe(409);
+  await expect(
+    db.cashDrawerMovement.delete({ where: { id: firstMovement.id } }),
+  ).rejects.toThrow();
+  await expect(
+    db.cashShift.update({
+      where: { id: shift.id },
+      data: { closingVarianceReason: "changed" },
+    }),
+  ).rejects.toThrow();
+  await expect(
+    db.financialLedgerEntry.update({
+      where: { id: paid.id },
+      data: { amountMinor: 1n },
+    }),
+  ).rejects.toThrow();
+
+  const report = await request(`${financial}/daily-close`, ownerToken);
+  expect(report.status).toBe(200);
+  expect(report.body).toMatchObject({
+    businessId,
+    timezone: "UTC",
+    shifts: expect.arrayContaining([
+      expect.objectContaining({
+        id: shift.id,
+        closingVarianceMinor: "-50",
+        closingVarianceReason: "Physical count note",
+      }),
+    ]),
+    totals: expect.arrayContaining([
+      expect.objectContaining({
+        currency: "TRY",
+        collectedMinor: "15550",
+        refundedMinor: "3000",
+        netMinor: "12550",
+        tenders: expect.arrayContaining([
+          { method: "CASH", collectedMinor: "15050", refundedMinor: "2500" },
+          { method: "POS", collectedMinor: "500", refundedMinor: "500" },
+          { method: "BANK_TRANSFER", collectedMinor: "0", refundedMinor: "0" },
+        ]),
+        staff: expect.arrayContaining([
+          expect.objectContaining({
+            actorId: closed.closedById,
+            ticketCount: 2,
+            cashInMinor: "200",
+            cashOutMinor: "100",
+            collectedMinor: "15550",
+            refundedMinor: "3000",
+          }),
+        ]),
+      }),
+    ]),
+  });
+  expect(
+    (await request(`${financial}/daily-close?day=2026-02-30`, ownerToken))
+      .status,
+  ).toBe(400);
+  expect(
+    (await request(`${financial}/daily-close`, strangerToken)).status,
+  ).toBe(403);
 });

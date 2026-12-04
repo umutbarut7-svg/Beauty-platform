@@ -315,12 +315,17 @@ it("opens one currency-bound cash shift and closes only the authorized active re
   };
   db.business = { findUnique: vi.fn().mockResolvedValue({ currency: "TRY" }) };
   const create = vi.fn().mockResolvedValue(open);
-  const updateManyAndReturn = vi
-    .fn()
-    .mockResolvedValueOnce([
-      { ...open, countedClosingMinor: 2350n, closedAt: new Date() },
-    ])
+  const raw = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+  raw
+    .mockResolvedValueOnce([{ id: "shift-1" }])
+    .mockResolvedValueOnce([{ id: "shift-1" }])
     .mockResolvedValueOnce([]);
+  db.cashDrawerMovement = {
+    groupBy: vi.fn().mockResolvedValue([
+      { direction: "IN", _sum: { amountMinor: 500n } },
+      { direction: "OUT", _sum: { amountMinor: 100n } },
+    ]),
+  };
   const groupBy = vi.fn().mockResolvedValue([
     { type: "CHARGE", _sum: { amountMinor: 1500n } },
     { type: "REFUND", _sum: { amountMinor: 200n } },
@@ -332,7 +337,11 @@ it("opens one currency-bound cash shift and closes only the authorized active re
     closedAt: new Date(),
     ...data,
   }));
-  db.cashShift = { create, updateManyAndReturn, update };
+  db.cashShift = {
+    create,
+    findUniqueOrThrow: vi.fn().mockResolvedValue(open),
+    update,
+  };
   await expect(service.openCashShift(user, "a", "1250", "EUR")).rejects.toThrow(
     "Business currency changed",
   );
@@ -351,10 +360,15 @@ it("opens one currency-bound cash shift and closes only the authorized active re
   });
   await expect(
     service.closeCashShift(user, "a", "shift-1", "2350"),
+  ).rejects.toThrow("A reason is required");
+  expect(update).not.toHaveBeenCalled();
+  await expect(
+    service.closeCashShift(user, "a", "shift-1", "2350", "Sayım fişi"),
   ).resolves.toMatchObject({
     countedClosingMinor: "2350",
-    expectedClosingMinor: "2550",
-    closingVarianceMinor: "-200",
+    expectedClosingMinor: "2950",
+    closingVarianceMinor: "-600",
+    closingVarianceReason: "Sayım fişi",
   });
   expect(groupBy).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -369,18 +383,15 @@ it("opens one currency-bound cash shift and closes only the authorized active re
   );
   expect(update).toHaveBeenCalledWith({
     where: { id: "shift-1", businessId: "a" },
-    data: { expectedClosingMinor: 2550n, closingVarianceMinor: -200n },
-  });
-  expect(updateManyAndReturn).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: { id: "shift-1", businessId: "a", openBusinessId: "a" },
-      data: expect.objectContaining({
-        openBusinessId: null,
-        countedClosingMinor: 2350n,
-        closedById: user.id,
-      }),
+    data: expect.objectContaining({
+      openBusinessId: null,
+      countedClosingMinor: 2350n,
+      closedById: user.id,
+      expectedClosingMinor: 2950n,
+      closingVarianceMinor: -600n,
+      closingVarianceReason: "Sayım fişi",
     }),
-  );
+  });
   await expect(
     service.closeCashShift(user, "a", "shift-1", "2350"),
   ).rejects.toThrow("Cash shift is not open");
@@ -390,7 +401,7 @@ it("opens one currency-bound cash shift and closes only the authorized active re
   await expect(
     service.closeCashShift(user, "b", "shift-1", "2350"),
   ).rejects.toThrow("Forbidden");
-  expect(updateManyAndReturn).toHaveBeenCalledTimes(2);
+  expect(update).toHaveBeenCalledOnce();
 });
 
 it("links a single exact collection to the completed appointment and reuses identical retries", async () => {

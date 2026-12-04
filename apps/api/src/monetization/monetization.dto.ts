@@ -51,6 +51,14 @@ export class OpenCashShiftDto {
 }
 export class CloseCashShiftDto {
   @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) countedMinor!: string;
+  @IsOptional() @IsString() @MaxLength(500) varianceReason?: string;
+}
+
+export class CashDrawerMovementDto {
+  @IsIn(["IN", "OUT"]) direction!: "IN" | "OUT";
+  @IsString() @Matches(/^[1-9]\d{0,17}$/) amountMinor!: string;
+  @IsString() @MaxLength(500) reason!: string;
+  @IsString() @Matches(ID) requestId!: string;
 }
 
 export const appointmentTenders = ["CASH", "POS", "BANK_TRANSFER"] as const;
