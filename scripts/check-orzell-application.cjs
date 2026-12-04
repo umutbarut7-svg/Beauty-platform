@@ -346,6 +346,33 @@ async function journey(browser, origin, output, engine) {
       cashOpen.expectedClosingMinor = "160075";
       drawerMovements.push(value);
       status = 201;
+    } else if (
+      endpoint === shiftPath + "/shift-1/movements" &&
+      request.method() === "GET"
+    ) {
+      const after = url.searchParams.get("after");
+      if (after) assert.equal(after, "drawer-in-one");
+      value = {
+        businessId: business.id,
+        shiftId: "shift-1",
+        currency: "TRY",
+        items: after
+          ? [
+              {
+                ...drawerMovements[0],
+                id: "earlier",
+                direction: "OUT",
+                amountMinor: "150",
+                reason: "Önceki kasa hareketi",
+                actorName: "Deneme Uzmanı",
+              },
+            ]
+          : drawerMovements.map((row) => ({
+              ...row,
+              actorName: "Deneme Uzmanı",
+            })),
+        nextCursor: after ? null : "drawer-in-one",
+      };
     } else if (endpoint.endsWith("/financial/daily-close")) {
       value = {
         businessId: business.id,
@@ -612,6 +639,15 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByText("Kasa farkı gerekçesi · Sayım fişi", { exact: true }),
   ).toBeVisible();
+  await click("Kasa hareketi geçmişini göster");
+  await expect(
+    page.getByText("Kasa hareketi geçmişi", { exact: true }),
+  ).toBeVisible();
+  await click("Daha eski kasa hareketleri");
+  await expect(
+    page.getByText(/Önceki kasa hareketi.*Deneme Uzmanı/),
+  ).toHaveCount(1);
+  await click("Hareket geçmişini kapat");
   await click("Günlük kapanış raporunu göster");
   await expect(
     page.getByText("Günlük net gelir · ₺200,00", { exact: true }),

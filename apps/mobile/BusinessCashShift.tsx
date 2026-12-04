@@ -35,6 +35,15 @@ type Movement = {
   amountMinor: string;
   reason: string;
   actorId: string;
+  actorName?: string | null;
+  createdAt?: string;
+};
+type DrawerHistory = {
+  businessId: string;
+  shiftId: string;
+  currency: string;
+  items: Movement[];
+  nextCursor: string | null;
 };
 type DailyClose = {
   businessId: string;
@@ -116,6 +125,7 @@ export function BusinessCashShift({
   const movementKeys = useRef(new Map<string, string>());
   const [day, setDay] = useState("");
   const [report, setReport] = useState<DailyClose | null>(null);
+  const [history, setHistory] = useState<DrawerHistory | null>(null);
   const base = `/businesses/${encodeURIComponent(businessId)}/financial/cash-shift`;
   const reload = async () => {
     setSnapshot(null);
@@ -179,9 +189,40 @@ export function BusinessCashShift({
     setMovementReason("");
     setMessage("");
     setReport(null);
+    setHistory(null);
     await reload();
   }
 
+  async function readHistory(shiftId: string, after?: string) {
+    if (!after) setHistory(null);
+    const query = after ? `?after=${encodeURIComponent(after)}` : "";
+    const result = await api.request<DrawerHistory>(
+      `${base}/${encodeURIComponent(shiftId)}/movements${query}`,
+    );
+    if (
+      result.businessId !== businessId ||
+      result.shiftId !== shiftId ||
+      result.items.some(
+        (row) =>
+          row.businessId !== businessId ||
+          row.shiftId !== shiftId ||
+          row.currency !== result.currency,
+      )
+    )
+      throw new Error("Drawer history scope mismatch");
+    setHistory((previous) => ({
+      ...result,
+      items:
+        after && previous?.shiftId === shiftId
+          ? [
+              ...previous.items,
+              ...result.items.filter(
+                (item) => !previous.items.some((row) => row.id === item.id),
+              ),
+            ]
+          : result.items,
+    }));
+  }
   async function readReport() {
     const date = day.trim();
     setReport(null);
@@ -207,6 +248,35 @@ export function BusinessCashShift({
           await reload();
         },
         true,
+      )}
+      {history && (
+        <View style={styles.group}>
+          <Text style={styles.heading}>Kasa hareketi geçmişi</Text>
+          {button(
+            "Hareket geçmişini kapat",
+            async () => setHistory(null),
+            true,
+          )}
+          {!history.items.length && (
+            <Text>Bu vardiyada nakit giriş veya çıkış kaydı yok.</Text>
+          )}
+          {history.items.map((row) => (
+            <Text key={row.id}>
+              {row.direction === "IN" ? "Nakit giriş" : "Nakit çıkış"} ·{" "}
+              {formatMinorUnits(row.amountMinor, row.currency)} · {row.reason} ·{" "}
+              {row.actorName ?? row.actorId}
+              {row.createdAt
+                ? ` · ${new Date(row.createdAt).toLocaleString("tr-TR")}`
+                : ""}
+            </Text>
+          ))}
+          {history.nextCursor &&
+            button(
+              "Daha eski kasa hareketleri",
+              () => readHistory(history.shiftId, history.nextCursor!),
+              true,
+            )}
+        </View>
       )}
       {snapshot && currency && (
         <>
@@ -239,13 +309,20 @@ export function BusinessCashShift({
           {!!last?.closingVarianceReason && (
             <Text>Kasa farkı gerekçesi · {last.closingVarianceReason}</Text>
           )}
-          {snapshot.movements?.map((row) => (
-            <Text key={row.id}>
-              {row.direction === "IN" ? "Nakit giriş" : "Nakit çıkış"} ·{" "}
-              {formatMinorUnits(row.amountMinor, row.currency)} · {row.reason} ·{" "}
-              {row.actorId}
-            </Text>
-          ))}
+          {history?.shiftId !== (current ?? last)?.id &&
+            snapshot.movements?.map((row) => (
+              <Text key={row.id}>
+                {row.direction === "IN" ? "Nakit giriş" : "Nakit çıkış"} ·{" "}
+                {formatMinorUnits(row.amountMinor, row.currency)} · {row.reason}{" "}
+                · {row.actorId}
+              </Text>
+            ))}
+          {(current ?? last) &&
+            button(
+              "Kasa hareketi geçmişini göster",
+              () => readHistory((current ?? last)!.id),
+              true,
+            )}
           {current && (
             <>
               {button(
@@ -347,6 +424,11 @@ export function BusinessCashShift({
           </Text>
           {report.shifts.map((shift) => (
             <View key={shift.id}>
+              {button(
+                "Vardiyanın kasa hareketlerini göster",
+                () => readHistory(shift.id),
+                true,
+              )}
               <Text>Açan · {shift.openedByName ?? shift.openedById}</Text>
               {shift.closedById && (
                 <>

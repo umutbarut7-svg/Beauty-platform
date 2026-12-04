@@ -302,6 +302,78 @@ describe("MonetizationService", () => {
   });
 });
 
+it("pages drawer audit rows by shift and business with a stable timestamp tie-breaker", async () => {
+  const { service, db, permissions } = fixture();
+  const createdAt = new Date("2026-12-04T10:00:00.000Z");
+  const rows = Array.from({ length: 31 }, (_, index) => ({
+    id: `movement-${30 - index}`,
+    businessId: "a",
+    shiftId: "shift-1",
+    currency: "TRY",
+    direction: "IN",
+    amountMinor: 250n,
+    reason: "Opening change",
+    actorId: user.id,
+    createdAt,
+  }));
+  const findShift = vi
+    .fn()
+    .mockResolvedValue({ id: "shift-1", currency: "TRY" });
+  const findAnchor = vi
+    .fn()
+    .mockResolvedValueOnce(rows[29])
+    .mockResolvedValueOnce(null);
+  const findMany = vi
+    .fn()
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce(rows.slice(30));
+  db.cashShift = { findFirst: findShift };
+  db.cashDrawerMovement = { findFirst: findAnchor, findMany };
+  db.staff = {
+    findMany: vi
+      .fn()
+      .mockResolvedValue([{ userId: user.id, displayName: "Cashier" }]),
+  };
+  const first = await service.cashDrawerHistory(user, "a", "shift-1");
+  expect(first.items).toHaveLength(30);
+  expect(first.items[0]).toMatchObject({
+    actorName: "Cashier",
+    amountMinor: "250",
+  });
+  expect(first.nextCursor).toBe("movement-1");
+  const last = await service.cashDrawerHistory(
+    user,
+    "a",
+    "shift-1",
+    first.nextCursor!,
+  );
+  expect(last.items.map((row) => row.id)).toEqual(["movement-0"]);
+  expect(last.nextCursor).toBeNull();
+  expect(findMany).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: {
+        businessId: "a",
+        shiftId: "shift-1",
+        OR: [
+          { createdAt: { lt: createdAt } },
+          { createdAt, id: { lt: "movement-1" } },
+        ],
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }),
+  );
+  await expect(
+    service.cashDrawerHistory(user, "a", "shift-1", "foreign"),
+  ).rejects.toThrow("Drawer history cursor not found");
+  permissions.assertBusinessAccess.mockRejectedValueOnce(
+    new Error("Forbidden"),
+  );
+  await expect(service.cashDrawerHistory(user, "b", "shift-1")).rejects.toThrow(
+    "Forbidden",
+  );
+  expect(findMany).toHaveBeenCalledTimes(2);
+});
+
 it("opens one currency-bound cash shift and closes only the authorized active record", async () => {
   const { service, db, permissions } = fixture();
   const open = {
