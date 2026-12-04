@@ -347,7 +347,7 @@ it("pages drawer audit rows by shift and business with a stable timestamp tie-br
     "shift-1",
     first.nextCursor!,
   );
-  expect(last.items.map((row) => row.id)).toEqual(["movement-0"]);
+  expect(last.items).toMatchObject([{ id: "movement-0" }]);
   expect(last.nextCursor).toBeNull();
   expect(findMany).toHaveBeenLastCalledWith(
     expect.objectContaining({
