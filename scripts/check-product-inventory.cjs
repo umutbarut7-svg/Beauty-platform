@@ -135,8 +135,9 @@ async function journey(browser, origin, output, engine) {
         delete p.expectedRevision;
         value = { id: p.id };
       }
-    } else if (endpoint === "/discovery/search")
+    } else if (endpoint === "/discovery/match")
       value = {
+        meta: { noMatch: false },
         items: [
           { businessId: "business-1", name: "Deneme Salonu", verified: false },
         ],

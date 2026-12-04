@@ -59,6 +59,7 @@ export class DatabaseSearchProvider implements SearchProvider {
       isActive: true,
       isBookable: true,
       ...(q.serviceId ? { id: q.serviceId } : {}),
+      ...(q.currency ? { currency: q.currency.toUpperCase() } : {}),
       ...(q.subcategoryId ? { platformSubcategoryId: q.subcategoryId } : {}),
       ...(q.serviceTypeId ? { platformServiceTypeId: q.serviceTypeId } : {}),
       ...(q.capability
@@ -76,12 +77,35 @@ export class DatabaseSearchProvider implements SearchProvider {
     };
     const needsServiceFilter =
       q.serviceId !== undefined ||
+      q.currency !== undefined ||
       q.subcategoryId !== undefined ||
       q.serviceTypeId !== undefined ||
       q.capability !== undefined ||
       q.service !== undefined ||
       Object.keys(price).length > 0 ||
       Object.keys(duration).length > 0;
+    const staffWhere = {
+      isActive: true,
+      acceptsBookings: true,
+      ...(q.professionalId ? { id: q.professionalId } : {}),
+      ...(q.professional
+        ? { displayName: { contains: q.professional, mode: "insensitive" } }
+        : {}),
+      ...(q.professionalSkill
+        ? {
+            serviceTypeAssignments: {
+              some: {
+                isActive: true,
+                skills: { has: q.professionalSkill },
+                ...(q.serviceTypeId ? { serviceTypeId: q.serviceTypeId } : {}),
+              },
+            },
+          }
+        : {}),
+      ...(q.serviceId || (q.professionalSkill && needsServiceFilter)
+        ? { services: { some: { isActive: true, service: serviceWhere } } }
+        : {}),
+    };
     const where: Record<string, unknown> = {
       isPublic: true,
       status: "ACTIVE",
@@ -94,53 +118,15 @@ export class DatabaseSearchProvider implements SearchProvider {
       ...(q.entityType === "SERVICE"
         ? { services: { some: serviceWhere } }
         : {}),
-      ...(q.entityType === "PROFESSIONAL"
-        ? {
-            staff: {
-              some: { isActive: true, acceptsBookings: true },
-            },
-          }
+      ...(q.entityType === "PROFESSIONAL" ||
+      q.professionalSkill ||
+      q.professionalId ||
+      q.professional
+        ? { staff: { some: staffWhere } }
         : {}),
       ...(needsServiceFilter ? { services: { some: serviceWhere } } : {}),
       ...(q.categoryId
         ? { serviceCategories: { some: { id: q.categoryId, isActive: true } } }
-        : {}),
-      ...(q.professionalSkill
-        ? {
-            staff: {
-              some: {
-                isActive: true,
-                serviceTypeAssignments: {
-                  some: {
-                    isActive: true,
-                    skills: { has: q.professionalSkill },
-                  },
-                },
-              },
-            },
-          }
-        : {}),
-      ...(q.professionalId
-        ? {
-            staff: {
-              some: {
-                id: q.professionalId,
-                isActive: true,
-                acceptsBookings: true,
-              },
-            },
-          }
-        : {}),
-      ...(q.professional
-        ? {
-            staff: {
-              some: {
-                displayName: { contains: q.professional, mode: "insensitive" },
-                isActive: true,
-                acceptsBookings: true,
-              },
-            },
-          }
         : {}),
       ...(q.locationId
         ? { locations: { some: { id: q.locationId, isActive: true } } }
@@ -329,26 +315,7 @@ export class DatabaseSearchProvider implements SearchProvider {
           },
         },
         staff: {
-          where: {
-            isActive: true,
-            acceptsBookings: true,
-            ...(q.professionalId ? { id: q.professionalId } : {}),
-            ...(q.professional
-              ? {
-                  displayName: {
-                    contains: q.professional,
-                    mode: "insensitive",
-                  },
-                }
-              : {}),
-            ...(q.serviceId
-              ? {
-                  services: {
-                    some: { serviceId: q.serviceId, isActive: true },
-                  },
-                }
-              : {}),
-          },
+          where: staffWhere,
           take: 20,
           orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
           select: {

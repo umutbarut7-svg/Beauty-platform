@@ -68,10 +68,14 @@ async function journey(browser, origin, output, engine) {
         user: { id: "user-1", role: "CUSTOMER" },
       };
     else if (endpoint === "/auth/logout") value = { ok: true };
-    else if (endpoint === "/discovery/search")
+    else if (endpoint === "/discovery/match") {
+      assert.equal(request.method(), "POST");
+      const { source, query } = request.postDataJSON();
+      assert.equal(source, "TEXT");
       value = {
+        meta: { noMatch: query === "none" },
         items:
-          url.searchParams.get("query") === "none"
+          query === "none"
             ? []
             : [
                 {
@@ -82,7 +86,7 @@ async function journey(browser, origin, output, engine) {
                 },
               ],
       };
-    else if (endpoint === "/mvp/v1/catalog/business-1")
+    } else if (endpoint === "/mvp/v1/catalog/business-1")
       value = {
         ...business,
         services: [service],

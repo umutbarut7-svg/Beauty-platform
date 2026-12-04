@@ -369,9 +369,11 @@ export default function App() {
     setMatches([]);
     setSearched(false);
     const response = await api.request<DiscoverySearchResponse>(
-      `/discovery/search?query=${encodeURIComponent(intent.trim())}&limit=20`,
+      "/discovery/match",
+      "POST",
+      { source: "TEXT", query: intent.trim(), limit: 20 },
     );
-    setMatches(response.items);
+    setMatches(response.meta.noMatch ? [] : response.items);
     setSearched(true);
   }
   async function choose(b: Business, recommendedServiceId?: string) {

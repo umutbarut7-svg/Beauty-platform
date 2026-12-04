@@ -69,3 +69,37 @@ describe("DatabaseSearchProvider", () => {
     expect(result[0]).not.toHaveProperty("privateNotes");
   });
 });
+
+it("requires a single bookable professional to meet the requested identity, skill and service", async () => {
+  let query: any;
+  const provider = new DatabaseSearchProvider({
+    business: { findMany: async (args: any) => ((query = args), []) },
+  } as any);
+  await provider.searchCandidates({
+    professionalId: "staff-a",
+    professionalSkill: "colour",
+    serviceTypeId: "colour-service",
+    serviceId: "service-a",
+    currency: "try",
+    maxPrice: 500,
+  });
+  expect(query.where.staff.some).toEqual(query.select.staff.where);
+  expect(query.where.staff.some).toMatchObject({
+    id: "staff-a",
+    isActive: true,
+    acceptsBookings: true,
+    serviceTypeAssignments: {
+      some: {
+        isActive: true,
+        skills: { has: "colour" },
+        serviceTypeId: "colour-service",
+      },
+    },
+    services: {
+      some: {
+        isActive: true,
+        service: { id: "service-a", currency: "TRY", price: { lte: 500 } },
+      },
+    },
+  });
+});
