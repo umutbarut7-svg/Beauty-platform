@@ -182,7 +182,29 @@ async function journey(browser, origin, output, engine) {
       }
     } else if (endpoint === "/businesses/business-1/appointments")
       value = bookings;
-    else if (endpoint === "/businesses/business-1/products")
+    else if (
+      endpoint ===
+      "/businesses/business-1/financial/tickets/ticket-first/lines/2/returns"
+    ) {
+      const { requestId, ...returnLine } = request.postDataJSON();
+      assert.match(requestId, /^line-return-/);
+      assert.deepEqual(returnLine, {
+        quantity: 1,
+        restock: true,
+        reason: "Satılabilir",
+        allocations: [{ originalEntryId: "payment-1", amountMinor: "2500" }],
+      });
+      appointmentTicket.lines[1].returnedQuantity = 1;
+      value = {
+        id: "return-first",
+        businessId: "business-1",
+        ticketId: "ticket-first",
+        position: 2,
+        quantity: 1,
+        restocked: true,
+      };
+      status = 201;
+    } else if (endpoint === "/businesses/business-1/products")
       value = {
         items: [
           {
@@ -304,7 +326,12 @@ async function journey(browser, origin, output, engine) {
     ) {
       assert.ok(cashOpen);
       assert.deepEqual(request.postDataJSON(), { countedMinor: "150075" });
-      cashClosed = { ...cashOpen, countedClosingMinor: "150075" };
+      cashClosed = {
+        ...cashOpen,
+        countedClosingMinor: "150075",
+        expectedClosingMinor: "160075",
+        closingVarianceMinor: "-10000",
+      };
       cashOpen = null;
       value = cashClosed;
       status = 201;
@@ -502,6 +529,10 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByText(/^Son kapanış sayımı · .*1[.]500,75/),
   ).toBeVisible();
+  await expect(
+    page.getByText(/^Son kapanış beklenen nakit · .*1[.]600,75/),
+  ).toBeVisible();
+  await expect(page.getByText(/^Kasa açığı · .*100,00/)).toBeVisible();
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Net gelir · ₺200,00", { exact: true }),
@@ -583,6 +614,16 @@ async function journey(browser, origin, output, engine) {
     page.getByText("Kalan tahsilat · ₺0,00", { exact: true }),
   ).toBeVisible();
   await expect(received).toHaveCount(0);
+  await click("Şampuan iadesini aç");
+  await page.getByLabel("İade adedi", { exact: true }).fill("1");
+  await page.getByLabel("İade nedeni", { exact: true }).fill("Satılabilir");
+  await page.getByLabel(/^POS iadesi/).fill("25");
+  await click("Satılabilir ürünü stoğa ekle");
+  await click("Yapılmış kalem iadesini kaydet");
+  await expect(
+    page.getByText("İade edilen adet · 1", { exact: true }),
+  ).toBeVisible();
+
   await summary.fill("Only the first appointment's draft");
   await second.click();
   await expect(summary).toHaveValue("");

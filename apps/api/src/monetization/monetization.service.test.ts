@@ -321,7 +321,18 @@ it("opens one currency-bound cash shift and closes only the authorized active re
       { ...open, countedClosingMinor: 2350n, closedAt: new Date() },
     ])
     .mockResolvedValueOnce([]);
-  db.cashShift = { create, updateManyAndReturn };
+  const groupBy = vi.fn().mockResolvedValue([
+    { type: "CHARGE", _sum: { amountMinor: 1500n } },
+    { type: "REFUND", _sum: { amountMinor: 200n } },
+  ]);
+  Object.assign(db.financialLedgerEntry as object, { groupBy });
+  const update = vi.fn().mockImplementation(({ data }) => ({
+    ...open,
+    countedClosingMinor: 2350n,
+    closedAt: new Date(),
+    ...data,
+  }));
+  db.cashShift = { create, updateManyAndReturn, update };
   await expect(service.openCashShift(user, "a", "1250", "EUR")).rejects.toThrow(
     "Business currency changed",
   );
@@ -340,7 +351,26 @@ it("opens one currency-bound cash shift and closes only the authorized active re
   });
   await expect(
     service.closeCashShift(user, "a", "shift-1", "2350"),
-  ).resolves.toMatchObject({ countedClosingMinor: "2350" });
+  ).resolves.toMatchObject({
+    countedClosingMinor: "2350",
+    expectedClosingMinor: "2550",
+    closingVarianceMinor: "-200",
+  });
+  expect(groupBy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        businessId: "a",
+        cashShiftId: "shift-1",
+        currency: "TRY",
+        tenderMethod: "CASH",
+        type: { in: ["CHARGE", "REFUND"] },
+      },
+    }),
+  );
+  expect(update).toHaveBeenCalledWith({
+    where: { id: "shift-1", businessId: "a" },
+    data: { expectedClosingMinor: 2550n, closingVarianceMinor: -200n },
+  });
   expect(updateManyAndReturn).toHaveBeenCalledWith(
     expect.objectContaining({
       where: { id: "shift-1", businessId: "a", openBusinessId: "a" },
@@ -728,6 +758,143 @@ it("issues one mixed ticket and reduces tenant stock once, with the mixed balanc
       service.createAppointmentTicket(user, "b", "booking", products),
     ).rejects.toThrow("Forbidden");
     expect(create).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("links a cash refund to the current same-currency shift and the original charge", async () => {
+  const { service, db } = fixture();
+  const raw = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+  raw
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: "current-shift" }]);
+  const ledger = db.financialLedgerEntry as {
+    findFirst: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+  };
+  ledger.findFirst.mockResolvedValueOnce({
+    id: "charge",
+    businessId: "a",
+    currency: "TRY",
+    amountMinor: 500n,
+    tenderMethod: "CASH",
+    cashShiftId: "older-shift",
+  });
+  await service.refund(user, "a", {
+    originalEntryId: "charge",
+    amountMinor: 125n,
+    idempotencyKey: "cash-return",
+    reason: "MANUAL_CASH_REFUND",
+  });
+  expect(raw).toHaveBeenLastCalledWith(
+    expect.stringContaining("FOR UPDATE"),
+    "a",
+    "TRY",
+  );
+  expect(ledger.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      businessId: "a",
+      type: "REFUND",
+      currency: "TRY",
+      amountMinor: 125n,
+      tenderMethod: "CASH",
+      cashShiftId: "current-shift",
+      reversalOfId: "charge",
+      actorId: user.id,
+    }),
+  });
+});
+
+it("replays a returned ticket line exactly and rejects conflicting reuse without touching stock", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  try {
+    const { service, db } = fixture();
+    let record: unknown = null;
+    const createReturn = vi.fn(
+      ({ data }) => (record = { id: "return", ...data }),
+    );
+    db.ticketLineReturn = {
+      findUnique: vi.fn(() => record),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { quantity: 1 } }),
+      create: createReturn,
+    };
+    db.appointmentTicket = {
+      findFirst: vi.fn().mockResolvedValue({
+        id: "retail",
+        appointmentId: null,
+        currency: "TRY",
+        lines: [
+          {
+            kind: "PRODUCT",
+            quantity: 2,
+            unitAmountMinor: 250n,
+            referenceId: "product",
+          },
+        ],
+      }),
+    };
+    const writeLedger = vi.fn().mockResolvedValue({ id: "refund-ledger" });
+    db.financialLedgerEntry = {
+      findFirst: vi.fn().mockResolvedValue({
+        id: "charge",
+        businessId: "a",
+        amountMinor: 500n,
+        currency: "TRY",
+        tenderMethod: "POS",
+      }),
+      create: writeLedger,
+    };
+    db.catalogProduct = {
+      findFirst: vi.fn().mockResolvedValue({
+        id: "product",
+        revision: 3,
+        stockQuantity: new Prisma.Decimal(1),
+      }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    };
+    db.inventoryOperation = {
+      create: vi.fn().mockResolvedValue({ id: "operation" }),
+    };
+    const movement = vi.fn();
+    db.inventoryMovement = { create: movement };
+    const input = {
+      requestId: "first-return",
+      reason: "Unused",
+      quantity: 1,
+      restock: true,
+      allocations: [{ originalEntryId: "charge", amountMinor: "250" }],
+    };
+    const receipt = await service.returnTicketLine(
+      user,
+      "a",
+      "retail",
+      1,
+      input,
+    );
+    expect(receipt).toMatchObject({ quantity: 1, restocked: true });
+    expect(
+      await service.returnTicketLine(user, "a", "retail", 1, input),
+    ).toEqual(receipt);
+    await expect(
+      service.returnTicketLine(user, "a", "retail", 1, {
+        ...input,
+        restock: false,
+      }),
+    ).rejects.toThrow("already used");
+    expect(createReturn).toHaveBeenCalledOnce();
+    expect(movement).toHaveBeenCalledOnce();
+    expect(writeLedger).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        businessId: "a",
+        actorId: user.id,
+        type: "REFUND",
+        tenderMethod: "POS",
+        reversalOfId: "charge",
+        amountMinor: 250n,
+      }),
+    });
   } finally {
     vi.unstubAllEnvs();
   }

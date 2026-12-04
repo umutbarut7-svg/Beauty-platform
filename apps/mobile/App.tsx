@@ -1263,6 +1263,15 @@ export default function App() {
                     run={run}
                   />
                 </View>
+                <View style={styles.card}>
+                  <AppointmentCollection
+                    key={business.id}
+                    api={api}
+                    businessId={business.id}
+                    button={button}
+                    input={input}
+                  />
+                </View>
               </>
             )}
             {mode === "business" && screen === "setup" && business && (

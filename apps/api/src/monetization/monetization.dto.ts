@@ -1,5 +1,7 @@
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  IsBoolean,
   IsArray,
   IsDateString,
   IsInt,
@@ -71,4 +73,27 @@ export class AppointmentTicketDto {
   @ValidateNested({ each: true })
   @Type(() => TicketProductDto)
   products?: TicketProductDto[];
+}
+
+export class RetailTicketDto extends AppointmentTicketDto {
+  @IsString() @Matches(ID) requestId!: string;
+  @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
+}
+
+class TicketReturnAllocationDto {
+  @IsString() @Matches(ID) originalEntryId!: string;
+  @IsString() @Matches(/^[1-9]\d{0,17}$/) amountMinor!: string;
+}
+
+export class TicketLineReturnDto {
+  @IsString() @Matches(ID) requestId!: string;
+  @IsInt() @Min(1) @Max(1000) quantity!: number;
+  @IsBoolean() restock!: boolean;
+  @IsString() @MaxLength(500) reason!: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => TicketReturnAllocationDto)
+  allocations!: TicketReturnAllocationDto[];
 }
