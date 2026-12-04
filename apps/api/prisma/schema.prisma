@@ -3230,17 +3230,19 @@ enum LedgerTenderMethod {
 }
 
 model CashShift {
-  id                  String    @id @default(cuid())
-  businessId          String
-  openBusinessId      String?   @unique
-  currency            String    @db.Char(3)
-  openingMinor        BigInt
-  countedClosingMinor BigInt?
-  openedAt            DateTime  @default(now())
-  closedAt            DateTime?
-  openedById          String
-  closedById          String?
-  business            Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id                   String    @id @default(cuid())
+  businessId           String
+  openBusinessId       String?   @unique
+  currency             String    @db.Char(3)
+  openingMinor         BigInt
+  expectedClosingMinor BigInt?
+  closingVarianceMinor BigInt?
+  countedClosingMinor  BigInt?
+  openedAt             DateTime  @default(now())
+  closedAt             DateTime?
+  openedById           String
+  closedById           String?
+  business             Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
   collections FinancialLedgerEntry[]
 
