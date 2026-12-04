@@ -3277,6 +3277,7 @@ model PromotionRedemption {
 
   @@unique([businessId, idempotencyKey])
   @@index([promotionId, userId, createdAt])
+  @@index([businessId, createdAt])
 }
 
 enum LedgerTenderMethod {
@@ -3286,23 +3287,50 @@ enum LedgerTenderMethod {
 }
 
 model CashShift {
-  id                   String    @id @default(cuid())
-  businessId           String
-  openBusinessId       String?   @unique
-  currency             String    @db.Char(3)
-  openingMinor         BigInt
-  expectedClosingMinor BigInt?
-  closingVarianceMinor BigInt?
-  countedClosingMinor  BigInt?
-  openedAt             DateTime  @default(now())
-  closedAt             DateTime?
-  openedById           String
-  closedById           String?
-  business             Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id                    String    @id @default(cuid())
+  businessId            String
+  openBusinessId        String?   @unique
+  currency              String    @db.Char(3)
+  openingMinor          BigInt
+  expectedClosingMinor  BigInt?
+  closingVarianceMinor  BigInt?
+  closingVarianceReason String?
+  countedClosingMinor   BigInt?
+  openedAt              DateTime  @default(now())
+  closedAt              DateTime?
+  openedById            String
+  closedById            String?
+  business              Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
   collections FinancialLedgerEntry[]
+  movements   CashDrawerMovement[]
 
+  @@unique([businessId, id, currency])
   @@index([businessId, openedAt])
+  @@index([businessId, closedAt])
+}
+
+enum CashDrawerDirection {
+  IN
+  OUT
+}
+
+model CashDrawerMovement {
+  id          String              @id @default(cuid())
+  businessId  String
+  shiftId     String
+  currency    String              @db.Char(3)
+  direction   CashDrawerDirection
+  amountMinor BigInt
+  reason      String
+  actorId     String
+  requestId   String
+  createdAt   DateTime            @default(now())
+  shift       CashShift           @relation(fields: [businessId, shiftId, currency], references: [businessId, id, currency], onDelete: Restrict)
+
+  @@unique([businessId, requestId])
+  @@index([businessId, shiftId, createdAt])
+  @@index([businessId, createdAt])
 }
 
 model FinancialLedgerEntry {

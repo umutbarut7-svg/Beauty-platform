@@ -19,6 +19,7 @@ async function journey(browser, origin, output, engine) {
   let appointmentTicket = null;
   let cashOpen = null;
   let cashClosed = null;
+  const drawerMovements = [];
   const shiftPath = "/businesses/business-1/financial/cash-shift";
   let bookings = [],
     deny = false,
@@ -304,6 +305,7 @@ async function journey(browser, origin, output, engine) {
         currency: "TRY",
         current: cashOpen,
         lastClosed: cashClosed,
+        movements: drawerMovements,
       };
     else if (endpoint === shiftPath && request.method() === "POST") {
       assert.equal(cashOpen, null);
@@ -316,21 +318,81 @@ async function journey(browser, origin, output, engine) {
         businessId: "business-1",
         currency: "TRY",
         openingMinor: "125050",
+        expectedClosingMinor: "125050",
         countedClosingMinor: null,
       };
       value = cashOpen;
       status = 201;
     } else if (
+      endpoint === shiftPath + "/shift-1/movements" &&
+      request.method() === "POST"
+    ) {
+      assert.ok(cashOpen);
+      const { requestId, ...movement } = request.postDataJSON();
+      assert.match(requestId, /^drawer-/);
+      assert.deepEqual(movement, {
+        direction: "IN",
+        amountMinor: "35025",
+        reason: "Bozuk para takviyesi",
+      });
+      value = {
+        ...movement,
+        id: "drawer-in-one",
+        businessId: business.id,
+        shiftId: cashOpen.id,
+        actorId: "staff-one",
+        currency: "TRY",
+      };
+      cashOpen.expectedClosingMinor = "160075";
+      drawerMovements.push(value);
+      status = 201;
+    } else if (endpoint.endsWith("/financial/daily-close")) {
+      value = {
+        businessId: business.id,
+        timezone: "Europe/Istanbul",
+        day: "2026-12-04",
+        shifts: [],
+        totals: [
+          {
+            currency: "TRY",
+            collectedMinor: "25075",
+            refundedMinor: "0",
+            commissionMinor: "5075",
+            platformFeeMinor: "0",
+            discountMinor: "0",
+            netMinor: "20000",
+            tenders: [
+              { method: "POS", collectedMinor: "25075", refundedMinor: "0" },
+            ],
+            staff: [
+              {
+                actorId: "staff-one",
+                name: "Deneme Uzmanı",
+                ticketCount: 1,
+                collectedMinor: "25075",
+                refundedMinor: "0",
+                cashInMinor: "35025",
+                cashOutMinor: "0",
+              },
+            ],
+          },
+        ],
+      };
+    } else if (
       endpoint === shiftPath + "/shift-1/close" &&
       request.method() === "POST"
     ) {
       assert.ok(cashOpen);
-      assert.deepEqual(request.postDataJSON(), { countedMinor: "150075" });
+      assert.deepEqual(request.postDataJSON(), {
+        countedMinor: "150075",
+        varianceReason: "Sayım fişi",
+      });
       cashClosed = {
         ...cashOpen,
         countedClosingMinor: "150075",
         expectedClosingMinor: "160075",
         closingVarianceMinor: "-10000",
+        closingVarianceReason: "Sayım fişi",
       };
       cashOpen = null;
       value = cashClosed;
@@ -523,7 +585,21 @@ async function journey(browser, origin, output, engine) {
   await page.getByLabel("Açılış nakdi (TRY)", { exact: true }).fill("1250,50");
   await click("Kasayı aç");
   await expect(page.getByText(/^Kasa açık · Açılış/)).toBeVisible();
+  await click("Nakit giriş");
+  await page
+    .getByLabel("Nakit hareketi tutarı (TRY)", { exact: true })
+    .fill("350,25");
+  await page
+    .getByLabel("Nakit hareketi gerekçesi", { exact: true })
+    .fill("Bozuk para takviyesi");
+  await click("Nakit hareketini kaydet");
+  await expect(
+    page.getByText(/Nakit giriş · .*350,25.*Bozuk para takviyesi/),
+  ).toBeVisible();
   await page.getByLabel("Sayılan nakit (TRY)", { exact: true }).fill("1500,75");
+  await page
+    .getByLabel("Kasa farkı gerekçesi", { exact: true })
+    .fill("Sayım fişi");
   await click("Kasa sayımını kaydet ve kapat");
   await expect(page.getByText("Kasa kapalı", { exact: true })).toBeVisible();
   await expect(
@@ -533,6 +609,14 @@ async function journey(browser, origin, output, engine) {
     page.getByText(/^Son kapanış beklenen nakit · .*1[.]600,75/),
   ).toBeVisible();
   await expect(page.getByText(/^Kasa açığı · .*100,00/)).toBeVisible();
+  await expect(
+    page.getByText("Kasa farkı gerekçesi · Sayım fişi", { exact: true }),
+  ).toBeVisible();
+  await click("Günlük kapanış raporunu göster");
+  await expect(
+    page.getByText("Günlük net gelir · ₺200,00", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Deneme Uzmanı · 1 adisyon/)).toBeVisible();
   await expect(page.getByText("₺250,75", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Net gelir · ₺200,00", { exact: true }),
