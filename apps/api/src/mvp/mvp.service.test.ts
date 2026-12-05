@@ -136,3 +136,32 @@ it("pages customer bookings with an owner filter and a deterministic time/id bou
   });
   expect(findMany).toHaveBeenCalledTimes(2);
 });
+
+it("projects a published Passport result with only the owner's service and appointment context", async () => {
+  vi.stubEnv("STAGE33_MVP_ENABLED", "true");
+  const findMany = vi.fn().mockResolvedValue([]);
+  const service = new MvpService(
+    { beautyJobResult: { findMany } } as never,
+    {} as never,
+    {} as never,
+  );
+  await expect(service.passport(user)).resolves.toMatchObject({ items: [] });
+  expect(findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        passportPublishedAt: { not: null },
+        appointment: { customer: { userId: user.id }, status: "COMPLETED" },
+      },
+      select: expect.objectContaining({
+        appointment: {
+          select: {
+            startsAt: true,
+            completedAt: true,
+            service: { select: { id: true, name: true } },
+            business: { select: { name: true } },
+          },
+        },
+      }),
+    }),
+  );
+});

@@ -372,7 +372,7 @@ export class MvpService {
           select: {
             startsAt: true,
             completedAt: true,
-            service: { select: { name: true } },
+            service: { select: { id: true, name: true } },
             business: { select: { name: true } },
           },
         },
