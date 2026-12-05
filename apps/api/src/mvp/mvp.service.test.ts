@@ -91,3 +91,45 @@ describe("MVP fail-closed boundaries (unit doubles only)", () => {
     ]);
   });
 });
+
+it("pages customer bookings with an owner filter and a deterministic time/id boundary", async () => {
+  vi.stubEnv("STAGE33_MVP_ENABLED", "true");
+  const startsAt = new Date("2026-12-05T10:00:00.000Z");
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    startsAt,
+    id: `booking-${index}`,
+  }));
+  const findMany = vi
+    .fn()
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce([rows[100]]);
+  const service = new MvpService(
+    { appointment: { findMany } } as never,
+    {} as never,
+    {} as never,
+  );
+  const first = await service.bookings(user);
+  expect(first.items).toHaveLength(100);
+  expect(first.nextCursor).toBe("2026-12-05T10:00:00.000Z.booking-99");
+  expect(await service.bookings(user, first.nextCursor!)).toMatchObject({
+    items: [rows[100]],
+    nextCursor: null,
+  });
+  expect(findMany).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: {
+        customer: { userId: user.id },
+        OR: [
+          { startsAt: { lt: startsAt } },
+          { startsAt, id: { lt: "booking-99" } },
+        ],
+      },
+      orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+      take: 101,
+    }),
+  );
+  await expect(service.bookings(user, "invalid")).rejects.toMatchObject({
+    status: 400,
+  });
+  expect(findMany).toHaveBeenCalledTimes(2);
+});
