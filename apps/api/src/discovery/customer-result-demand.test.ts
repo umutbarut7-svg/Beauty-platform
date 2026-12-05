@@ -11,6 +11,7 @@ function setup() {
     createMany: vi.fn(),
     findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "demand" }),
     findFirst: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
   };
   const signals = { createMany: vi.fn() };
   const match = vi.fn();
@@ -25,6 +26,20 @@ function setup() {
 }
 
 describe("customer result demand", () => {
+  it("lists only the customer's recent demands without writing signals", async () => {
+    const { demands, store, match, signals } = setup();
+    expect(() => demands.list({ ...user, role: "SUPER_ADMIN" })).toThrow();
+    expect(await demands.list(user)).toEqual([]);
+    expect(store.findMany).toHaveBeenCalledExactlyOnceWith({
+      where: { ownerId: user.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 20,
+      select: { id: true, service: true, resultSkill: true, city: true },
+    });
+    expect(match).not.toHaveBeenCalled();
+    expect(signals.createMany).not.toHaveBeenCalled();
+  });
+
   it("requires opt-in and deduplicates normalized requests within an owner", async () => {
     const { demands, store } = setup();
     const draft = {
