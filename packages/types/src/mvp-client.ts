@@ -140,7 +140,7 @@ export interface MvpBooking {
   startsAt: string;
   price: string;
   currency: string;
-  service: { name: string };
+  service: { id?: string; name: string };
 }
 export interface MvpResult {
   id: string;

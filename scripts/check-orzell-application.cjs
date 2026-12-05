@@ -671,6 +671,17 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByRole("button", { name: "Randevuyu iptal et", exact: true }),
   ).toHaveCount(0);
+  await click("Bu hizmete yeniden randevu al");
+  await expect(
+    page.getByText("02 · YERİN VE PROFESYONELİN", { exact: true }),
+  ).toBeVisible();
+  assert.equal(
+    calls.filter(
+      (call) =>
+        call.endpoint.endsWith("/appointments") && call.method === "POST",
+    ).length,
+    1,
+  );
   await tab("Bakımım");
   await expect(
     page.getByText("Hikâyen burada birikecek", { exact: true }),

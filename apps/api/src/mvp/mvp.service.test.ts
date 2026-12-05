@@ -125,6 +125,9 @@ it("pages customer bookings with an owner filter and a deterministic time/id bou
         ],
       },
       orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+      select: expect.objectContaining({
+        service: { select: { id: true, name: true } },
+      }),
       take: 101,
     }),
   );
