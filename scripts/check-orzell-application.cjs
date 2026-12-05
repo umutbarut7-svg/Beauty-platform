@@ -133,6 +133,7 @@ async function journey(browser, origin, output, engine) {
         Object.keys(body).sort(),
         [
           "bookForSelf",
+          "idempotencyKey",
           "locationId",
           "serviceId",
           "staffMemberId",
@@ -140,6 +141,7 @@ async function journey(browser, origin, output, engine) {
         ].sort(),
       );
       assert.equal(body.bookForSelf, true);
+      assert.match(body.idempotencyKey, /^[A-Za-z0-9._:-]{8,128}$/);
       assert.equal(body.locationId, "location-2");
       assert.equal(body.staffMemberId, "staff-1");
       assert.equal(body.serviceId, service.id);

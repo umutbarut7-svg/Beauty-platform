@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ConflictException, ForbiddenException } from "@nestjs/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppointmentsService } from "./appointments.service.js";
 
 const customerUser = {
@@ -194,6 +194,7 @@ function fixture(
   return {
     service: new AppointmentsService(prisma, permissions, availability),
     getListWhere: () => listWhere,
+    prisma,
     appointment,
     history,
     profiles,
@@ -716,4 +717,50 @@ describe("Explicit customer booking context for dual-role users", () => {
       }),
     ).resolves.toMatchObject({ customerId: "customer" });
   });
+});
+
+it("recovers a self-booking receipt without a second write and rejects changed retries", async () => {
+  const { service, prisma, history } = fixture();
+  let record: any;
+  const create = vi.fn(prisma.appointment.create);
+  prisma.appointment.create = create;
+  prisma.appointment.findFirst = vi.fn(async ({ where }) =>
+    where.id === "created" &&
+    where.businessId === "business" &&
+    where.customerId === "customer"
+      ? create.mock.results[0]?.value
+      : null,
+  );
+  prisma.idempotencyRecord = {
+    findUnique: vi.fn(async () => record),
+    create: vi.fn(async ({ data }) => (record = { id: "attempt", ...data })),
+    update: vi.fn(async ({ data }) => Object.assign(record, data)),
+  };
+  const input = {
+    serviceId: "service",
+    locationId: "location",
+    staffMemberId: "staff-member",
+    startsAt: "2030-01-07T10:00:00.000Z",
+    bookForSelf: true,
+    idempotencyKey: "retry-booking-01",
+  };
+  const original = await service.create(customerUser, "business", input);
+  await expect(
+    service.create(customerUser, "business", input),
+  ).resolves.toEqual(original);
+  expect(prisma.idempotencyRecord.findUnique).toHaveBeenCalledWith({
+    where: {
+      businessId_actorId_operation_keyHash: {
+        businessId: "business",
+        actorId: customerUser.id,
+        operation: "SELF_BOOKING_V1",
+        keyHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+    },
+  });
+  await expect(
+    service.create(customerUser, "business", { ...input, locationId: "other" }),
+  ).rejects.toThrow("Booking request changed");
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(history).toHaveLength(1);
 });

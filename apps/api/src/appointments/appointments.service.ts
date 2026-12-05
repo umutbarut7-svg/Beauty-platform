@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import { createHash } from "node:crypto";
 import { DateTime } from "luxon";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -115,10 +116,44 @@ export class AppointmentsService {
         throw new NotFoundException("Customer not found in this business");
     }
     const requestedStart = DateTime.fromISO(dto.startsAt, { setZone: true });
-    if (!requestedStart.isValid || requestedStart.toUTC() <= DateTime.utc())
+    if (!requestedStart.isValid)
       throw new BadRequestException(
         "Appointment start must be a valid future instant",
       );
+    const key = dto.idempotencyKey;
+    if (
+      key !== undefined &&
+      (!dto.bookForSelf ||
+        publicBooking ||
+        !/^[A-Za-z0-9._:-]{8,128}$/.test(key))
+    )
+      throw new BadRequestException("Invalid self-booking idempotency key");
+    const digest = (value: string) =>
+      createHash("sha256").update(value).digest("hex");
+    const scope = key
+      ? {
+          businessId,
+          actorId: user.id,
+          operation: "SELF_BOOKING_V1",
+          keyHash: digest(key),
+        }
+      : null;
+    const requestHash = scope
+      ? digest(
+          JSON.stringify([
+            customerId,
+            dto.locationId,
+            dto.serviceId,
+            dto.staffMemberId,
+            requestedStart.toUTC().toISO(),
+            dto.customerNote,
+            dto.customerProfile,
+            dto.categoryAttributes,
+            dto.bookingTimezone,
+            dto.customerTimezone,
+          ]),
+        )
+      : null;
 
     const book = () =>
       this.prisma.$transaction(
@@ -129,7 +164,38 @@ export class AppointmentsService {
           );
           // Public-web quote and replay binding share this serializable transaction.
           // The existing three-argument callers retain their previous behavior.
-          const replayId = await publicBooking?.prepare(tx);
+          let replayId = await publicBooking?.prepare(tx);
+          let attemptRecordId: string | undefined;
+          if (scope && requestHash) {
+            const existing = await tx.idempotencyRecord.findUnique({
+              where: { businessId_actorId_operation_keyHash: scope },
+            });
+            if (existing) {
+              const receipt = existing.response as {
+                appointmentId?: unknown;
+              } | null;
+              if (
+                existing.requestHash !== requestHash ||
+                existing.expiresAt.getTime() <= Date.now() ||
+                existing.statusCode !== 201 ||
+                typeof receipt?.appointmentId !== "string"
+              )
+                throw new ConflictException(
+                  "Booking request changed or expired; inspect your bookings",
+                );
+              replayId = receipt.appointmentId;
+            } else {
+              const reservation = await tx.idempotencyRecord.create({
+                data: {
+                  ...scope,
+                  requestHash,
+                  expiresAt: new Date(Date.now() + 86_400_000),
+                },
+                select: { id: true },
+              });
+              attemptRecordId = reservation.id;
+            }
+          }
           if (replayId) {
             const replay = await tx.appointment.findFirst({
               where: { id: replayId, businessId, customerId },
@@ -139,6 +205,10 @@ export class AppointmentsService {
               throw new ConflictException("Booking replay is unavailable");
             return replay;
           }
+          if (requestedStart.toUTC() <= DateTime.utc())
+            throw new BadRequestException(
+              "Appointment start must be a valid future instant",
+            );
           const business = await tx.business.findUnique({
             where: { id: businessId },
             select: { timezone: true },
@@ -271,6 +341,14 @@ export class AppointmentsService {
               changedById: user.id,
             },
           });
+          if (attemptRecordId)
+            await tx.idempotencyRecord.update({
+              where: { id: attemptRecordId },
+              data: {
+                statusCode: 201,
+                response: { appointmentId: created.id },
+              },
+            });
           await publicBooking?.complete(tx, created.id);
           return created;
         },
@@ -289,7 +367,16 @@ export class AppointmentsService {
           /userCustomerId|BusinessCustomer_booking_profile_key/.test(
             String(prismaError.meta?.target),
           );
-        if (attempt < 2 && (identityRace || prismaError?.code === "P2034"))
+        const bookingRace =
+          scope &&
+          prismaError?.code === "P2002" &&
+          /keyHash|IdempotencyRecord_businessId_actorId_operation/.test(
+            String(prismaError.meta?.target),
+          );
+        if (
+          attempt < 2 &&
+          (bookingRace || identityRace || prismaError?.code === "P2034")
+        )
           continue;
         if (identityRace)
           throw new ConflictException(
