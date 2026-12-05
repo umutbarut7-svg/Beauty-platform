@@ -149,6 +149,12 @@ export interface MvpResult {
   summary: string;
   createdAt: string;
   satisfaction: { outcome: string } | null;
+  appointment?: {
+    startsAt: string;
+    completedAt: string | null;
+    service: { id?: string; name: string };
+    business: { name: string };
+  };
 }
 export const CUSTOMER_MVP_STEPS = [
   "Register",

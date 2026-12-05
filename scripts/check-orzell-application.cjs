@@ -21,6 +21,7 @@ async function journey(browser, origin, output, engine) {
   let cashClosed = null;
   const drawerMovements = [];
   const shiftPath = "/businesses/business-1/financial/cash-shift";
+  let passportAvailable = false;
   let bookings = [],
     deny = false,
     catalogueMode = "legacy",
@@ -198,7 +199,27 @@ async function journey(browser, origin, output, engine) {
     } else if (endpoint.endsWith("/cancel")) {
       bookings = bookings.map((b) => ({ ...b, status: "CANCELLED" }));
       value = bookings[0];
-    } else if (endpoint === "/mvp/v1/passport") value = { items: [] };
+    } else if (endpoint === "/mvp/v1/passport")
+      value = {
+        items: passportAvailable
+          ? [
+              {
+                id: "published-result",
+                appointmentId: "completed-booking",
+                businessId: business.id,
+                createdAt: startsAt,
+                summary: "Kayıtlı bakım sonucu",
+                satisfaction: { outcome: "SATISFIED" },
+                appointment: {
+                  startsAt,
+                  completedAt: startsAt,
+                  service,
+                  business: { name: business.name },
+                },
+              },
+            ]
+          : [],
+      };
     else if (endpoint === "/businesses") {
       value = [business];
       if (deny) {
@@ -686,6 +707,23 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByText("Hikâyen burada birikecek", { exact: true }),
   ).toBeVisible();
+  passportAvailable = true;
+  await click("Bakım geçmişimi yenile");
+  await expect(
+    page.getByText("Kayıtlı bakım sonucu", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Saç bakımı", { exact: true })).toBeVisible();
+  await click("Bu bakımı yeniden planla");
+  await expect(
+    page.getByText("02 · YERİN VE PROFESYONELİN", { exact: true }),
+  ).toBeVisible();
+  assert.equal(
+    calls.filter(
+      (call) =>
+        call.endpoint.endsWith("/appointments") && call.method === "POST",
+    ).length,
+    1,
+  );
   await tab("Hesabım");
   await click("İşletme alanına geç");
   await expect(

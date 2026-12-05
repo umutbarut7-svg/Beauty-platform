@@ -1150,6 +1150,20 @@ export default function App() {
                         year: "numeric",
                       })}
                     </Text>
+                    {item.appointment && (
+                      <>
+                        <Text style={styles.heading}>
+                          {item.appointment.service.name}
+                        </Text>
+                        <Text style={styles.body}>
+                          {item.appointment.business.name} ·{" "}
+                          {dateLabel(
+                            item.appointment.completedAt ??
+                              item.appointment.startsAt,
+                          )}
+                        </Text>
+                      </>
+                    )}
                     <Text style={styles.heading}>{item.summary}</Text>
                     <Text style={styles.badge}>
                       Memnuniyet:{" "}
@@ -1158,6 +1172,20 @@ export default function App() {
                           "Bildirildi")
                         : "Henüz bildirilmedi"}
                     </Text>
+                    {user?.role === "CUSTOMER" &&
+                      item.appointment?.service.id &&
+                      button(
+                        "Bu bakımı yeniden planla",
+                        async () => {
+                          const serviceId = item.appointment?.service.id;
+                          if (serviceId)
+                            await openCurrentService({
+                              businessId: item.businessId,
+                              serviceId,
+                            });
+                        },
+                        true,
+                      )}
                   </View>
                 ))}
               </>
