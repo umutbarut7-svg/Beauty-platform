@@ -820,7 +820,25 @@ export class MonetizationService {
       throw new BadRequestException("Cash difference reason is too long");
     return this.db.$transaction(
       async (tx: PrismaService) => {
-        const shift = await this.lockSelectedCashShift(tx, businessId, shiftId);
+        const shift = await this.lockSelectedCashShift(
+          tx,
+          businessId,
+          shiftId,
+          true,
+        );
+        if (shift.closedAt) {
+          if (
+            shift.closedById === user.id &&
+            shift.countedClosingMinor === counted &&
+            shift.closingVarianceMinor != null &&
+            (shift.closingVarianceReason ?? null) ===
+              (shift.closingVarianceMinor === 0n ? null : reason || null)
+          )
+            return this.cashShiftReceipt(shift);
+          throw new ConflictException(
+            "Cash shift is already closed with a different count or actor",
+          );
+        }
         const expected = await this.expectedCash(tx, shift);
         const variance = counted - expected;
         if (variance !== 0n && !reason)
@@ -931,9 +949,12 @@ export class MonetizationService {
     tx: PrismaService,
     businessId: string,
     shiftId: string,
+    includeClosed = false,
   ) {
     const found: Array<{ id: string }> = await tx.$queryRawUnsafe(
-      'SELECT id FROM "CashShift" WHERE id = $1 AND "businessId" = $2 AND "openBusinessId" = $2 FOR UPDATE',
+      includeClosed
+        ? 'SELECT id FROM "CashShift" WHERE id = $1 AND "businessId" = $2 FOR UPDATE'
+        : 'SELECT id FROM "CashShift" WHERE id = $1 AND "businessId" = $2 AND "openBusinessId" = $2 FOR UPDATE',
       shiftId,
       businessId,
     );
