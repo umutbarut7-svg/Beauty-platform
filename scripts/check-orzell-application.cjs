@@ -806,7 +806,7 @@ async function journey(browser, origin, output, engine) {
   await page.getByLabel("İade nedeni", { exact: true }).fill("Satılabilir");
   await page.getByLabel(/^POS iadesi/).fill("25");
   await click("Satılabilir ürünü stoğa ekle");
-  await click("Yapılmış kalem iadesini kaydet");
+  await click("Kalem iadesini veya iptalini kaydet");
   await expect(
     page.getByText("İade edilen adet · 1", { exact: true }),
   ).toBeVisible();

@@ -942,3 +942,75 @@ it("validates a walk-in sale customer within the same business before changing s
     vi.unstubAllEnvs();
   }
 });
+
+it("cancels unpaid retail without a refund entry and prevents collecting the cancelled balance", async () => {
+  const { service, db } = fixture();
+  const lines = [{ kind: "PRODUCT", quantity: 2, unitAmountMinor: 250n }];
+  const returns: { waivedMinor: bigint }[] = [];
+  db.appointmentTicket = {
+    findFirst: vi.fn().mockImplementation(async () => ({
+      id: "retail",
+      appointmentId: null,
+      currency: "TRY",
+      lines,
+      returns,
+    })),
+  };
+  const ticketLineReturn = {
+    findUnique: vi.fn().mockResolvedValue(null),
+    aggregate: vi.fn().mockResolvedValue({ _sum: { quantity: 0 } }),
+    create: vi.fn(({ data }) => {
+      returns.push(data);
+      return { id: "return", ...data };
+    }),
+  };
+  const ledger = {
+    create: vi.fn(),
+    findFirst: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn().mockResolvedValue([]),
+    groupBy: vi
+      .fn()
+      .mockResolvedValue([{ currency: "TRY", _sum: { amountMinor: 100n } }]),
+  };
+  db.ticketLineReturn = ticketLineReturn;
+  db.financialLedgerEntry = ledger;
+  const cancellation = {
+    requestId: "unpaid-return",
+    reason: "Order corrected",
+    quantity: 1,
+    restock: false,
+    allocations: [],
+  };
+  await expect(
+    service.returnTicketLine(user, "a", "retail", 1, cancellation),
+  ).resolves.toMatchObject({ waivedMinor: "250" });
+  expect(ticketLineReturn.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      businessId: "a",
+      actorId: user.id,
+      waivedMinor: 250n,
+      reason: "Order corrected",
+    }),
+  });
+  await expect(
+    service.appointmentCollection(user, "a", "retail", true),
+  ).resolves.toMatchObject({ remainingMinor: "150" });
+  await expect(
+    service.collectAppointment(
+      user,
+      "a",
+      "retail",
+      "POS",
+      "151",
+      "collect",
+      true,
+    ),
+  ).rejects.toThrow("exceeds remaining");
+  await expect(
+    service.returnTicketLine(user, "a", "retail", 1, {
+      ...cancellation,
+      requestId: "too-much",
+    }),
+  ).rejects.toThrow("exceeds the unpaid balance");
+  expect(ledger.create).not.toHaveBeenCalled();
+});
