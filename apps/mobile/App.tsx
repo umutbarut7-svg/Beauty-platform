@@ -139,6 +139,7 @@ export default function App() {
   const [availabilityNotice, setAvailabilityNotice] = useState("");
   const [slots, setSlots] = useState<Slot[]>([]);
   const [pendingSlot, setPendingSlot] = useState<Slot | null>(null);
+  const [bookingCursor, setBookingCursor] = useState<string | null>(null);
   const [bookings, setBookings] = useState<MvpBooking[]>([]);
   const [selected, setSelected] = useState<MvpBooking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
@@ -175,6 +176,7 @@ export default function App() {
     setSearched(false);
     setCatalog(null);
     setBookings([]);
+    setBookingCursor(null);
     setSelected(null);
     setResult(null);
     setResultRead("idle");
@@ -225,16 +227,12 @@ export default function App() {
       try {
         if (screen === "bookings") {
           setBookings([]);
-          const items =
-            mode === "customer"
-              ? (await api.request<{ items: MvpBooking[] }>("/mvp/v1/bookings"))
-                  .items
-              : business
-                ? await api.request<MvpBooking[]>(
-                    `/businesses/${business.id}/appointments`,
-                  )
-                : [];
-          if (current) setBookings(items);
+          setBookingCursor(null);
+          const page = await readBookings();
+          if (current) {
+            setBookings(page.items);
+            setBookingCursor(page.nextCursor ?? null);
+          }
         } else if (screen === "passport" && mode === "customer") {
           setPassport([]);
           const value = await api.request<{ items: MvpResult[] }>(
@@ -401,16 +399,33 @@ export default function App() {
     if (value.locations.length === 1 && value.locations[0])
       setLocationId(value.locations[0].id);
   }
+  async function readBookings(
+    cursor?: string,
+  ): Promise<{ items: MvpBooking[]; nextCursor?: string | null }> {
+    if (mode === "customer")
+      return api.request(
+        `/mvp/v1/bookings${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+      );
+    const items = business
+      ? await api.request<MvpBooking[]>(
+          `/businesses/${business.id}/appointments`,
+        )
+      : [];
+    return { items };
+  }
   async function loadBookings() {
-    const items =
-      mode === "customer"
-        ? (await api.request<{ items: MvpBooking[] }>("/mvp/v1/bookings")).items
-        : business
-          ? await api.request<MvpBooking[]>(
-              `/businesses/${business.id}/appointments`,
-            )
-          : [];
-    setBookings(items);
+    const page = await readBookings();
+    setBookings(page.items);
+    setBookingCursor(page.nextCursor ?? null);
+  }
+  async function loadOlderBookings() {
+    if (!bookingCursor || mode !== "customer") return;
+    const page = await readBookings(bookingCursor);
+    setBookings((items) => {
+      const seen = new Set(items.map(({ id }) => id));
+      return [...items, ...page.items.filter(({ id }) => !seen.has(id))];
+    });
+    setBookingCursor(page.nextCursor ?? null);
   }
   async function loadResult(item: MvpBooking) {
     setCancelTarget(null);
@@ -1471,6 +1486,10 @@ export default function App() {
                     </Text>
                   </Pressable>
                 ))}
+                {mode === "customer" &&
+                  bookingCursor &&
+                  !loading &&
+                  button("Eski randevuları göster", loadOlderBookings, true)}
                 {selected && (
                   <View style={styles.card}>
                     <Text style={styles.step}>RANDEVU DETAYI</Text>

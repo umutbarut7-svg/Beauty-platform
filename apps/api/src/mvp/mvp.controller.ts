@@ -1,18 +1,25 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { MvpService } from "./mvp.service.js";
-import { ResultDto, SatisfactionDto } from "./mvp.dto.js";
+import {
+  BookingHistoryQueryDto,
+  ResultDto,
+  SatisfactionDto,
+} from "./mvp.dto.js";
 @Controller("mvp/v1")
 export class MvpController {
   constructor(private readonly service: MvpService) {}
   @Get("capabilities") capabilities() {
     return this.service.capabilities();
   }
-  @Get("bookings") bookings(@CurrentUser() user: AuthenticatedUser) {
-    return this.service.bookings(user);
+  @Get("bookings") bookings(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: BookingHistoryQueryDto,
+  ) {
+    return this.service.bookings(user, query.cursor);
   }
   @Get("passport") passport(@CurrentUser() user: AuthenticatedUser) {
     return this.service.passport(user);

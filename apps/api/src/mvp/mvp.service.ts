@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -127,12 +128,32 @@ export class MvpService {
     if (!business) throw new NotFoundException("Public business not found");
     return { ...business, inventoryAvailable: inventoryEnabled() };
   }
-  async bookings(user: AuthenticatedUser) {
+  async bookings(user: AuthenticatedUser, cursor?: string) {
     this.enabled();
-    return {
-      version: "v1",
-      items: await this.db.appointment.findMany({
-        where: { customer: { userId: user.id } },
+    let boundary;
+    if (cursor !== undefined) {
+      const parsed =
+        /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)\.([A-Za-z0-9_-]{1,64})$/.exec(
+          cursor,
+        );
+      const startsAt = new Date(parsed?.[1] ?? "");
+      if (
+        !parsed ||
+        !Number.isFinite(startsAt.getTime()) ||
+        startsAt.toISOString() !== parsed[1]
+      )
+        throw new BadRequestException("Invalid booking cursor");
+      boundary = [
+        { startsAt: { lt: startsAt } },
+        { startsAt, id: { lt: parsed[2] } },
+      ];
+    }
+    const items: { id: string; startsAt: Date }[] =
+      await this.db.appointment.findMany({
+        where: {
+          customer: { userId: user.id },
+          ...(boundary ? { OR: boundary } : {}),
+        },
         select: {
           id: true,
           businessId: true,
@@ -145,8 +166,16 @@ export class MvpService {
           location: { select: { name: true } },
         },
         orderBy: [{ startsAt: "desc" }, { id: "desc" }],
-        take: 100,
-      }),
+        take: 101,
+      });
+    const last = items[99];
+    return {
+      version: "v1",
+      items: items.slice(0, 100),
+      nextCursor:
+        items.length > 100 && last
+          ? `${last.startsAt.toISOString()}.${last.id}`
+          : null,
     };
   }
   async getResult(

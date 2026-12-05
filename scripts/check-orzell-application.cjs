@@ -153,8 +153,27 @@ async function journey(browser, origin, output, engine) {
         status: "PENDING",
       };
       bookings = [value];
-    } else if (endpoint === "/mvp/v1/bookings") value = { items: bookings };
-    else if (endpoint.endsWith("/result")) {
+    } else if (endpoint === "/mvp/v1/bookings") {
+      if (url.searchParams.get("cursor") === "older") {
+        value = {
+          items: bookings.length
+            ? [
+                {
+                  ...bookings[0],
+                  id: "older-booking",
+                  service: { name: "Eski bakım" },
+                },
+              ]
+            : [],
+          nextCursor: null,
+        };
+      } else {
+        value = {
+          items: bookings,
+          nextCursor: bookings.length ? "older" : null,
+        };
+      }
+    } else if (endpoint.endsWith("/result")) {
       const appointmentId = endpoint.split("/").at(-2);
       if (request.method() === "POST") {
         const body = request.postDataJSON();
@@ -638,6 +657,11 @@ async function journey(browser, origin, output, engine) {
   await click("Randevu saatini değiştir");
   await click("Saat düzenlemeyi kapat");
   await shot("bookings");
+  await click("Eski randevuları göster");
+  await expect(page.getByRole("button", { name: /Eski bakım/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Eski randevuları göster" }),
+  ).toHaveCount(0);
   await click("Randevuyu iptal et");
   assert.equal(calls.filter((c) => c.endpoint.endsWith("/cancel")).length, 0);
   await click("Vazgeç");
