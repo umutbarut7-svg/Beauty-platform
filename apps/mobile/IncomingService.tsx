@@ -8,7 +8,13 @@ import { subscribeServiceLinks } from "./incoming-links";
 import { prepareServiceShare } from "./service-share";
 import { AppText, palette } from "./ui";
 
-export function IncomingService({ api }: { api: MvpApiClient }) {
+export function IncomingService({
+  api,
+  openBooking,
+}: {
+  api: MvpApiClient;
+  openBooking?: (target: OrzellShareTarget, dismiss: () => void) => void;
+}) {
   const origin = process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN;
   const [target, setTarget] = useState<OrzellShareTarget | null>(null);
   useEffect(() => {
@@ -28,6 +34,7 @@ export function IncomingService({ api }: { api: MvpApiClient }) {
       api={api}
       origin={origin}
       target={target}
+      openBooking={openBooking}
       dismiss={() => setTarget(null)}
     />
   );
@@ -38,11 +45,13 @@ function Preview({
   origin,
   target,
   dismiss,
+  openBooking,
 }: {
   api: MvpApiClient;
   origin: string;
   target: OrzellShareTarget;
   dismiss: () => void;
+  openBooking?: (target: OrzellShareTarget, dismiss: () => void) => void;
 }) {
   const [draft, setDraft] = useState<Awaited<
     ReturnType<typeof prepareServiceShare>
@@ -78,6 +87,14 @@ function Preview({
             {staff?.price ?? service.price} {service.currency} ·{" "}
             {staff?.durationMinutes ?? service.durationMinutes} dakika
           </AppText>
+          {openBooking && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openBooking(target, dismiss)}
+            >
+              <AppText>Uygulamada randevu seç</AppText>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="link"
             onPress={() => {
