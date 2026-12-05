@@ -1,0 +1,110 @@
+import { describe, expect, it, vi } from "vitest";
+import { CustomerResultDemandService } from "./customer-result-demand.js";
+
+const user = {
+  id: "owner",
+  role: "CUSTOMER" as const,
+  email: "private@example.test",
+};
+function setup() {
+  const store = {
+    createMany: vi.fn(),
+    findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "demand" }),
+    findFirst: vi.fn(),
+  };
+  const signals = { createMany: vi.fn() };
+  const match = vi.fn();
+  const demands = new CustomerResultDemandService(
+    {
+      customerResultDemand: store,
+      marketplaceDemandSignal: signals,
+    } as never,
+    { match } as never,
+  );
+  return { store, signals, match, demands };
+}
+
+describe("customer result demand", () => {
+  it("requires opt-in and deduplicates normalized requests within an owner", async () => {
+    const { demands, store } = setup();
+    const draft = {
+      service: "  Saç   Boyama ",
+      city: "İstanbul",
+      resultSkill: "BALAYAGE",
+    };
+    await expect(
+      demands.create(user, { ...draft, consent: false as never }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(store.createMany).not.toHaveBeenCalled();
+    expect(await demands.create(user, { ...draft, consent: true })).toEqual({
+      id: "demand",
+      status: "PENDING",
+    });
+    expect(store.createMany).toHaveBeenCalledWith({
+      data: {
+        ownerId: user.id,
+        service: "saç boyama",
+        city: "istanbul",
+        resultSkill: "BALAYAGE",
+      },
+      skipDuplicates: true,
+    });
+  });
+
+  it("prevents cross-owner reads and skips signal writes when there is no match", async () => {
+    const { demands, store, match, signals } = setup();
+    await expect(
+      demands.check({ ...user, role: "SUPER_ADMIN" }, "demand"),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(demands.check(user, "other-demand")).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(store.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "other-demand", ownerId: user.id },
+      }),
+    );
+    expect(match).not.toHaveBeenCalled();
+    store.findFirst.mockResolvedValue({
+      service: "saç",
+      city: "istanbul",
+      resultSkill: "BALAYAGE",
+    });
+    match.mockResolvedValue({ meta: { noMatch: true }, items: [] });
+    expect(await demands.check(user, "demand")).toMatchObject({
+      status: "PENDING",
+      items: [],
+    });
+    expect(signals.createMany).not.toHaveBeenCalled();
+  });
+
+  it("writes only a deduplicated and non-identifying signal for an eligible business", async () => {
+    const { demands, store, match, signals } = setup();
+    store.findFirst.mockResolvedValue({
+      service: "saç",
+      city: "istanbul",
+      resultSkill: "BALAYAGE",
+    });
+    const item = {
+      businessId: "eligible",
+      professionals: [{ id: "expert" }],
+      services: [{ id: "service" }],
+    };
+    match.mockResolvedValue({
+      meta: { noMatch: false },
+      items: [{ ...item, businessId: "ineligible", professionals: [] }, item],
+    });
+    expect(await demands.check(user, "demand")).toMatchObject({
+      status: "OPTIONS_AVAILABLE",
+      items: [item],
+    });
+    const [write] = signals.createMany.mock.calls[0]!;
+    expect(write).toMatchObject({
+      skipDuplicates: true,
+      data: [{ businessId: "eligible", evidence: {} }],
+    });
+    expect(JSON.stringify(write)).not.toMatch(
+      /owner|private@example|BALAYAGE|istanbul/,
+    );
+  });
+});

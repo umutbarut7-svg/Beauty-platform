@@ -95,6 +95,18 @@ async function journey(browser, origin, output, engine) {
               },
             ],
       };
+    } else if (endpoint === "/discovery/result-demands") {
+      assert.equal(request.method(), "POST");
+      assert.deepEqual(request.postDataJSON(), {
+        service: "Saç",
+        resultSkill: "BALAYAGE",
+        city: "İstanbul",
+        consent: true,
+      });
+      value = { id: "demand-one", status: "PENDING" };
+    } else if (endpoint === "/discovery/result-demands/demand-one/check") {
+      assert.equal(request.method(), "POST");
+      value = { id: "demand-one", status: "PENDING", items: [] };
     } else if (endpoint === "/mvp/v1/catalog/business-1")
       value = {
         ...business,
@@ -254,6 +266,24 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByRole("button", { name: "Deneme Salonu hizmetlerini gör" }),
   ).toHaveCount(0);
+  assert.equal(
+    calls.filter((call) => call.endpoint === "/discovery/result-demands")
+      .length,
+    0,
+  );
+  await page.getByLabel("Talep şehri").fill("İstanbul");
+  await click("Onayla ve talebi kaydet");
+  await expect(
+    page.getByText("Talep kaydedildi. Uygun uzman bekleniyor."),
+  ).toBeVisible();
+  await click("Talep için tekrar ara");
+  await expect
+    .poll(
+      () =>
+        calls.filter((call) => call.endpoint.endsWith("/demand-one/check"))
+          .length,
+    )
+    .toBe(1);
   await resultSkill.fill("");
   await click("Ara");
   await click("Deneme Salonu hizmetlerini gör");

@@ -126,6 +126,15 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const [intent, setIntent] = useState("");
   const [resultSkill, setResultSkill] = useState("");
+  const [demandCity, setDemandCity] = useState("");
+  const [demandDraft, setDemandDraft] = useState<{
+    service: string;
+    resultSkill: string;
+  } | null>(null);
+  const [demand, setDemand] = useState<{
+    id: string;
+    status: "PENDING" | "OPTIONS_AVAILABLE";
+  } | null>(null);
   const [target, setTarget] = useState("");
   const [matches, setMatches] = useState<DiscoverySearchResponse["items"]>([]);
   const [searched, setSearched] = useState(false);
@@ -182,6 +191,9 @@ export default function App() {
     setRevenue(null);
     setIntent("");
     setResultSkill("");
+    setDemandCity("");
+    setDemandDraft(null);
+    setDemand(null);
     setTarget("");
     setSummary("");
     setCancelTarget(null);
@@ -370,6 +382,8 @@ export default function App() {
     setCatalog(null);
     setMatches([]);
     setSearched(false);
+    setDemandDraft(null);
+    setDemand(null);
     const query = intent.trim();
     const verifiedResultSkill = resultSkill.trim().toUpperCase();
     if (
@@ -388,6 +402,35 @@ export default function App() {
     );
     setMatches(response.meta.noMatch ? [] : response.items);
     setSearched(true);
+    if (
+      response.meta.noMatch &&
+      verifiedResultSkill &&
+      user?.role === "CUSTOMER"
+    )
+      setDemandDraft({ service: query, resultSkill: verifiedResultSkill });
+  }
+  async function saveResultDemand() {
+    if (!demandDraft || !demandCity.trim()) return;
+    setDemand(
+      await api.request<{ id: string; status: "PENDING" }>(
+        "/discovery/result-demands",
+        "POST",
+        { ...demandDraft, city: demandCity.trim(), consent: true },
+      ),
+    );
+  }
+  async function checkResultDemand() {
+    if (!demand) return;
+    const response = await api.request<{
+      id: string;
+      status: "PENDING" | "OPTIONS_AVAILABLE";
+      items: DiscoverySearchResponse["items"];
+    }>(
+      `/discovery/result-demands/${encodeURIComponent(demand.id)}/check`,
+      "POST",
+    );
+    setDemand({ id: response.id, status: response.status });
+    setMatches(response.items);
   }
   async function choose(b: Business, recommendedServiceId?: string) {
     setCatalog(null);
@@ -655,7 +698,11 @@ export default function App() {
                         placeholder="Hizmet veya işletme ara"
                         placeholderTextColor={palette.muted}
                         value={intent}
-                        onChangeText={setIntent}
+                        onChangeText={(value) => {
+                          setIntent(value);
+                          setDemandDraft(null);
+                          setDemand(null);
+                        }}
                         editable={!busy}
                         style={styles.searchInput}
                         maxLength={120}
@@ -667,7 +714,11 @@ export default function App() {
                         placeholder="Sonuç kodu (isteğe bağlı)"
                         placeholderTextColor={palette.muted}
                         value={resultSkill}
-                        onChangeText={setResultSkill}
+                        onChangeText={(value) => {
+                          setResultSkill(value);
+                          setDemandDraft(null);
+                          setDemand(null);
+                        }}
                         editable={!busy}
                         style={styles.searchInput}
                         maxLength={64}
@@ -714,6 +765,36 @@ export default function App() {
                         <Text style={styles.body}>
                           Başka bir hizmet veya işletme adı deneyebilirsin.
                         </Text>
+                      </View>
+                    )}
+                    {demandDraft && !demand && (
+                      <View style={styles.searchCard}>
+                        <Text>
+                          Talebin hizmet ve sonuç koduyla kaydedilir. Uygun
+                          işletmeye yalnızca kimliksiz talep sinyali gösterilir.
+                        </Text>
+                        <TextInput
+                          accessibilityLabel="Talep şehri"
+                          placeholder="Şehir"
+                          placeholderTextColor={palette.muted}
+                          value={demandCity}
+                          onChangeText={setDemandCity}
+                          editable={!busy}
+                          style={styles.searchInput}
+                          maxLength={100}
+                        />
+                        {Boolean(demandCity.trim()) &&
+                          button("Onayla ve talebi kaydet", saveResultDemand)}
+                      </View>
+                    )}
+                    {demand && (
+                      <View style={styles.searchCard}>
+                        <Text>
+                          {demand.status === "PENDING"
+                            ? "Talep kaydedildi. Uygun uzman bekleniyor."
+                            : "Portföyü uygun uzmanlar bulundu. Randevu için müsaitliği kontrol et."}
+                        </Text>
+                        {button("Talep için tekrar ara", checkResultDemand)}
                       </View>
                     )}
                     {matches.map((item) => (

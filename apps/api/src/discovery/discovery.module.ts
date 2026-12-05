@@ -6,6 +6,10 @@ import { Module } from "@nestjs/common";
 import { DatabaseSearchProvider } from "./database-search.provider.js";
 import { DiscoveryController } from "./discovery.controller.js";
 import { DiscoveryService } from "./discovery.service.js";
+import {
+  CustomerResultDemandController,
+  CustomerResultDemandService,
+} from "./customer-result-demand.js";
 import { RankingService } from "./ranking.service.js";
 import { AppointmentsModule } from "../appointments/appointments.module.js";
 import { GeoService } from "./geo.service.js";
@@ -16,6 +20,7 @@ import { DiscoveryAvailabilityService } from "./discovery-availability.service.j
   imports: [AppointmentsModule],
   controllers: [
     DiscoveryController,
+    CustomerResultDemandController,
     SharedServiceController,
     SharedBookingController,
   ],
@@ -29,6 +34,7 @@ import { DiscoveryAvailabilityService } from "./discovery-availability.service.j
     DiscoveryAvailabilityService,
     RankingService,
     DiscoveryService,
+    CustomerResultDemandService,
   ],
   exports: [DiscoveryService],
 })
