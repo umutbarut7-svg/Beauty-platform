@@ -12,7 +12,14 @@ import {
   Post,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import { Equals, IsString, Matches, MaxLength } from "class-validator";
+import {
+  Equals,
+  IsBoolean,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from "class-validator";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -25,6 +32,7 @@ class CreateResultDemandDto {
   @IsString() @Matches(/^[A-Z][A-Z0-9_]{1,63}$/) resultSkill!: string;
   @IsString() @MaxLength(100) city!: string;
   @Equals(true) consent!: true;
+  @IsOptional() @IsBoolean() notifyInApp?: boolean;
 }
 
 @Injectable()
@@ -48,7 +56,10 @@ export class CustomerResultDemandService {
       city,
     };
     await this.db.customerResultDemand.createMany({
-      data: scope,
+      data: {
+        ...scope,
+        ...(input.notifyInApp === true ? { autoCheckAt: new Date() } : {}),
+      },
       skipDuplicates: true,
     });
     const request = await this.db.customerResultDemand.findUniqueOrThrow({
@@ -64,7 +75,13 @@ export class CustomerResultDemandService {
       where: { ownerId: user.id },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 20,
-      select: { id: true, service: true, resultSkill: true, city: true },
+      select: {
+        id: true,
+        service: true,
+        resultSkill: true,
+        city: true,
+        matchNoticeAt: true,
+      },
     });
     if (!requests.length) return [];
     const signals: { sourceEntityId: string; reviewedAt: Date | null }[] =
@@ -82,7 +99,13 @@ export class CustomerResultDemandService {
         .map(({ sourceEntityId }) => sourceEntityId),
     );
     return requests.map((request) => ({
-      ...request,
+      id: request.id,
+      service: request.service,
+      city: request.city,
+      resultSkill: request.resultSkill,
+      ...(request.matchNoticeAt
+        ? { matchNoticeAt: request.matchNoticeAt }
+        : {}),
       status: reviewed.has(request.id)
         ? ("REVIEWED" as const)
         : found.has(request.id)
@@ -98,6 +121,46 @@ export class CustomerResultDemandService {
       select: { service: true, city: true, resultSkill: true },
     });
     if (!request) throw new NotFoundException("Demand not found");
+    return this.matchRequest(id, request);
+  }
+
+  async stopAutoCheck(user: AuthenticatedUser, id: string) {
+    this.authorize(user);
+    const updated = await this.db.customerResultDemand.updateMany({
+      where: { id, ownerId: user.id },
+      data: { autoCheckAt: null, matchNoticeAt: null },
+    });
+    if (!updated.count) throw new NotFoundException("Demand not found");
+    return { id };
+  }
+
+  async processAutoCheck() {
+    const [claim] = (await this.db.$queryRawUnsafe(
+      `UPDATE "CustomerResultDemand" SET "autoCheckAt" = NOW() + INTERVAL '24 hours',
+         "autoCheckAttempts" = "autoCheckAttempts" + 1
+       WHERE id = (SELECT d.id FROM "CustomerResultDemand" d
+         WHERE d."autoCheckAt" <= NOW() AND d."autoCheckAttempts" < 7
+         AND NOT EXISTS (SELECT 1 FROM "MarketplaceDemandSignal" s
+           WHERE s."sourceEntityType" = 'CUSTOMER_RESULT_DEMAND'
+           AND s."sourceEntityId" = d.id)
+         ORDER BY d."autoCheckAt", d.id FOR UPDATE SKIP LOCKED LIMIT 1)
+       RETURNING id, service, city, "resultSkill", "autoCheckAttempts"`,
+    )) as {
+      id: string;
+      service: string;
+      city: string;
+      resultSkill: string;
+      autoCheckAttempts: number;
+    }[];
+    if (claim)
+      await this.matchRequest(claim.id, claim, claim.autoCheckAttempts);
+  }
+
+  private async matchRequest(
+    id: string,
+    request: { service: string; city: string; resultSkill: string },
+    attempt?: number,
+  ) {
     const result = await this.discovery.match({
       source: "TEXT",
       service: request.service,
@@ -111,7 +174,7 @@ export class CustomerResultDemandService {
     if (result.meta.noMatch || !eligible.length)
       return { id, status: "PENDING" as const, items: [] };
     // The business demand panel receives no owner information or customer text.
-    await this.db.marketplaceDemandSignal.createMany({
+    const signalData = {
       skipDuplicates: true,
       data: eligible.map((item) => ({
         businessId: item.businessId,
@@ -131,7 +194,24 @@ export class CustomerResultDemandService {
         dataState: "AVAILABLE",
         calculationVersion: "marketplace-liquidity-v1",
       })),
-    });
+    };
+    if (attempt === undefined) {
+      await this.db.marketplaceDemandSignal.createMany(signalData);
+    } else {
+      await this.db.$transaction(async (tx: PrismaService) => {
+        const updated = await tx.customerResultDemand.updateMany({
+          where: {
+            id,
+            autoCheckAt: { not: null },
+            autoCheckAttempts: attempt,
+            matchNoticeAt: null,
+          },
+          data: { matchNoticeAt: new Date(), autoCheckAt: null },
+        });
+        if (updated.count)
+          await tx.marketplaceDemandSignal.createMany(signalData);
+      });
+    }
     return { id, status: "OPTIONS_AVAILABLE" as const, items: eligible };
   }
 
@@ -157,6 +237,14 @@ export class CustomerResultDemandController {
   @Get()
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.demands.list(user);
+  }
+
+  @Post(":id/stop-auto-check")
+  stopAutoCheck(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id") id: string,
+  ) {
+    return this.demands.stopAutoCheck(user, id);
   }
 
   @Post(":id/check")

@@ -133,9 +133,11 @@ export default function App() {
         resultSkill: string;
         city: string;
         status: "PENDING" | "OPTIONS_FOUND" | "REVIEWED";
+        matchNoticeAt?: string;
       }[]
     | null
   >(null);
+  const [notifyDemand, setNotifyDemand] = useState(false);
   const [demandCity, setDemandCity] = useState("");
   const [demandDraft, setDemandDraft] = useState<{
     service: string;
@@ -202,6 +204,7 @@ export default function App() {
     setIntent("");
     setResultSkill("");
     setDemandCity("");
+    setNotifyDemand(false);
     setSavedDemands(null);
     setDemandDraft(null);
     setDemand(null);
@@ -436,7 +439,12 @@ export default function App() {
       await api.request<{ id: string; status: "PENDING" }>(
         "/discovery/result-demands",
         "POST",
-        { ...demandDraft, city: demandCity.trim(), consent: true },
+        {
+          ...demandDraft,
+          city: demandCity.trim(),
+          consent: true,
+          ...(notifyDemand ? { notifyInApp: true } : {}),
+        },
       ),
     );
   }
@@ -808,6 +816,22 @@ export default function App() {
                                   ? "Son aramada uygun uzman bulundu. Güncel seçenekleri yeniden arayabilirsin."
                                   : "Uygun uzman bekleniyor."}
                             </Text>
+                            {item.matchNoticeAt && (
+                              <Text accessibilityLiveRegion="polite">
+                                Otomatik aramada uygun uzman bulundu.
+                              </Text>
+                            )}
+                            {button(
+                              "Otomatik aramayı kapat",
+                              async () => {
+                                await api.request(
+                                  `/discovery/result-demands/${encodeURIComponent(item.id)}/stop-auto-check`,
+                                  "POST",
+                                );
+                                await loadResultDemands();
+                              },
+                              true,
+                            )}
                             {button(
                               `${item.service} · ${item.city} · ${item.resultSkill}`,
                               async () => {
@@ -839,6 +863,18 @@ export default function App() {
                           style={styles.searchInput}
                           maxLength={100}
                         />
+                        <Pressable
+                          accessibilityRole="checkbox"
+                          accessibilityLabel="Uygun uzman bulununca uygulama içinde bildir"
+                          accessibilityState={{ checked: notifyDemand }}
+                          disabled={busy}
+                          onPress={() => setNotifyDemand((value) => !value)}
+                        >
+                          <Text>
+                            {notifyDemand ? "✓ " : "○ "}Uygun uzman bulununca
+                            uygulama içinde bildir
+                          </Text>
+                        </Pressable>
                         {Boolean(demandCity.trim()) &&
                           button("Onayla ve talebi kaydet", saveResultDemand)}
                       </View>
