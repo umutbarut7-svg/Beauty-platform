@@ -996,6 +996,15 @@ export default function App() {
                           adımda ödeme alınmaz.
                         </Text>
                         {button("Randevuyu onayla", async () => {
+                          const operation = JSON.stringify([
+                            "self-booking",
+                            catalog.id,
+                            locationId,
+                            serviceId,
+                            pendingSlot.staffId,
+                            pendingSlot.startsAt,
+                          ]);
+                          const idempotencyKey = key(operation);
                           const created = await api.request<MvpBooking>(
                             `/businesses/${catalog.id}/appointments`,
                             "POST",
@@ -1004,9 +1013,13 @@ export default function App() {
                               serviceId,
                               staffMemberId: pendingSlot.staffId,
                               bookForSelf: true,
+                              idempotencyKey,
                               startsAt: pendingSlot.startsAt,
                             },
                           );
+                          if (created.businessId !== catalog.id)
+                            throw new Error("Booking receipt scope mismatch");
+                          keys.current.delete(operation);
                           setAvailabilityNotice("");
                           setSlots([]);
                           setPendingSlot(null);
