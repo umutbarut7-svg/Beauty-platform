@@ -13,7 +13,7 @@ function setup() {
     findFirst: vi.fn(),
     findMany: vi.fn().mockResolvedValue([]),
   };
-  const signals = { createMany: vi.fn() };
+  const signals = { createMany: vi.fn(), findMany: vi.fn() };
   const match = vi.fn();
   const demands = new CustomerResultDemandService(
     {
@@ -28,7 +28,9 @@ function setup() {
 describe("customer result demand", () => {
   it("lists only the customer's recent demands without writing signals", async () => {
     const { demands, store, match, signals } = setup();
-    expect(() => demands.list({ ...user, role: "SUPER_ADMIN" })).toThrow();
+    await expect(
+      demands.list({ ...user, role: "SUPER_ADMIN" }),
+    ).rejects.toMatchObject({ status: 403 });
     expect(await demands.list(user)).toEqual([]);
     expect(store.findMany).toHaveBeenCalledExactlyOnceWith({
       where: { ownerId: user.id },
@@ -38,6 +40,31 @@ describe("customer result demand", () => {
     });
     expect(match).not.toHaveBeenCalled();
     expect(signals.createMany).not.toHaveBeenCalled();
+  });
+
+  it("reports prior verified options and business review only for the owner's saved requests", async () => {
+    const { demands, store, signals } = setup();
+    store.findMany.mockResolvedValue([
+      { id: "pending" },
+      { id: "found" },
+      { id: "reviewed" },
+    ]);
+    signals.findMany.mockResolvedValue([
+      { sourceEntityId: "found", reviewedAt: null },
+      { sourceEntityId: "reviewed", reviewedAt: new Date() },
+    ]);
+    expect(await demands.list(user)).toEqual([
+      { id: "pending", status: "PENDING" },
+      { id: "found", status: "OPTIONS_FOUND" },
+      { id: "reviewed", status: "REVIEWED" },
+    ]);
+    expect(signals.findMany).toHaveBeenCalledWith({
+      where: {
+        sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+        sourceEntityId: { in: ["pending", "found", "reviewed"] },
+      },
+      select: { sourceEntityId: true, reviewedAt: true },
+    });
   });
 
   it("requires opt-in and deduplicates normalized requests within an owner", async () => {

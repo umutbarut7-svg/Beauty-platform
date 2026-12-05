@@ -58,14 +58,37 @@ export class CustomerResultDemandService {
     return { id: request.id, status: "PENDING" as const };
   }
 
-  list(user: AuthenticatedUser) {
+  async list(user: AuthenticatedUser) {
     this.authorize(user);
-    return this.db.customerResultDemand.findMany({
+    const requests = await this.db.customerResultDemand.findMany({
       where: { ownerId: user.id },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 20,
       select: { id: true, service: true, resultSkill: true, city: true },
     });
+    if (!requests.length) return [];
+    const signals: { sourceEntityId: string; reviewedAt: Date | null }[] =
+      await this.db.marketplaceDemandSignal.findMany({
+        where: {
+          sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+          sourceEntityId: { in: requests.map(({ id }) => id) },
+        },
+        select: { sourceEntityId: true, reviewedAt: true },
+      });
+    const found = new Set(signals.map(({ sourceEntityId }) => sourceEntityId));
+    const reviewed = new Set(
+      signals
+        .filter(({ reviewedAt }) => reviewedAt)
+        .map(({ sourceEntityId }) => sourceEntityId),
+    );
+    return requests.map((request) => ({
+      ...request,
+      status: reviewed.has(request.id)
+        ? ("REVIEWED" as const)
+        : found.has(request.id)
+          ? ("OPTIONS_FOUND" as const)
+          : ("PENDING" as const),
+    }));
   }
 
   async check(user: AuthenticatedUser, id: string) {
@@ -97,6 +120,8 @@ export class CustomerResultDemandService {
         source: "OBSERVED",
         sourceEntityType: "CUSTOMER_RESULT_DEMAND",
         sourceEntityId: id,
+        serviceId:
+          item.services.length === 1 ? item.services[0]?.id : undefined,
         timeWindow: "ROLLING_30_DAYS",
         value: 1,
         evidence: {},
