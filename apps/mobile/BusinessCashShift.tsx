@@ -35,6 +35,14 @@ type Movement = {
   amountMinor: string;
   reason: string;
   actorId: string;
+  createdAt?: string;
+};
+type MovementPage = {
+  businessId: string;
+  shiftId: string;
+  currency: string;
+  items: Movement[];
+  nextCursor: string | null;
 };
 type DailyClose = {
   businessId: string;
@@ -115,8 +123,78 @@ export function BusinessCashShift({
   const [movementReason, setMovementReason] = useState("");
   const movementKeys = useRef(new Map<string, string>());
   const [day, setDay] = useState("");
+  const [history, setHistory] = useState<MovementPage | null>(null);
   const [report, setReport] = useState<DailyClose | null>(null);
   const base = `/businesses/${encodeURIComponent(businessId)}/financial/cash-shift`;
+  async function readMovements(shift: Receipt, after?: string) {
+    if (!after) setHistory(null);
+    const query = after ? `?after=${encodeURIComponent(after)}` : "";
+    const page = await api.request<MovementPage>(
+      `${base}/${encodeURIComponent(shift.id)}/movements${query}`,
+    );
+    if (
+      page.businessId !== businessId ||
+      page.shiftId !== shift.id ||
+      page.currency !== shift.currency ||
+      page.items.some(
+        (row) =>
+          row.businessId !== businessId ||
+          row.shiftId !== shift.id ||
+          row.currency !== shift.currency,
+      )
+    )
+      throw new Error("Cash movement history scope mismatch");
+    setHistory((previous) =>
+      after && previous?.shiftId === shift.id
+        ? {
+            ...page,
+            items: [
+              ...previous.items,
+              ...page.items.filter(
+                ({ id }) => !previous.items.some((item) => item.id === id),
+              ),
+            ],
+          }
+        : page,
+    );
+  }
+  function movementHistory(shift: Receipt) {
+    return (
+      <>
+        {button(
+          "Vardiya nakit hareketlerini göster",
+          () => readMovements(shift),
+          true,
+        )}
+        {history?.shiftId === shift.id && (
+          <>
+            {!history.items.length && (
+              <Text>Bu vardiyada kayıtlı nakit hareketi yok.</Text>
+            )}
+            {history.items.map((row) => (
+              <Text key={row.id}>
+                {row.direction === "IN" ? "Nakit giriş" : "Nakit çıkış"} ·{" "}
+                {formatMinorUnits(row.amountMinor, row.currency)}
+                {" · "}
+                {row.reason}
+                {" · "}
+                {row.actorId}
+                {row.createdAt
+                  ? ` · ${new Date(row.createdAt).toLocaleString("tr-TR")}`
+                  : ""}
+              </Text>
+            ))}
+            {history.nextCursor &&
+              button(
+                "Daha eski nakit hareketleri",
+                () => readMovements(shift, history.nextCursor ?? undefined),
+                true,
+              )}
+          </>
+        )}
+      </>
+    );
+  }
   const reload = async () => {
     setSnapshot(null);
     const next = await api.request<Snapshot>(base);
@@ -273,6 +351,11 @@ export function BusinessCashShift({
               )}
             </>
           )}
+          {current
+            ? movementHistory(current)
+            : last
+              ? movementHistory(last)
+              : null}
           {snapshot.lastClosed && (
             <Text>
               Son kapanış sayımı ·{" "}
@@ -356,6 +439,7 @@ export function BusinessCashShift({
           {report.shifts.map((shift) => (
             <View key={shift.id}>
               <Text>Açan · {shift.openedByName ?? shift.openedById}</Text>
+              {shift.id !== (current ?? last)?.id && movementHistory(shift)}
               {shift.closedById && (
                 <>
                   <Text>

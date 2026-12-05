@@ -106,6 +106,15 @@ export class MonetizationController {
       dto.varianceReason,
     );
   }
+  @Get("cash-shift/:shiftId/movements") cashShiftMovements(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("shiftId", ResourceIdPipe) shiftId: string,
+    @Query("after") after?: string,
+  ) {
+    return this.service.cashShiftMovements(user, businessId, shiftId, after);
+  }
+
   @Post("cash-shift/:shiftId/movements") moveCashDrawer(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

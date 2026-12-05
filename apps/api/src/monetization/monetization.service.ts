@@ -863,6 +863,60 @@ export class MonetizationService {
     );
   }
 
+  async cashShiftMovements(
+    user: AuthenticatedUser,
+    businessId: string,
+    shiftId: string,
+    after?: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (
+      after !== undefined &&
+      (typeof after !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(after))
+    )
+      throw new BadRequestException("Invalid cash movement cursor");
+    const where = { businessId, shiftId };
+    const shift = await this.db.cashShift.findFirst({
+      where: { id: shiftId, businessId },
+      select: { currency: true },
+    });
+    if (!shift) throw new NotFoundException("Cash shift not found");
+    const anchor = after
+      ? await this.db.cashDrawerMovement.findFirst({
+          where: { ...where, id: after },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (after && !anchor)
+      throw new BadRequestException("Invalid cash movement cursor");
+    const rows = await this.db.cashDrawerMovement.findMany({
+      where: {
+        ...where,
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 21,
+    });
+    return {
+      businessId,
+      shiftId,
+      currency: shift.currency,
+      items: rows.slice(0, 20).map((row) => this.cashMovementReceipt(row)),
+      nextCursor: rows.length > 20 ? (rows[19]?.id ?? null) : null,
+    };
+  }
+
   async moveCashDrawer(
     user: AuthenticatedUser,
     businessId: string,
