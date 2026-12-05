@@ -268,13 +268,14 @@ export function AppointmentCollection({
           throw new Error();
         allocations.push({ originalEntryId: row.id, amountMinor });
       }
-      if (
-        allocations.reduce(
-          (sum, part) => sum + BigInt(part.amountMinor),
-          0n,
-        ) !==
-        BigInt(returnLine.unitAmountMinor) * BigInt(quantity)
-      )
+      const returnedMinor =
+        BigInt(returnLine.unitAmountMinor) * BigInt(quantity);
+      const allocated = allocations.reduce(
+        (sum, part) => sum + BigInt(part.amountMinor),
+        0n,
+      );
+      const unpaid = BigInt(balance?.remainingMinor ?? "0");
+      if (allocated > returnedMinor || returnedMinor - allocated > unpaid)
         throw new Error();
     } catch {
       setReturnMessage(
@@ -325,7 +326,8 @@ export function AppointmentCollection({
         : current,
     );
     openLineReturn(null);
-    setReturnMessage("Kalem iadesi kaydedildi.");
+    setReturnMessage("Kalem iadesi veya iptali kaydedildi.");
+    await refresh();
   }
 
   function resetCollection() {
@@ -577,7 +579,8 @@ export function AppointmentCollection({
               {!!line.returnedQuantity && (
                 <Text>İade edilen adet · {line.returnedQuantity}</Text>
               )}
-              {items?.some((row) => row.method) &&
+              {(items?.some((row) => row.method) ||
+                (balance && balance.remainingMinor !== "0")) &&
                 line.quantity > (line.returnedQuantity ?? 0) &&
                 line.unitAmountMinor !== "0" &&
                 button(
@@ -645,7 +648,8 @@ export function AppointmentCollection({
               !restock,
             )}
           <Text>
-            Yapılmış iadeyi, ilk tahsilatın ödeme yöntemlerine göre kaydedin.
+            Ödenen kısmın yapılmış iadesini ilgili tahsilata ayırın. Ödenmemiş
+            kısım borçtan düşer.
           </Text>
           {items
             ?.filter((row) => row.method)
@@ -662,7 +666,7 @@ export function AppointmentCollection({
                 )}
               </View>
             ))}
-          {button("Yapılmış kalem iadesini kaydet", saveLineReturn)}
+          {button("Kalem iadesini veya iptalini kaydet", saveLineReturn)}
           {button(
             "Kalem iadesini kapat",
             async () => openLineReturn(null),

@@ -1,6 +1,5 @@
 import {
   ArrayMaxSize,
-  ArrayMinSize,
   IsBoolean,
   IsArray,
   IsDateString,
@@ -100,7 +99,6 @@ export class TicketLineReturnDto {
   @IsBoolean() restock!: boolean;
   @IsString() @MaxLength(500) reason!: string;
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => TicketReturnAllocationDto)

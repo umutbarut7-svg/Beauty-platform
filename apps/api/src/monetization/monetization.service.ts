@@ -491,16 +491,35 @@ export class MonetizationService {
         )
           throw new ConflictException("Return exceeds sold quantity");
         const amountMinor = line.unitAmountMinor * BigInt(input.quantity);
-        if (
-          amountMinor <= 0n ||
-          allocations.reduce(
-            (total, part) => total + BigInt(part.amountMinor),
-            0n,
-          ) !== amountMinor
-        )
+        const refundMinor = allocations.reduce(
+          (total, part) => total + BigInt(part.amountMinor),
+          0n,
+        );
+        if (amountMinor <= 0n || refundMinor > amountMinor)
           throw new ConflictException(
-            "Refund allocation must match the ticket line price",
+            "Refund allocation exceeds the ticket line price",
           );
+        const waivedMinor = amountMinor - refundMinor;
+        if (waivedMinor > 0n) {
+          const { currency, total } = await this.collectionValue(
+            tx,
+            businessId,
+            saleId,
+            retail,
+          );
+          const paid = await tx.financialLedgerEntry.groupBy({
+            by: ["currency"],
+            where: this.appointmentChargeScope(businessId, saleId, retail),
+            _sum: { amountMinor: true },
+          });
+          if (
+            currency !== ticket.currency ||
+            waivedMinor > total - this.paidAppointmentMinor(paid, currency)
+          )
+            throw new ConflictException(
+              "Cancelled amount exceeds the unpaid balance",
+            );
+        }
         const paidEntries = [];
         for (const allocation of allocations) {
           await this.lockChargeRefund(
@@ -531,6 +550,8 @@ export class MonetizationService {
             position,
             quantity: input.quantity,
             restocked: input.restock,
+            waivedMinor,
+            reason,
             requestId: input.requestId,
             requestHash,
             actorId: user.id,
@@ -627,6 +648,7 @@ export class MonetizationService {
       position: record.position,
       quantity: record.quantity,
       restocked: record.restocked,
+      waivedMinor: (record.waivedMinor ?? 0n).toString(),
     };
   }
 
@@ -1392,6 +1414,12 @@ export class MonetizationService {
     );
   }
 
+  private waivedTicketMinor(returns?: Array<{ waivedMinor: bigint }>) {
+    return (
+      returns?.reduce((amount, item) => amount + item.waivedMinor, 0n) ?? 0n
+    );
+  }
+
   private async collectionValue(
     tx: PrismaService,
     businessId: string,
@@ -1401,12 +1429,14 @@ export class MonetizationService {
     if (retail) {
       const ticket = await tx.appointmentTicket.findFirst({
         where: { id, businessId, appointmentId: null },
-        include: { lines: true },
+        include: { lines: true, returns: { select: { waivedMinor: true } } },
       });
       if (!ticket) throw new NotFoundException("Retail ticket not found");
       return {
         currency: ticket.currency,
-        total: this.ticketTotal(ticket.lines),
+        total:
+          this.ticketTotal(ticket.lines) -
+          this.waivedTicketMinor(ticket.returns),
       };
     }
     const booking = await tx.appointment.findFirst({
@@ -1417,16 +1447,22 @@ export class MonetizationService {
       throw new NotFoundException("Completed appointment not found");
     const ticket = await tx.appointmentTicket.findUnique({
       where: { businessId_appointmentId: { businessId, appointmentId: id } },
-      include: { lines: true },
+      include: { lines: true, returns: { select: { waivedMinor: true } } },
     });
     if (!ticket?.lines.some((line) => line.kind === "PRODUCT"))
       return {
         currency: booking.currency,
-        total: await this.appointmentAmount(tx, booking),
+        total:
+          (await this.appointmentAmount(tx, booking)) -
+          this.waivedTicketMinor(ticket?.returns),
       };
     if (ticket.currency !== booking.currency)
       throw new ConflictException("Ticket currency does not match appointment");
-    return { currency: ticket.currency, total: this.ticketTotal(ticket.lines) };
+    return {
+      currency: ticket.currency,
+      total:
+        this.ticketTotal(ticket.lines) - this.waivedTicketMinor(ticket.returns),
+    };
   }
 
   private async appointmentAmount(

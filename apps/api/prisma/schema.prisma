@@ -1441,6 +1441,8 @@ model TicketLineReturn {
   position    Int
   quantity    Int
   restocked   Boolean
+  waivedMinor BigInt                @default(0)
+  reason      String?               @db.VarChar(500)
   requestId   String
   requestHash String
   actorId     String
