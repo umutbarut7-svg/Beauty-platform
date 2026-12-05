@@ -1060,3 +1060,71 @@ it("replays an identical close for the same cashier without updating the histori
   ).rejects.toThrow("already closed");
   expect(update).not.toHaveBeenCalled();
 });
+
+it("pages historical movements only inside the authorized shift and refuses a foreign cursor", async () => {
+  const { service, db, permissions } = fixture();
+  const createdAt = new Date("2026-12-05T08:00:00Z");
+  const rows = Array.from({ length: 21 }, (_, index) => ({
+    id: `row-${String(30 - index).padStart(2, "0")}`,
+    businessId: "a",
+    shiftId: "old",
+    amountMinor: 35n,
+    currency: "TRY",
+    direction: "IN",
+    reason: "Sayım",
+    actorId: user.id,
+    createdAt,
+  }));
+  const findMany = vi
+    .fn()
+    .mockResolvedValueOnce(rows)
+    .mockResolvedValueOnce([rows[20]]);
+  const findFirst = vi
+    .fn()
+    .mockResolvedValueOnce(rows[19])
+    .mockResolvedValue(null);
+  db.cashShift = { findFirst: vi.fn().mockResolvedValue({ currency: "TRY" }) };
+  db.cashDrawerMovement = { findMany, findFirst };
+  const first = await service.cashShiftMovements(user, "a", "old");
+  expect(first.items).toHaveLength(20);
+  expect(first.nextCursor).toBe("row-11");
+  const page = await service.cashShiftMovements(
+    user,
+    "a",
+    "old",
+    first.nextCursor!,
+  );
+  expect(page).toMatchObject({
+    businessId: "a",
+    shiftId: "old",
+    nextCursor: null,
+    items: [{ id: "row-10", amountMinor: "35" }],
+  });
+  expect(findMany).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: {
+        businessId: "a",
+        shiftId: "old",
+        OR: [
+          { createdAt: { lt: createdAt } },
+          { createdAt, id: { lt: "row-11" } },
+        ],
+      },
+    }),
+  );
+  await expect(
+    service.cashShiftMovements(user, "a", "old", "other-shift"),
+  ).rejects.toMatchObject({ status: 400 });
+  expect(findFirst).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: { businessId: "a", shiftId: "old", id: "other-shift" },
+    }),
+  );
+  permissions.assertBusinessAccess.mockRejectedValueOnce(
+    new Error("Forbidden"),
+  );
+  await expect(service.cashShiftMovements(user, "b", "old")).rejects.toThrow(
+    "Forbidden",
+  );
+  expect(findMany).toHaveBeenCalledTimes(2);
+});
