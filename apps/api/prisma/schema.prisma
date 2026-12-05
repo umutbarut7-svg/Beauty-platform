@@ -345,6 +345,7 @@ model User {
   preferredLocale              String?
   preferredCurrency            String?                    @db.Char(3)
   preferredTimezone            String?
+  resultDemands                CustomerResultDemand[]
   mvpPhotoConsents             MvpPhotoConsent[]
   mvpPhotos                    MvpPhoto[]
   mvpAnalyses                  MvpPhotoAnalysis[]
@@ -4419,4 +4420,16 @@ model B2BQuoteRequest {
   @@unique([buyerBusinessId, keyHash])
   @@index([buyerBusinessId, createdAt])
   @@index([supplierBusinessId, createdAt])
+}
+
+model CustomerResultDemand {
+  id          String   @id @default(cuid())
+  ownerId     String
+  service     String   @db.VarChar(120)
+  resultSkill String   @db.VarChar(64)
+  city        String   @db.VarChar(100)
+  createdAt   DateTime @default(now())
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, service, resultSkill, city])
 }
