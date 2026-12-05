@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  NotFoundException,
 } from "@nestjs/common";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
@@ -74,6 +75,8 @@ export class MarketplaceLiquidityService {
       take: Math.min(100, limit),
       select: {
         id: true,
+        sourceEntityType: true,
+        reviewedAt: true,
         signalType: true,
         source: true,
         categoryId: true,
@@ -88,6 +91,32 @@ export class MarketplaceLiquidityService {
       },
     });
   }
+  async reviewResultDemand(
+    user: AuthenticatedUser,
+    businessId: string,
+    id: string,
+  ) {
+    await this.authorize(user, businessId);
+    const scope = {
+      id,
+      businessId,
+      sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+    };
+    const result = await this.db.marketplaceDemandSignal.updateMany({
+      where: { ...scope, reviewedAt: null },
+      data: { reviewedAt: new Date() },
+    });
+    if (
+      !result.count &&
+      !(await this.db.marketplaceDemandSignal.findFirst({
+        where: scope,
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException("Demand signal not found");
+    return { id, status: "REVIEWED" as const };
+  }
+
   async supply(user: AuthenticatedUser, businessId: string, limit = 20) {
     await this.authorize(user, businessId);
     return this.db.marketplaceSupplySignal.findMany({

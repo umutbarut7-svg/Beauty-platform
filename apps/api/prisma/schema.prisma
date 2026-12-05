@@ -2235,6 +2235,7 @@ model MarketplaceDemandSignal {
   confidence         Decimal                    @db.Decimal(5, 4)
   freshness          Decimal                    @db.Decimal(5, 4)
   dataState          String
+  reviewedAt         DateTime?
   observedAt         DateTime
   calculationVersion String
   createdAt          DateTime                   @default(now())
@@ -2243,6 +2244,7 @@ model MarketplaceDemandSignal {
   @@unique([businessId, idempotencyKey])
   @@index([businessId, signalType, observedAt])
   @@index([businessId, categoryId, serviceId, geoKey, timeWindow])
+  @@index([sourceEntityType, sourceEntityId])
 }
 
 model MarketplaceSupplySignal {

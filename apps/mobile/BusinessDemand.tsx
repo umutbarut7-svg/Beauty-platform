@@ -17,6 +17,8 @@ type Signal = {
   timeWindow: string;
   observedAt: string;
   dataState: string;
+  sourceEntityType?: string;
+  reviewedAt?: string | null;
 };
 type Overview = {
   status: string;
@@ -90,6 +92,14 @@ export function BusinessDemand({
       throw error;
     }
   }
+  async function review(signal: Signal) {
+    await api.request(
+      `/businesses/${encodeURIComponent(businessId)}/marketplace/demand/${encodeURIComponent(signal.id)}/review`,
+      "POST",
+    );
+    await load();
+  }
+
   return (
     <View style={styles.panel}>
       <Text style={styles.heading}>Talep görünümü</Text>
@@ -166,6 +176,22 @@ export function BusinessDemand({
                 <Text>
                   {states[signal.dataState] ?? "Durum değerlendirilemiyor"}
                 </Text>
+                {signal.sourceEntityType === "CUSTOMER_RESULT_DEMAND" &&
+                  (signal.reviewedAt ? (
+                    <Text>Anonim talep incelendi.</Text>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Anonim talebi incelendi olarak işaretle"
+                      disabled={busy}
+                      style={styles.button}
+                      onPress={() => void run(() => review(signal))}
+                    >
+                      <Text style={styles.white}>
+                        İncelendi olarak işaretle
+                      </Text>
+                    </Pressable>
+                  ))}
                 <Text>Kayıt zamanı: {timestamp(signal.observedAt)}</Text>
               </View>
             ))

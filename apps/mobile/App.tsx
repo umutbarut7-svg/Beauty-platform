@@ -127,7 +127,14 @@ export default function App() {
   const [intent, setIntent] = useState("");
   const [resultSkill, setResultSkill] = useState("");
   const [savedDemands, setSavedDemands] = useState<
-    { id: string; service: string; resultSkill: string; city: string }[] | null
+    | {
+        id: string;
+        service: string;
+        resultSkill: string;
+        city: string;
+        status: "PENDING" | "OPTIONS_FOUND" | "REVIEWED";
+      }[]
+    | null
   >(null);
   const [demandCity, setDemandCity] = useState("");
   const [demandDraft, setDemandDraft] = useState<{
@@ -794,6 +801,13 @@ export default function App() {
                         )}
                         {savedDemands?.map((item) => (
                           <View key={item.id} style={styles.card}>
+                            <Text>
+                              {item.status === "REVIEWED"
+                                ? "Talebi bir işletme inceledi. Güncel seçenekleri yeniden arayabilirsin."
+                                : item.status === "OPTIONS_FOUND"
+                                  ? "Son aramada uygun uzman bulundu. Güncel seçenekleri yeniden arayabilirsin."
+                                  : "Uygun uzman bekleniyor."}
+                            </Text>
                             {button(
                               `${item.service} · ${item.city} · ${item.resultSkill}`,
                               async () => {
