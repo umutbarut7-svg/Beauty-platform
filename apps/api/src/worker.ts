@@ -4,6 +4,8 @@ import { BackgroundJobsService } from "./infrastructure/background-jobs.service.
 import { loadRuntimeConfig } from "./infrastructure/config.js";
 import { RedisWakeupService } from "./infrastructure/redis-wakeup.service.js";
 import { PhotoMaintenanceService } from "./mvp/photo-maintenance.service.js";
+import { Logger } from "@nestjs/common";
+import { CustomerResultDemandService } from "./discovery/customer-result-demand.js";
 async function main() {
   loadRuntimeConfig();
   const cleanupOnly = process.argv.includes("--privacy-cleanup");
@@ -13,6 +15,9 @@ async function main() {
   const jobs = app.get(BackgroundJobsService);
   const wakeup = app.get(RedisWakeupService);
   const maintenance = app.get(PhotoMaintenanceService);
+  const demands = app.get(CustomerResultDemandService);
+  const logger = new Logger("ResultDemandWorker");
+  let nextDemandCheck = 0;
   let stopping = false;
   const stop = () => {
     stopping = true;
@@ -23,6 +28,14 @@ async function main() {
   try {
     do {
       await maintenance.sweep();
+      if (!cleanupOnly && Date.now() >= nextDemandCheck) {
+        nextDemandCheck = Date.now() + 60_000;
+        try {
+          await demands.processAutoCheck();
+        } catch {
+          logger.warn("Automatic result demand check failed");
+        }
+      }
       const processed = cleanupOnly ? false : await jobs.processNext(true);
       if (process.argv.includes("--once")) break;
       if (!processed) await wakeup.wait();

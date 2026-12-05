@@ -4425,13 +4425,17 @@ model B2BQuoteRequest {
 }
 
 model CustomerResultDemand {
-  id          String   @id @default(cuid())
-  ownerId     String
-  service     String   @db.VarChar(120)
-  resultSkill String   @db.VarChar(64)
-  city        String   @db.VarChar(100)
-  createdAt   DateTime @default(now())
-  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  id                String    @id @default(cuid())
+  ownerId           String
+  service           String    @db.VarChar(120)
+  resultSkill       String    @db.VarChar(64)
+  city              String    @db.VarChar(100)
+  autoCheckAt       DateTime?
+  autoCheckAttempts Int       @default(0)
+  matchNoticeAt     DateTime?
+  createdAt         DateTime  @default(now())
+  owner             User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@unique([ownerId, service, resultSkill, city])
+  @@index([autoCheckAt])
 }

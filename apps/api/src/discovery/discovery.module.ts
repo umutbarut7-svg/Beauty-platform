@@ -36,6 +36,6 @@ import { DiscoveryAvailabilityService } from "./discovery-availability.service.j
     DiscoveryService,
     CustomerResultDemandService,
   ],
-  exports: [DiscoveryService],
+  exports: [DiscoveryService, CustomerResultDemandService],
 })
 export class DiscoveryModule {}

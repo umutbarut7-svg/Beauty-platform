@@ -11,18 +11,26 @@ function setup() {
     createMany: vi.fn(),
     findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "demand" }),
     findFirst: vi.fn(),
+    updateMany: vi.fn(),
     findMany: vi.fn().mockResolvedValue([]),
   };
   const signals = { createMany: vi.fn(), findMany: vi.fn() };
   const match = vi.fn();
+  const claim = vi.fn().mockResolvedValue([]);
   const demands = new CustomerResultDemandService(
     {
+      $queryRawUnsafe: claim,
+      $transaction: (action: (tx: unknown) => unknown) =>
+        action({
+          customerResultDemand: store,
+          marketplaceDemandSignal: signals,
+        }),
       customerResultDemand: store,
       marketplaceDemandSignal: signals,
     } as never,
     { match } as never,
   );
-  return { store, signals, match, demands };
+  return { store, signals, match, claim, demands };
 }
 
 describe("customer result demand", () => {
@@ -36,7 +44,13 @@ describe("customer result demand", () => {
       where: { ownerId: user.id },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 20,
-      select: { id: true, service: true, resultSkill: true, city: true },
+      select: {
+        id: true,
+        service: true,
+        resultSkill: true,
+        city: true,
+        matchNoticeAt: true,
+      },
     });
     expect(match).not.toHaveBeenCalled();
     expect(signals.createMany).not.toHaveBeenCalled();
@@ -65,6 +79,58 @@ describe("customer result demand", () => {
       },
       select: { sourceEntityId: true, reviewedAt: true },
     });
+  });
+
+  it("runs only a claimed automatic check and stops work after owner opt-out", async () => {
+    const { demands, store, claim, match, signals } = setup();
+    await demands.processAutoCheck();
+    expect(match).not.toHaveBeenCalled();
+    expect(claim.mock.calls[0]?.[0]).toMatch(/autoCheckAttempts.*< 7/);
+    store.updateMany.mockResolvedValueOnce({ count: 1 });
+    await demands.stopAutoCheck(user, "owned");
+    expect(store.updateMany).toHaveBeenCalledWith({
+      where: { id: "owned", ownerId: user.id },
+      data: { autoCheckAt: null, matchNoticeAt: null },
+    });
+    expect(signals.createMany).not.toHaveBeenCalled();
+  });
+
+  it("persists one in-app notice and suppresses publication after revocation or replay", async () => {
+    const { demands, store, claim, match, signals } = setup();
+    claim.mockResolvedValue([
+      {
+        id: "demand",
+        service: "saç",
+        city: "istanbul",
+        resultSkill: "BALAYAGE",
+        autoCheckAttempts: 1,
+      },
+    ]);
+    match.mockResolvedValue({
+      meta: { noMatch: false },
+      items: [
+        {
+          businessId: "business",
+          professionals: [{ id: "staff" }],
+          services: [{ id: "service" }],
+        },
+      ],
+    });
+    store.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValue({ count: 0 });
+    await demands.processAutoCheck();
+    await demands.processAutoCheck();
+    expect(store.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "demand",
+        autoCheckAt: { not: null },
+        autoCheckAttempts: 1,
+        matchNoticeAt: null,
+      },
+      data: { matchNoticeAt: expect.any(Date), autoCheckAt: null },
+    });
+    expect(signals.createMany).toHaveBeenCalledTimes(1);
   });
 
   it("requires opt-in and deduplicates normalized requests within an owner", async () => {
