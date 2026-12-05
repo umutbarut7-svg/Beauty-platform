@@ -126,6 +126,9 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const [intent, setIntent] = useState("");
   const [resultSkill, setResultSkill] = useState("");
+  const [savedDemands, setSavedDemands] = useState<
+    { id: string; service: string; resultSkill: string; city: string }[] | null
+  >(null);
   const [demandCity, setDemandCity] = useState("");
   const [demandDraft, setDemandDraft] = useState<{
     service: string;
@@ -192,6 +195,7 @@ export default function App() {
     setIntent("");
     setResultSkill("");
     setDemandCity("");
+    setSavedDemands(null);
     setDemandDraft(null);
     setDemand(null);
     setTarget("");
@@ -409,8 +413,18 @@ export default function App() {
     )
       setDemandDraft({ service: query, resultSkill: verifiedResultSkill });
   }
+  async function loadResultDemands() {
+    setSavedDemands(null);
+    setSavedDemands(
+      await api.request<NonNullable<typeof savedDemands>>(
+        "/discovery/result-demands",
+      ),
+    );
+  }
+
   async function saveResultDemand() {
     if (!demandDraft || !demandCity.trim()) return;
+    setSavedDemands(null);
     setDemand(
       await api.request<{ id: string; status: "PENDING" }>(
         "/discovery/result-demands",
@@ -431,6 +445,7 @@ export default function App() {
     );
     setDemand({ id: response.id, status: response.status });
     setMatches(response.items);
+    setSearched(true);
   }
   async function choose(b: Business, recommendedServiceId?: string) {
     setCatalog(null);
@@ -765,6 +780,33 @@ export default function App() {
                         <Text style={styles.body}>
                           Başka bir hizmet veya işletme adı deneyebilirsin.
                         </Text>
+                      </View>
+                    )}
+                    {user?.role === "CUSTOMER" && (
+                      <View style={styles.searchCard}>
+                        {button(
+                          "Kayıtlı taleplerimi göster",
+                          loadResultDemands,
+                          true,
+                        )}
+                        {savedDemands?.length === 0 && (
+                          <Text>Kayıtlı talebin yok.</Text>
+                        )}
+                        {savedDemands?.map((item) => (
+                          <View key={item.id} style={styles.card}>
+                            {button(
+                              `${item.service} · ${item.city} · ${item.resultSkill}`,
+                              async () => {
+                                setDemandDraft(null);
+                                setDemand({ id: item.id, status: "PENDING" });
+                                setSavedDemands(null);
+                                setMatches([]);
+                                setSearched(false);
+                              },
+                              true,
+                            )}
+                          </View>
+                        ))}
                       </View>
                     )}
                     {demandDraft && !demand && (

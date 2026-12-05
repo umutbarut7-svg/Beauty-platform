@@ -4,6 +4,7 @@ import {
   Body,
   Controller,
   ForbiddenException,
+  Get,
   Inject,
   Injectable,
   NotFoundException,
@@ -55,6 +56,16 @@ export class CustomerResultDemandService {
       select: { id: true },
     });
     return { id: request.id, status: "PENDING" as const };
+  }
+
+  list(user: AuthenticatedUser) {
+    this.authorize(user);
+    return this.db.customerResultDemand.findMany({
+      where: { ownerId: user.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 20,
+      select: { id: true, service: true, resultSkill: true, city: true },
+    });
   }
 
   async check(user: AuthenticatedUser, id: string) {
@@ -116,6 +127,11 @@ export class CustomerResultDemandController {
     @Body() input: CreateResultDemandDto,
   ) {
     return this.demands.create(user, input);
+  }
+
+  @Get()
+  list(@CurrentUser() user: AuthenticatedUser) {
+    return this.demands.list(user);
   }
 
   @Post(":id/check")

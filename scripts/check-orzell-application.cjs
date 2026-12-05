@@ -95,6 +95,18 @@ async function journey(browser, origin, output, engine) {
               },
             ],
       };
+    } else if (
+      endpoint === "/discovery/result-demands" &&
+      request.method() === "GET"
+    ) {
+      value = [
+        {
+          id: "demand-one",
+          service: "saç",
+          city: "istanbul",
+          resultSkill: "BALAYAGE",
+        },
+      ];
     } else if (endpoint === "/discovery/result-demands") {
       assert.equal(request.method(), "POST");
       assert.deepEqual(request.postDataJSON(), {
@@ -276,6 +288,15 @@ async function journey(browser, origin, output, engine) {
   await expect(
     page.getByText("Talep kaydedildi. Uygun uzman bekleniyor."),
   ).toBeVisible();
+  await click("Kayıtlı taleplerimi göster");
+  await click("saç · istanbul · BALAYAGE");
+  assert.equal(
+    calls.filter(
+      (call) =>
+        call.endpoint === "/discovery/result-demands" && call.method === "POST",
+    ).length,
+    1,
+  );
   await click("Talep için tekrar ara");
   await expect
     .poll(
