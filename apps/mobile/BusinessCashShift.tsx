@@ -313,7 +313,7 @@ export function BusinessCashShift({
                 setMessage("Kasa farkının gerekçesini girin.");
                 return;
               }
-              await api.request(
+              const receipt = await api.request<Receipt>(
                 current
                   ? `${base}/${encodeURIComponent(current.id)}/close`
                   : base,
@@ -325,6 +325,14 @@ export function BusinessCashShift({
                     }
                   : { amountMinor: amount, currency },
               );
+              if (
+                receipt.businessId !== businessId ||
+                receipt.currency !== currency ||
+                (current &&
+                  (receipt.id !== current.id ||
+                    receipt.countedClosingMinor !== amount))
+              )
+                throw new Error("Cash shift receipt scope mismatch");
               setDraft("");
               setVarianceReason("");
               setDirection(null);

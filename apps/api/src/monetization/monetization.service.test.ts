@@ -1014,3 +1014,49 @@ it("cancels unpaid retail without a refund entry and prevents collecting the can
   ).rejects.toThrow("exceeds the unpaid balance");
   expect(ledger.create).not.toHaveBeenCalled();
 });
+
+it("replays an identical close for the same cashier without updating the historical count", async () => {
+  const { service, db } = fixture();
+  const closed = {
+    id: "shift-a",
+    businessId: "a",
+    currency: "TRY",
+    openingMinor: 100n,
+    countedClosingMinor: 125n,
+    expectedClosingMinor: 150n,
+    closingVarianceMinor: -25n,
+    closingVarianceReason: "Sayım farkı",
+    openedAt: new Date(),
+    closedAt: new Date(),
+    closedById: user.id,
+  };
+  const update = vi.fn();
+  db.cashShift = {
+    findUniqueOrThrow: vi.fn().mockResolvedValue(closed),
+    update,
+  };
+  vi.mocked(db.$queryRawUnsafe as () => Promise<unknown>).mockResolvedValue([
+    { id: closed.id },
+  ]);
+  await expect(
+    service.closeCashShift(user, "a", closed.id, "125", " Sayım farkı "),
+  ).resolves.toMatchObject({
+    id: closed.id,
+    countedClosingMinor: "125",
+    expectedClosingMinor: "150",
+    closingVarianceMinor: "-25",
+  });
+  await expect(
+    service.closeCashShift(user, "a", closed.id, "126", "Sayım farkı"),
+  ).rejects.toThrow("already closed");
+  await expect(
+    service.closeCashShift(
+      { ...user, id: "other" },
+      "a",
+      closed.id,
+      "125",
+      "Sayım farkı",
+    ),
+  ).rejects.toThrow("already closed");
+  expect(update).not.toHaveBeenCalled();
+});
