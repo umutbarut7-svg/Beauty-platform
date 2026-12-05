@@ -162,7 +162,7 @@ export class MvpService {
           endsAt: true,
           price: true,
           currency: true,
-          service: { select: { name: true } },
+          service: { select: { id: true, name: true } },
           location: { select: { name: true } },
         },
         orderBy: [{ startsAt: "desc" }, { id: "desc" }],

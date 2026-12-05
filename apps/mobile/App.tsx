@@ -401,30 +401,32 @@ export default function App() {
     if (value.locations.length === 1 && value.locations[0])
       setLocationId(value.locations[0].id);
   }
+  async function openCurrentService(target: OrzellShareTarget) {
+    const value = await api.request<MvpCatalog>(
+      `/mvp/v1/catalog/${encodeURIComponent(target.businessId)}`,
+    );
+    const selection = sharedBookingSelection(value, target);
+    if (!selection) {
+      setNotice("Bu hizmet veya profesyonel artık rezervasyona açık değil.");
+      return false;
+    }
+    setCatalog(value);
+    setServiceId(selection.serviceId);
+    setLocationId(selection.locationId);
+    setStaffId(selection.staffId);
+    setDate(todayIso());
+    setSlots([]);
+    setPendingSlot(null);
+    setAvailabilityNotice("");
+    navigate("discover");
+    return true;
+  }
   async function openSharedBooking(
     target: OrzellShareTarget,
     dismiss: () => void,
   ) {
     await run(async () => {
-      const value = await api.request<MvpCatalog>(
-        `/mvp/v1/catalog/${encodeURIComponent(target.businessId)}`,
-      );
-      const selection = sharedBookingSelection(value, target);
-      if (!selection) {
-        setNotice(
-          "Bağlantıdaki hizmet veya profesyonel artık rezervasyona açık değil.",
-        );
-        return;
-      }
-      setCatalog(value);
-      setServiceId(selection.serviceId);
-      setLocationId(selection.locationId);
-      setStaffId(selection.staffId);
-      setSlots([]);
-      setPendingSlot(null);
-      setAvailabilityNotice("");
-      navigate("discover");
-      dismiss();
+      if (await openCurrentService(target)) dismiss();
     });
   }
   async function readBookings(
@@ -1533,6 +1535,22 @@ export default function App() {
                       {dateLabel(selected.startsAt)} ·{" "}
                       {statusLabels[selected.status]}
                     </Text>
+                    {mode === "customer" &&
+                      user?.role === "CUSTOMER" &&
+                      ["COMPLETED", "CANCELLED"].includes(selected.status) &&
+                      selected.service.id &&
+                      button(
+                        "Bu hizmete yeniden randevu al",
+                        async () => {
+                          const serviceId = selected.service.id;
+                          if (serviceId)
+                            await openCurrentService({
+                              businessId: selected.businessId,
+                              serviceId,
+                            });
+                        },
+                        true,
+                      )}
                     {mode === "business" && business && (
                       <Text style={styles.body}>
                         Müşteri:{" "}
