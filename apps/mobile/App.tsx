@@ -15,10 +15,12 @@ import {
   type MvpBooking,
   type MvpCatalog,
   type MvpResult,
+  type OrzellShareTarget,
 } from "@beauty-platform/types";
 import {
   hasUnknownStaffLocations,
   locationLabel,
+  sharedBookingSelection,
   staffForBooking,
 } from "./booking-options";
 import { IncomingService } from "./IncomingService";
@@ -399,6 +401,32 @@ export default function App() {
     if (value.locations.length === 1 && value.locations[0])
       setLocationId(value.locations[0].id);
   }
+  async function openSharedBooking(
+    target: OrzellShareTarget,
+    dismiss: () => void,
+  ) {
+    await run(async () => {
+      const value = await api.request<MvpCatalog>(
+        `/mvp/v1/catalog/${encodeURIComponent(target.businessId)}`,
+      );
+      const selection = sharedBookingSelection(value, target);
+      if (!selection) {
+        setNotice(
+          "Bağlantıdaki hizmet veya profesyonel artık rezervasyona açık değil.",
+        );
+        return;
+      }
+      setCatalog(value);
+      setServiceId(selection.serviceId);
+      setLocationId(selection.locationId);
+      setStaffId(selection.staffId);
+      setSlots([]);
+      setPendingSlot(null);
+      setAvailabilityNotice("");
+      navigate("discover");
+      dismiss();
+    });
+  }
   async function readBookings(
     cursor?: string,
   ): Promise<{ items: MvpBooking[]; nextCursor?: string | null }> {
@@ -524,7 +552,14 @@ export default function App() {
           <Text style={styles.beta}>ERKEN ERİŞİM</Text>
         </View>
       )}
-      <IncomingService api={api} />
+      <IncomingService
+        api={api}
+        openBooking={
+          user?.role === "CUSTOMER" && mode === "customer"
+            ? openSharedBooking
+            : undefined
+        }
+      />
       <ScrollView
         key={user ? `${mode}-${screen}` : "auth"}
         contentContainerStyle={styles.content}

@@ -3,6 +3,7 @@ import type { MvpCatalog } from "@beauty-platform/types";
 import {
   hasUnknownStaffLocations,
   locationLabel,
+  sharedBookingSelection,
   staffForBooking,
 } from "../booking-options";
 
@@ -102,4 +103,44 @@ describe("booking branch and service eligibility", () => {
       "Küçükyalı",
     );
   });
+});
+
+it("opens a shared service only with a current business, service and eligible branch", () => {
+  const published = {
+    ...catalog,
+    services: [
+      {
+        id: "hair",
+        name: "Hair",
+        price: "20",
+        currency: "TRY",
+        durationMinutes: 30,
+      },
+    ],
+  };
+  const target = {
+    businessId: "business",
+    serviceId: "hair",
+    professionalId: "assigned",
+  };
+  expect(sharedBookingSelection(published, target)).toEqual({
+    serviceId: "hair",
+    locationId: "branch-second",
+    staffId: "assigned",
+  });
+  expect(
+    sharedBookingSelection(published, {
+      ...target,
+      professionalId: "unassigned",
+    }),
+  ).toBeNull();
+  expect(
+    sharedBookingSelection(published, { ...target, businessId: "other" }),
+  ).toBeNull();
+  expect(
+    sharedBookingSelection(published, { ...target, resultId: "private" }),
+  ).toBeNull();
+  expect(
+    sharedBookingSelection(published, { ...target, serviceId: "removed" }),
+  ).toBeNull();
 });
