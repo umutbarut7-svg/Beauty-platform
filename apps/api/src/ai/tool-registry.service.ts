@@ -26,6 +26,17 @@ export class ToolRegistry {
     marketplaceLiquidity: MarketplaceLiquidityService,
     @Inject(PRISMA_SERVICE) db: PrismaService,
   ) {
+    const ownCustomerId = async (value: unknown, c: Parameters<AgentTool["execute"]>[1]) => {
+      if (typeof value !== "string" || !value.trim())
+        throw new BadRequestException("Customer context unavailable");
+      const subject = await db.businessCustomer.findFirst({
+        where: { id: value, businessId: c.businessId, archivedAt: null,
+          userCustomer: { userId: c.user.id } },
+        select: { id: true },
+      });
+      if (!subject) throw new BadRequestException("Customer context unavailable");
+      return subject.id;
+    };
     const definitions: AgentTool[] = [
       this.tool(
         "discovery.search",
@@ -203,32 +214,21 @@ export class ToolRegistry {
           ),
       ),
       this.tool("beauty_dna.context", "READ", false, ["customerId"], async (i, c) => {
-        const subject = await db.businessCustomer.findFirst({
-          where: {
-            id: typeof i.customerId === "string" ? i.customerId : undefined,
-            businessId: c.businessId,
-            archivedAt: null,
-            userCustomer: { userId: c.user.id },
-          },
-          select: { id: true },
-        });
-        if (!subject || typeof i.customerId !== "string" || !i.customerId.trim())
-          throw new BadRequestException("Customer context unavailable");
-        return beautyDNA.getCustomerBeautyContext(c.user, c.businessId, subject.id);
+        return beautyDNA.getCustomerBeautyContext(c.user, c.businessId, await ownCustomerId(i.customerId, c));
       }),
-      this.tool("prediction.list", "READ", false, ["customerId"], (i, c) =>
-        predictions.list(c.user, c.businessId, String(i.customerId), 20),
+      this.tool("prediction.list", "READ", false, ["customerId"], async (i, c) =>
+        predictions.list(c.user, c.businessId, await ownCustomerId(i.customerId, c), 20),
       ),
       this.tool(
         "prediction.next_service",
         "READ",
         false,
         ["customerId"],
-        (i, c) =>
+        async (i, c) =>
           predictions.get(
             c.user,
             c.businessId,
-            String(i.customerId),
+            await ownCustomerId(i.customerId, c),
             "NEXT_LIKELY_SERVICE",
           ),
       ),
@@ -237,19 +237,19 @@ export class ToolRegistry {
         "READ",
         false,
         ["customerId"],
-        (i, c) =>
+        async (i, c) =>
           predictions.get(
             c.user,
             c.businessId,
-            String(i.customerId),
+            await ownCustomerId(i.customerId, c),
             "MAINTENANCE_REFRESH_NEED",
           ),
       ),
-      this.tool("prediction.rebooking", "READ", false, ["customerId"], (i, c) =>
+      this.tool("prediction.rebooking", "READ", false, ["customerId"], async (i, c) =>
         predictions.get(
           c.user,
           c.businessId,
-          String(i.customerId),
+          await ownCustomerId(i.customerId, c),
           "REBOOKING_LIKELIHOOD",
         ),
       ),
