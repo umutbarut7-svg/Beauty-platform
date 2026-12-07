@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Param, Post } from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -72,6 +72,15 @@ export class MonetizationController {
     @Param("businessId", ResourceIdPipe) businessId: string,
   ) {
     return this.service.settlements(user, businessId);
+  }
+  @Get("credits/balance/:currency") creditBalance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("currency") currency: string,
+  ) {
+    if (!/^[A-Z]{3}$/.test(currency))
+      throw new BadRequestException("Invalid currency");
+    return this.service.businessCreditBalance(user, businessId, currency);
   }
   @Get("credits") credits(
     @CurrentUser() user: AuthenticatedUser,
