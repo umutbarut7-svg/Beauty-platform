@@ -147,6 +147,47 @@ export class B2BService {
       nextCursor: rows.length > 50 ? rows[49].id : null,
     };
   }
+  // Internal privileged operation: evidence must be reviewed by the platform
+  // before calling this method. Never expose it as a supplier self-service action.
+  async verifyBrandAuthorization(
+    user: AuthenticatedUser,
+    businessId: string,
+    authorizationId: string,
+    evidenceReference: string,
+  ): Promise<void> {
+    if (user.role !== "SUPER_ADMIN")
+      throw new ForbiddenException("Platform administrator required");
+    await this.access(user, businessId, true);
+    if (!evidenceReference.trim() || evidenceReference.length > 512)
+      throw new BadRequestException("Evidence reference required");
+    await this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      const now = new Date();
+      const changed = await tx.verifiedBrandAuthorization.updateMany({
+        where: {
+          id: authorizationId,
+          supplierBusinessId: businessId,
+          status: "DECLARED",
+          revokedAt: null,
+          validFrom: { lte: now },
+          validUntil: { gt: now },
+          market: { status: "ACTIVE" },
+          category: { isActive: true },
+          supplier: { isListed: true, business: { status: "ACTIVE", isVerified: true, isPublic: true } },
+        },
+        data: { status: "VERIFIED", verifiedBy: user.id, evidenceReference: evidenceReference.trim() },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException("Authorization is not eligible for verification");
+      await tx.auditLog.create({
+        data: {
+          businessId, actorId: user.id, actorType: "USER",
+          action: "BRAND_AUTHORIZATION_VERIFIED",
+          resourceType: "VerifiedBrandAuthorization",
+          resourceId: authorizationId, result: "SUCCEEDED",
+        },
+      });
+    });
+  }
   async revokeBrandAuthorization(
     user: AuthenticatedUser,
     businessId: string,
