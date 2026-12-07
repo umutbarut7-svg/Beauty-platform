@@ -213,3 +213,28 @@ describe("MonetizationEngine", () => {
     });
   });
 });
+
+describe("Financial configuration boundaries", () => {
+  it("rejects negative fixed prices", () => {
+    expect(() => engine.price({ model: "FIXED", amountMinor: -1n, currency: "TRY" }, 1n)).toThrow("non-negative");
+  });
+  it("rejects reversed commission bounds", () => {
+    expect(() => engine.commission(money(1000n), {
+      fixedMinor: 0n, percentageBasisPoints: 100n, minimumMinor: 100n, maximumMinor: 50n,
+    })).toThrow("Invalid commission");
+  });
+  it("rejects invalid unused tiers before charging", () => {
+    expect(() => engine.price({
+      model: "TIERED", amountMinor: 0n, currency: "TRY",
+      tiers: [{ upTo: 10n, unitAmountMinor: 100n }, { upTo: 5n, unitAmountMinor: 50n }],
+    }, 1n)).toThrow("Invalid tier");
+  });
+  it("rejects negative refunds rather than increasing payable", () => {
+    expect(() => engine.settlement(money(100n), money(0n), money(0n), money(-1n), money(0n))).toThrow("Negative settlement");
+  });
+  it("rejects negative AI token usage", () => {
+    expect(() => engine.aiCost(-1n, 0n, 0n, {
+      currency: "TRY", inputPerMillionMinor: 100n, outputPerMillionMinor: 100n, toolExecutionMinor: 0n,
+    })).toThrow("Negative AI usage");
+  });
+});
