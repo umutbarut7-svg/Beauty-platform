@@ -13,6 +13,7 @@ export type AssistantResponse = {
   question: { field: string; questionKey: string } | null;
   pendingAction: { actionId: string; summary: string; expiresAt: string } | null;
   result: unknown;
+  resultTool?: string;
   meta: { noMatch: boolean; capability?: "AVAILABLE" | "NOT_AVAILABLE" };
 };
 
@@ -55,7 +56,9 @@ export function parseAssistantResponse(input:unknown,expectedSession?:string):As
     pendingAction={actionId:p.actionId,summary:p.summary,expiresAt:p.expiresAt};
   }
   if(r.status==="NEEDS_CONFIRMATION" && !pendingAction)throw invalid();
+  if(r.resultTool!==undefined && (typeof r.resultTool!=="string" || !/^[a-z_]+\.[a-z_]+$/.test(r.resultTool) || r.resultTool.length>80))throw invalid();
   return {sessionId:r.sessionId,status:r.status,intent:r.intent,message:r.message,question,pendingAction,
+    resultTool:r.status==="COMPLETED" && !pendingAction && !meta.noMatch ? r.resultTool as string | undefined : undefined,
     result:r.status==="COMPLETED" && !pendingAction && !meta.noMatch ? r.result ?? null : null,
     meta:{noMatch:meta.noMatch,capability:meta.capability as AssistantResponse["meta"]["capability"]}};
 }
