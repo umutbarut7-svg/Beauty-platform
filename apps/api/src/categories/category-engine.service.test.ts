@@ -32,7 +32,9 @@ function fixture(overrides: Record<string, unknown> = {}) {
       findFirst: vi.fn().mockResolvedValue({ id: "type" }),
     },
     tenantCategoryConfiguration: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([
+        { businessId: "b", categoryId: "cat", subcategoryId: null, serviceTypeId: null, enabled: true },
+      ]),
       findFirst: vi.fn().mockResolvedValue({ id: "cfg" }),
       create: vi.fn(),
       update: vi.fn(),
@@ -123,10 +125,18 @@ describe("CategoryEngineService", () => {
   });
   it("fails closed when the tenant has not enabled the category", async () => {
     const { service, db } = fixture();
-    db.tenantCategoryConfiguration.findFirst.mockResolvedValueOnce(null);
+    db.tenantCategoryConfiguration.findMany.mockResolvedValueOnce([]);
     await expect(
       service.validateBooking("b", "s", "staff", { pressure: "firm" }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it("rejects explicit service denial despite enabled parent", async () => {
+    const { service, db } = fixture();
+    db.tenantCategoryConfiguration.findMany.mockResolvedValueOnce([
+      { businessId: "b", categoryId: "cat", subcategoryId: null, serviceTypeId: null, enabled: true },
+      { businessId: "b", categoryId: "cat", subcategoryId: "sub", serviceTypeId: "type", enabled: false },
+    ]);
+    await expect(service.validateBooking("b", "s", "staff", { pressure: "firm" })).rejects.toBeInstanceOf(ForbiddenException);
   });
   it("requires explicit professional eligibility when matching is enabled", async () => {
     const matching = {
