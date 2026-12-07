@@ -154,7 +154,10 @@ export class GovernanceService {
         if (
           replay.businessId !== businessId ||
           replay.resourceId !== versionId ||
-          replay.type !== "PolicyStatusChanged"
+          replay.type !== "PolicyStatusChanged" ||
+          replay.actorId !== user.id ||
+          replay.payload?.to !== next ||
+          replay.payload?.reason !== reason
         )
           throw new ConflictException(
             "Idempotency key belongs to another operation",
@@ -209,7 +212,10 @@ export class GovernanceService {
     const replay = await this.db.policyEvaluation.findUnique({
       where: { businessId_idempotencyKey: { businessId, idempotencyKey } },
     });
-    if (replay) return replay;
+    if (replay) {
+      // Never reuse a historical authorization decision as a fresh evaluation.
+      throw new ConflictException("Evaluation key already used; fresh evaluation required");
+    }
     if (ai?.confidence !== undefined && typeof ai.confidence !== "number")
       throw new BadRequestException("Invalid AI confidence");
     const aiReview = ai
@@ -402,7 +408,7 @@ export class GovernanceService {
         where: { businessId_idempotencyKey: { businessId, idempotencyKey } },
       });
       if (prior) {
-        if (prior.disputeId !== disputeId)
+        if (prior.disputeId !== disputeId || prior.actorId !== user.id || prior.toState !== next || prior.reason !== reason)
           throw new ConflictException(
             "Idempotency key belongs to another dispute",
           );
@@ -637,7 +643,10 @@ export class GovernanceService {
         if (
           replay.businessId !== businessId ||
           replay.resourceId !== actionId ||
-          replay.type !== "EnforcementStateChanged"
+          replay.type !== "EnforcementStateChanged" ||
+          replay.actorId !== user.id ||
+          replay.payload?.to !== next ||
+          replay.payload?.reason !== reason
         )
           throw new ConflictException(
             "Idempotency key belongs to another operation",
