@@ -3,19 +3,8 @@ import { Pressable, View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text } from "./ui";
 
-type BookingSummary = { since:string; until:string; bookings:string; customers:string; firstObservedCustomers:string };
-export function parseBookingSummary(input:unknown):BookingSummary|null {
-  if (!input || typeof input !== "object") return null;
-  const r=input as Record<string,unknown>;
-  const count=(v:unknown):v is string => typeof v==="string" && /^(0|[1-9][0-9]{0,18})$/.test(v);
-  const date=(v:unknown):v is string => typeof v==="string" && Number.isFinite(Date.parse(v));
-  if (r.metric!=="COMPLETED_BOOKINGS" || !date(r.since) || !date(r.until) ||
-      Date.parse(r.until)<=Date.parse(r.since) || !count(r.bookings) ||
-      !count(r.customers) || !count(r.firstObservedCustomers)) return null;
-  const le=(a:string,b:string)=>a.length<b.length || (a.length===b.length && a<=b);
-  if (!le(r.firstObservedCustomers,r.customers) || !le(r.customers,r.bookings)) return null;
-  return {since:r.since,until:r.until,bookings:r.bookings,customers:r.customers,firstObservedCustomers:r.firstObservedCustomers};
-}
+import { parseBookingSummary, type BookingSummary } from "./growth-customer-metrics";
+export { parseBookingSummary } from "./growth-customer-metrics";
 type Props={api:MvpApiClient;businessId:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 export function GrowthBookingSummary(props:Props) {
   return <BookingSummaryPanel key={props.businessId} {...props}/>;
