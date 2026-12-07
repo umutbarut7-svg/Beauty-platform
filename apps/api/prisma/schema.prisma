@@ -2587,6 +2587,7 @@ enum CategoryAttributeType {
 }
 
 model PlatformCategory {
+  brandAuthorizations VerifiedBrandAuthorization[]
   id                      String                           @id @default(cuid())
   key                     String                           @unique
   name                    String
@@ -2809,6 +2810,7 @@ enum GlobalMeasurementSystem {
 }
 
 model Market {
+  brandAuthorizations VerifiedBrandAuthorization[]
   id                   String                       @id @default(cuid())
   key                  String                       @unique
   countryCode          String                       @db.Char(2)
@@ -4381,6 +4383,7 @@ enum B2BQuoteStatus {
 }
 
 model SupplierProfile {
+  brandAuthorizations VerifiedBrandAuthorization[]
   businessId  String   @id
   kind        String
   description String
@@ -4419,4 +4422,37 @@ model B2BQuoteRequest {
   @@unique([buyerBusinessId, keyHash])
   @@index([buyerBusinessId, createdAt])
   @@index([supplierBusinessId, createdAt])
+}
+
+enum BrandAuthorizationStatus {
+  DECLARED
+  VERIFIED
+  REVOKED
+}
+
+model VerifiedBrandIdentity {
+  id             String @id @default(cuid())
+  canonicalName  String
+  registryKey    String @unique
+  authorizations VerifiedBrandAuthorization[]
+  createdAt      DateTime @default(now())
+}
+
+model VerifiedBrandAuthorization {
+  id                 String @id @default(cuid())
+  brandId            String
+  supplierBusinessId String
+  marketId           String
+  categoryId         String
+  status             BrandAuthorizationStatus @default(DECLARED)
+  validFrom          DateTime
+  validUntil         DateTime
+  revokedAt          DateTime?
+  verifiedBy         String?
+  evidenceReference  String?
+  brand              VerifiedBrandIdentity @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  supplier           SupplierProfile @relation(fields: [supplierBusinessId], references: [businessId], onDelete: Restrict)
+  market             Market @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  category           PlatformCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  @@unique([brandId, supplierBusinessId, marketId, categoryId])
 }
