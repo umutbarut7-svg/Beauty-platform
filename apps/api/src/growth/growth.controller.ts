@@ -127,6 +127,13 @@ export class GrowthController {
       dto.subjectId,
     );
   }
+  @Get("businesses/:businessId/growth/retention/summary")
+  retentionSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.retentionSummary(user, businessId);
+  }
   @Get("businesses/:businessId/growth/bookings/summary")
   completedBookingSummary(
     @CurrentUser() user: AuthenticatedUser,
