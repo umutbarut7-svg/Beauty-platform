@@ -28,7 +28,8 @@ function Panel({api,businessId,kind,busy,run,renderResult}: Props) {
     return () => { generation.current += 1; locked.current = false; };
   }, [api]);
   async function send() {
-    if (locked.current || !message.trim()) return;
+    if (locked.current || busy || failed || !message.trim() ||
+      (response && (response.pendingAction || !["ACTIVE","NEEDS_INFORMATION"].includes(response.status)))) return;
     locked.current = true;
     setSending(true);
     setFailed(false);
@@ -61,13 +62,13 @@ function Panel({api,businessId,kind,busy,run,renderResult}: Props) {
       style={styles.button} onPress={() => void run(send)}><Text style={styles.white}>Sor</Text></Pressable>
     {sending && <Text>Yanıt hazırlanıyor.</Text>}
     {failed && <Text accessibilityRole="alert">İstek doğrulanamadı. Otomatik tekrar yapılmadı.</Text>}
-    {response && <Text>{response.message}</Text>}
-    {response?.pendingAction && <Text>Bu işlem onay gerektiriyor. Bu ekranda işlem uygulanmaz.</Text>}
+    {response && !failed && <Text>{response.pendingAction || response.status === "NEEDS_CONFIRMATION" ? "İşlem onay bekliyor." : response.status === "COMPLETED" ? "Yanıt alındı." : response.status === "FAILED" ? "İşlem başarısız." : response.status === "CANCELLED" ? "Oturum iptal edildi." : response.status === "NEEDS_INFORMATION" ? "Ek bilgi gerekiyor." : response.status === "NO_MATCH" ? "Uygun sonuç bulunamadı." : "Asistan oturumu açık."}</Text>}
+    {response?.pendingAction && <Text>Bu işlem onay gerektiriyor. Bu ekranda onay verilmez. Yeni soru başlatmak bekleyen sunucu işlemini iptal etmez.</Text>}
     {response?.meta.noMatch && <Text>Uygun sonuç bulunamadı.</Text>}
     {response?.meta.capability === "NOT_AVAILABLE" && <Text>Bu özellik şu anda kullanılamıyor.</Text>}
     {response?.result != null && !failed && (resultTool && renderResult ? renderResult(resultTool,response.result) : <Text>Ayrıntılı sonuç gösterilemiyor.</Text>)}
     {(blocked || failed) && !sending && <Pressable accessibilityRole="button" disabled={busy} style={styles.button}
-      onPress={() => { setResponse(null); setMessage(""); setFailed(false); }}>
+      onPress={() => { if (locked.current || busy) return; generation.current += 1; setResponse(null); setMessage(""); setFailed(false); }}>
       <Text style={styles.white}>Yeni soru başlat</Text></Pressable>}
   </View>;
 }
