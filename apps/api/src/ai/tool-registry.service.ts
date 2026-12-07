@@ -216,6 +216,25 @@ export class ToolRegistry {
       this.tool("beauty_dna.context", "READ", false, ["customerId"], async (i, c) => {
         return beautyDNA.getCustomerBeautyContext(c.user, c.businessId, await ownCustomerId(i.customerId, c));
       }),
+      this.tool(
+        "customer.service_history",
+        "READ",
+        false,
+        ["customerId"],
+        async (i, c) => {
+          const customerId = await ownCustomerId(i.customerId, c);
+          return db.appointment.findMany({
+            where: {
+              businessId: c.businessId,
+              businessCustomerId: customerId,
+              status: "COMPLETED",
+            },
+            orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+            take: 20,
+            select: { id: true, serviceId: true, startsAt: true, status: true },
+          });
+        },
+      ),
       this.tool("prediction.list", "READ", false, ["customerId"], async (i, c) =>
         predictions.list(c.user, c.businessId, await ownCustomerId(i.customerId, c), 20),
       ),
