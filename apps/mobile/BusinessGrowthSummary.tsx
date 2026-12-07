@@ -10,12 +10,14 @@ import { GrowthReferralSummary } from "./GrowthReferralSummary";
 import { parseGrowthSummary, type GrowthSummary as Summary } from "./growth-summary-validation";
 
 export function BusinessGrowthSummary(props: {
+  authScopeKey: string;
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
-  return <GrowthSummary key={props.businessId} {...props} />;
+  if (!props.authScopeKey.trim()) return null;
+  return <GrowthSummary key={JSON.stringify([props.authScopeKey, props.businessId])} {...props} />;
 }
 
 function GrowthSummary({ api, businessId, busy, run }: {
@@ -27,8 +29,15 @@ function GrowthSummary({ api, businessId, busy, run }: {
   const [data, setData] = useState<Summary | null>(null);
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
-  useEffect(() => () => { request.current += 1; }, []);
+  const locked = useRef(false);
+  useEffect(() => {
+    setData(null);
+    setFailed(false);
+    return () => { request.current += 1; locked.current = false; };
+  }, [api]);
   async function load() {
+    if (locked.current || busy) return;
+    locked.current = true;
     const current = ++request.current;
     setData(null);
     setFailed(false);
@@ -44,6 +53,8 @@ function GrowthSummary({ api, businessId, busy, run }: {
         setFailed(true);
         throw error;
       }
+    } finally {
+      if (current === request.current) locked.current = false;
     }
   }
   const channels = data ? socialTouchSummary(data.sources) : null;
