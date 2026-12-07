@@ -9,9 +9,10 @@ const titles: Record<AssistantKind, string> = {
   CUSTOMER_BEAUTY: "Kişisel bakım asistanı",
   PROFESSIONAL_COPILOT: "Profesyonel asistan",
 };
-type Props = { renderResult?: (response: AssistantResponse) => ReactNode; api: MvpApiClient; businessId: string; kind: AssistantKind; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+type Props = { authScopeKey: string; renderResult?: (response: AssistantResponse) => ReactNode; api: MvpApiClient; businessId: string; kind: AssistantKind; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 export function AssistantPanel(props: Props) {
-  return <Panel key={JSON.stringify([props.businessId, props.kind])} {...props} />;
+  if (!props.authScopeKey.trim()) return null;
+  return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.kind])} {...props} />;
 }
 function Panel({api,businessId,kind,busy,run,renderResult}: Props) {
   const [response,setResponse] = useState<AssistantResponse|null>(null);
@@ -20,7 +21,10 @@ function Panel({api,businessId,kind,busy,run,renderResult}: Props) {
   const [sending,setSending] = useState(false);
   const locked = useRef(false);
   const generation = useRef(0);
-  useEffect(() => () => { generation.current += 1; }, []);
+  useEffect(() => {
+    setResponse(null); setMessage(""); setFailed(false); setSending(false);
+    return () => { generation.current += 1; locked.current = false; };
+  }, [api]);
   async function send() {
     if (locked.current || !message.trim()) return;
     locked.current = true;
@@ -35,13 +39,13 @@ function Panel({api,businessId,kind,busy,run,renderResult}: Props) {
       if (session.pendingAction || !["ACTIVE","NEEDS_INFORMATION"].includes(session.status)) return;
       const result = await client.ask(session.sessionId,message);
       if (current !== generation.current) return;
+      if (result.sessionId !== session.sessionId) throw new Error("Assistant session mismatch");
       setResponse(result);
       setMessage("");
     } catch (error) {
       if (current === generation.current) { setFailed(true); throw error; }
     } finally {
-      locked.current = false;
-      if (current === generation.current) setSending(false);
+      if (current === generation.current) { locked.current = false; setSending(false); }
     }
   }
   const blocked = !!response && (!!response.pendingAction || !["ACTIVE","NEEDS_INFORMATION"].includes(response.status));
