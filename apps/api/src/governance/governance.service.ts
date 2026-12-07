@@ -306,6 +306,8 @@ export class GovernanceService {
       where: { id: evaluationId, businessId },
     });
     if (!evaluation) throw new NotFoundException("Policy evaluation not found");
+    if (evaluation.decision === "BLOCK" && decision !== "BLOCK")
+      throw new ForbiddenException("Blocked policy decisions cannot be relaxed by override");
     if (evaluation.decision === decision)
       throw new ConflictException("Override must change the decision");
     const record = await this.db.humanOverride.upsert({
