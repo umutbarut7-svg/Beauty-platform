@@ -13,15 +13,22 @@ export class PublicApiRateLimitService implements PublicRateLimiter {
   private readonly limit = 120;
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
   async consume(p: ApiPrincipal, operation: string) {
-    const now = Date.now(),
-      windowStart = new Date(Math.floor(now / 60000) * 60000),
-      resetAt = new Date(windowStart.getTime() + 60000);
     const result = await this.db.$transaction(async (tx: PrismaService) => {
       const lock = `public-api-rate:${p.clientId}:${p.businessId}:${operation}`;
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         lock,
       );
+      const now = Date.now();
+      const windowStart = new Date(Math.floor(now / 60000) * 60000);
+      const resetAt = new Date(windowStart.getTime() + 60000);
+      const key = { clientId: p.clientId, businessId: p.businessId, operation, windowStart };
+      const existing = await tx.aPIRateLimitBucket.findUnique({
+        where: { clientId_businessId_operation_windowStart: key },
+      });
+      if (existing && existing.count >= this.limit) {
+        return { count: this.limit + 1, resetAt };
+      }
       const row = await tx.aPIRateLimitBucket.upsert({
         where: {
           clientId_businessId_operation_windowStart: {
@@ -41,9 +48,10 @@ export class PublicApiRateLimitService implements PublicRateLimiter {
         },
         update: { count: { increment: 1 } },
       });
-      return row.count;
+      return { count: row.count, resetAt };
     });
-    if (result > this.limit)
+    const { count, resetAt } = result;
+    if (count > this.limit)
       throw new HttpException(
         {
           code: "RATE_LIMITED",
@@ -51,14 +59,14 @@ export class PublicApiRateLimitService implements PublicRateLimiter {
           remaining: 0,
           retryAfterSeconds: Math.max(
             1,
-            Math.ceil((resetAt.getTime() - now) / 1000),
+            Math.ceil((resetAt.getTime() - Date.now()) / 1000),
           ),
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
     return {
       limit: this.limit,
-      remaining: this.limit - result,
+      remaining: this.limit - count,
       resetAt: resetAt.toISOString(),
     };
   }
