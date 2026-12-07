@@ -227,15 +227,16 @@ describe("GovernanceService boundaries", () => {
       }),
     );
   });
-  it("returns an idempotent evaluation replay", async () => {
+  it("rejects historical authorization decisions on evaluation replay", async () => {
     const { db, service } = setup();
     db.policyEvaluation.findUnique.mockResolvedValue({
       id: "existing",
       decision: "ALLOW",
     });
-    expect(
-      await service.evaluate(user, "a", "AI", {}, true, "same"),
-    ).toMatchObject({ id: "existing" });
+    await expect(
+      service.evaluate(user, "a", "AI", {}, true, "same"),
+    ).rejects.toThrow("fresh evaluation required");
+    expect(db.policyEvaluation.create).not.toHaveBeenCalled();
     expect(db.governancePolicyVersion.findMany).not.toHaveBeenCalled();
   });
   it("rejects cross-tenant override lookup", async () => {
