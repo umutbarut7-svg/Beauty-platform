@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View, StyleSheet } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
@@ -9,11 +9,11 @@ const titles: Record<AssistantKind, string> = {
   CUSTOMER_BEAUTY: "Kişisel bakım asistanı",
   PROFESSIONAL_COPILOT: "Profesyonel asistan",
 };
-type Props = { api: MvpApiClient; businessId: string; kind: AssistantKind; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+type Props = { renderResult?: (response: AssistantResponse) => ReactNode; api: MvpApiClient; businessId: string; kind: AssistantKind; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 export function AssistantPanel(props: Props) {
   return <Panel key={JSON.stringify([props.businessId, props.kind])} {...props} />;
 }
-function Panel({api,businessId,kind,busy,run}: Props) {
+function Panel({api,businessId,kind,busy,run,renderResult}: Props) {
   const [response,setResponse] = useState<AssistantResponse|null>(null);
   const [message,setMessage] = useState("");
   const [failed,setFailed] = useState(false);
@@ -58,7 +58,7 @@ function Panel({api,businessId,kind,busy,run}: Props) {
     {response?.pendingAction && <Text>Bu işlem onay gerektiriyor. Bu ekranda işlem uygulanmaz.</Text>}
     {response?.meta.noMatch && <Text>Uygun sonuç bulunamadı.</Text>}
     {response?.meta.capability === "NOT_AVAILABLE" && <Text>Bu özellik şu anda kullanılamıyor.</Text>}
-    {response?.result != null && <Text>Ayrıntılı sonuç görünümü henüz bağlanmadı.</Text>}
+    {response?.result != null && response.status === "COMPLETED" && !response.pendingAction && !response.meta.noMatch && (renderResult ? renderResult(response) : <Text>Ayrıntılı sonuç görünümü henüz bağlanmadı.</Text>)}
     {(blocked || failed) && !sending && <Pressable accessibilityRole="button" disabled={busy} style={styles.button}
       onPress={() => { setResponse(null); setMessage(""); setFailed(false); }}>
       <Text style={styles.white}>Yeni soru başlat</Text></Pressable>}
