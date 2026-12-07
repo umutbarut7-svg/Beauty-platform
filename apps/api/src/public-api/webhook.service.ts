@@ -7,6 +7,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { lookup } from "node:dns/promises";
+import { sendWebhook } from "./webhook-transport.js";
 import { validateWebhookAddresses } from "./webhook-egress-guard.js";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -26,6 +27,8 @@ export class WebhookService {
       url.protocol !== "https:" ||
       url.username ||
       url.password ||
+      url.hash ||
+      (url.port && url.port !== "443") ||
       ["localhost", "localhost.localdomain"].includes(
         url.hostname.toLowerCase(),
       )
@@ -125,6 +128,32 @@ export class WebhookService {
         nextAttemptAt: new Date(),
       },
     });
+  }
+  // Internal delivery adapter. A worker must claim each delivery before calling.
+  async sendClaimedDelivery(deliveryId: string) {
+    const delivery = await this.db.webhookDelivery.findUnique({
+      where: { id: deliveryId },
+      include: { endpoint: true },
+    });
+    if (!delivery || !["PENDING", "RETRYING"].includes(delivery.status))
+      throw new BadRequestException("Delivery unavailable");
+    const endpoint = delivery.endpoint;
+    if (!endpoint || endpoint.status !== "ACTIVE" ||
+        !endpoint.events.includes(delivery.eventType) ||
+        delivery.payload.businessId !== endpoint.businessId ||
+        delivery.payload.eventId !== delivery.eventId ||
+        delivery.payload.eventType !== delivery.eventType)
+      throw new BadRequestException("Webhook endpoint unavailable");
+    const body = JSON.stringify(delivery.payload);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = this.sign(this.decrypt(endpoint), timestamp, body);
+    let status: number;
+    try {
+      status = await sendWebhook(endpoint.url, body, timestamp, signature);
+    } catch {
+      return this.recordAttempt(deliveryId, null, "TRANSPORT_FAILED");
+    }
+    return this.recordAttempt(deliveryId, status, null);
   }
   async recordAttempt(
     deliveryId: string,
