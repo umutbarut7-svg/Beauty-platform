@@ -227,7 +227,7 @@ export class ToolRegistry {
           if (!staff)
             throw new BadRequestException("Professional context unavailable");
           const events = await professionalIntelligence.timeline(c.user, c.businessId, staff.id);
-          return events.slice(0, 20).map(({ eventType, sourceType, occurredAt }) => ({
+          return events.slice(0, 20).map(({ eventType, sourceType, occurredAt }: { eventType: string; sourceType: string; occurredAt: Date }) => ({
             eventType, sourceType, occurredAt,
           }));
         },
