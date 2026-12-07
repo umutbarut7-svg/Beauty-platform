@@ -3,18 +3,8 @@ import { Pressable, View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text } from "./ui";
 
-type Retention = {since:string;boundary:string;until:string;cohort:number;returned:number;notReturnedInWindow:number};
-export function parseRetentionSummary(input:unknown):Retention|null {
-  if (!input || typeof input !== "object") return null;
-  const r=input as Record<string,unknown>;
-  const date=(v:unknown):v is string=>typeof v==="string" && Number.isFinite(Date.parse(v));
-  const count=(v:unknown):number|null=>typeof v==="string" && /^(0|[1-9][0-9]{0,15})$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v):null;
-  if(r.metric!=="ADJACENT_PERIOD_REPEAT_CUSTOMERS" || !date(r.since) || !date(r.boundary) || !date(r.until))return null;
-  if(Date.parse(r.boundary)-Date.parse(r.since)!==30*86400000 || Date.parse(r.until)-Date.parse(r.boundary)!==30*86400000)return null;
-  const cohort=count(r.cohort),returned=count(r.returned),notReturnedInWindow=count(r.notReturnedInWindow);
-  if(cohort===null || returned===null || notReturnedInWindow===null || returned>cohort || cohort-returned!==notReturnedInWindow)return null;
-  return {since:r.since,boundary:r.boundary,until:r.until,cohort,returned,notReturnedInWindow};
-}
+import { parseRetentionSummary, type Retention } from "./growth-customer-metrics";
+export { parseRetentionSummary } from "./growth-customer-metrics";
 type Props={api:MvpApiClient;businessId:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 export function GrowthRetentionSummary(props:Props){
   return <Panel key={props.businessId} {...props}/>;
