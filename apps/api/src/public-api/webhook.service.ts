@@ -7,6 +7,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { lookup } from "node:dns/promises";
+import { validateWebhookAddresses } from "./webhook-egress-guard.js";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
@@ -37,8 +38,7 @@ export class WebhookService {
       throw new BadRequestException("Webhook host cannot be resolved");
     }
     if (
-      !addresses.length ||
-      addresses.some((x) => this.privateAddress(x.address))
+      !validateWebhookAddresses(addresses.map((x) => x.address))
     )
       throw new BadRequestException("Unsafe webhook network target");
     return url.toString();
@@ -201,25 +201,5 @@ export class WebhookService {
     return createHmac("sha256", this.encryptionKey())
       .update(value)
       .digest("hex");
-  }
-  private privateAddress(ip: string) {
-    const x = ip.toLowerCase();
-    if (
-      x === "::1" ||
-      x.startsWith("fe80:") ||
-      x.startsWith("fc") ||
-      x.startsWith("fd")
-    )
-      return true;
-    const p = x.split(".").map(Number);
-    return (
-      p.length === 4 &&
-      (p[0] === 10 ||
-        p[0] === 127 ||
-        p[0] === 0 ||
-        (p[0] === 169 && p[1] === 254) ||
-        (p[0] === 192 && p[1] === 168) ||
-        (p[0] === 172 && p[1]! >= 16 && p[1]! <= 31))
-    );
   }
 }
