@@ -202,13 +202,20 @@ export class ToolRegistry {
             String(i.professionalId),
           ),
       ),
-      this.tool("beauty_dna.context", "READ", false, ["customerId"], (i, c) =>
-        beautyDNA.getCustomerBeautyContext(
-          c.user,
-          c.businessId,
-          String(i.customerId),
-        ),
-      ),
+      this.tool("beauty_dna.context", "READ", false, ["customerId"], async (i, c) => {
+        const subject = await db.businessCustomer.findFirst({
+          where: {
+            id: typeof i.customerId === "string" ? i.customerId : undefined,
+            businessId: c.businessId,
+            archivedAt: null,
+            userCustomer: { userId: c.user.id },
+          },
+          select: { id: true },
+        });
+        if (!subject || typeof i.customerId !== "string" || !i.customerId.trim())
+          throw new BadRequestException("Customer context unavailable");
+        return beautyDNA.getCustomerBeautyContext(c.user, c.businessId, subject.id);
+      }),
       this.tool("prediction.list", "READ", false, ["customerId"], (i, c) =>
         predictions.list(c.user, c.businessId, String(i.customerId), 20),
       ),
