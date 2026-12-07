@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import type { AgentIntent, AgentPlan } from "./agent.types.js";
+import type { AgentIntent, AgentPlan, AgentType } from "./agent.types.js";
 import type { AgentMessageDto } from "./agent.dto.js";
 const TOOL_BY_INTENT: Partial<Record<AgentIntent, string>> = {
   DISCOVER_BUSINESS: "discovery.search",
@@ -13,13 +13,23 @@ const TOOL_BY_INTENT: Partial<Record<AgentIntent, string>> = {
 };
 @Injectable()
 export class AgentPlanner {
-  plan(message: AgentMessageDto): AgentPlan {
+  plan(message: AgentMessageDto, agentType?: AgentType): AgentPlan {
     const text = message.content
       .normalize("NFC")
       .trim()
       .toLocaleLowerCase("tr-TR");
-    const intent = message.intent ?? this.detect(text);
-    const toolName = message.requestedTool ?? TOOL_BY_INTENT[intent];
+    const businessTool =
+      agentType === "BUSINESS_GROWTH" &&
+      (!message.intent || message.intent === "BUSINESS_INSIGHT")
+        ? this.businessTool(text)
+        : undefined;
+    const intent =
+      message.intent ?? (businessTool ? "BUSINESS_INSIGHT" : this.detect(text));
+    const toolName =
+      message.requestedTool ??
+      (intent === "BUSINESS_INSIGHT" && agentType === "BUSINESS_GROWTH"
+        ? businessTool ?? "business_intelligence.insights"
+        : TOOL_BY_INTENT[intent]);
     const args = { ...(message.arguments ?? {}) };
     const missing = this.required(toolName).filter(
       (key) => args[key] === undefined,
@@ -40,6 +50,17 @@ export class AgentPlanner {
           }
         : undefined,
     };
+  }
+  private businessTool(text: string): string | undefined {
+    const matches = [
+      [/boş randevu|boş saat|kapasite|empty slots|capacity/u, "marketplace.capacity"],
+      [/müşteri talebi|hizmet talebi|talep görüyor|customer demand|service demand/u, "marketplace.demand"],
+      [/müşteri kazan|daha fazla müşteri|new customers|customer acquisition/u, "business_intelligence.opportunities"],
+      [/gelir.*artır|increase revenue|grow revenue/u, "business_intelligence.recommendations"],
+      [/performans|performance|işletme analizi|business insights/u, "business_intelligence.insights"],
+    ] as const;
+    const found = matches.filter(([pattern]) => pattern.test(text));
+    return found.length === 1 ? found[0]?.[1] : undefined;
   }
   private detect(text: string): AgentIntent {
     if (/iptal|cancel/.test(text)) return "CANCEL_BOOKING";
