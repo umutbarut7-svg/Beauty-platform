@@ -606,6 +606,33 @@ export class GrowthService {
       firstObservedCustomers: row.firstObservedCustomers.toString(),
     };
   }
+  async retentionSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const boundary = new Date(until.getTime() - 30 * 86_400_000);
+    const since = new Date(boundary.getTime() - 30 * 86_400_000);
+    const rows = await this.db.$queryRaw<Array<{ cohort: bigint; returned: bigint }>>`
+      WITH prior AS (
+        SELECT DISTINCT "customerId" FROM "Appointment"
+        WHERE "businessId" = ${businessId} AND "status" = 'COMPLETED'
+          AND "completedAt" >= ${since} AND "completedAt" < ${boundary}
+      ), current_period AS (
+        SELECT DISTINCT "customerId" FROM "Appointment"
+        WHERE "businessId" = ${businessId} AND "status" = 'COMPLETED'
+          AND "completedAt" >= ${boundary} AND "completedAt" < ${until}
+      )
+      SELECT COUNT(*) AS cohort, COUNT(current_period."customerId") AS returned
+      FROM prior LEFT JOIN current_period USING ("customerId")
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("Retention summary unavailable");
+    return {
+      metric: "ADJACENT_PERIOD_REPEAT_CUSTOMERS",
+      since: since.toISOString(), boundary: boundary.toISOString(), until: until.toISOString(),
+      cohort: row.cohort.toString(), returned: row.returned.toString(),
+      notReturnedInWindow: (row.cohort - row.returned).toString(),
+    };
+  }
   async referralLifecycleSummary(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
     const until = new Date();
