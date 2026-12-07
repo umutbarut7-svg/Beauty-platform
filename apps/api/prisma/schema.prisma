@@ -4391,7 +4391,21 @@ model SupplierProfile {
   business    Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
 }
 
+model B2BQuoteMutationReceipt {
+  quoteId String
+  revision Int
+  businessId String
+  actorId String
+  fingerprint String
+  createdAt DateTime @default(now())
+  quote B2BQuoteRequest @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+
+  @@id([quoteId, revision])
+  @@index([businessId, createdAt])
+}
+
 model B2BQuoteRequest {
+  mutationReceipts B2BQuoteMutationReceipt[]
   id                 String         @id @default(cuid())
   buyerBusinessId    String
   supplierBusinessId String
