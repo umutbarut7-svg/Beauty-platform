@@ -208,6 +208,8 @@ export class MonetizationService {
       "financial:manage",
     );
     this.globalization.money(input.amountMinor, input.currency);
+    if (input.type === "REFUND" || input.reversalOfId)
+      throw new BadRequestException("Use the dedicated refund or reversal workflow");
     if (input.amountMinor <= 0n)
       throw new BadRequestException("Ledger amount must be positive");
     return this.db.$transaction(async (tx: PrismaService) => {
