@@ -14,6 +14,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import { sanitizeTelemetry } from "../infrastructure/sanitizer.js";
+import { permitsConsent } from "./consent-guard.js";
 import { GovernanceEngine } from "./governance-engine.service.js";
 import type {
   DisputeState,
@@ -461,7 +462,9 @@ export class GovernanceService {
       "privacy:manage",
     );
     const marketId = await this.marketId(businessId);
-    return this.db.consentRecord.upsert({
+    if (!["GRANTED", "WITHDRAWN"].includes(input.status))
+      throw new BadRequestException("Invalid consent status");
+    const record = await this.db.consentRecord.upsert({
       where: {
         businessId_idempotencyKey: {
           businessId,
@@ -482,6 +485,40 @@ export class GovernanceService {
       },
       update: {},
     });
+    if (
+      record.marketId !== marketId ||
+      record.subjectId !== input.subjectId ||
+      record.purpose !== input.purpose ||
+      record.noticeVersion !== input.noticeVersion ||
+      record.status !== input.status ||
+      record.actorId !== user.id
+    )
+      throw new ConflictException("Consent idempotency conflict");
+    return record;
+  }
+  // Internal server-side check; callers must resolve the subject and notice
+  // from authoritative records, not from a client assertion.
+  async hasCurrentConsent(
+    businessId: string,
+    subjectId: string,
+    purpose: string,
+    noticeVersion: string,
+  ): Promise<boolean> {
+    const marketId = await this.marketId(businessId);
+    const rows = await this.db.consentRecord.findMany({
+      where: { businessId, marketId, subjectId, purpose },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 2,
+    });
+    const latest = rows[0];
+    if (!latest) return false;
+    if (rows[1] && rows[1].createdAt.getTime() === latest.createdAt.getTime())
+      return false;
+    return permitsConsent(
+      { businessId, marketId, subjectId, purpose, noticeVersion },
+      latest,
+      new Date(),
+    );
   }
   async createPrivacyRequest(
     user: AuthenticatedUser,
