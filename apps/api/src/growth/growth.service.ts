@@ -574,14 +574,12 @@ export class GrowthService {
     await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
     const until = new Date();
     const since = new Date(until.getTime() - 30 * 86_400_000);
-    const rows = await this.db.$queryRaw<Array<{
-      bookings: bigint; customers: bigint; firstObservedCustomers: bigint;
-    }>>`
+    const rows = (await this.db.$queryRawUnsafe(`
       WITH recent AS (
         SELECT "customerId" FROM "Appointment"
-        WHERE "businessId" = ${businessId}
+        WHERE "businessId" = $1
           AND "status" = 'COMPLETED'
-          AND "completedAt" >= ${since} AND "completedAt" < ${until}
+          AND "completedAt" >= $2 AND "completedAt" < $3
       ), recent_customers AS (
         SELECT DISTINCT "customerId" FROM recent
       )
@@ -589,13 +587,15 @@ export class GrowthService {
         COUNT(*) AS customers,
         COUNT(*) FILTER (WHERE NOT EXISTS (
           SELECT 1 FROM "Appointment" a
-          WHERE a."businessId" = ${businessId}
+          WHERE a."businessId" = $1
             AND a."customerId" = recent_customers."customerId"
             AND a."status" = 'COMPLETED'
-            AND (a."completedAt" < ${since} OR a."completedAt" IS NULL)
+            AND (a."completedAt" < $2 OR a."completedAt" IS NULL)
         )) AS "firstObservedCustomers"
       FROM recent_customers
-    `;
+    `, businessId, since, until)) as Array<{
+      bookings: bigint; customers: bigint; firstObservedCustomers: bigint;
+    }>;
     const row = rows[0];
     if (!row) throw new Error("Booking summary unavailable");
     return {
@@ -611,19 +611,19 @@ export class GrowthService {
     const until = new Date();
     const boundary = new Date(until.getTime() - 30 * 86_400_000);
     const since = new Date(boundary.getTime() - 30 * 86_400_000);
-    const rows = await this.db.$queryRaw<Array<{ cohort: bigint; returned: bigint }>>`
+    const rows = (await this.db.$queryRawUnsafe(`
       WITH prior AS (
         SELECT DISTINCT "customerId" FROM "Appointment"
-        WHERE "businessId" = ${businessId} AND "status" = 'COMPLETED'
-          AND "completedAt" >= ${since} AND "completedAt" < ${boundary}
+        WHERE "businessId" = $1 AND "status" = 'COMPLETED'
+          AND "completedAt" >= $2 AND "completedAt" < $3
       ), current_period AS (
         SELECT DISTINCT "customerId" FROM "Appointment"
-        WHERE "businessId" = ${businessId} AND "status" = 'COMPLETED'
-          AND "completedAt" >= ${boundary} AND "completedAt" < ${until}
+        WHERE "businessId" = $1 AND "status" = 'COMPLETED'
+          AND "completedAt" >= $3 AND "completedAt" < $4
       )
       SELECT COUNT(*) AS cohort, COUNT(current_period."customerId") AS returned
       FROM prior LEFT JOIN current_period USING ("customerId")
-    `;
+    `, businessId, since, boundary, until)) as Array<{ cohort: bigint; returned: bigint }>;
     const row = rows[0];
     if (!row) throw new Error("Retention summary unavailable");
     return {
@@ -647,8 +647,8 @@ export class GrowthService {
       metric: "REFERRAL_RECORD_CURRENT_STATE",
       since: since.toISOString(),
       until: until.toISOString(),
-      total: rows.reduce((sum, row) => sum + row._count._all, 0),
-      states: rows.map(row => ({ state: row.state, count: row._count._all })),
+      total: rows.reduce((sum: number, row: { _count: { _all: number } }) => sum + row._count._all, 0),
+      states: rows.map((row: { state: string; _count: { _all: number } }) => ({ state: row.state, count: row._count._all })),
     };
   }
   async attributionSummary(user: AuthenticatedUser, businessId: string) {
@@ -662,18 +662,18 @@ export class GrowthService {
       orderBy: [{ _count: { source: "desc" } }, { source: "asc" }],
       take: 51,
     });
-    const identified = await this.db.$queryRaw<Array<{ source: string; subjects: bigint }>>`
+    const identified = (await this.db.$queryRawUnsafe(`
       SELECT "source", COUNT(DISTINCT "subjectId") AS subjects
       FROM "AttributionTouch"
-      WHERE "businessId" = ${businessId}
-        AND "occurredAt" >= ${since}
-        AND "occurredAt" < ${until}
+      WHERE "businessId" = $1
+        AND "occurredAt" >= $2
+        AND "occurredAt" < $3
         AND "subjectId" IS NOT NULL
         AND "subjectId" <> ''
       GROUP BY "source"
       ORDER BY subjects DESC, "source" ASC
       LIMIT 51
-    `;
+    `, businessId, since, until)) as Array<{ source: string; subjects: bigint }>;
     return {
       identifiedSubjectsBySource: identified.slice(0, 50).map((row) => ({
         source: row.source,
