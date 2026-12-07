@@ -39,6 +39,7 @@ export class ProfessionalCopilot implements DomainAgentProfile {
     "availability.check",
     "booking.get",
     "professional_intelligence.context",
+      "professional_intelligence.timeline",
   ] as const;
   readonly unavailableCapabilities = [
     "careerIntelligence",
