@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DateTime } from "luxon";
+import { convertMinor, roundHalfAway } from "./exact-money.js";
 import type {
   FxRate,
   GlobalAddress,
@@ -104,18 +105,21 @@ export class GlobalizationEngine {
       throw new ConflictException("FX base currency mismatch");
     if (at < rate.effectiveAt || at >= rate.expiresAt)
       throw new ConflictException("FX rate is not valid at requested instant");
-    const [whole = "", fraction = ""] = rate.rate.split(".");
-    if (
-      !/^\d+$/.test(whole) ||
-      !/^\d*$/.test(fraction) ||
-      (Number(whole) === 0 && !/[1-9]/.test(fraction))
-    )
-      throw new BadRequestException("Invalid FX rate");
-    const denominator = 10n ** BigInt(fraction.length);
-    const numerator = BigInt(`${whole}${fraction}`);
-    const scaled = value.amountMinor * numerator;
-    const rounded = (scaled + denominator / 2n) / denominator;
-    return { amountMinor: rounded, currency: rate.quoteCurrency };
+    if (![at, rate.effectiveAt, rate.expiresAt].every((date) => Number.isFinite(date.getTime())))
+      throw new BadRequestException("Invalid FX dates");
+    const exponent = (currency: string) =>
+      new Intl.NumberFormat("en", {
+        style: "currency",
+        currency: this.validateCurrency(currency),
+      }).resolvedOptions().maximumFractionDigits ?? 2;
+    try {
+      return {
+        amountMinor: convertMinor(value.amountMinor, rate.rate, exponent(rate.baseCurrency), exponent(rate.quoteCurrency)),
+        currency: this.validateCurrency(rate.quoteCurrency),
+      };
+    } catch {
+      throw new BadRequestException("Invalid FX rate or currency precision");
+    }
   }
   localToUtc(
     localIso: string,
@@ -283,10 +287,10 @@ export class GlobalizationEngine {
     if (rateBasisPoints < 0n || rateBasisPoints > 10000n)
       throw new BadRequestException("Invalid tax rate");
     const divisor = 10000n;
-    const taxMinor = inclusive
-      ? (net.amountMinor * rateBasisPoints + (divisor + rateBasisPoints) / 2n) /
-        (divisor + rateBasisPoints)
-      : (net.amountMinor * rateBasisPoints + divisor / 2n) / divisor;
+    const taxMinor = roundHalfAway(
+      net.amountMinor * rateBasisPoints,
+      inclusive ? divisor + rateBasisPoints : divisor,
+    );
     return {
       netMinor: inclusive ? net.amountMinor - taxMinor : net.amountMinor,
       taxMinor,
