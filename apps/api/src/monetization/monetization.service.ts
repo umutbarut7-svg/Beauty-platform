@@ -148,6 +148,13 @@ export class MonetizationService {
       businessId,
       "financial:manage",
     );
+    if (!Number.isFinite(input.occurredAt.getTime()))
+      throw new BadRequestException("Invalid usage date");
+    const profile = await this.db.tenantGlobalizationProfile.findFirst({
+      where: { businessId }, select: { marketId: true },
+    });
+    if (!profile || profile.marketId !== input.marketId)
+      throw new BadRequestException("Usage market mismatch");
     if (input.quantity <= 0n)
       throw new BadRequestException("Usage quantity must be positive");
     return this.db.$transaction(async (tx: PrismaService) => {
@@ -159,6 +166,10 @@ export class MonetizationService {
         where: { businessId, idempotencyKey: input.idempotencyKey },
       });
       if (prior) {
+        if (prior.marketId !== input.marketId || prior.metric !== input.metric ||
+            BigInt(prior.quantity) !== input.quantity || prior.source !== input.source ||
+            prior.occurredAt.getTime() !== input.occurredAt.getTime())
+          throw new ConflictException("Usage key already used for another request");
         this.logger.log({
           event: "financial_idempotent_replay",
           businessId,
@@ -207,7 +218,21 @@ export class MonetizationService {
       const prior = await tx.financialLedgerEntry.findFirst({
         where: { businessId, idempotencyKey: input.idempotencyKey },
       });
-      if (prior) return prior;
+      if (prior) {
+        if (prior.type !== input.type || BigInt(prior.amountMinor) !== input.amountMinor ||
+            prior.currency !== input.currency || prior.sourceType !== input.sourceType ||
+            prior.sourceId !== input.sourceId || prior.reason !== input.reason ||
+            prior.actorId !== user.id || (prior.revenueStream ?? null) !== (input.revenueStream ?? null) ||
+            (prior.reversalOfId ?? null) !== (input.reversalOfId ?? null))
+          throw new ConflictException("Ledger key already used for another request");
+        return prior;
+      }
+      if (input.reversalOfId) {
+        const original = await tx.financialLedgerEntry.findFirst({
+          where: { id: input.reversalOfId, businessId, currency: input.currency },
+        });
+        if (!original) throw new BadRequestException("Invalid reversal reference");
+      }
       const entry = await tx.financialLedgerEntry.create({
         data: {
           businessId,
@@ -261,7 +286,7 @@ export class MonetizationService {
         if (
           prior.originalEntryId !== input.originalEntryId ||
           BigInt(prior.amountMinor) !== input.amountMinor ||
-          prior.reason !== input.reason
+          prior.reason !== input.reason || prior.actorId !== user.id
         )
           throw new ConflictException(
             "Refund key already used for another request",
