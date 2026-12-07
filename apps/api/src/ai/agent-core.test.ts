@@ -33,6 +33,20 @@ const tool = (overrides: Partial<AgentTool> = {}): AgentTool => ({
   ...overrides,
 });
 describe("agent core", () => {
+  it.each([
+    ["İşletmemin performansı nasıl?", "business_intelligence.insights"],
+    ["How can I increase revenue?", "business_intelligence.recommendations"],
+    ["Daha fazla müşteri kazanmak istiyorum", "business_intelligence.opportunities"],
+    ["Boş randevularımı nasıl doldurabilirim?", "marketplace.capacity"],
+    ["Hangi hizmetler talep görüyor?", "marketplace.demand"],
+  ])("routes business request %s", (content, expected) => {
+    const plan = new AgentPlanner().plan({ source: "TEXT", content }, "BUSINESS_GROWTH");
+    expect(plan.intent).toBe("BUSINESS_INSIGHT");
+    expect(plan.toolName).toBe(expected);
+  });
+  it("preserves booking routing outside the business agent", () => {
+    expect(new AgentPlanner().plan({ source: "TEXT", content: "boş randevu" }, "BOOKING").toolName).toBe("booking.create");
+  });
   it("produces UNKNOWN and asks for the highest-information missing field", () => {
     const planner = new AgentPlanner();
     expect(planner.plan({ source: "TEXT", content: "hello" }).intent).toBe(
