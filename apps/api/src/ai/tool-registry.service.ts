@@ -195,12 +195,22 @@ export class ToolRegistry {
         "READ",
         false,
         ["professionalId"],
-        (i, c) =>
-          professionalIntelligence.readModel(
-            c.user,
-            c.businessId,
-            String(i.professionalId),
-          ),
+        async (i, c) => {
+          if (typeof i.professionalId !== "string" || !i.professionalId.trim())
+            throw new BadRequestException("Professional context unavailable");
+          const staff = await db.staff.findFirst({
+            where: {
+              id: i.professionalId,
+              businessId: c.businessId,
+              userId: c.user.id,
+              isActive: true,
+            },
+            select: { id: true },
+          });
+          if (!staff)
+            throw new BadRequestException("Professional context unavailable");
+          return professionalIntelligence.readModel(c.user, c.businessId, staff.id);
+        },
       ),
       this.tool("beauty_dna.context", "READ", false, ["customerId"], (i, c) =>
         beautyDNA.getCustomerBeautyContext(
