@@ -2,6 +2,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -145,6 +146,31 @@ export class B2BService {
       items: rows.slice(0, 50),
       nextCursor: rows.length > 50 ? rows[49].id : null,
     };
+  }
+  async revokeBrandAuthorization(
+    user: AuthenticatedUser,
+    businessId: string,
+    authorizationId: string,
+  ): Promise<void> {
+    if (user.role !== "SUPER_ADMIN")
+      throw new ForbiddenException("Platform administrator required");
+    await this.access(user, businessId, true);
+    await this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      const changed = await tx.verifiedBrandAuthorization.updateMany({
+        where: { id: authorizationId, supplierBusinessId: businessId, status: { in: ["DECLARED", "VERIFIED"] } },
+        data: { status: "REVOKED", revokedAt: new Date() },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException("Authorization unavailable or already revoked");
+      await tx.auditLog.create({
+        data: {
+          businessId, actorId: user.id, actorType: "USER",
+          action: "BRAND_AUTHORIZATION_REVOKED",
+          resourceType: "VerifiedBrandAuthorization",
+          resourceId: authorizationId, result: "SUCCEEDED",
+        },
+      });
+    });
   }
   async verifiedBrandAccess(
     user: AuthenticatedUser,
