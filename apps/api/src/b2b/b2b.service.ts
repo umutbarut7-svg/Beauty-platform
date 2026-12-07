@@ -159,7 +159,7 @@ export class B2BService {
     });
     if (!profile) return false;
     const rows = (await this.db.$queryRawUnsafe(
-      'SELECT a."brandId", a."supplierBusinessId", a."marketId", a."categoryId", a."status", a."validFrom", a."validUntil", a."revokedAt" FROM "VerifiedBrandAuthorization" a JOIN "PlatformCategory" c ON c."id" = a."categoryId" JOIN "SupplierProfile" s ON s."businessId" = a."supplierBusinessId" JOIN "Business" b ON b."id" = s."businessId" WHERE a."brandId" = $1 AND a."supplierBusinessId" = $2 AND a."marketId" = $3 AND a."categoryId" = $4 AND c."isActive" = true AND s."isListed" = true AND b."status" = \'ACTIVE\' AND b."isVerified" = true AND b."isPublic" = true',
+      'SELECT a."brandId", a."supplierBusinessId", a."marketId", a."categoryId", a."status", a."validFrom", a."validUntil", a."revokedAt" FROM "VerifiedBrandAuthorization" a JOIN "Market" m ON m."id" = a."marketId" JOIN "PlatformCategory" c ON c."id" = a."categoryId" JOIN "SupplierProfile" s ON s."businessId" = a."supplierBusinessId" JOIN "Business" b ON b."id" = s."businessId" WHERE a."brandId" = $1 AND a."supplierBusinessId" = $2 AND a."marketId" = $3 AND a."categoryId" = $4 AND m."status" = \'ACTIVE\' AND c."isActive" = true AND s."isListed" = true AND b."status" = \'ACTIVE\' AND b."isVerified" = true AND b."isPublic" = true',
       brandId,
       businessId,
       profile.marketId,
