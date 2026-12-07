@@ -570,6 +570,42 @@ export class GrowthService {
       });
     }
   }
+  async completedBookingSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    const rows = await this.db.$queryRaw<Array<{
+      bookings: bigint; customers: bigint; firstObservedCustomers: bigint;
+    }>>`
+      WITH recent AS (
+        SELECT "customerId" FROM "Appointment"
+        WHERE "businessId" = ${businessId}
+          AND "status" = 'COMPLETED'
+          AND "completedAt" >= ${since} AND "completedAt" < ${until}
+      ), recent_customers AS (
+        SELECT DISTINCT "customerId" FROM recent
+      )
+      SELECT (SELECT COUNT(*) FROM recent) AS bookings,
+        COUNT(*) AS customers,
+        COUNT(*) FILTER (WHERE NOT EXISTS (
+          SELECT 1 FROM "Appointment" a
+          WHERE a."businessId" = ${businessId}
+            AND a."customerId" = recent_customers."customerId"
+            AND a."status" = 'COMPLETED'
+            AND (a."completedAt" < ${since} OR a."completedAt" IS NULL)
+        )) AS "firstObservedCustomers"
+      FROM recent_customers
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("Booking summary unavailable");
+    return {
+      metric: "COMPLETED_BOOKINGS",
+      since: since.toISOString(), until: until.toISOString(),
+      bookings: row.bookings.toString(),
+      customers: row.customers.toString(),
+      firstObservedCustomers: row.firstObservedCustomers.toString(),
+    };
+  }
   async referralLifecycleSummary(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
     const until = new Date();
