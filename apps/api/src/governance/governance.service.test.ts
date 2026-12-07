@@ -32,7 +32,7 @@ function setup() {
     governanceDispute: { upsert: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     governanceAppeal: { create: vi.fn() },
     disputeTransition: { findUnique: vi.fn(), create: vi.fn() },
-    consentRecord: { upsert: vi.fn() },
+    consentRecord: { upsert: vi.fn(), findMany: vi.fn() },
     privacyRequest: { upsert: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     privacyRequestTransition: { findUnique: vi.fn(), create: vi.fn() },
     enforcementAction: { upsert: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
@@ -257,7 +257,7 @@ describe("GovernanceService boundaries", () => {
   });
   it("records consent withdrawal as a new immutable record", async () => {
     const { db, service } = setup();
-    db.consentRecord.upsert.mockResolvedValue({ id: "c", status: "WITHDRAWN" });
+    db.consentRecord.upsert.mockResolvedValue({ id: "c", marketId: "m1", subjectId: "u", purpose: "MARKETING", noticeVersion: "2", status: "WITHDRAWN", actorId: user.id });
     await service.recordConsent(user, "a", {
       subjectId: "u",
       purpose: "MARKETING",
@@ -276,6 +276,26 @@ describe("GovernanceService boundaries", () => {
       }),
     );
   });
+  it("denies consent when the latest record is a withdrawal", async () => {
+    const { db, service } = setup();
+    db.consentRecord.findMany.mockResolvedValue([{
+      businessId: "a", marketId: "m1", subjectId: "u", purpose: "MARKETING",
+      noticeVersion: "2", status: "WITHDRAWN", grantedAt: null,
+      withdrawnAt: new Date(), createdAt: new Date(),
+    }]);
+    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(false);
+  });
+  it("rejects consent replay belonging to another subject", async () => {
+    const { db, service } = setup();
+    db.consentRecord.upsert.mockResolvedValue({
+      marketId: "m1", subjectId: "other", purpose: "MARKETING",
+      noticeVersion: "2", status: "GRANTED", actorId: user.id,
+    });
+    await expect(service.recordConsent(user, "a", {
+      subjectId: "u", purpose: "MARKETING", noticeVersion: "2",
+      status: "GRANTED", idempotencyKey: "same",
+    })).rejects.toThrow("Consent idempotency conflict");
+  });
   it("prevents invalid dispute transitions", async () => {
     const { db, service } = setup();
     db.disputeTransition.findUnique.mockResolvedValue(null);
@@ -290,7 +310,7 @@ describe("GovernanceService boundaries", () => {
   it("makes privacy transitions replay safe", async () => {
     const { db, service } = setup();
     db.privacyRequestTransition.findUnique.mockResolvedValue({
-      requestId: "r",
+      requestId: "r", businessId: "a", toState: "APPROVED", reason: "ok", actorId: user.id, idempotencyKey: "same",
     });
     db.privacyRequest.findFirst.mockResolvedValue({
       id: "r",
