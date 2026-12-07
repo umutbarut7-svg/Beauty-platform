@@ -581,7 +581,24 @@ export class GrowthService {
       orderBy: [{ _count: { source: "desc" } }, { source: "asc" }],
       take: 51,
     });
+    const identified = await this.db.$queryRaw<Array<{ source: string; subjects: bigint }>>`
+      SELECT "source", COUNT(DISTINCT "subjectId") AS subjects
+      FROM "AttributionTouch"
+      WHERE "businessId" = ${businessId}
+        AND "occurredAt" >= ${since}
+        AND "occurredAt" < ${until}
+        AND "subjectId" IS NOT NULL
+        AND "subjectId" <> ''
+      GROUP BY "source"
+      ORDER BY subjects DESC, "source" ASC
+      LIMIT 51
+    `;
     return {
+      identifiedSubjectsBySource: identified.slice(0, 50).map((row) => ({
+        source: row.source,
+        subjects: row.subjects.toString(),
+      })),
+      identifiedSubjectsTruncated: identified.length > 50,
       since: since.toISOString(),
       until: until.toISOString(),
       metric: "ATTRIBUTION_TOUCHES",
