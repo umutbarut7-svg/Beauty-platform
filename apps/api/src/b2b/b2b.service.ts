@@ -21,6 +21,7 @@ import type {
   QuoteRequestDto,
   SupplierProfileDto,
 } from "./b2b.dto.js";
+import { networkSummary } from "./network.js";
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const supplierWhere = {
   isPublic: true,
@@ -268,6 +269,43 @@ export class B2BService {
         throw error;
       }
     throw new ConflictException("Quote not completed");
+  }
+  async eligibleSupplierSummary(user: AuthenticatedUser, businessId: string) {
+    await this.access(user, businessId);
+    const to = new Date();
+    const from = new Date(to.getTime() - 30 * 86_400_000);
+    const rows = await this.db.b2BQuoteRequest.findMany({
+      where: { buyerBusinessId: businessId, createdAt: { gte: from, lt: to } },
+      select: {
+        id: true, buyerBusinessId: true, supplierBusinessId: true,
+        productId: true, createdAt: true,
+      },
+      orderBy: { id: "asc" },
+      take: 10001,
+    });
+    if (rows.length > 10000)
+      throw new ServiceUnavailableException("Network evidence coverage incomplete");
+    const products = await this.db.catalogProduct.findMany({
+      where: { id: { in: rows.map((row: { productId: string }) => row.productId) }, isActive: true, b2bAvailable: true, business: { ...supplierWhere, isVerified: true } },
+      select: { id: true, businessId: true },
+    });
+    const byId = new Map<string, { id: string; businessId: string }>(
+      products.map((product: { id: string; businessId: string }) => [product.id, product]),
+    );
+    const evidence = [];
+    for (const row of rows) {
+      const product = byId.get(row.productId);
+      if (product && product.businessId !== row.supplierBusinessId)
+        throw new ConflictException("Network evidence ownership mismatch");
+      if (!product) continue;
+      evidence.push({
+        id: row.id, buyerBusinessId: row.buyerBusinessId,
+        supplierBusinessId: row.supplierBusinessId,
+        productBusinessId: product.businessId, observedAt: row.createdAt,
+        supplierListed: true, supplierVerified: true, productActive: true, b2bAvailable: true,
+      });
+    }
+    return networkSummary(businessId, evidence, from, to);
   }
   async quotes(
     user: AuthenticatedUser,
