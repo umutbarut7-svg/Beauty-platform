@@ -23,3 +23,8 @@ describe("webhook egress guard", () => {
     expect(validateWebhookAddresses([])).toBe(false);
   });
 });
+
+import { it as regression } from "vitest";
+regression("rejects TEST-NET-1", () => {
+  expect(isAllowedWebhookAddress("192.0.2.1")).toBe(false);
+});
