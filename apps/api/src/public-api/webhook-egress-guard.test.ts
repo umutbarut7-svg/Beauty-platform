@@ -24,7 +24,6 @@ describe("webhook egress guard", () => {
   });
 });
 
-import { it as regression } from "vitest";
-regression("rejects TEST-NET-1", () => {
+it("rejects TEST-NET-1", () => {
   expect(isAllowedWebhookAddress("192.0.2.1")).toBe(false);
 });
