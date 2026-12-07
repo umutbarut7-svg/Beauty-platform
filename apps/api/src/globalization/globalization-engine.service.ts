@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DateTime } from "luxon";
-import { convertMinor, roundHalfAway } from "./exact-money.js";
+import { convertMinor, roundHalfAway, scale } from "./exact-money.js";
 import type {
   FxRate,
   GlobalAddress,
@@ -173,10 +173,21 @@ export class GlobalizationEngine {
         kind === "PERCENT" ? { style: "percent" } : {},
       ).format(value);
     }
-    return new Intl.NumberFormat(locale, {
+    const formatter = new Intl.NumberFormat(locale, {
       style: "currency",
-      currency: value.currency,
-    }).format(Number(value.amountMinor) / 100);
+      currency: this.validateCurrency(value.currency),
+    });
+    const exponent = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+    const divisor = scale(exponent);
+    const absolute = value.amountMinor < 0n ? -value.amountMinor : value.amountMinor;
+    const whole = absolute / divisor;
+    const fraction = (absolute % divisor).toString().padStart(exponent, "0");
+    const digits = new Intl.NumberFormat(locale, { useGrouping: false });
+    const localizedFraction = [...fraction].map((digit) => digits.format(Number(digit))).join("");
+    const signedWhole = value.amountMinor < 0n ? (whole === 0n ? -0 : -whole) : whole;
+    return formatter.formatToParts(signedWhole).map((part) =>
+      part.type === "fraction" ? localizedFraction : part.value,
+    ).join("");
   }
   canonicalPhone(countryCallingCode: string, nationalNumber: string) {
     const callingCode = countryCallingCode.replace(/^\+/, "");
