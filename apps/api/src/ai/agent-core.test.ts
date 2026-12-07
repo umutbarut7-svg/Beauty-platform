@@ -44,6 +44,17 @@ describe("agent core", () => {
     expect(plan.intent).toBe("BUSINESS_INSIGHT");
     expect(plan.toolName).toBe(expected);
   });
+  it.each(["boş randevu ve müşteri talebi", "işletme hakkında", "randevu iptal"])(
+    "does not guess a business tool for %s",
+    (content) => {
+      const plan = new AgentPlanner().plan(
+        { source: "TEXT", content },
+        "BUSINESS_GROWTH",
+      );
+      expect(plan.intent).toBe("UNKNOWN");
+      expect(plan.toolName).toBeUndefined();
+    },
+  );
   it("preserves booking routing outside the business agent", () => {
     expect(new AgentPlanner().plan({ source: "TEXT", content: "boş randevu" }, "BOOKING").toolName).toBe("booking.create");
   });
