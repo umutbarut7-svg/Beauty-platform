@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
+import { socialTouchSummary } from "./social-growth-summary";
 
 type Summary = {
   since: string;
@@ -48,6 +49,7 @@ function GrowthSummary({ api, businessId, busy, run }: {
       }
     }
   }
+  const channels = data ? socialTouchSummary(data.sources) : null;
   return (
     <View style={styles.panel}>
       <Text style={styles.heading}>Müşteri edinimi</Text>
@@ -62,13 +64,13 @@ function GrowthSummary({ api, businessId, busy, run }: {
           <Text>{new Date(data.since).toLocaleString("tr-TR")} – {new Date(data.until).toLocaleString("tr-TR")}</Text>
           <Text style={styles.heading}>Etkileşimler</Text>
           {!data.sources.length && <Text>Kayıtlı etkileşim bulunamadı.</Text>}
-          {data.sources.map((item) => <Text key={item.source}>{item.source}: {item.touches}</Text>)}
+          {channels === null ? <Text>Kaynak özeti doğrulanamadı.</Text> : channels.map((item) => <Text key={item.channel}>{item.channel}: {item.touches}</Text>)}
           {data.truncated && <Text>Yalnızca ilk 50 kaynak gösteriliyor.</Text>}
-          <Text style={styles.heading}>Kimliği belirlenmiş kullanıcılar</Text>
-          {!data.identifiedSubjectsBySource.length && <Text>Kayıtlı kullanıcı verisi bulunamadı.</Text>}
+          <Text style={styles.heading}>Kanal bazında farklı kayıt kimlikleri</Text>
+          {!data.identifiedSubjectsBySource.length && <Text>Kimlik alanı bulunan kayıt yok.</Text>}
           {data.identifiedSubjectsBySource.map((item) => <Text key={item.source}>{item.source}: {item.subjects}</Text>)}
           {data.identifiedSubjectsTruncated && <Text>Yalnızca ilk 50 kaynak gösteriliyor.</Text>}
-          <Text>Bir kullanıcı birden fazla kaynakta bulunabilir. Bu sayılar yeni müşteri, tamamlanmış randevu veya gelir değildir.</Text>
+          <Text>Kayıt kimlikleri doğrulanmış kullanıcı kimliği değildir ve birden fazla kaynakta bulunabilir. Bu sayılar yeni müşteri, tamamlanmış randevu veya gelir değildir.</Text>
           <Text>Randevu dönüşümü ve gelir verisi henüz doğrulanmadı.</Text>
         </>
       )}
