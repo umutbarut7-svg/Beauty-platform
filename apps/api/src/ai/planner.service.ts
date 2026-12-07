@@ -24,11 +24,14 @@ export class AgentPlanner {
         ? this.businessTool(text)
         : undefined;
     const intent =
-      message.intent ?? (businessTool ? "BUSINESS_INSIGHT" : this.detect(text));
+      message.intent ??
+      (agentType === "BUSINESS_GROWTH"
+        ? businessTool ? "BUSINESS_INSIGHT" : "UNKNOWN"
+        : this.detect(text));
     const toolName =
       message.requestedTool ??
       (intent === "BUSINESS_INSIGHT" && agentType === "BUSINESS_GROWTH"
-        ? businessTool ?? "business_intelligence.insights"
+        ? businessTool
         : TOOL_BY_INTENT[intent]);
     const args = { ...(message.arguments ?? {}) };
     const missing = this.required(toolName).filter(
