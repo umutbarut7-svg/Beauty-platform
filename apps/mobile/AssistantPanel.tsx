@@ -1,0 +1,73 @@
+import { useEffect, useRef, useState } from "react";
+import { Pressable, TextInput, View, StyleSheet } from "react-native";
+import type { MvpApiClient } from "@beauty-platform/types";
+import { AppText as Text, palette } from "./ui";
+import { createAssistantClient, type AssistantKind, type AssistantResponse } from "./assistant-client";
+
+const titles: Record<AssistantKind, string> = {
+  BUSINESS_GROWTH: "İşletme asistanı",
+  CUSTOMER_BEAUTY: "Kişisel bakım asistanı",
+  PROFESSIONAL_COPILOT: "Profesyonel asistan",
+};
+type Props = { api: MvpApiClient; businessId: string; kind: AssistantKind; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+export function AssistantPanel(props: Props) {
+  return <Panel key={JSON.stringify([props.businessId, props.kind])} {...props} />;
+}
+function Panel({api,businessId,kind,busy,run}: Props) {
+  const [response,setResponse] = useState<AssistantResponse|null>(null);
+  const [message,setMessage] = useState("");
+  const [failed,setFailed] = useState(false);
+  const [sending,setSending] = useState(false);
+  const locked = useRef(false);
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current += 1; }, []);
+  async function send() {
+    if (locked.current || !message.trim()) return;
+    locked.current = true;
+    setSending(true);
+    setFailed(false);
+    const current = ++generation.current;
+    try {
+      const client = createAssistantClient(api,businessId);
+      const session = response ?? await client.start(kind);
+      if (current !== generation.current) return;
+      setResponse(session);
+      if (session.pendingAction || !["ACTIVE","NEEDS_INFORMATION"].includes(session.status)) return;
+      const result = await client.ask(session.sessionId,message);
+      if (current !== generation.current) return;
+      setResponse(result);
+      setMessage("");
+    } catch (error) {
+      if (current === generation.current) { setFailed(true); throw error; }
+    } finally {
+      locked.current = false;
+      if (current === generation.current) setSending(false);
+    }
+  }
+  const blocked = !!response && (!!response.pendingAction || !["ACTIVE","NEEDS_INFORMATION"].includes(response.status));
+  return <View style={styles.panel}>
+    <Text style={styles.heading}>{titles[kind]}</Text>
+    <Text>Bilgi almak için sorunuzu yazın. Hassas kişisel bilgi paylaşmayın.</Text>
+    <TextInput accessibilityLabel="Asistana soru" value={message} onChangeText={setMessage}
+      maxLength={2000} multiline editable={!busy && !sending && !blocked && !failed} style={styles.input}/>
+    <Pressable accessibilityRole="button" disabled={busy || sending || blocked || failed || !message.trim()}
+      style={styles.button} onPress={() => void run(send)}><Text style={styles.white}>Sor</Text></Pressable>
+    {sending && <Text>Yanıt hazırlanıyor.</Text>}
+    {failed && <Text accessibilityRole="alert">İstek doğrulanamadı. Otomatik tekrar yapılmadı.</Text>}
+    {response && <Text>{response.message}</Text>}
+    {response?.pendingAction && <Text>Bu işlem onay gerektiriyor. Bu ekranda işlem uygulanmaz.</Text>}
+    {response?.meta.noMatch && <Text>Uygun sonuç bulunamadı.</Text>}
+    {response?.meta.capability === "NOT_AVAILABLE" && <Text>Bu özellik şu anda kullanılamıyor.</Text>}
+    {response?.result != null && <Text>Ayrıntılı sonuç görünümü henüz bağlanmadı.</Text>}
+    {(blocked || failed) && !sending && <Pressable accessibilityRole="button" disabled={busy} style={styles.button}
+      onPress={() => { setResponse(null); setMessage(""); setFailed(false); }}>
+      <Text style={styles.white}>Yeni soru başlat</Text></Pressable>}
+  </View>;
+}
+const styles = StyleSheet.create({
+  panel:{gap:12,marginVertical:16},
+  heading:{fontSize:18,fontWeight:"600",color:palette.text},
+  input:{padding:12,borderWidth:1,borderColor:palette.primary,color:palette.text,borderRadius:8},
+  button:{padding:12,backgroundColor:palette.primary,borderRadius:8},
+  white:{color:"white"},
+});
