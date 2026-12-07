@@ -160,7 +160,7 @@ export class AgentOrchestrator {
       source: message.source,
       contentLength: message.content.length,
     });
-    const plan = this.planner.plan(message);
+    const plan = this.planner.plan(message, session.agentType);
     await this.traces.event(identity.businessId, run.id, "AI_PLAN_CREATED", {
       intent: plan.intent,
       toolName: plan.toolName,
