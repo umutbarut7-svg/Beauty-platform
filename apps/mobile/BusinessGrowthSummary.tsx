@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { socialTouchSummary } from "./social-growth-summary";
+import { GrowthBookingSummary } from "./GrowthBookingSummary";
 
 type Summary = {
   since: string;
@@ -71,9 +72,10 @@ function GrowthSummary({ api, businessId, busy, run }: {
           {data.identifiedSubjectsBySource.map((item) => <Text key={item.source}>{item.source}: {item.subjects}</Text>)}
           {data.identifiedSubjectsTruncated && <Text>Yalnızca ilk 50 kaynak gösteriliyor.</Text>}
           <Text>Kayıt kimlikleri doğrulanmış kullanıcı kimliği değildir ve birden fazla kaynakta bulunabilir. Bu sayılar yeni müşteri, tamamlanmış randevu veya gelir değildir.</Text>
-          <Text>Randevu dönüşümü ve gelir verisi henüz doğrulanmadı.</Text>
+          <Text>Kanal bazlı randevu dönüşümü ve gelir verisi henüz doğrulanmadı.</Text>
         </>
       )}
+      <GrowthBookingSummary api={api} businessId={businessId} busy={busy} run={run}/>
     </View>
   );
 }
