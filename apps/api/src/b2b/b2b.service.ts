@@ -21,6 +21,7 @@ import type {
   QuoteRequestDto,
   SupplierProfileDto,
 } from "./b2b.dto.js";
+import { quoteMutationFingerprint } from "./quote-replay-guard.js";
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const supplierWhere = {
   isPublic: true,
@@ -298,6 +299,16 @@ export class B2BService {
     dto: QuoteReplyDto,
   ) {
     await this.access(user, businessId, true);
+    try {
+      quoteMutationFingerprint({
+        businessId, quoteId, actorId: user.id, action: dto.action,
+        expectedRevision: dto.expectedRevision,
+        unitPrice: dto.unitPrice ?? null, currency: dto.currency ?? null,
+        note: dto.note,
+      });
+    } catch {
+      throw new BadRequestException("Invalid quote mutation");
+    }
     if (dto.action === "QUOTE" && (!dto.unitPrice || !dto.currency))
       throw new BadRequestException("Quote price and currency required");
     if (
