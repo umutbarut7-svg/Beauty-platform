@@ -4,6 +4,7 @@ import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { socialTouchSummary } from "./social-growth-summary";
 import { GrowthBookingSummary } from "./GrowthBookingSummary";
+import { GrowthRetentionSummary } from "./GrowthRetentionSummary";
 
 type Summary = {
   since: string;
@@ -76,6 +77,7 @@ function GrowthSummary({ api, businessId, busy, run }: {
         </>
       )}
       <GrowthBookingSummary api={api} businessId={businessId} busy={busy} run={run}/>
+      <GrowthRetentionSummary api={api} businessId={businessId} busy={busy} run={run}/>
     </View>
   );
 }
