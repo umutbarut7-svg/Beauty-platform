@@ -14,6 +14,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import { sanitizeTelemetry } from "../infrastructure/sanitizer.js";
+import { requestReplayMatches, transitionReplayMatches } from "./privacy-guard.js";
 import { permitsConsent } from "./consent-guard.js";
 import { GovernanceEngine } from "./governance-engine.service.js";
 import type {
@@ -533,7 +534,7 @@ export class GovernanceService {
       "privacy:manage",
     );
     const marketId = await this.marketId(businessId);
-    return this.db.privacyRequest.upsert({
+    const record = await this.db.privacyRequest.upsert({
       where: { businessId_idempotencyKey: { businessId, idempotencyKey } },
       create: {
         businessId,
@@ -546,6 +547,9 @@ export class GovernanceService {
       },
       update: {},
     });
+    if (!requestReplayMatches({ businessId, marketId, subjectId, type, requestedBy: user.id, idempotencyKey }, record))
+      throw new ConflictException("Privacy request idempotency conflict");
+    return record;
   }
   async transitionPrivacy(
     user: AuthenticatedUser,
@@ -569,7 +573,7 @@ export class GovernanceService {
         where: { businessId_idempotencyKey: { businessId, idempotencyKey } },
       });
       if (prior) {
-        if (prior.requestId !== requestId)
+        if (!transitionReplayMatches({ businessId, requestId, toState: next, reason, actorId: user.id, idempotencyKey }, prior))
           throw new ConflictException(
             "Idempotency key belongs to another privacy request",
           );
