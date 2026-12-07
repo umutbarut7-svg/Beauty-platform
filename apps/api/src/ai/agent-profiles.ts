@@ -35,9 +35,12 @@ export class BusinessGrowthAgent implements DomainAgentProfile {
 @Injectable()
 export class ProfessionalCopilot implements DomainAgentProfile {
   readonly type = "PROFESSIONAL_COPILOT";
-  readonly allowedTools = ["availability.check", "booking.get"] as const;
+  readonly allowedTools = [
+    "availability.check",
+    "booking.get",
+    "professional_intelligence.context",
+  ] as const;
   readonly unavailableCapabilities = [
-    "professionalIntelligence",
     "careerIntelligence",
   ] as const;
 }
