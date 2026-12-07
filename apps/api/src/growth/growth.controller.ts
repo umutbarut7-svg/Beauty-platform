@@ -127,6 +127,13 @@ export class GrowthController {
       dto.subjectId,
     );
   }
+  @Get("businesses/:businessId/growth/attribution/summary")
+  attributionSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.attributionSummary(user, businessId);
+  }
   @Post("businesses/:businessId/growth/attribution")
   attribution(
     @CurrentUser() user: AuthenticatedUser,
