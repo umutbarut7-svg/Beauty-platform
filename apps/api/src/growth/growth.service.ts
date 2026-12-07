@@ -570,6 +570,24 @@ export class GrowthService {
       });
     }
   }
+  async referralLifecycleSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    const rows = await this.db.referral.groupBy({
+      by: ["state"],
+      where: { businessId, createdAt: { gte: since, lt: until } },
+      _count: { _all: true },
+      orderBy: { state: "asc" },
+    });
+    return {
+      metric: "REFERRAL_RECORD_CURRENT_STATE",
+      since: since.toISOString(),
+      until: until.toISOString(),
+      total: rows.reduce((sum, row) => sum + row._count._all, 0),
+      states: rows.map(row => ({ state: row.state, count: row._count._all })),
+    };
+  }
   async attributionSummary(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
     const until = new Date();
