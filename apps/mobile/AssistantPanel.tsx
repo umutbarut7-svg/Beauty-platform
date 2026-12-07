@@ -4,12 +4,14 @@ import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { createAssistantClient, type AssistantKind, type AssistantResponse } from "./assistant-client";
 
+import { allowedResultTool, type AssistantResultTool } from "./assistant-result-routing";
+
 const titles: Record<AssistantKind, string> = {
   BUSINESS_GROWTH: "İşletme asistanı",
   CUSTOMER_BEAUTY: "Kişisel bakım asistanı",
   PROFESSIONAL_COPILOT: "Profesyonel asistan",
 };
-type Props = { authScopeKey: string; renderResult?: (response: AssistantResponse) => ReactNode; api: MvpApiClient; businessId: string; kind: AssistantKind; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+type Props = { authScopeKey: string; renderResult?: (tool: AssistantResultTool, result: unknown) => ReactNode; api: MvpApiClient; businessId: string; kind: AssistantKind; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 export function AssistantPanel(props: Props) {
   if (!props.authScopeKey.trim()) return null;
   return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.kind])} {...props} />;
@@ -48,6 +50,7 @@ function Panel({api,businessId,kind,busy,run,renderResult}: Props) {
       if (current === generation.current) { locked.current = false; setSending(false); }
     }
   }
+  const resultTool = response ? allowedResultTool(kind,response) : null;
   const blocked = !!response && (!!response.pendingAction || !["ACTIVE","NEEDS_INFORMATION"].includes(response.status));
   return <View style={styles.panel}>
     <Text style={styles.heading}>{titles[kind]}</Text>
@@ -62,7 +65,7 @@ function Panel({api,businessId,kind,busy,run,renderResult}: Props) {
     {response?.pendingAction && <Text>Bu işlem onay gerektiriyor. Bu ekranda işlem uygulanmaz.</Text>}
     {response?.meta.noMatch && <Text>Uygun sonuç bulunamadı.</Text>}
     {response?.meta.capability === "NOT_AVAILABLE" && <Text>Bu özellik şu anda kullanılamıyor.</Text>}
-    {response?.result != null && response.status === "COMPLETED" && !response.pendingAction && !response.meta.noMatch && (renderResult ? renderResult(response) : <Text>Ayrıntılı sonuç görünümü henüz bağlanmadı.</Text>)}
+    {response?.result != null && !failed && (resultTool && renderResult ? renderResult(resultTool,response.result) : <Text>Ayrıntılı sonuç gösterilemiyor.</Text>)}
     {(blocked || failed) && !sending && <Pressable accessibilityRole="button" disabled={busy} style={styles.button}
       onPress={() => { setResponse(null); setMessage(""); setFailed(false); }}>
       <Text style={styles.white}>Yeni soru başlat</Text></Pressable>}
