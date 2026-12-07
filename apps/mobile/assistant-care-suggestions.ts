@@ -15,7 +15,7 @@ export function careSuggestions(input:unknown, now:number):CareSuggestion[] {
     const row=record(item);
     if (!row || row.status !== "ACTIVE" || !timestamp(row.validFrom) ||
         !timestamp(row.expiresAt) || Date.parse(row.validFrom)>now ||
-        Date.parse(row.expiresAt)<=now || seen.has(String(row.predictionType))) continue;
+        Date.parse(row.expiresAt)<=now || typeof row.predictionType !== "string" || seen.has(row.predictionType)) continue;
     const v=record(row.predictedValue);
     if (!v) continue;
     if (row.predictionType==="NEXT_LIKELY_SERVICE" &&
@@ -24,7 +24,8 @@ export function careSuggestions(input:unknown, now:number):CareSuggestion[] {
       seen.add(row.predictionType);
     } else if (row.predictionType==="MAINTENANCE_REFRESH_NEED" &&
         timestamp(v.windowStart) && timestamp(v.windowEnd) &&
-        Date.parse(v.windowEnd)>=Date.parse(v.windowStart) && Date.parse(v.windowEnd)>now) {
+        Date.parse(v.windowEnd)>=Date.parse(v.windowStart) && Date.parse(v.windowEnd)>now &&
+        Date.parse(v.windowStart)<Date.parse(row.expiresAt)) {
       result.push({kind:"maintenance",windowStart:v.windowStart,windowEnd:v.windowEnd,expiresAt:row.expiresAt});
       seen.add(row.predictionType);
     }
