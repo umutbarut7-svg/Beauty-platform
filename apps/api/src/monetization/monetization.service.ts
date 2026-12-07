@@ -14,6 +14,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { GlobalizationEngine } from "../globalization/globalization-engine.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
+import { allocatedCreditBalance } from "./credit-allocation.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 @Injectable()
@@ -395,6 +396,20 @@ export class MonetizationService {
       orderBy: { periodEnd: "desc" },
       take: 100,
     });
+  }
+  async businessCreditBalance(user: AuthenticatedUser, businessId: string, currency: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "financial:read");
+    this.globalization.money(0n, currency);
+    const grants = await this.db.financialCreditGrant.findMany({
+      where: { businessId, userId: null, currency },
+      select: { id: true, currency: true, amountMinor: true, expiresAt: true,
+        consumptions: { select: { id: true, amountMinor: true } } },
+      take: 10001,
+    });
+    if (grants.length > 10000)
+      throw new ConflictException("Credit balance requires complete ledger coverage");
+    const now = new Date();
+    return { currency, amountMinor: allocatedCreditBalance(grants, currency, now).toString(), asOf: now.toISOString() };
   }
   async credits(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
