@@ -21,6 +21,7 @@ import type {
   QuoteRequestDto,
   SupplierProfileDto,
 } from "./b2b.dto.js";
+import { hasVerifiedBrandAuthorization, type BrandAuthorization } from "./brand-authorization.js";
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const supplierWhere = {
   isPublic: true,
@@ -144,6 +145,32 @@ export class B2BService {
       items: rows.slice(0, 50),
       nextCursor: rows.length > 50 ? rows[49].id : null,
     };
+  }
+  async verifiedBrandAccess(
+    user: AuthenticatedUser,
+    businessId: string,
+    brandId: string,
+    categoryId: string,
+  ): Promise<boolean> {
+    await this.access(user, businessId);
+    const profile = await this.db.tenantGlobalizationProfile.findUnique({
+      where: { businessId },
+      select: { marketId: true },
+    });
+    if (!profile) return false;
+    const rows = (await this.db.$queryRawUnsafe(
+      'SELECT a."brandId", a."supplierBusinessId", a."marketId", a."categoryId", a."status", a."validFrom", a."validUntil", a."revokedAt" FROM "VerifiedBrandAuthorization" a JOIN "PlatformCategory" c ON c."id" = a."categoryId" JOIN "SupplierProfile" s ON s."businessId" = a."supplierBusinessId" JOIN "Business" b ON b."id" = s."businessId" WHERE a."brandId" = $1 AND a."supplierBusinessId" = $2 AND a."marketId" = $3 AND a."categoryId" = $4 AND c."isActive" = true AND s."isListed" = true AND b."status" = \'ACTIVE\' AND b."isVerified" = true AND b."isPublic" = true',
+      brandId,
+      businessId,
+      profile.marketId,
+      categoryId,
+    )) as BrandAuthorization[];
+    const evidence = rows[0];
+    return rows.length === 1 && !!evidence && hasVerifiedBrandAuthorization(
+      evidence,
+      { brandId, supplierBusinessId: businessId, marketId: profile.marketId, categoryId },
+      new Date(),
+    );
   }
   async products(
     user: AuthenticatedUser,
