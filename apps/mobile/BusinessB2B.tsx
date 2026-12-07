@@ -34,6 +34,11 @@ export function BusinessB2B({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const [network, setNetwork] = useState<{
+    businessId: string;
+    api: MvpApiClient;
+    count: number;
+  } | null>(null);
   const [query, setQuery] = useState("");
   const [suppliers, setSuppliers] = useState<B2BSupplier[]>([]);
   const [supplierCursor, setSupplierCursor] = useState<string | null>(null);
@@ -165,6 +170,30 @@ export function BusinessB2B({
         bölümdeki talep ve fiyat yanıtları sipariş, ödeme veya stok rezervasyonu
         oluşturmaz.
       </Text>
+      <View style={styles.card}>
+        <Text style={styles.heading}>Tedarikçi ağım</Text>
+        <Text style={styles.body}>
+          Son 30 günde teklif istediğin, halen uygun ve doğrulanmış farklı
+          tedarikçiler. Bu sayı sipariş veya ticari ortaklık anlamına gelmez.
+        </Text>
+        {network?.businessId === businessId && network.api === api && (
+          <Text style={styles.price}>{network.count} tedarikçi</Text>
+        )}
+        {button("Tedarikçi ağını güncelle", async () => {
+          setNetwork(null);
+          const result = await api.request<unknown>(`${base}/network/summary`);
+          if (!result || typeof result !== "object")
+            throw new Error("Tedarikçi ağ verisi geçersiz.");
+          const row = result as Record<string, unknown>;
+          if (
+            row.metric !== "ELIGIBLE_QUOTE_SUPPLIER_COUNT" ||
+            typeof row.count !== "number" ||
+            !Number.isSafeInteger(row.count) ||
+            row.count < 0
+          ) throw new Error("Tedarikçi ağ verisi geçersiz.");
+          setNetwork({ businessId, api, count: row.count });
+        })}
+      </View>
       {!!message && (
         <Text accessibilityRole="alert" style={styles.body}>
           {message}
