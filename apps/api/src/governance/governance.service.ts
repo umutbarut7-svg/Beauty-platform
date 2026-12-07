@@ -316,36 +316,37 @@ export class GovernanceService {
       throw new ForbiddenException("Blocked policy decisions cannot be relaxed by override");
     if (evaluation.decision === decision)
       throw new ConflictException("Override must change the decision");
-    const record = await this.db.humanOverride.upsert({
-      where: { businessId_idempotencyKey: { businessId, idempotencyKey } },
-      create: {
-        businessId,
-        marketId: evaluation.marketId,
-        evaluationId,
-        previousDecision: evaluation.decision,
-        newDecision: decision,
-        reason,
-        actorId: user.id,
-        idempotencyKey,
-      },
-      update: {},
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `governance-override:${businessId}:${idempotencyKey}`,
+      );
+      const where = { businessId_idempotencyKey: { businessId, idempotencyKey } };
+      const prior = await tx.humanOverride.findUnique({ where });
+      if (prior) {
+        if (prior.evaluationId !== evaluationId || prior.actorId !== user.id ||
+            prior.newDecision !== decision || prior.reason !== reason)
+          throw new ConflictException("Override key belongs to another operation");
+        return prior;
+      }
+      const record = await tx.humanOverride.create({
+        data: {
+          businessId, marketId: evaluation.marketId, evaluationId,
+          previousDecision: evaluation.decision, newDecision: decision,
+          reason, actorId: user.id, idempotencyKey,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          businessId, actorId: user.id, actorType: user.role,
+          action: "governance.human_override", resourceType: "PolicyEvaluation",
+          resourceId: evaluationId, correlationId: idempotencyKey,
+          result: "SUCCEEDED",
+          metadata: { previousDecision: evaluation.decision, newDecision: decision },
+        },
+      });
+      return record;
     });
-    await this.audit.record({
-      businessId,
-      actorId: user.id,
-      actorType: user.role,
-      action: "governance.human_override",
-      resourceType: "PolicyEvaluation",
-      resourceId: evaluationId,
-      correlationId: idempotencyKey,
-      result: "SUCCEEDED",
-      metadata: {
-        previousDecision: evaluation.decision,
-        newDecision: decision,
-        reason,
-      },
-    });
-    return record;
   }
   async createDispute(
     user: AuthenticatedUser,
