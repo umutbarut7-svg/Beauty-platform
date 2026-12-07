@@ -570,6 +570,28 @@ export class GrowthService {
       });
     }
   }
+  async attributionSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    const rows = await this.db.attributionTouch.groupBy({
+      by: ["source"],
+      where: { businessId, occurredAt: { gte: since, lt: until } },
+      _count: { _all: true },
+      orderBy: [{ _count: { source: "desc" } }, { source: "asc" }],
+      take: 51,
+    });
+    return {
+      since: since.toISOString(),
+      until: until.toISOString(),
+      metric: "ATTRIBUTION_TOUCHES",
+      truncated: rows.length > 50,
+      sources: rows.slice(0, 50).map((row: { source: string; _count: { _all: number } }) => ({
+        source: row.source,
+        touches: row._count._all,
+      })),
+    };
+  }
   async recordAttribution(
     user: AuthenticatedUser,
     businessId: string,
