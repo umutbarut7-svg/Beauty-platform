@@ -20,7 +20,37 @@ const hash = (value: string) =>
 export class ApiCredentialService {
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
   async issue(clientId: string, expiresAt?: Date) {
-    const client = await this.db.aPIClient.findFirst({
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `api-credential:${clientId}`,
+      );
+      return this.issueWithinTransaction(tx, clientId, expiresAt);
+    });
+  }
+  async rotate(businessId: string, clientId: string, expiresAt?: Date) {
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `api-credential:${clientId}`,
+      );
+      const client = await tx.aPIClient.findFirst({
+        where: { id: clientId, status: "ACTIVE", application: { businessId, status: "ACTIVE" } },
+        select: { id: true },
+      });
+      if (!client) throw new ForbiddenException("API client access denied");
+      await tx.aPICredential.updateMany({
+        where: { clientId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return this.issueWithinTransaction(tx, clientId, expiresAt);
+    });
+  }
+  private async issueWithinTransaction(tx: PrismaService, clientId: string, expiresAt?: Date) {
+    if (expiresAt !== undefined && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())) {
+      throw new BadRequestException("Invalid credential expiration");
+    }
+    const client = await tx.aPIClient.findFirst({
       where: {
         id: clientId,
         status: "ACTIVE",
@@ -32,7 +62,7 @@ export class ApiCredentialService {
     const id = `pk_${randomBytes(9).toString("base64url")}`,
       secret = randomBytes(32).toString("base64url"),
       raw = `${id}.${secret}`;
-    const row = await this.db.aPICredential.create({
+    const row = await tx.aPICredential.create({
       data: {
         clientId,
         keyId: id,
