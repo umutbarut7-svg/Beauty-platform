@@ -6,7 +6,7 @@ describe("PublicApiRateLimitService", () => {
   it("uses a transaction lock and returns deterministic quota metadata", async () => {
     const tx: any = {
         $queryRawUnsafe: vi.fn(),
-        aPIRateLimitBucket: { upsert: vi.fn().mockResolvedValue({ count: 1 }) },
+        aPIRateLimitBucket: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn().mockResolvedValue({ count: 1 }) },
       },
       db: any = { $transaction: vi.fn((cb: any) => cb(tx)) };
     const result = await new PublicApiRateLimitService(db).consume(
@@ -24,12 +24,14 @@ describe("PublicApiRateLimitService", () => {
     const tx: any = {
         $queryRawUnsafe: vi.fn(),
         aPIRateLimitBucket: {
-          upsert: vi.fn().mockResolvedValue({ count: 121 }),
+          findUnique: vi.fn().mockResolvedValue({ count: 120 }),
+          upsert: vi.fn(),
         },
       },
       db: any = { $transaction: vi.fn((cb: any) => cb(tx)) };
     await expect(
       new PublicApiRateLimitService(db).consume(principal, "GET /business"),
     ).rejects.toMatchObject({ status: 429 });
+    expect(tx.aPIRateLimitBucket.upsert).not.toHaveBeenCalled();
   });
 });
