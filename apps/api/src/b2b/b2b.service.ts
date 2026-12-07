@@ -292,82 +292,82 @@ export class B2BService {
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
-  async reply(
-    user: AuthenticatedUser,
-    businessId: string,
-    quoteId: string,
-    dto: QuoteReplyDto,
-  ) {
-    await this.access(user, businessId, true);
-    try {
-      quoteMutationFingerprint({
-        businessId, quoteId, actorId: user.id, action: dto.action,
-        expectedRevision: dto.expectedRevision,
-        unitPrice: dto.unitPrice ?? null, currency: dto.currency ?? null,
-        note: dto.note,
-      });
-    } catch {
-      throw new BadRequestException("Invalid quote mutation");
-    }
-    if (dto.action === "QUOTE" && (!dto.unitPrice || !dto.currency))
-      throw new BadRequestException("Quote price and currency required");
-    if (
-      dto.action === "DECLINE" &&
-      (dto.unitPrice !== undefined || dto.currency !== undefined)
-    )
-      throw new BadRequestException("Decline cannot set a price");
-    if (
-      !(await this.db.b2BQuoteRequest.findFirst({
-        where: { id: quoteId, supplierBusinessId: businessId },
-        select: { id: true },
-      }))
-    )
-      throw new NotFoundException("Quote not found");
-    const updated = await this.db.b2BQuoteRequest.updateMany({
-      where: {
-        id: quoteId,
-        supplierBusinessId: businessId,
-        status: "REQUESTED",
-        revision: dto.expectedRevision,
-      },
-      data: {
-        status: dto.action === "QUOTE" ? "QUOTED" : "DECLINED",
-        quotedUnitPrice: dto.action === "QUOTE" ? dto.unitPrice : null,
-        currency: dto.action === "QUOTE" ? dto.currency : null,
-        supplierNote: dto.note.trim(),
-        respondedBy: user.id,
-        revision: { increment: 1 },
-      },
-    });
-    if (updated.count !== 1)
-      throw new ConflictException("Quote changed or already answered");
-    return { id: quoteId };
-  }
-  async cancel(
+  private async mutateQuote(
     user: AuthenticatedUser,
     businessId: string,
     quoteId: string,
     revision: number,
+    action: "QUOTE" | "DECLINE" | "CANCEL",
+    unitPrice: string | null,
+    currency: string | null,
+    note: string,
   ) {
     await this.access(user, businessId, true);
-    if (
-      !(await this.db.b2BQuoteRequest.findFirst({
-        where: { id: quoteId, buyerBusinessId: businessId },
-        select: { id: true },
-      }))
-    )
-      throw new NotFoundException("Quote not found");
-    const changed = await this.db.b2BQuoteRequest.updateMany({
-      where: {
-        id: quoteId,
-        buyerBusinessId: businessId,
-        revision,
-        status: { in: ["REQUESTED", "QUOTED"] },
-      },
-      data: { status: "CANCELLED", revision: { increment: 1 } },
-    });
-    if (changed.count !== 1)
-      throw new ConflictException("Quote changed or already closed");
-    return { id: quoteId };
+    let fingerprint: string;
+    try {
+      fingerprint = digest(quoteMutationFingerprint({
+        businessId, quoteId, actorId: user.id, action,
+        expectedRevision: revision, unitPrice, currency, note,
+      }));
+    } catch {
+      throw new BadRequestException("Invalid quote mutation");
+    }
+    const scope = action === "CANCEL"
+      ? { buyerBusinessId: businessId }
+      : { supplierBusinessId: businessId };
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        return await this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+          const quote = await tx.b2BQuoteRequest.findFirst({
+            where: { id: quoteId, ...scope }, select: { id: true },
+          });
+          if (!quote) throw new NotFoundException("Quote not found");
+          const prior = await tx.b2BQuoteMutationReceipt.findUnique({
+            where: { quoteId_revision: { quoteId, revision } },
+          });
+          if (prior) {
+            if (prior.businessId !== businessId || prior.actorId !== user.id ||
+                prior.fingerprint !== fingerprint)
+              throw new ConflictException("Quote revision used with different input");
+            return { id: quoteId };
+          }
+          const changed = await tx.b2BQuoteRequest.updateMany({
+            where: { id: quoteId, ...scope, revision,
+              status: action === "CANCEL" ? { in: ["REQUESTED", "QUOTED"] } : "REQUESTED" },
+            data: action === "CANCEL"
+              ? { status: "CANCELLED", revision: { increment: 1 } }
+              : { status: action === "QUOTE" ? "QUOTED" : "DECLINED",
+                  quotedUnitPrice: unitPrice, currency, supplierNote: note.trim(),
+                  respondedBy: user.id, revision: { increment: 1 } },
+          });
+          if (changed.count !== 1)
+            throw new ConflictException("Quote changed or already closed");
+          await tx.b2BQuoteMutationReceipt.create({
+            data: { quoteId, revision, businessId, actorId: user.id, fingerprint },
+          });
+          return { id: quoteId };
+        }, { isolationLevel: "Serializable" });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError &&
+            ["P2002", "P2034"].includes(error.code) && attempt < 4) continue;
+        throw error;
+      }
+    }
+    throw new ConflictException("Quote changed; retry");
+  }
+  async reply(user: AuthenticatedUser, businessId: string, quoteId: string, dto: QuoteReplyDto) {
+    if (dto.action === "DECLINE" && (dto.unitPrice !== undefined || dto.currency !== undefined))
+      throw new BadRequestException("Decline cannot set a price");
+    let price: string | null = null;
+    if (dto.unitPrice !== undefined) {
+      if (!/^\\d{1,10}(?:\\.\\d{1,2})?$/.test(dto.unitPrice))
+        throw new BadRequestException("Invalid quote price");
+      price = new Prisma.Decimal(dto.unitPrice).toString();
+    }
+    return this.mutateQuote(user, businessId, quoteId, dto.expectedRevision,
+      dto.action, price, dto.currency ?? null, dto.note);
+  }
+  async cancel(user: AuthenticatedUser, businessId: string, quoteId: string, revision: number) {
+    return this.mutateQuote(user, businessId, quoteId, revision, "CANCEL", null, null, "");
   }
 }
