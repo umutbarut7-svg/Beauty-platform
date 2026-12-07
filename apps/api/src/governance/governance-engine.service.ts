@@ -4,6 +4,7 @@ import {
   Injectable,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
+import { applyPolicyFloor } from "./policy-floor.js";
 import type {
   DisputeState,
   EnforcementState,
@@ -101,6 +102,34 @@ export class GovernanceEngine {
       rules: [...merged.values()].sort(
         (a, b) => b.priority - a.priority || a.key.localeCompare(b.key),
       ),
+    };
+  }
+  evaluateWithFloor(
+    policies: readonly ResolvedPolicy[],
+    context: Readonly<Record<string, unknown>>,
+    highRisk: boolean,
+  ): PolicyResult {
+    const local = this.evaluate(this.resolve(policies), context, highRisk);
+    const mandatory = policies
+      .filter((policy) => policy.level !== "TENANT")
+      .map((policy) => this.evaluate(policy, context, highRisk))
+      .sort((a, b) => a.policyVersionId.localeCompare(b.policyVersionId));
+    const decision = applyPolicyFloor(
+      local.decision,
+      mandatory.map((result) => result.decision),
+      highRisk,
+    );
+    const winner = local.decision === decision
+      ? local
+      : mandatory.find((result) => result.decision === decision);
+    const selected = winner ?? { ...local, decision, reasonCode: "HIGH_RISK_REVIEW" };
+    return {
+      ...selected,
+      deterministicKey: this.fingerprint([
+        local.deterministicKey,
+        ...mandatory.map((result) => result.deterministicKey),
+        decision,
+      ]),
     };
   }
   evaluate(
