@@ -255,7 +255,7 @@ export class MonetizationService {
           sourceType: input.sourceType,
           sourceId: input.sourceId,
         },
-      });
+      }, tx);
       return entry;
     });
   }
@@ -346,7 +346,7 @@ export class MonetizationService {
         resourceId: record.id,
         result: "SUCCEEDED",
         metadata: { originalEntryId: original.id, reason: input.reason },
-      });
+      }, tx);
       return record;
     });
   }
