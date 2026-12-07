@@ -478,6 +478,7 @@ export class AgentOrchestrator {
       null,
       undefined,
       result,
+      !noMatch && tool.operationType === "READ" ? tool.name : undefined,
     );
   }
   async confirm(identity: AgentIdentity, sessionId: string, actionId: string) {
@@ -643,6 +644,7 @@ export class AgentOrchestrator {
     pendingAction: AgentPublicResponse["pendingAction"] = null,
     capability?: "AVAILABLE" | "NOT_AVAILABLE",
     result: unknown = null,
+    resultTool?: string,
   ): AgentPublicResponse {
     return {
       sessionId: String(session.id),
@@ -654,6 +656,7 @@ export class AgentOrchestrator {
       options: [],
       pendingAction,
       result,
+      ...(resultTool ? { resultTool } : {}),
       meta: {
         noMatch: session.status === "NO_MATCH",
         ...(capability ? { capability } : {}),
