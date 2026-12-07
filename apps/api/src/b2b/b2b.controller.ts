@@ -23,6 +23,12 @@ import {
 @Controller("businesses/:businessId/b2b")
 export class B2BController {
   constructor(private readonly b2b: B2BService) {}
+  @Get("network/summary") networkSummary(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+  ) {
+    return this.b2b.eligibleSupplierSummary(u, b);
+  }
   @Get("profile") profile(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
