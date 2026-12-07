@@ -7,15 +7,7 @@ import { GrowthBookingSummary } from "./GrowthBookingSummary";
 import { GrowthRetentionSummary } from "./GrowthRetentionSummary";
 import { GrowthReferralSummary } from "./GrowthReferralSummary";
 
-type Summary = {
-  since: string;
-  until: string;
-  metric: "ATTRIBUTION_TOUCHES";
-  truncated: boolean;
-  sources: { source: string; touches: number }[];
-  identifiedSubjectsBySource: { source: string; subjects: string }[];
-  identifiedSubjectsTruncated: boolean;
-};
+import { parseGrowthSummary, type GrowthSummary as Summary } from "./growth-summary-validation";
 
 export function BusinessGrowthSummary(props: {
   api: MvpApiClient;
@@ -41,10 +33,12 @@ function GrowthSummary({ api, businessId, busy, run }: {
     setData(null);
     setFailed(false);
     try {
-      const result = await api.request<Summary>(
+      const result = await api.request<unknown>(
         `/businesses/${encodeURIComponent(businessId)}/growth/attribution/summary`,
       );
-      if (current === request.current) setData(result);
+      const validated = parseGrowthSummary(result);
+      if (!validated) throw new Error("Invalid growth summary");
+      if (current === request.current) setData(validated);
     } catch (error) {
       if (current === request.current) {
         setFailed(true);
