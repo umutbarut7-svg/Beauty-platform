@@ -241,8 +241,7 @@ export class GovernanceService {
       },
       include: { policy: true },
     });
-    const resolved = this.engine.resolve(
-      rows.map(
+    const policies = rows.map(
         (row: {
           id: string;
           version: number;
@@ -258,9 +257,8 @@ export class GovernanceService {
             failMode: row.failMode,
             rules: row.rules,
           }) as ResolvedPolicy,
-      ),
-    );
-    let result = this.engine.evaluate(resolved, context, highRisk);
+      );
+    let result = this.engine.evaluateWithFloor(policies, context, highRisk);
     if (aiReview?.requiresHumanReview && result.decision === "ALLOW") {
       result = {
         ...result,
