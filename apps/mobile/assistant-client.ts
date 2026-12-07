@@ -22,24 +22,62 @@ function checkedId(value: string) {
   return value;
 }
 
+const statuses = new Set(["ACTIVE","NEEDS_INFORMATION","NEEDS_CONFIRMATION","EXECUTING","COMPLETED","FAILED","CANCELLED","NO_MATCH"]);
+const intents = new Set(["DISCOVER_BUSINESS","DISCOVER_SERVICE","DISCOVER_PROFESSIONAL","CHECK_AVAILABILITY","CREATE_BOOKING","MODIFY_BOOKING","CANCEL_BOOKING","VIEW_BOOKING","BEAUTY_ADVICE","BUSINESS_INSIGHT","PROFESSIONAL_ASSISTANCE","UNKNOWN"]);
+function record(v:unknown):Record<string,unknown>|null {
+  return v !== null && typeof v==="object" && !Array.isArray(v) ? v as Record<string,unknown> : null;
+}
+function bounded(v:unknown,max:number):v is string {
+  return typeof v==="string" && v.length>0 && v.length<=max;
+}
+export function parseAssistantResponse(input:unknown,expectedSession?:string):AssistantResponse {
+  const r=record(input);
+  const invalid=()=>new Error("Invalid assistant response");
+  if(!r || !bounded(r.sessionId,64) || !idPattern.test(r.sessionId) ||
+    (expectedSession!==undefined && r.sessionId!==expectedSession) ||
+    typeof r.status!=="string" || !statuses.has(r.status) ||
+    typeof r.intent!=="string" || !intents.has(r.intent) ||
+    !bounded(r.message,4000))throw invalid();
+  const meta=record(r.meta);
+  if(!meta || typeof meta.noMatch!=="boolean" ||
+    (meta.capability!==undefined && meta.capability!=="AVAILABLE" && meta.capability!=="NOT_AVAILABLE"))throw invalid();
+  let question:AssistantResponse["question"]=null;
+  if(r.question!==null){
+    const q=record(r.question);
+    if(!q || !bounded(q.field,128) || !bounded(q.questionKey,256))throw invalid();
+    question={field:q.field,questionKey:q.questionKey};
+  }
+  let pendingAction:AssistantResponse["pendingAction"]=null;
+  if(r.pendingAction!==null){
+    const p=record(r.pendingAction);
+    if(!p || !bounded(p.actionId,64) || !idPattern.test(p.actionId) ||
+      !bounded(p.summary,4000) || !bounded(p.expiresAt,64) || !Number.isFinite(Date.parse(p.expiresAt)))throw invalid();
+    pendingAction={actionId:p.actionId,summary:p.summary,expiresAt:p.expiresAt};
+  }
+  if(r.status==="NEEDS_CONFIRMATION" && !pendingAction)throw invalid();
+  return {sessionId:r.sessionId,status:r.status,intent:r.intent,message:r.message,question,pendingAction,
+    result:r.status==="COMPLETED" && !pendingAction && !meta.noMatch ? r.result ?? null : null,
+    meta:{noMatch:meta.noMatch,capability:meta.capability as AssistantResponse["meta"]["capability"]}};
+}
+
 export function createAssistantClient(api: MvpApiClient, businessId: string) {
   const path = `/businesses/${checkedId(businessId)}/ai/sessions`;
   return {
     start(kind: AssistantKind) {
-      return api.request<AssistantResponse>(path, "POST", {
+      return api.request<unknown>(path, "POST", {
         agentType: kind, source: "TEXT",
-      });
+      }).then(value=>parseAssistantResponse(value));
     },
     ask(sessionId: string, content: string) {
       const message = content.trim();
       if (!message || message.length > 2000) throw new Error("Invalid assistant message");
-      return api.request<AssistantResponse>(
+      return api.request<unknown>(
         `${path}/${checkedId(sessionId)}/messages`, "POST",
         { source: "TEXT", content: message },
-      );
+      ).then(value=>parseAssistantResponse(value,sessionId));
     },
     get(sessionId: string) {
-      return api.request<AssistantResponse>(`${path}/${checkedId(sessionId)}`);
+      return api.request<unknown>(`${path}/${checkedId(sessionId)}`).then(value=>parseAssistantResponse(value,sessionId));
     },
   };
 }
