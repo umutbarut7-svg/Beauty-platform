@@ -17,6 +17,8 @@ import type {
 export class MonetizationEngine {
   constructor(private readonly globalization: GlobalizationEngine) {}
   price(configuration: PriceConfiguration, quantity: bigint): Money {
+    if (configuration.amountMinor < 0n)
+      throw new BadRequestException("Price must be non-negative");
     if (quantity < 0n)
       throw new BadRequestException("Quantity must be non-negative");
     let amount = configuration.amountMinor;
@@ -43,6 +45,12 @@ export class MonetizationEngine {
     return this.globalization.money(amount, configuration.currency);
   }
   commission(gross: Money, configuration: CommissionConfiguration): Money {
+    if (gross.amountMinor < 0n || configuration.fixedMinor < 0n ||
+        (configuration.minimumMinor ?? 0n) < 0n ||
+        (configuration.maximumMinor ?? 0n) < 0n ||
+        (configuration.minimumMinor !== undefined && configuration.maximumMinor !== undefined &&
+          configuration.minimumMinor > configuration.maximumMinor))
+      throw new BadRequestException("Invalid commission configuration");
     let amount =
       configuration.fixedMinor +
       this.basisPoints(gross.amountMinor, configuration.percentageBasisPoints);
@@ -102,6 +110,11 @@ export class MonetizationEngine {
     totalUses: number,
   ): Money {
     const now = new Date();
+    if (basket.amountMinor < 0n || policy.value < 0n || policy.minimumBasketMinor < 0n ||
+        (policy.maximumDiscountMinor ?? 0n) < 0n ||
+        !Number.isFinite(policy.validFrom.getTime()) || !Number.isFinite(policy.validTo.getTime()) ||
+        policy.validFrom >= policy.validTo)
+      throw new BadRequestException("Invalid promotion configuration");
     if (
       now < policy.validFrom ||
       now >= policy.validTo ||
@@ -138,6 +151,8 @@ export class MonetizationEngine {
     for (const value of [commission, fees, refunds, adjustments])
       if (value.currency !== gross.currency)
         throw new ConflictException("Settlement currency mismatch");
+    if ([gross, commission, fees, refunds].some((value) => value.amountMinor < 0n))
+      throw new BadRequestException("Negative settlement component");
     const net =
       gross.amountMinor -
       commission.amountMinor -
@@ -164,6 +179,9 @@ export class MonetizationEngine {
       toolExecutionMinor: bigint;
     },
   ) {
+    if ([inputTokens, outputTokens, toolExecutions, configuration.inputPerMillionMinor,
+      configuration.outputPerMillionMinor, configuration.toolExecutionMinor].some((value) => value < 0n))
+      throw new BadRequestException("Negative AI usage or rate");
     const input =
       (inputTokens * configuration.inputPerMillionMinor) / 1_000_000n;
     const output =
@@ -331,6 +349,12 @@ export class MonetizationEngine {
     tiers: ReadonlyArray<{ upTo: bigint | null; unitAmountMinor: bigint }>,
     quantity: bigint,
   ) {
+    let boundary = 0n;
+    for (const [index, tier] of tiers.entries()) {
+      if (tier.unitAmountMinor < 0n || (tier.upTo === null ? index !== tiers.length - 1 : tier.upTo <= boundary))
+        throw new BadRequestException("Invalid tier configuration");
+      if (tier.upTo !== null) boundary = tier.upTo;
+    }
     let previous = 0n;
     let total = 0n;
     for (const tier of tiers) {
