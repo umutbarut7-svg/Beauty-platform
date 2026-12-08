@@ -218,7 +218,7 @@ describe("MonetizationService", () => {
     ).rejects.toThrow("Refund idempotency payload mismatch");
   });
   it("writes refund reversal and audit records", async () => {
-    const { service, audit } = fixture();
+    const { service, audit, db } = fixture();
     await service.refund(user, "a", {
       originalEntryId: "charge",
       amountMinor: 100n,
@@ -230,7 +230,42 @@ describe("MonetizationService", () => {
         action: "financial.refund_created",
         businessId: "a",
       }),
+      db,
     );
+  });
+  it("passes the ledger transaction to the audit writer", async () => {
+    const { service, db, audit } = fixture();
+    (
+      db.financialLedgerEntry as { findFirst: ReturnType<typeof vi.fn> }
+    ).findFirst.mockResolvedValueOnce(null);
+    await service.createLedgerEntry(user, "a", {
+      type: "CHARGE",
+      amountMinor: 100n,
+      currency: "GBP",
+      sourceType: "TEST",
+      sourceId: "sale",
+      idempotencyKey: "ledger-test",
+      reason: "test",
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "financial.ledger_entry_created",
+        resourceId: "entry",
+      }),
+      db,
+    );
+  });
+  it("propagates a refund audit failure to the transaction", async () => {
+    const { service, audit } = fixture();
+    audit.record.mockRejectedValueOnce(new Error("audit unavailable"));
+    await expect(
+      service.refund(user, "a", {
+        originalEntryId: "charge",
+        amountMinor: 100n,
+        idempotencyKey: "r",
+        reason: "partial",
+      }),
+    ).rejects.toThrow("audit unavailable");
   });
   it("enforces entitlements without plan-name branching", async () => {
     const { service } = fixture();
@@ -242,7 +277,7 @@ describe("MonetizationService", () => {
     ).resolves.toMatchObject({ key: "ai.requests.max" });
   });
   it("serializes subscription transitions and audits them", async () => {
-    const { service, audit } = fixture();
+    const { service, audit, db } = fixture();
     await service.transitionSubscription(
       user,
       "a",
@@ -252,6 +287,7 @@ describe("MonetizationService", () => {
     );
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: "financial.subscription_transition" }),
+      db,
     );
   });
   it("deduplicates verified payment webhooks and resolves tenant server-side", async () => {
