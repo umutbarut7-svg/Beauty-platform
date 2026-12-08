@@ -370,3 +370,127 @@ describe("referral redemption integrity", () => {
     expect(db.referralCode.updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe("referral credit reward receipt integrity", () => {
+  const input = {
+    beneficiaryType: "USER",
+    beneficiaryId: "customer",
+    ruleKey: "welcome-credit",
+    amountMinor: 1000n,
+    currency: "TRY",
+    idempotencyKey: "reward-event",
+  };
+  const referral = {
+    id: "referral",
+    state: "CONVERTED",
+    referrerType: "USER",
+    referrerId: "owner",
+    referredType: "USER",
+    referredId: "customer",
+  };
+  const receipt = {
+    ...input,
+    id: "reward",
+    referralId: "referral",
+    type: "CREDIT",
+    expiresAt: null,
+    status: "GRANTED",
+  };
+
+  it("returns an exact replay without issuing another credit or audit", async () => {
+    const { service, db, audit } = setup();
+    db.growthReward.findUnique.mockResolvedValue(receipt);
+    await expect(
+      service.grantReward(user, "tenant", "referral", input),
+    ).resolves.toEqual(receipt);
+    expect(db.financialCreditGrant.create).not.toHaveBeenCalled();
+    expect(db.financialLedgerEntry.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("rejects changed amounts, currencies, rules and referral identities on replay", async () => {
+    const { service, db } = setup();
+    db.growthReward.findUnique.mockResolvedValue(receipt);
+    for (const change of [
+      { amountMinor: 2000n },
+      { currency: "USD" },
+      { ruleKey: "other-rule" },
+      { beneficiaryId: "other-user" },
+    ]) {
+      await expect(
+        service.grantReward(user, "tenant", "referral", { ...input, ...change }),
+      ).rejects.toThrow("Reward replay mismatch");
+    }
+    await expect(
+      service.grantReward(user, "tenant", "other-referral", input),
+    ).rejects.toThrow("Reward replay mismatch");
+    expect(db.financialCreditGrant.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects rewards to unrelated beneficiaries", async () => {
+    const { service, db } = setup();
+    db.growthReward.findUnique.mockResolvedValue(null);
+    db.referral.findFirst.mockResolvedValue(referral);
+    await expect(
+      service.grantReward(user, "tenant", "referral", {
+        ...input,
+        beneficiaryId: "stranger",
+      }),
+    ).rejects.toThrow("Reward beneficiary is not a referral participant");
+    expect(db.financialCreditGrant.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects unowned credits and out-of-range amounts before persistence", async () => {
+    const { service, db } = setup();
+    for (const change of [
+      { beneficiaryType: "BUSINESS" },
+      { amountMinor: 9223372036854775808n },
+      { amountMinor: 0n },
+    ]) {
+      await expect(
+        service.grantReward(user, "tenant", "referral", { ...input, ...change }),
+      ).rejects.toThrow("Invalid credit reward");
+    }
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects a second grant for the same beneficiary and rule under another event", async () => {
+    const { service, db } = setup();
+    db.growthReward.findUnique.mockResolvedValue(null);
+    db.referral.findFirst.mockResolvedValue(referral);
+    db.growthReward.findFirst.mockResolvedValue({ id: "existing" });
+    await expect(
+      service.grantReward(user, "tenant", "referral", input),
+    ).rejects.toThrow("Reward rule already used");
+    expect(db.financialCreditGrant.create).not.toHaveBeenCalled();
+  });
+
+  it("issues a participant-bound credit and matching ledger receipt", async () => {
+    const { service, db } = setup();
+    db.growthReward.findUnique.mockResolvedValue(null);
+    db.growthReward.findFirst.mockResolvedValue(null);
+    db.referral.findFirst.mockResolvedValue(referral);
+    db.financialCreditGrant.create.mockResolvedValue({ id: "credit" });
+    db.financialLedgerEntry.create.mockResolvedValue({ id: "ledger" });
+    db.growthReward.create.mockResolvedValue(receipt);
+    await expect(
+      service.grantReward(user, "tenant", "referral", input),
+    ).resolves.toEqual(receipt);
+    expect(db.financialCreditGrant.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        businessId: "tenant",
+        userId: "customer",
+        amountMinor: 1000n,
+        currency: "TRY",
+        sourceId: "referral",
+      }),
+    });
+    expect(db.growthReward.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        creditGrantId: "credit",
+        ledgerEntryId: "ledger",
+        beneficiaryId: "customer",
+      }),
+    });
+  });
+});
