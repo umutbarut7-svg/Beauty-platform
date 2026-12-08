@@ -158,7 +158,13 @@ export class MonetizationService {
         where: { businessId, idempotencyKey: input.idempotencyKey },
       });
       if (prior) {
-        if (prior.marketId !== input.marketId || prior.metric !== input.metric || BigInt(prior.quantity) !== input.quantity || prior.source !== input.source || prior.occurredAt.getTime() !== input.occurredAt.getTime())
+        if (
+          prior.marketId !== input.marketId ||
+          prior.metric !== input.metric ||
+          BigInt(prior.quantity) !== input.quantity ||
+          prior.source !== input.source ||
+          prior.occurredAt.getTime() !== input.occurredAt.getTime()
+        )
           throw new ConflictException("Usage idempotency payload mismatch");
         this.logger.log({
           event: "financial_idempotent_replay",
