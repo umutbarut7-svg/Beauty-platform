@@ -205,31 +205,18 @@ export class GrowthService {
       businessId,
       "growth:manage",
     );
-    const code = await this.db.referralCode.findFirst({
-      where: { code: this.engine.normalizeCode(input.code), businessId },
-      include: {
-        program: {
-          include: { versions: { orderBy: { version: "desc" }, take: 1 } },
-        },
-      },
-    });
-    if (!code || code.revokedAt || !code.program.versions[0])
-      throw new NotFoundException("Referral unavailable");
-    const risk = this.engine.assessRisk({
-      ownerId: code.ownerId,
-      referredId: input.referredId,
-      existingUser: false,
-      codeUses: code.usageCount,
-      usageLimit: code.usageLimit ?? undefined,
-      conversionsLastHour: 0,
-      cyclic: false,
-    });
-    if (risk.decision === "BLOCK")
-      throw new ConflictException("Referral is not eligible");
+    const normalizedCode = this.engine.normalizeCode(input.code);
+    if (
+      ![input.referredType, input.referredId, input.idempotencyKey].every(
+        (value) => typeof value === "string" && value.trim().length > 0 &&
+          value.length <= 128,
+      )
+    )
+      throw new BadRequestException("Invalid referral identity");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        `referral:${businessId}:${input.idempotencyKey}`,
+        JSON.stringify(["referral-redemption-event", businessId, input.idempotencyKey]),
       );
       const prior = await tx.referral.findUnique({
         where: {
@@ -238,8 +225,82 @@ export class GrowthService {
             idempotencyKey: input.idempotencyKey,
           },
         },
+        include: { referralCode: { select: { code: true } } },
       });
-      if (prior) return prior;
+      if (prior) {
+        if (
+          prior.referralCode.code !== normalizedCode ||
+          prior.referredType !== input.referredType ||
+          prior.referredId !== input.referredId ||
+          (prior.anonymousId ?? null) !== (input.anonymousId ?? null)
+        )
+          throw new ConflictException("Referral replay mismatch");
+        const receipt = { ...prior };
+        delete receipt.referralCode;
+        return receipt;
+      }
+
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["referral-code-redemption", businessId, normalizedCode]),
+      );
+      const now = new Date();
+      const code = await tx.referralCode.findFirst({
+        where: { code: normalizedCode, businessId },
+        include: {
+          program: {
+            include: {
+              versions: {
+                where: {
+                  effectiveFrom: { lte: now },
+                  OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+                },
+                orderBy: { version: "desc" },
+                take: 1,
+              },
+            },
+          },
+        },
+      });
+      if (
+        !code ||
+        code.revokedAt ||
+        (code.expiresAt && code.expiresAt <= now) ||
+        code.program.businessId !== businessId ||
+        code.program.marketId !== code.marketId ||
+        code.program.status !== "ACTIVE" ||
+        !code.program.versions[0]
+      )
+        throw new NotFoundException("Referral unavailable");
+
+      const risk = this.engine.assessRisk({
+        ownerId: code.ownerId,
+        referredId: input.referredId,
+        existingUser: false,
+        codeUses: code.usageCount,
+        usageLimit: code.usageLimit ?? undefined,
+        conversionsLastHour: 0,
+        cyclic: false,
+      });
+      if (risk.decision === "BLOCK")
+        throw new ConflictException("Referral is not eligible");
+
+      const reserved = await tx.referralCode.updateMany({
+        where: {
+          id: code.id,
+          businessId,
+          usageCount: code.usageCount,
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          ...(code.usageLimit === null
+            ? { usageLimit: null }
+            : { usageLimit: { equals: code.usageLimit, gt: code.usageCount } }),
+          program: { status: "ACTIVE", businessId },
+        },
+        data: { usageCount: { increment: 1 } },
+      });
+      if (reserved.count !== 1)
+        throw new ConflictException("Referral code no longer available");
       const referral = await tx.referral.create({
         data: {
           businessId,
@@ -259,10 +320,6 @@ export class GrowthService {
           },
           idempotencyKey: input.idempotencyKey,
         },
-      });
-      await tx.referralCode.update({
-        where: { id: code.id },
-        data: { usageCount: { increment: 1 } },
       });
       await tx.growthRiskAssessment.create({
         data: {
