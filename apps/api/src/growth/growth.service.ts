@@ -409,13 +409,24 @@ export class GrowthService {
       businessId,
       "growth:manage",
     );
-    if (input.amountMinor <= 0n)
-      throw new BadRequestException("Reward amount must be positive");
+    if (
+      typeof input.amountMinor !== "bigint" ||
+      input.amountMinor <= 0n ||
+      input.amountMinor > 9223372036854775807n ||
+      ![input.ruleKey, input.idempotencyKey, input.beneficiaryId].every(
+        (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128,
+      ) ||
+      input.beneficiaryType !== "USER" ||
+      (input.expiresAt !== undefined &&
+        (!(input.expiresAt instanceof Date) ||
+          !Number.isFinite(input.expiresAt.getTime())))
+    )
+      throw new BadRequestException("Invalid credit reward");
     const currency = this.globalization.validateCurrency(input.currency);
     const result = await this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        `growth-reward:${businessId}:${referralId}:${input.ruleKey}:${input.beneficiaryId}`,
+        JSON.stringify(["growth-reward-event", businessId, input.idempotencyKey]),
       );
       const existing = await tx.growthReward.findUnique({
         where: {
@@ -425,7 +436,25 @@ export class GrowthService {
           },
         },
       });
-      if (existing) return existing;
+      if (existing) {
+        if (
+          existing.referralId !== referralId ||
+          existing.beneficiaryType !== input.beneficiaryType ||
+          existing.beneficiaryId !== input.beneficiaryId ||
+          existing.ruleKey !== input.ruleKey ||
+          existing.type !== "CREDIT" ||
+          existing.amountMinor !== input.amountMinor ||
+          existing.currency !== currency ||
+          (existing.expiresAt?.getTime() ?? null) !==
+            (input.expiresAt?.getTime() ?? null)
+        )
+          throw new ConflictException("Reward replay mismatch");
+        return { reward: existing, created: false };
+      }
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `referral-transition:${businessId}:${referralId}`,
+      );
       const referral = await tx.referral.findFirst({
         where: {
           id: referralId,
@@ -435,10 +464,31 @@ export class GrowthService {
       });
       if (!referral)
         throw new ConflictException("Referral is not reward eligible");
+      const beneficiaryMatches =
+        (referral.referrerType === "USER" &&
+          referral.referrerId === input.beneficiaryId) ||
+        (referral.referredType === "USER" &&
+          referral.referredId === input.beneficiaryId);
+      if (!beneficiaryMatches)
+        throw new ConflictException("Reward beneficiary is not a referral participant");
+      if (input.expiresAt && input.expiresAt <= new Date())
+        throw new BadRequestException("Reward expiration must be in the future");
+      const issued = await tx.growthReward.findFirst({
+        where: {
+          businessId,
+          referralId,
+          beneficiaryType: input.beneficiaryType,
+          beneficiaryId: input.beneficiaryId,
+          ruleKey: input.ruleKey,
+        },
+        select: { id: true },
+      });
+      if (issued)
+        throw new ConflictException("Reward rule already used for beneficiary");
       const credit = await tx.financialCreditGrant.create({
         data: {
           businessId,
-          userId: input.beneficiaryType === "USER" ? input.beneficiaryId : null,
+          userId: input.beneficiaryId,
           amountMinor: input.amountMinor,
           currency,
           sourceType: "GROWTH_REFERRAL",
@@ -485,15 +535,16 @@ export class GrowthService {
           where: { id: referral.id },
           data: { state: "REWARDED" },
         });
-      return reward;
+      return { reward, created: true };
     });
+    if (!result.created) return result.reward;
     await this.audit.record({
       businessId,
       actorId: user.id,
       actorType: user.role,
       action: "growth.reward_granted",
       resourceType: "GrowthReward",
-      resourceId: result.id,
+      resourceId: result.reward.id,
       correlationId: input.idempotencyKey,
       result: "SUCCEEDED",
       metadata: {
@@ -502,7 +553,7 @@ export class GrowthService {
         amountMinor: input.amountMinor.toString(),
       },
     });
-    return result;
+    return result.reward;
   }
   async reverseReward(
     user: AuthenticatedUser,
