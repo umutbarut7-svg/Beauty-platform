@@ -491,6 +491,8 @@ model Business {
   mvpCatalogVectors                MvpCatalogVector[]
   mvpVerificationRequests          MvpVerificationRequest[]
 
+  aiProviderCalls AIProviderCall[]
+
   @@index([isPublic, status, city, district])
   @@index([isPublic, isVerified])
   @@index([isPublic, status, name])
@@ -3408,6 +3410,7 @@ model AICostConfiguration {
   market                Market             @relation(fields: [marketId], references: [id], onDelete: Restrict)
 
   receipts AICostReceipt[]
+  providerCalls AIProviderCall[]
 
   @@unique([marketId, provider, model, version])
   @@index([marketId, status, effectiveFrom, effectiveTo])
@@ -4685,4 +4688,49 @@ model MvpVerificationRequest {
   @@index([businessId, createdAt])
   @@index([status, createdAt])
   @@index([evidenceExpiresAt])
+}
+
+enum AIProviderCallState {
+  RESERVED
+  DISPATCHED
+  SETTLED
+  UNKNOWN
+  CANCELLED
+}
+
+model AIProviderBudget {
+  provider          String           @id
+  currency          String           @db.Char(3)
+  limitMicroMinor   BigInt
+  enabled           Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  calls             AIProviderCall[]
+}
+
+model AIProviderCall {
+  id                     String              @id @default(uuid())
+  eventId                String              @unique @db.VarChar(128)
+  provider               String
+  model                  String
+  configurationId        String
+  businessId             String?
+  actorKey               String              @db.VarChar(64)
+  currency               String              @db.Char(3)
+  state                  AIProviderCallState @default(RESERVED)
+  inputPerMillionMinor   BigInt
+  outputPerMillionMinor  BigInt
+  estimatedMicroMinor    BigInt
+  actualMicroMinor       BigInt?
+  inputTokens            BigInt?
+  outputTokens           BigInt?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  budget                 AIProviderBudget    @relation(fields: [provider], references: [provider], onDelete: Restrict)
+  configuration          AICostConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+  business               Business?           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@index([provider, state])
+  @@index([businessId, createdAt])
+  @@index([actorKey, createdAt])
 }
