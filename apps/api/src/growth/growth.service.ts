@@ -719,6 +719,73 @@ export class GrowthService {
       firstObservedCustomers: row.firstObservedCustomers.toString(),
     };
   }
+  async bookingCohortSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    const rows = (await this.db.$queryRawUnsafe(
+      `WITH cohort AS (
+        SELECT CASE
+          WHEN status = 'COMPLETED' AND "completedAt" >= "createdAt"
+            AND "completedAt" < $3 THEN 'COMPLETED'
+          WHEN status = 'CANCELLED' AND "cancelledAt" >= "createdAt"
+            AND "cancelledAt" < $3 THEN 'CANCELLED'
+          WHEN status = 'NO_SHOW' AND "noShowAt" >= "createdAt"
+            AND "noShowAt" < $3 THEN 'NO_SHOW'
+          WHEN status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS')
+            THEN 'OPEN'
+          ELSE 'UNRESOLVED'
+        END AS outcome
+        FROM "Appointment"
+        WHERE "businessId" = $1 AND "createdAt" >= $2 AND "createdAt" < $3
+      )
+      SELECT COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE outcome = 'COMPLETED') AS completed,
+        COUNT(*) FILTER (WHERE outcome = 'CANCELLED') AS cancelled,
+        COUNT(*) FILTER (WHERE outcome = 'NO_SHOW') AS "noShow",
+        COUNT(*) FILTER (WHERE outcome = 'OPEN') AS open,
+        COUNT(*) FILTER (WHERE outcome = 'UNRESOLVED') AS unresolved
+      FROM cohort`,
+      businessId,
+      since,
+      until,
+    )) as Array<{
+      total: bigint;
+      completed: bigint;
+      cancelled: bigint;
+      noShow: bigint;
+      open: bigint;
+      unresolved: bigint;
+    }>;
+    const row = rows[0];
+    if (!row) throw new Error("Booking cohort unavailable");
+    const counts = [row.completed, row.cancelled, row.noShow, row.open, row.unresolved];
+    if (
+      counts.some((count) => count < 0n) ||
+      counts.reduce((sum, count) => sum + count, 0n) !== row.total
+    )
+      throw new Error("Booking cohort counts inconsistent");
+
+    return {
+      metric: "CREATED_BOOKING_COHORT_CURRENT_OUTCOME",
+      since: since.toISOString(),
+      until: until.toISOString(),
+      total: row.total.toString(),
+      completed: row.completed.toString(),
+      cancelled: row.cancelled.toString(),
+      noShow: row.noShow.toString(),
+      open: row.open.toString(),
+      unresolved: row.unresolved.toString(),
+      dataState: row.total === 0n
+        ? "NO_OBSERVED_BOOKINGS"
+        : row.unresolved > 0n
+          ? "REVIEW_REQUIRED"
+          : "OBSERVED",
+      // An immature cohort is not a final conversion rate. No source or
+      // revenue is attributed from a booking record alone.
+      channelAttribution: "NOT_VERIFIED",
+    };
+  }
   async retentionSummary(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
     const until = new Date();
