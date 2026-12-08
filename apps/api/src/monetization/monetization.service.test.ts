@@ -233,6 +233,32 @@ describe("MonetizationService", () => {
       db,
     );
   });
+  it.each([
+    { type: "REFUND" },
+    { type: "REVERSAL" },
+    { reversalOfId: "charge" },
+  ])("rejects new generic refund or reversal entries (%#)", async (change) => {
+    const { service, db, audit } = fixture();
+    const ledger = db.financialLedgerEntry as {
+      findFirst: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    ledger.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.createLedgerEntry(user, "a", {
+        type: "ADJUSTMENT",
+        amountMinor: 100n,
+        currency: "GBP",
+        sourceType: "TEST",
+        sourceId: "sale",
+        idempotencyKey: "generic",
+        reason: "test",
+        ...change,
+      }),
+    ).rejects.toThrow("Refunds and reversals require a dedicated workflow");
+    expect(ledger.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
   it("passes the ledger transaction to the audit writer", async () => {
     const { service, db, audit } = fixture();
     (
