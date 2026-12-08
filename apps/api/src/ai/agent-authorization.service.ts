@@ -70,6 +70,7 @@ export class AgentAuthorizationService {
         "availability.check",
         "business.get",
         "beauty_dna.context",
+        "customer.service_history",
         "prediction.list",
         "prediction.next_service",
         "prediction.maintenance_window",
@@ -92,6 +93,7 @@ export class AgentAuthorizationService {
         "availability.check",
         "booking.get",
         "professional_intelligence.context",
+      "professional_intelligence.timeline",
       ],
     };
     return allowed[agentType].includes(toolName);

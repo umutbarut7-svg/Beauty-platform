@@ -5,6 +5,8 @@ import { AvailabilityService } from "../appointments/availability.service.js";
 import { AppointmentsService } from "../appointments/appointments.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
+import { customerAssistantHistoryScope } from "./customer-assistant-history-scope.js";
+import { professionalBookingScope } from "./professional-booking-scope.js";
 import type { AgentTool } from "./agent.types.js";
 import type { DiscoverySearchQueryDto } from "../discovery/discovery.dto.js";
 import { BeautyDNAService } from "../beauty-dna/beauty-dna.service.js";
@@ -26,6 +28,27 @@ export class ToolRegistry {
     marketplaceLiquidity: MarketplaceLiquidityService,
     @Inject(PRISMA_SERVICE) db: PrismaService,
   ) {
+    const ownCustomerId = async (value: unknown, c: Parameters<AgentTool["execute"]>[1]) => {
+      if (typeof value !== "string" || !value.trim())
+        throw new BadRequestException("Customer context unavailable");
+      const subject = await db.businessCustomer.findFirst({
+        where: { id: value, businessId: c.businessId, archivedAt: null, mergedIntoId: null,
+          userCustomer: { userId: c.user.id } },
+        select: { id: true },
+      });
+      if (!subject) throw new BadRequestException("Customer context unavailable");
+      return subject.id;
+    };
+    const readOwnCustomer = async (
+      value: unknown,
+      c: Parameters<AgentTool["execute"]>[1],
+      read: (customerId: string) => Promise<unknown>,
+    ) => {
+      const customerId = await ownCustomerId(value, c);
+      const result = await read(customerId);
+      await ownCustomerId(customerId, c);
+      return result;
+    };
     const definitions: AgentTool[] = [
       this.tool(
         "discovery.search",
@@ -83,10 +106,83 @@ export class ToolRegistry {
           },
         });
       }),
-      this.tool("booking.get", "READ", false, ["appointmentId"], async (i, c) =>
-        this.safeAppointment(
-          await appointments.get(c.user, c.businessId, String(i.appointmentId)),
-        ),
+      this.tool(
+        "booking.get",
+        "READ",
+        false,
+        ["appointmentId"],
+        async (i, c) => {
+          const session = await db.agentSession.findFirst({
+            where: {
+              id: c.sessionId,
+              businessId: c.businessId,
+              userId: c.user.id,
+            },
+            select: { agentType: true },
+          });
+          if (!session)
+            throw new BadRequestException("Agent session unavailable");
+          if (session.agentType !== "PROFESSIONAL_COPILOT")
+            return this.safeAppointment(
+              await appointments.get(c.user, c.businessId, String(i.appointmentId)),
+            );
+
+          if (typeof i.appointmentId !== "string" || !i.appointmentId.trim())
+            throw new BadRequestException("Appointment unavailable");
+          const ownAssignment = async () => {
+            const [staff, member] = await Promise.all([
+              db.staff.findFirst({
+                where: {
+                  businessId: c.businessId,
+                  userId: c.user.id,
+                  isActive: true,
+                },
+                select: { id: true },
+              }),
+              db.businessMember.findUnique({
+                where: {
+                  userId_businessId: {
+                    userId: c.user.id,
+                    businessId: c.businessId,
+                  },
+                },
+                select: { id: true },
+              }),
+            ]);
+            if (!staff || !member)
+              throw new BadRequestException("Appointment unavailable");
+            return { staffId: staff.id, memberId: member.id };
+          };
+          const assignment = await ownAssignment();
+          const row = await db.appointment.findFirst({
+            where: professionalBookingScope(
+              c.businessId,
+              i.appointmentId,
+              c.user.id,
+              assignment.staffId,
+              assignment.memberId,
+            ),
+            select: {
+              id: true,
+              status: true,
+              serviceId: true,
+              staffMemberId: true,
+              locationId: true,
+              startsAt: true,
+              endsAt: true,
+              currency: true,
+              price: true,
+            },
+          });
+          const current = await ownAssignment();
+          if (
+            !row ||
+            current.staffId !== assignment.staffId ||
+            current.memberId !== assignment.memberId
+          )
+            throw new BadRequestException("Appointment unavailable");
+          return this.safeAppointment(row);
+        },
       ),
       this.tool(
         "booking.create",
@@ -195,22 +291,84 @@ export class ToolRegistry {
         "READ",
         false,
         ["professionalId"],
+        async (i, c) => {
+          if (typeof i.professionalId !== "string" || !i.professionalId.trim())
+            throw new BadRequestException("Professional context unavailable");
+          const staff = await db.staff.findFirst({
+            where: {
+              id: i.professionalId,
+              businessId: c.businessId,
+              userId: c.user.id,
+              isActive: true,
+            },
+            select: { id: true },
+          });
+          if (!staff)
+            throw new BadRequestException("Professional context unavailable");
+          return professionalIntelligence.readModel(c.user, c.businessId, staff.id);
+        },
+      ),
+      this.tool(
+        "professional_intelligence.timeline",
+        "READ",
+        false,
+        ["professionalId"],
+        async (i, c) => {
+          if (typeof i.professionalId !== "string" || !i.professionalId.trim())
+            throw new BadRequestException("Professional context unavailable");
+          const staff = await db.staff.findFirst({
+            where: { id: i.professionalId, businessId: c.businessId, userId: c.user.id, isActive: true },
+            select: { id: true },
+          });
+          if (!staff)
+            throw new BadRequestException("Professional context unavailable");
+          const events = await professionalIntelligence.timeline(c.user, c.businessId, staff.id);
+          return events.slice(0, 20).map(({ eventType, sourceType, occurredAt }: { eventType: string; sourceType: string; occurredAt: Date }) => ({
+            eventType, sourceType, occurredAt,
+          }));
+        },
+      ),
+      this.tool(
+        "beauty_dna.context",
+        "READ",
+        false,
+        ["customerId"],
         (i, c) =>
-          professionalIntelligence.readModel(
-            c.user,
-            c.businessId,
-            String(i.professionalId),
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            beautyDNA.getCustomerBeautyContext(c.user, c.businessId, customerId),
           ),
       ),
-      this.tool("beauty_dna.context", "READ", false, ["customerId"], (i, c) =>
-        beautyDNA.getCustomerBeautyContext(
-          c.user,
-          c.businessId,
-          String(i.customerId),
-        ),
+      this.tool(
+        "customer.service_history",
+        "READ",
+        false,
+        ["customerId"],
+        async (i, c) => {
+          const customerId = await ownCustomerId(i.customerId, c);
+          const result = await db.appointment.findMany({
+            where: customerAssistantHistoryScope(
+              c.businessId,
+              customerId,
+              c.user.id,
+              new Date(),
+            ),
+            orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+            take: 20,
+            select: { id: true, serviceId: true, startsAt: true, status: true },
+          });
+          await ownCustomerId(customerId, c);
+          return result;
+        },
       ),
-      this.tool("prediction.list", "READ", false, ["customerId"], (i, c) =>
-        predictions.list(c.user, c.businessId, String(i.customerId), 20),
+      this.tool(
+        "prediction.list",
+        "READ",
+        false,
+        ["customerId"],
+        (i, c) =>
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            predictions.list(c.user, c.businessId, customerId, 20),
+          ),
       ),
       this.tool(
         "prediction.next_service",
@@ -218,11 +376,8 @@ export class ToolRegistry {
         false,
         ["customerId"],
         (i, c) =>
-          predictions.get(
-            c.user,
-            c.businessId,
-            String(i.customerId),
-            "NEXT_LIKELY_SERVICE",
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            predictions.get(c.user, c.businessId, customerId, "NEXT_LIKELY_SERVICE"),
           ),
       ),
       this.tool(
@@ -231,20 +386,19 @@ export class ToolRegistry {
         false,
         ["customerId"],
         (i, c) =>
-          predictions.get(
-            c.user,
-            c.businessId,
-            String(i.customerId),
-            "MAINTENANCE_REFRESH_NEED",
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            predictions.get(c.user, c.businessId, customerId, "MAINTENANCE_REFRESH_NEED"),
           ),
       ),
-      this.tool("prediction.rebooking", "READ", false, ["customerId"], (i, c) =>
-        predictions.get(
-          c.user,
-          c.businessId,
-          String(i.customerId),
-          "REBOOKING_LIKELIHOOD",
-        ),
+      this.tool(
+        "prediction.rebooking",
+        "READ",
+        false,
+        ["customerId"],
+        (i, c) =>
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            predictions.get(c.user, c.businessId, customerId, "REBOOKING_LIKELIHOOD"),
+          ),
       ),
     ];
     definitions.forEach((t) => this.tools.set(t.name, t));
