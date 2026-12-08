@@ -81,7 +81,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, tic
     {data && <>
       <Text>Kalan tahsilat: {money(data.remainingMinor, data.currency)}</Text>
       <Text>{data.ticket ? "Adisyon satırları" : "Henüz adisyon kaydı yok."}</Text>
-      {!data.ticket && !uncertain && !draft && data.currency === "TRY" && <SalesTicket api={api} authScopeKey={authScopeKey} businessId={businessId} appointmentId={appointmentId}
+      {(!data.ticket || ticketStore.has(scopeKey)) && !uncertain && !draft && data.currency === "TRY" && <SalesTicket api={api} authScopeKey={authScopeKey} businessId={businessId} appointmentId={appointmentId}
         pendingStore={ticketStore} busy={busy} run={run} onSaved={refresh} />}
       {data.ticket?.lines.map(line => <Text key={line.position}>{line.label} · {line.quantity} × {money(line.unitAmountMinor, data.currency)}{line.returnedQuantity ? " · İade edilen adet: " + line.returnedQuantity : ""}</Text>)}
       <Text>Son tahsilat kayıtları (iade hariç)</Text>
