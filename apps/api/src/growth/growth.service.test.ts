@@ -494,3 +494,76 @@ describe("referral credit reward receipt integrity", () => {
     });
   });
 });
+
+describe("booking creation cohort evidence", () => {
+  it("reports disjoint observed booking outcomes, not attributed conversions", async () => {
+    const { service, db, permissions } = setup();
+    db.$queryRawUnsafe.mockResolvedValue([
+      { total: 10n, completed: 4n, cancelled: 2n, noShow: 1n, open: 3n, unresolved: 0n },
+    ]);
+    const result = await service.bookingCohortSummary(user, "tenant");
+    expect(result).toMatchObject({
+      metric: "CREATED_BOOKING_COHORT_CURRENT_OUTCOME",
+      total: "10",
+      completed: "4",
+      cancelled: "2",
+      noShow: "1",
+      open: "3",
+      unresolved: "0",
+      dataState: "OBSERVED",
+      channelAttribution: "NOT_VERIFIED",
+    });
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+      user, "tenant", "growth:read",
+    );
+    expect(db.$queryRawUnsafe).toHaveBeenCalledWith(
+      expect.stringContaining('"businessId" = $1 AND "createdAt" >= $2'),
+      "tenant",
+      expect.any(Date),
+      expect.any(Date),
+    );
+    expect(result).not.toHaveProperty("conversionRate");
+    expect(result).not.toHaveProperty("revenue");
+  });
+
+  it("distinguishes an empty cohort from a measured conversion rate", async () => {
+    const { service, db } = setup();
+    db.$queryRawUnsafe.mockResolvedValue([
+      { total: 0n, completed: 0n, cancelled: 0n, noShow: 0n, open: 0n, unresolved: 0n },
+    ]);
+    expect(await service.bookingCohortSummary(user, "tenant")).toMatchObject({
+      total: "0",
+      dataState: "NO_OBSERVED_BOOKINGS",
+      channelAttribution: "NOT_VERIFIED",
+    });
+  });
+
+  it("flags unresolved terminal booking evidence", async () => {
+    const { service, db } = setup();
+    db.$queryRawUnsafe.mockResolvedValue([
+      { total: 2n, completed: 1n, cancelled: 0n, noShow: 0n, open: 0n, unresolved: 1n },
+    ]);
+    expect(await service.bookingCohortSummary(user, "tenant")).toMatchObject({
+      completed: "1",
+      unresolved: "1",
+      dataState: "REVIEW_REQUIRED",
+    });
+  });
+
+  it("rejects inconsistent outcome counts instead of returning misleading metrics", async () => {
+    const { service, db } = setup();
+    db.$queryRawUnsafe.mockResolvedValue([
+      { total: 1n, completed: 2n, cancelled: 0n, noShow: 0n, open: 0n, unresolved: 0n },
+    ]);
+    await expect(service.bookingCohortSummary(user, "tenant")).rejects.toThrow(
+      "Booking cohort counts inconsistent",
+    );
+  });
+
+  it("denies access before querying a foreign tenant cohort", async () => {
+    const { service, db, permissions } = setup();
+    permissions.assertBusinessAccess.mockRejectedValue(new Error("Denied"));
+    await expect(service.bookingCohortSummary(user, "other")).rejects.toThrow("Denied");
+    expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+});
