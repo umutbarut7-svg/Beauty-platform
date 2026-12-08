@@ -3359,7 +3359,7 @@ model AICostConfiguration {
   status                MonetizationStatus @default(DRAFT)
   market                Market             @relation(fields: [marketId], references: [id], onDelete: Restrict)
 
-  receipts              AICostReceipt[]
+  receipts AICostReceipt[]
 
   @@unique([marketId, provider, model, version])
   @@index([marketId, status, effectiveFrom, effectiveTo])
