@@ -81,6 +81,65 @@ function fixture() {
   };
 }
 describe("MonetizationService", () => {
+  it("reports refund reconciliation discrepancies without mutating records", async () => {
+    const { service, db, permissions } = fixture();
+    const query = vi.fn().mockResolvedValue([
+      {
+        receiptCount: "4",
+        mismatchedReceipts: "1",
+        unlinkedRefundEntries: "2",
+        overRefundedCharges: "1",
+      },
+    ]);
+    db.$queryRawUnsafe = query;
+    const result = await service.refundReconciliation(user, "a", 30);
+    expect(result).toMatchObject({
+      businessId: "a",
+      status: "REVIEW_REQUIRED",
+      mismatchedReceipts: "1",
+      unlinkedRefundEntries: "2",
+      overRefundedCharges: "1",
+    });
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+      user,
+      "a",
+      "financial:read",
+    );
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('r."businessId" = $1'),
+      "a",
+      expect.any(Date),
+      expect.any(Date),
+    );
+  });
+  it.each([
+    ["0", "INSUFFICIENT_DATA"],
+    ["1", "NO_DISCREPANCIES"],
+  ])("distinguishes absent receipts from clean receipts", async (count, status) => {
+    const { service, db } = fixture();
+    db.$queryRawUnsafe = vi.fn().mockResolvedValue([
+      {
+        receiptCount: count,
+        mismatchedReceipts: "0",
+        unlinkedRefundEntries: "0",
+        overRefundedCharges: "0",
+      },
+    ]);
+    expect(await service.refundReconciliation(user, "a", 1)).toMatchObject({
+      status,
+    });
+  });
+  it("rejects invalid ranges and denied access before reconciliation", async () => {
+    const { service, db, permissions } = fixture();
+    await expect(service.refundReconciliation(user, "a", 91)).rejects.toThrow(
+      "Reconciliation range must be 1 to 90 days",
+    );
+    permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Denied"));
+    await expect(service.refundReconciliation(user, "b", 1)).rejects.toThrow(
+      "Denied",
+    );
+    expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
   it("binds reads to server-side tenant authorization", async () => {
     const { service, permissions } = fixture();
     await service.summary(user, "a");
