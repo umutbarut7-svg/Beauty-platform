@@ -462,40 +462,60 @@ export class GovernanceService {
       businessId,
       "privacy:manage",
     );
-    const marketId = await this.marketId(businessId);
-    if (!["GRANTED", "WITHDRAWN"].includes(input.status))
-      throw new BadRequestException("Invalid consent status");
-    const record = await this.db.consentRecord.upsert({
-      where: {
-        businessId_idempotencyKey: {
-          businessId,
-          idempotencyKey: input.idempotencyKey,
-        },
-      },
-      create: {
-        businessId,
-        marketId,
-        subjectId: input.subjectId,
-        purpose: input.purpose,
-        noticeVersion: input.noticeVersion,
-        status: input.status,
-        grantedAt: input.status === "GRANTED" ? new Date() : null,
-        withdrawnAt: input.status === "WITHDRAWN" ? new Date() : null,
-        actorId: user.id,
-        idempotencyKey: input.idempotencyKey,
-      },
-      update: {},
-    });
     if (
-      record.marketId !== marketId ||
-      record.subjectId !== input.subjectId ||
-      record.purpose !== input.purpose ||
-      record.noticeVersion !== input.noticeVersion ||
-      record.status !== input.status ||
-      record.actorId !== user.id
+      ![input.subjectId, input.purpose, input.noticeVersion, input.idempotencyKey]
+        .every((value) => typeof value === "string" && value.trim().length > 0 && value.length <= 256) ||
+      !["GRANTED", "WITHDRAWN"].includes(input.status)
     )
-      throw new ConflictException("Consent idempotency conflict");
-    return record;
+      throw new BadRequestException("Invalid consent record");
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["consent-event", businessId, input.idempotencyKey]),
+      );
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["consent-scope", businessId, input.subjectId, input.purpose]),
+      );
+      const prior = await tx.consentRecord.findUnique({
+        where: {
+          businessId_idempotencyKey: { businessId, idempotencyKey: input.idempotencyKey },
+        },
+      });
+      if (prior) {
+        if (
+          prior.subjectId !== input.subjectId ||
+          prior.purpose !== input.purpose ||
+          prior.noticeVersion !== input.noticeVersion ||
+          prior.status !== input.status ||
+          prior.actorId !== user.id
+        )
+          throw new ConflictException("Consent idempotency conflict");
+        return prior;
+      }
+      const profile = await tx.tenantGlobalizationProfile.findUnique({
+        where: { businessId },
+        select: { marketId: true },
+      });
+      if (!profile)
+        throw new NotFoundException("Tenant market is not configured");
+      const now = new Date();
+      return tx.consentRecord.create({
+        data: {
+          businessId,
+          marketId: profile.marketId,
+          subjectId: input.subjectId,
+          purpose: input.purpose,
+          noticeVersion: input.noticeVersion,
+          status: input.status,
+          grantedAt: input.status === "GRANTED" ? now : null,
+          withdrawnAt: input.status === "WITHDRAWN" ? now : null,
+          actorId: user.id,
+          idempotencyKey: input.idempotencyKey,
+          createdAt: now,
+        },
+      });
+    });
   }
   // Internal server-side check; callers must resolve the subject and notice
   // from authoritative records, not from a client assertion.
@@ -507,7 +527,9 @@ export class GovernanceService {
   ): Promise<boolean> {
     const marketId = await this.marketId(businessId);
     const rows = await this.db.consentRecord.findMany({
-      where: { businessId, marketId, subjectId, purpose },
+      // Read across markets: a later withdrawal or market change must not
+      // revive an earlier grant when the business returns to its old market.
+      where: { businessId, subjectId, purpose },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 2,
     });
