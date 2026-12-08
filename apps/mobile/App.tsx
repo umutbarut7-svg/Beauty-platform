@@ -41,6 +41,7 @@ import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
 import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
+import type { CashMovementCommand } from "./financial-cash";
 import { DailyClose } from "./DailyClose";
 import { AppointmentCollection } from "./AppointmentCollection";
 import type { CollectionCommand } from "./appointment-collection";
@@ -173,6 +174,7 @@ export default function App() {
   const keys = useRef(new Map<string, string>());
   // Holds uncertain writes across screen changes within this signed-in session.
   const pendingCollections = useRef(new Map<string, CollectionCommand>());
+  const pendingCashMovements = useRef(new Map<string, CashMovementCommand>());
   const reset = () => {
     setMode("customer");
     setScreen("discover");
@@ -1429,7 +1431,7 @@ export default function App() {
                       )}
                     </View>
                     <View style={styles.card}>
-                      <CashDesk authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                      <CashDesk authScopeKey={user.id} api={api} businessId={business.id} pendingStore={pendingCashMovements.current} busy={busy} run={run} />
                     </View>
                     <View style={styles.card}>
                       <DailyClose authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />

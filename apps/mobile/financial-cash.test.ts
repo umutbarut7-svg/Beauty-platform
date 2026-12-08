@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseCashDesk, tryMinor, writeCashCommand } from "./financial-cash";
+import { parseCashDesk, tryMinor, writeCashCommand, readCashMovements, writeCashMovement } from "./financial-cash";
 const shift = { id: "shift", businessId: "a", currency: "TRY", openingMinor: "10000",
   expectedClosingMinor: "12000", countedClosingMinor: null, closingVarianceMinor: null,
   openedAt: "2026-12-09T09:00:00Z", closedAt: null };
@@ -25,5 +25,28 @@ describe("cash desk contract", () => {
     const request = vi.fn().mockResolvedValue({ ...shift, businessId: "b" });
     await expect(writeCashCommand({ request }, "a", { kind: "open", amountMinor: "10000" })).rejects.toThrow();
     expect(request).toHaveBeenCalledExactlyOnceWith("/businesses/a/financial/cash-shift", "POST", { amountMinor: "10000", currency: "TRY" });
+  });
+});
+
+describe("cash movements", () => {
+  const row = { id: "movement", businessId: "a", shiftId: "shift", currency: "TRY", direction: "OUT", amountMinor: "100", reason: "Nakit çıkış", createdAt: "2026-12-09T09:00:00Z" };
+  it("rejects a foreign shift and nonadvancing cursor", async () => {
+    const request = vi.fn().mockResolvedValueOnce({ businessId: "a", shiftId: "foreign", currency: "TRY", items: [row], nextCursor: null })
+      .mockResolvedValueOnce({ businessId: "a", shiftId: "shift", currency: "TRY", items: [row], nextCursor: null });
+    await expect(readCashMovements({ request }, "a", "shift", "TRY")).rejects.toThrow();
+    await expect(readCashMovements({ request }, "a", "shift", "TRY", "movement")).rejects.toThrow();
+  });
+  it("submits a scoped immutable movement with a request key", async () => {
+    const request = vi.fn().mockResolvedValue(row);
+    const command = { shiftId: "shift", direction: "OUT" as const, amountMinor: "100", reason: "Nakit çıkış", requestId: "request" };
+    await writeCashMovement({ request }, "a", command);
+    expect(request).toHaveBeenCalledExactlyOnceWith("/businesses/a/financial/cash-shift/shift/movements", "POST", { direction: "OUT", amountMinor: "100", reason: "Nakit çıkış", requestId: "request" });
+    await expect(writeCashMovement({ request }, "a", { ...command, amountMinor: "0" })).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it("never retries a rejected movement automatically", async () => {
+    const request = vi.fn().mockRejectedValue(new Error("network"));
+    await expect(writeCashMovement({ request }, "a", { shiftId: "shift", direction: "OUT", amountMinor: "100", reason: "Nakit çıkış", requestId: "request" })).rejects.toThrow("network");
+    expect(request).toHaveBeenCalledTimes(1);
   });
 });

@@ -87,3 +87,32 @@ export async function writeCashCommand(api: Pick<MvpApiClient, "request">, busin
       throw new Error("Closing receipt mismatch");
   }
 }
+
+export type CashMovementCommand = { shiftId: string; direction: "IN" | "OUT"; amountMinor: string; reason: string; requestId: string };
+export async function writeCashMovement(api: Pick<MvpApiClient, "request">, businessId: string, command: CashMovementCommand) {
+  if (!resourceId(businessId) || !resourceId(command.shiftId) || !resourceId(command.requestId) ||
+      !["IN", "OUT"].includes(command.direction) || !/^[1-9]\d{0,17}$/.test(command.amountMinor) ||
+      !command.reason.trim() || command.reason !== command.reason.trim() || command.reason.length > 500)
+    throw new Error("Invalid cash movement command");
+  const { shiftId, ...body } = command;
+  const row = movement(await api.request<unknown>(
+    "/businesses/" + businessId + "/financial/cash-shift/" + shiftId + "/movements", "POST", body,
+  ), businessId, shiftId, "TRY");
+  if (row.direction !== command.direction || row.amountMinor !== command.amountMinor || row.reason !== command.reason)
+    throw new Error("Cash movement receipt mismatch");
+  return row;
+}
+export async function readCashMovements(api: Pick<MvpApiClient, "request">, businessId: string, shiftId: string, currency: string, after?: string) {
+  if (!resourceId(businessId) || !resourceId(shiftId) || (after !== undefined && !resourceId(after)))
+    throw new Error("Invalid movement cursor");
+  const path = "/businesses/" + businessId + "/financial/cash-shift/" + shiftId + "/movements";
+  const r = object(await api.request<unknown>(path + (after ? "?after=" + after : "")));
+  if (r.businessId !== businessId || r.shiftId !== shiftId || r.currency !== currency ||
+      !Array.isArray(r.items) || r.items.length > 20 || !(r.nextCursor === null || resourceId(r.nextCursor)))
+    throw new Error("Invalid movement page");
+  const items = r.items.map(v => movement(v, businessId, shiftId, currency));
+  if (new Set(items.map(v => v.id)).size !== items.length || items.some(v => v.id === after) ||
+      (r.nextCursor !== null && (items.length !== 20 || items.at(-1)?.id !== r.nextCursor || r.nextCursor === after)))
+    throw new Error("Invalid movement cursor");
+  return { items, nextCursor: r.nextCursor };
+}
