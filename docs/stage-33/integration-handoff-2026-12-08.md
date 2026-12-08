@@ -40,7 +40,7 @@ Apply each leaf delta once, relative to its listed parent. Intermediate branches
 | work/performance-rate-limit-foundation-20261207 | work/worker-exhausted-attempt-boundary | 10 |
 | main | work/targeted-query-indexes | 2 |
 
-Total 17 verified leaf deltas, 80 ahead commits relative to their individual bases (not a count of all project changes). All compare results ahead/0 behind at inspection. This is a dependency inventory, not evidence of conflict-free merges. Earlier foundations and PRs still require reconciliation.
+Total 17 verified leaf deltas, 81 ahead commits relative to their individual bases (not a count of all project changes). All compare results ahead/0 behind at inspection. This is a dependency inventory, not evidence of conflict-free merges. Earlier foundations and PRs still require reconciliation.
 
 ## 3. Integration sequence and hard acceptance criteria
 
