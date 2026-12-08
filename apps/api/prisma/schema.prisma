@@ -346,6 +346,11 @@ model User {
   preferredCurrency            String?                    @db.Char(3)
   preferredTimezone            String?
   resultDemands                CustomerResultDemand[]
+  mvpPhotoConsents             MvpPhotoConsent[]
+  mvpPhotos                    MvpPhoto[]
+  mvpAnalyses                  MvpPhotoAnalysis[]
+  mvpPrivacyEvents             MvpPrivacyEvent[]
+
 }
 
 model Business {
@@ -482,6 +487,9 @@ model Business {
 
   cashShifts                       CashShift[]
   tickets                          AppointmentTicket[]
+
+  mvpCatalogVectors                MvpCatalogVector[]
+  mvpVerificationRequests          MvpVerificationRequest[]
 
   @@index([isPublic, status, city, district])
   @@index([isPublic, isVerified])
@@ -1237,6 +1245,8 @@ model Service {
   resourceRequirements  ServiceResourceRequirement[]
 
   campaignReferences    GrowthCampaignReference[]
+
+  mvpCatalogVectors     MvpCatalogVector[]
 
   @@unique([businessId, id])
   @@unique([businessId, slug])
@@ -4566,4 +4576,113 @@ model BeautyJobSatisfaction {
 
   @@unique([businessId, resultId])
   @@unique([businessId, idempotencyKey])
+}
+
+model MvpPhotoConsent {
+  id             String     @id @default(uuid())
+  ownerId        String
+  policyVersion  String     @db.VarChar(100)
+  noticeHash     String     @db.VarChar(64)
+  expiresAt      DateTime
+  auditExpiresAt DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime   @default(now())
+  owner          User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  photos         MvpPhoto[]
+
+  @@unique([ownerId, id])
+  @@index([ownerId, expiresAt])
+}
+
+model MvpPhoto {
+  id              String             @id @default(uuid())
+  ownerId         String
+  consentId       String
+  objectKey       String             @unique
+  mime            String
+  bytes           Int
+  uploadExpiresAt DateTime
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime           @default(now())
+  owner           User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  consent         MvpPhotoConsent    @relation(fields: [ownerId, consentId], references: [ownerId, id], onDelete: Restrict)
+  analyses        MvpPhotoAnalysis[]
+
+  @@unique([ownerId, id])
+  @@index([expiresAt, deletedAt])
+}
+
+model MvpPhotoAnalysis {
+  id                String   @id @default(uuid())
+  ownerId           String
+  photoId           String
+  intent            String   @db.VarChar(1000)
+  target            String   @db.VarChar(1000)
+  answers           Json
+  status            String   @default("CREATED")
+  output            Json?
+  provider          String?
+  model             String?
+  attempts          Int      @default(0)
+  matchingStatus    String?
+  matchingRequestId String?
+  matchingOutput    Json?
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  owner             User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  photo             MvpPhoto @relation(fields: [ownerId, photoId], references: [ownerId, id], onDelete: Restrict)
+
+  @@index([ownerId, expiresAt])
+}
+
+model MvpPrivacyEvent {
+  id            String   @id @default(uuid())
+  ownerId       String
+  resourceId    String
+  action        String
+  correlationId String
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@index([createdAt])
+  @@index([expiresAt])
+}
+
+model MvpCatalogVector {
+  serviceId         String
+  businessId        String
+  model             String
+  embedding         Unsupported("vector(1536)")
+  sourceUpdatedAt   DateTime
+  businessUpdatedAt DateTime
+  indexedAt         DateTime                    @default(now())
+  service           Service                     @relation(fields: [businessId, serviceId], references: [businessId, id], onDelete: Cascade)
+  business          Business                    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, model])
+  @@index([businessId])
+}
+
+model MvpVerificationRequest {
+  id                String    @id @default(uuid())
+  businessId        String
+  requesterId       String
+  policyVersion     String    @db.VarChar(100)
+  answers           Json
+  status            String    @default("SUBMITTED")
+  reviewerId        String?
+  reviewedAt        DateTime?
+  reviewNote        String?   @db.VarChar(1000)
+  createdAt         DateTime  @default(now())
+  evidenceExpiresAt DateTime
+  business          Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+  @@index([status, createdAt])
+  @@index([evidenceExpiresAt])
 }
