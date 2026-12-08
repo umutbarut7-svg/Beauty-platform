@@ -119,8 +119,10 @@ describe("MonetizationService", () => {
     expect(groupBy).toHaveBeenCalledTimes(2);
     for (const [query] of groupBy.mock.calls) {
       expect(query.where.businessId).toBe("a");
-      expect(query.where.createdAt.lt.getTime() -
-        query.where.createdAt.gte.getTime()).toBe(30 * 86_400_000);
+      expect(
+        query.where.createdAt.lt.getTime() -
+          query.where.createdAt.gte.getTime(),
+      ).toBe(30 * 86_400_000);
       expect(query.where.createdAt.lt.getUTCHours()).toBe(0);
     }
     expect(groupBy.mock.calls[0]?.[0].where.createdAt.lt).toEqual(
@@ -129,7 +131,8 @@ describe("MonetizationService", () => {
   });
   it("does not project currencies without charge evidence in both windows", async () => {
     const { service, db } = fixture();
-    const groupBy = vi.fn()
+    const groupBy = vi
+      .fn()
       .mockResolvedValueOnce([
         { currency: "GBP", type: "CHARGE", _sum: { amountMinor: 100n } },
       ])
@@ -154,7 +157,9 @@ describe("MonetizationService", () => {
   it("does not query the ledger when financial access is denied", async () => {
     const { service, db, permissions } = fixture();
     permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Denied"));
-    await expect(service.ledgerForecast(user, "b", 30)).rejects.toThrow("Denied");
+    await expect(service.ledgerForecast(user, "b", 30)).rejects.toThrow(
+      "Denied",
+    );
     expect(db.$transaction).not.toHaveBeenCalled();
   });
   it("binds reads to server-side tenant authorization", async () => {
