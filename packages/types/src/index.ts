@@ -249,3 +249,6 @@ export type {
   MvpVerificationPolicy,
   MvpVerificationRequest,
 } from "./mvp-visual.js";
+
+export * from "./mvp-client.js";
+export { formatMinorUnits } from "./money.js";
