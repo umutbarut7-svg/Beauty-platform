@@ -345,6 +345,7 @@ model User {
   preferredLocale              String?
   preferredCurrency            String?                    @db.Char(3)
   preferredTimezone            String?
+  resultDemands                CustomerResultDemand[]
 }
 
 model Business {
@@ -2224,6 +2225,7 @@ model MarketplaceDemandSignal {
   confidence         Decimal                    @db.Decimal(5, 4)
   freshness          Decimal                    @db.Decimal(5, 4)
   dataState          String
+  reviewedAt         DateTime?
   observedAt         DateTime
   calculationVersion String
   createdAt          DateTime                   @default(now())
@@ -2232,6 +2234,7 @@ model MarketplaceDemandSignal {
   @@unique([businessId, idempotencyKey])
   @@index([businessId, signalType, observedAt])
   @@index([businessId, categoryId, serviceId, geoKey, timeWindow])
+  @@index([sourceEntityType, sourceEntityId])
 }
 
 model MarketplaceSupplySignal {
@@ -4191,4 +4194,20 @@ model GrowthCampaignReference {
 
   @@index([businessId, campaignId, expiresAt])
   @@index([expiresAt])
+}
+
+model CustomerResultDemand {
+  id                String    @id @default(cuid())
+  ownerId           String
+  service           String    @db.VarChar(120)
+  resultSkill       String    @db.VarChar(64)
+  city              String    @db.VarChar(100)
+  autoCheckAt       DateTime?
+  autoCheckAttempts Int       @default(0)
+  matchNoticeAt     DateTime?
+  createdAt         DateTime  @default(now())
+  owner             User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, service, resultSkill, city])
+  @@index([autoCheckAt])
 }

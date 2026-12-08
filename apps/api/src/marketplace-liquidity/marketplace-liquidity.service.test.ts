@@ -28,7 +28,7 @@ function setup() {
       findUnique: vi.fn().mockResolvedValue({ role: "OWNER" }),
     },
     marketplaceLiquiditySnapshot: { findFirst: vi.fn() },
-    marketplaceDemandSignal: { findMany: vi.fn() },
+    marketplaceDemandSignal: { findMany: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() },
     marketplaceSupplySignal: { findMany: vi.fn() },
     marketplaceCapacityObservation: { findMany: vi.fn() },
     marketplaceSupplyGap: { findMany: vi.fn() },
@@ -200,4 +200,41 @@ describe("MarketplaceLiquidityService", () => {
     expect(tx.marketplaceLiquidityVersion.create).toHaveBeenCalledOnce();
     expect(tx.marketplaceLiquiditySnapshot.update).toBeUndefined();
   });
+});
+
+it("acknowledges an anonymous demand only within the authorized business and keeps retries idempotent", async () => {
+  const { db, service } = setup();
+  db.marketplaceDemandSignal.updateMany
+    .mockResolvedValueOnce({ count: 1 })
+    .mockResolvedValue({ count: 0 });
+  const scope = {
+    id: "signal-a",
+    businessId: "business-a",
+    sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+  };
+  await expect(
+    service.reviewResultDemand(owner, "business-a", "signal-a"),
+  ).resolves.toEqual({ id: "signal-a", status: "REVIEWED" });
+  expect(db.marketplaceDemandSignal.updateMany).toHaveBeenCalledWith({
+    where: { ...scope, reviewedAt: null },
+    data: { reviewedAt: expect.any(Date) },
+  });
+  db.marketplaceDemandSignal.findFirst.mockResolvedValueOnce({
+    id: "signal-a",
+  });
+  await expect(
+    service.reviewResultDemand(owner, "business-a", "signal-a"),
+  ).resolves.toMatchObject({ status: "REVIEWED" });
+  expect(db.marketplaceDemandSignal.findFirst).toHaveBeenCalledWith({
+    where: scope,
+    select: { id: true },
+  });
+  await expect(
+    service.reviewResultDemand(owner, "business-b", "signal-a"),
+  ).rejects.toMatchObject({ status: 404 });
+  db.businessMember.findUnique.mockResolvedValueOnce(null);
+  await expect(
+    service.reviewResultDemand(owner, "business-b", "signal-a"),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(db.marketplaceDemandSignal.updateMany).toHaveBeenCalledTimes(3);
 });

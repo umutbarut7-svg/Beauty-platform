@@ -95,6 +95,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     businessIntelligenceVersion: any;
     marketplaceLiquidityProfile: any;
     marketplaceDemandSignal: any;
+    customerResultDemand: PrismaPackage.PrismaClient["customerResultDemand"];
     marketplaceSupplySignal: any;
     marketplaceCapacityObservation: any;
     marketplaceLiquiditySnapshot: any;

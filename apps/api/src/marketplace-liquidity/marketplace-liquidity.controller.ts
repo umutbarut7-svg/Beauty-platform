@@ -23,7 +23,15 @@ export class MarketplaceLiquidityController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() query: LiquidityQueryDto,
   ) {
-    return this.service.demand(user, businessId, query.limit);
+    return this.service.demand(user, businessId, query.limit, query.window);
+  }
+  @Post("demand/:signalId/review")
+  reviewResultDemand(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("signalId", ResourceIdPipe) signalId: string,
+  ) {
+    return this.service.reviewResultDemand(user, businessId, signalId);
   }
   @Get("supply") supply(
     @CurrentUser() user: AuthenticatedUser,
