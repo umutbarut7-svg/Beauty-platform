@@ -5,6 +5,7 @@ import { AvailabilityService } from "../appointments/availability.service.js";
 import { AppointmentsService } from "../appointments/appointments.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
+import { customerAssistantHistoryScope } from "./customer-assistant-history-scope.js";
 import type { AgentTool } from "./agent.types.js";
 import type { DiscoverySearchQueryDto } from "../discovery/discovery.dto.js";
 import { BeautyDNAService } from "../beauty-dna/beauty-dna.service.js";
@@ -30,7 +31,7 @@ export class ToolRegistry {
       if (typeof value !== "string" || !value.trim())
         throw new BadRequestException("Customer context unavailable");
       const subject = await db.businessCustomer.findFirst({
-        where: { id: value, businessId: c.businessId, archivedAt: null,
+        where: { id: value, businessId: c.businessId, archivedAt: null, mergedIntoId: null,
           userCustomer: { userId: c.user.id } },
         select: { id: true },
       });
@@ -223,16 +224,19 @@ export class ToolRegistry {
         ["customerId"],
         async (i, c) => {
           const customerId = await ownCustomerId(i.customerId, c);
-          return db.appointment.findMany({
-            where: {
-              businessId: c.businessId,
-              businessCustomerId: customerId,
-              status: "COMPLETED",
-            },
+          const result = await db.appointment.findMany({
+            where: customerAssistantHistoryScope(
+              c.businessId,
+              customerId,
+              c.user.id,
+              new Date(),
+            ),
             orderBy: [{ startsAt: "desc" }, { id: "desc" }],
             take: 20,
             select: { id: true, serviceId: true, startsAt: true, status: true },
           });
+          await ownCustomerId(customerId, c);
+          return result;
         },
       ),
       this.tool("prediction.list", "READ", false, ["customerId"], async (i, c) =>
