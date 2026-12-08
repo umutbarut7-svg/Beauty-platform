@@ -40,6 +40,7 @@ import { BusinessAssistantResult } from "./BusinessAssistantResult";
 import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
 import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
 import { FinancialForecast } from "./FinancialForecast";
+import { CashDesk } from "./CashDesk";
 import { parsePassportPage, appendPassportPage } from "./passport-page";
 import { VisualJourney } from "./VisualJourney";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
@@ -1421,6 +1422,9 @@ export default function App() {
                         },
                         true,
                       )}
+                    </View>
+                    <View style={styles.card}>
+                      <CashDesk authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
                     </View>
                     <View style={styles.card}>
                       <FinancialForecast authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
