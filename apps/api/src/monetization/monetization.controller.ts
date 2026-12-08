@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -77,6 +77,17 @@ export class MonetizationController {
     @Param("businessId", ResourceIdPipe) businessId: string,
   ) {
     return this.service.credits(user, businessId);
+  }
+  @Get("ledger-forecast") ledgerForecast(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("horizonDays") horizonDays?: string,
+  ) {
+    return this.service.ledgerForecast(
+      user,
+      businessId,
+      horizonDays === undefined ? 30 : Number(horizonDays),
+    );
   }
   @Post("forecast") forecast(
     @CurrentUser() user: AuthenticatedUser,

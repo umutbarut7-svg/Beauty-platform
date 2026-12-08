@@ -81,6 +81,87 @@ function fixture() {
   };
 }
 describe("MonetizationService", () => {
+  it("projects real ledger history separately by currency and horizon", async () => {
+    const { service, db, permissions } = fixture();
+    const groupBy = vi.fn().mockResolvedValue([
+      { currency: "GBP", type: "CHARGE", _sum: { amountMinor: 3000n } },
+      { currency: "GBP", type: "REFUND", _sum: { amountMinor: 300n } },
+      { currency: "GBP", type: "COMMISSION", _sum: { amountMinor: 150n } },
+      { currency: "EUR", type: "CHARGE", _sum: { amountMinor: 6000n } },
+    ]);
+    Object.assign(db.financialLedgerEntry as object, { groupBy });
+    const result = await service.ledgerForecast(user, "a", 90);
+    expect(result).toMatchObject({
+      businessId: "a",
+      status: "AVAILABLE",
+      horizonDays: 90,
+      historyDays: 60,
+      forecasts: [
+        {
+          currency: "EUR",
+          grossRevenueMinor: "18000",
+          netRevenueMinor: "18000",
+        },
+        {
+          currency: "GBP",
+          grossRevenueMinor: "9000",
+          refundsMinor: "900",
+          feesMinor: "450",
+          netRevenueMinor: "7650",
+        },
+      ],
+    });
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+      user,
+      "a",
+      "financial:read",
+    );
+    expect(groupBy).toHaveBeenCalledTimes(2);
+    for (const [query] of groupBy.mock.calls) {
+      expect(query.where.businessId).toBe("a");
+      expect(
+        query.where.createdAt.lt.getTime() -
+          query.where.createdAt.gte.getTime(),
+      ).toBe(30 * 86_400_000);
+      expect(query.where.createdAt.lt.getUTCHours()).toBe(0);
+    }
+    expect(groupBy.mock.calls[0]?.[0].where.createdAt.lt).toEqual(
+      groupBy.mock.calls[1]?.[0].where.createdAt.gte,
+    );
+  });
+  it("does not project currencies without charge evidence in both windows", async () => {
+    const { service, db } = fixture();
+    const groupBy = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { currency: "GBP", type: "CHARGE", _sum: { amountMinor: 100n } },
+      ])
+      .mockResolvedValueOnce([]);
+    Object.assign(db.financialLedgerEntry as object, { groupBy });
+    expect(await service.ledgerForecast(user, "a", 30)).toMatchObject({
+      status: "INSUFFICIENT_DATA",
+      forecasts: [
+        { currency: "GBP", observedWindows: 1, status: "INSUFFICIENT_DATA" },
+      ],
+    });
+  });
+  it("rejects invalid forecast horizons before reading the ledger", async () => {
+    const { service, db } = fixture();
+    for (const days of [0, -1, 1.5, 366, NaN, Infinity]) {
+      await expect(service.ledgerForecast(user, "a", days)).rejects.toThrow(
+        "Forecast horizon must be 1 to 365 days",
+      );
+    }
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+  it("does not query the ledger when financial access is denied", async () => {
+    const { service, db, permissions } = fixture();
+    permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Denied"));
+    await expect(service.ledgerForecast(user, "b", 30)).rejects.toThrow(
+      "Denied",
+    );
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
   it("binds reads to server-side tenant authorization", async () => {
     const { service, permissions } = fixture();
     await service.summary(user, "a");
