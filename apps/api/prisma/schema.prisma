@@ -484,6 +484,12 @@ model Business {
   @@index([isPublic, isVerified])
   @@index([isPublic, status, name])
   @@index([isPublic, status, latitude, longitude])
+  supplierProfile                  SupplierProfile?
+  b2bBuyerQuotes                   B2BQuoteRequest[]                 @relation("B2BBuyer")
+  b2bSupplierQuotes                B2BQuoteRequest[]                 @relation("B2BSupplier")
+  catalogProducts                  CatalogProduct[]
+  inventoryMovements               InventoryMovement[]
+  inventoryOperations              InventoryOperation[]
 }
 
 enum BackgroundJobStatus {
@@ -4210,4 +4216,124 @@ model CustomerResultDemand {
 
   @@unique([ownerId, service, resultSkill, city])
   @@index([autoCheckAt])
+}
+
+enum InventoryUnit {
+  UNIT
+  ML
+  G
+}
+
+enum InventoryDirection {
+  IN
+  OUT
+}
+
+model CatalogProduct {
+  b2bAvailable      Boolean             @default(false)
+  b2bQuotes         B2BQuoteRequest[]
+  id                String              @id @default(cuid())
+  businessId        String
+  sku               String
+  name              String
+  brand             String?
+  description       String?
+  price             Decimal             @db.Decimal(12, 2)
+  currency          String              @db.Char(3)
+  unit              InventoryUnit
+  stockQuantity     Decimal             @default(0) @db.Decimal(15, 3)
+  lowStockThreshold Decimal             @default(0) @db.Decimal(15, 3)
+  isActive          Boolean             @default(true)
+  isPublic          Boolean             @default(false)
+  revision          Int                 @default(0)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  business          Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  movements         InventoryMovement[]
+
+  @@unique([businessId, sku])
+  @@unique([businessId, id])
+  @@index([businessId, isPublic, isActive])
+}
+
+model InventoryOperation {
+  id          String             @id @default(cuid())
+  businessId  String
+  actorId     String
+  keyHash     String
+  requestHash String
+  type        String
+  response    Json
+  createdAt   DateTime           @default(now())
+  business    Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  movement    InventoryMovement?
+
+  @@unique([businessId, keyHash])
+  @@unique([businessId, id])
+}
+
+model InventoryMovement {
+  id            String             @id @default(cuid())
+  businessId    String
+  productId     String
+  operationId   String             @unique
+  direction     InventoryDirection
+  quantity      Decimal            @db.Decimal(15, 3)
+  quantityAfter Decimal            @db.Decimal(15, 3)
+  reason        String
+  createdAt     DateTime           @default(now())
+  business      Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  product       CatalogProduct     @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+  operation     InventoryOperation @relation(fields: [businessId, operationId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([businessId, operationId])
+  @@index([businessId, productId, createdAt])
+}
+
+enum B2BQuoteStatus {
+  REQUESTED
+  QUOTED
+  DECLINED
+  CANCELLED
+}
+
+model SupplierProfile {
+  businessId  String   @id
+  kind        String
+  description String
+  isListed    Boolean  @default(false)
+  revision    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+}
+
+model B2BQuoteRequest {
+  id                 String         @id @default(cuid())
+  buyerBusinessId    String
+  supplierBusinessId String
+  productId          String
+  productName        String
+  sku                String
+  unit               InventoryUnit
+  quantity           Decimal        @db.Decimal(15, 3)
+  buyerNote          String
+  supplierNote       String?
+  status             B2BQuoteStatus @default(REQUESTED)
+  quotedUnitPrice    Decimal?       @db.Decimal(12, 2)
+  currency           String?        @db.Char(3)
+  requestedBy        String
+  respondedBy        String?
+  keyHash            String
+  requestHash        String
+  revision           Int            @default(0)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  buyer              Business       @relation("B2BBuyer", fields: [buyerBusinessId], references: [id], onDelete: Restrict)
+  supplier           Business       @relation("B2BSupplier", fields: [supplierBusinessId], references: [id], onDelete: Restrict)
+  product            CatalogProduct @relation(fields: [supplierBusinessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([buyerBusinessId, keyHash])
+  @@index([buyerBusinessId, createdAt])
+  @@index([supplierBusinessId, createdAt])
 }

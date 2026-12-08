@@ -8,6 +8,11 @@ const { PrismaClient } = PrismaPackage as unknown as {
     $connect(): Promise<void>;
     $disconnect(): Promise<void>;
     user: any;
+    supplierProfile: PrismaPackage.PrismaClient["supplierProfile"];
+    b2BQuoteRequest: PrismaPackage.PrismaClient["b2BQuoteRequest"];
+    catalogProduct: PrismaPackage.PrismaClient["catalogProduct"];
+    inventoryOperation: PrismaPackage.PrismaClient["inventoryOperation"];
+    inventoryMovement: PrismaPackage.PrismaClient["inventoryMovement"];
     refreshSession: any;
     businessMember: any;
     business: any;
