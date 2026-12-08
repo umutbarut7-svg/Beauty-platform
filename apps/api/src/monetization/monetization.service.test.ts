@@ -164,7 +164,13 @@ describe("MonetizationService", () => {
     const { service, db } = fixture();
     (
       db.refundRecord as { findFirst: ReturnType<typeof vi.fn> }
-    ).findFirst.mockResolvedValueOnce({ id: "existing" });
+    ).findFirst.mockResolvedValueOnce({
+      id: "existing",
+      originalEntryId: "charge",
+      amountMinor: 100n,
+      reason: "partial",
+      actorId: user.id,
+    });
     await expect(
       service.refund(user, "a", {
         originalEntryId: "charge",
@@ -172,7 +178,23 @@ describe("MonetizationService", () => {
         idempotencyKey: "r",
         reason: "partial",
       }),
-    ).resolves.toEqual({ id: "existing" });
+    ).resolves.toMatchObject({ id: "existing" });
+  });
+  it("rejects a refund replay with a changed amount", async () => {
+    const { service, db } = fixture();
+    const input = {
+      originalEntryId: "charge",
+      amountMinor: 100n,
+      idempotencyKey: "r",
+      reason: "partial",
+    };
+    const first = await service.refund(user, "a", input);
+    (
+      db.refundRecord as { findFirst: ReturnType<typeof vi.fn> }
+    ).findFirst.mockResolvedValueOnce(first);
+    await expect(
+      service.refund(user, "a", { ...input, amountMinor: 200n }),
+    ).rejects.toThrow("Refund idempotency payload mismatch");
   });
   it("writes refund reversal and audit records", async () => {
     const { service, audit } = fixture();
