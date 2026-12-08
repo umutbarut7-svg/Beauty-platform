@@ -36,6 +36,7 @@ import type {
 } from "./monetization.dto.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 import { staffFinancialReport } from "./staff-financial-report.js";
+import { staffPaymentIntegrity } from "./staff-payment-integrity.js";
 
 @Injectable()
 export class MonetizationService {
@@ -2207,6 +2208,29 @@ export class MonetizationService {
     };
   }
 
+  async staffPaymentIntegrity(
+    user: AuthenticatedUser,
+    businessId: string,
+    days = 30,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (!Number.isInteger(days) || days < 1 || days > 366)
+      throw new BadRequestException("Invalid staff payment audit period");
+    const until = new Date();
+    const from = new Date(until.getTime() - days * 86_400_000);
+    const currencies = await staffPaymentIntegrity(this.db, businessId, from, until);
+    return {
+      businessId,
+      from: from.toISOString(),
+      until: until.toISOString(),
+      evidence: "RECORDED_PAYMENTS_ONLY",
+      currencies,
+    };
+  }
   async settlements(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
       user,

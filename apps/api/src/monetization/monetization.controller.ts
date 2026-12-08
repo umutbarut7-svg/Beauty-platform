@@ -241,6 +241,17 @@ export class MonetizationController {
       days === undefined ? 30 : Number(days),
     );
   }
+  @Get("staff-payment-integrity") staffPaymentIntegrity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("days") days?: string,
+  ) {
+    return this.service.staffPaymentIntegrity(
+      user,
+      businessId,
+      days === undefined ? 30 : Number(days),
+    );
+  }
   @Get("settlements") settlements(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

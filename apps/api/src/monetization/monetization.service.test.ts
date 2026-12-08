@@ -411,6 +411,7 @@ describe("MonetizationService", () => {
       originalEntryId: "charge",
       amountMinor: 900719925474099300n,
       reason: "partial",
+      actorId: user.id,
     });
     const result = await new MonetizationController(service).refund(user, "a", {
       originalEntryId: "charge",
@@ -1423,4 +1424,24 @@ it("pages historical movements only inside the authorized shift and refuses a fo
     "Forbidden",
   );
   expect(findMany).toHaveBeenCalledTimes(2);
+});
+
+describe("staff payment integrity API", () => {
+  it("denies access before querying staff payment data", async () => {
+    const { service, db, permissions } = fixture();
+    permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("denied"));
+    await expect(service.staffPaymentIntegrity(user, "a")).rejects.toThrow("denied");
+    expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  it("returns authorized currency-specific findings with an explicit period", async () => {
+    const { service, db, permissions } = fixture();
+    const query = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+    query.mockResolvedValueOnce([{ currency: "TRY", earningCount: "2", commissionMismatchCount: "0", paymentMismatchCount: "1", unlinkedDrawerCount: "0" }]);
+    const result = await service.staffPaymentIntegrity(user, "a", 7);
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(user, "a", "financial:read");
+    expect(result).toMatchObject({ businessId: "a", evidence: "RECORDED_PAYMENTS_ONLY", currencies: [{ currency: "TRY", paymentMismatchCount: "1" }] });
+    expect(new Date(result.until).getTime() - new Date(result.from).getTime()).toBe(7 * 86_400_000);
+    expect(query).toHaveBeenCalledWith(expect.any(String), "a", expect.any(Date), expect.any(Date));
+  });
 });
