@@ -5,6 +5,13 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   ForecastDto,
+  AppointmentCollectionDto,
+  AppointmentTicketDto,
+  RetailTicketDto,
+  TicketLineReturnDto,
+  OpenCashShiftDto,
+  CloseCashShiftDto,
+  CashDrawerMovementDto,
   RefundDto,
   SubscriptionTransitionDto,
   UsageIngestionDto,
@@ -50,15 +57,16 @@ export class MonetizationController {
       occurredAt: new Date(dto.occurredAt),
     });
   }
-  @Post("refunds") refund(
+  @Post("refunds") async refund(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Body() dto: RefundDto,
   ) {
-    return this.service.refund(user, businessId, {
+    const record = await this.service.refund(user, businessId, {
       ...dto,
       amountMinor: BigInt(dto.amountMinor),
     });
+    return { ...record, amountMinor: record.amountMinor.toString() };
   }
   @Get("summary") summary(
     @CurrentUser() user: AuthenticatedUser,
@@ -66,6 +74,162 @@ export class MonetizationController {
   ) {
     return this.service.summary(user, businessId);
   }
+  @Get("cash-shift") cashShift(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.cashShift(user, businessId);
+  }
+  @Post("cash-shift") openCashShift(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: OpenCashShiftDto,
+  ) {
+    return this.service.openCashShift(
+      user,
+      businessId,
+      dto.amountMinor,
+      dto.currency,
+    );
+  }
+  @Post("cash-shift/:shiftId/close") closeCashShift(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("shiftId", ResourceIdPipe) shiftId: string,
+    @Body() dto: CloseCashShiftDto,
+  ) {
+    return this.service.closeCashShift(
+      user,
+      businessId,
+      shiftId,
+      dto.countedMinor,
+      dto.varianceReason,
+    );
+  }
+  @Get("cash-shift/:shiftId/movements") cashShiftMovements(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("shiftId", ResourceIdPipe) shiftId: string,
+    @Query("after") after?: string,
+  ) {
+    return this.service.cashShiftMovements(user, businessId, shiftId, after);
+  }
+
+  @Post("cash-shift/:shiftId/movements") moveCashDrawer(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("shiftId", ResourceIdPipe) shiftId: string,
+    @Body() dto: CashDrawerMovementDto,
+  ) {
+    return this.service.moveCashDrawer(user, businessId, shiftId, dto);
+  }
+
+  @Get("daily-close") dailyClose(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("day") day?: string,
+  ) {
+    return this.service.dailyClose(user, businessId, day);
+  }
+  @Get("appointments/:appointmentId/collection") appointmentCollection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.service.appointmentCollection(user, businessId, appointmentId);
+  }
+  @Post("appointments/:appointmentId/collection") collectAppointment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: AppointmentCollectionDto,
+  ) {
+    return this.service.collectAppointment(
+      user,
+      businessId,
+      appointmentId,
+      dto.method,
+      dto.amountMinor,
+      dto.requestId,
+    );
+  }
+  @Get("appointments/:appointmentId/ticket") appointmentTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.service.appointmentTicket(user, businessId, appointmentId);
+  }
+
+  @Post("appointments/:appointmentId/ticket") createAppointmentTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: AppointmentTicketDto,
+  ) {
+    return this.service.createAppointmentTicket(
+      user,
+      businessId,
+      appointmentId,
+      dto?.products,
+    );
+  }
+  @Get("retail-tickets") retailTickets(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("after") after?: string,
+  ) {
+    return this.service.retailTickets(user, businessId, after);
+  }
+
+  @Post("retail-tickets") createRetailTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: RetailTicketDto,
+  ) {
+    return this.service.createRetailTicket(user, businessId, dto);
+  }
+
+  @Get("retail-tickets/:ticketId/collection") retailCollection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("ticketId", ResourceIdPipe) ticketId: string,
+  ) {
+    return this.service.appointmentCollection(user, businessId, ticketId, true);
+  }
+
+  @Post("retail-tickets/:ticketId/collection") collectRetail(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("ticketId", ResourceIdPipe) ticketId: string,
+    @Body() dto: AppointmentCollectionDto,
+  ) {
+    return this.service.collectAppointment(
+      user,
+      businessId,
+      ticketId,
+      dto.method,
+      dto.amountMinor,
+      dto.requestId,
+      true,
+    );
+  }
+  @Post("tickets/:ticketId/lines/:position/returns") returnTicketLine(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("ticketId", ResourceIdPipe) ticketId: string,
+    @Param("position") position: string,
+    @Body() dto: TicketLineReturnDto,
+  ) {
+    return this.service.returnTicketLine(
+      user,
+      businessId,
+      ticketId,
+      Number(position),
+      dto,
+    );
+  }
+
   @Get("refund-reconciliation") refundReconciliation(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

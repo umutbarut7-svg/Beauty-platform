@@ -480,6 +480,9 @@ model Business {
   resources                        PlatformResource[]
   resourceTypes                    PlatformResourceType[]
 
+  cashShifts                       CashShift[]
+  tickets                          AppointmentTicket[]
+
   @@index([isPublic, status, city, district])
   @@index([isPublic, isVerified])
   @@index([isPublic, status, name])
@@ -760,6 +763,8 @@ model BusinessCustomer {
   preferredStaff          Staff?                      @relation("PreferredStaff", fields: [businessId, preferredStaffId], references: [businessId, id], onDelete: Restrict)
   mergedInto              BusinessCustomer?           @relation("CustomerMerge", fields: [businessId, mergedIntoId], references: [businessId, id], onDelete: Restrict)
   mergedCustomers         BusinessCustomer[]          @relation("CustomerMerge")
+
+  salesTickets            AppointmentTicket[]
 
   @@unique([businessId, id])
   @@unique([businessId, phone])
@@ -1189,6 +1194,9 @@ model Staff {
   categoryAssignments    ProfessionalCategoryAssignment[]
   serviceTypeAssignments ProfessionalServiceTypeAssignment[]
 
+  commissionRates StaffCommissionRate[]
+  staffEarnings StaffEarning[]
+
   @@unique([businessId, userId])
   @@unique([businessId, id])
   @@index([businessId, isActive, acceptsBookings, sortOrder])
@@ -1378,6 +1386,9 @@ model Appointment {
   cancelledBy           User?                      @relation("AppointmentCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
   statusHistory         AppointmentStatusHistory[]
   notifications         Notification[]
+
+  ticket                AppointmentTicket?
+  staffEarning StaffEarning?
 
   @@unique([businessId, id])
   @@index([businessId, startsAt, status])
@@ -3219,6 +3230,7 @@ model PromotionRedemption {
 
   @@unique([businessId, idempotencyKey])
   @@index([promotionId, userId, createdAt])
+  @@index([businessId, createdAt])
 }
 
 model FinancialLedgerEntry {
@@ -3241,9 +3253,14 @@ model FinancialLedgerEntry {
   reversals      FinancialLedgerEntry[]   @relation("LedgerReversal")
   refunds        RefundRecord[]
 
+  tenderMethod   LedgerTenderMethod?
+  cashShiftId    String?
+  cashShift      CashShift?               @relation(fields: [cashShiftId], references: [id], onDelete: Restrict)
+
   @@unique([businessId, idempotencyKey])
   @@index([businessId, type, createdAt])
   @@index([sourceType, sourceId])
+  @@index([cashShiftId])
 }
 
 model RefundRecord {
@@ -3260,8 +3277,12 @@ model RefundRecord {
   business        Business             @relation(fields: [businessId], references: [id], onDelete: Restrict)
   originalEntry   FinancialLedgerEntry @relation(fields: [originalEntryId], references: [id], onDelete: Restrict)
 
+  ticketReturnId String?
+  ticketReturn   TicketLineReturn? @relation(fields: [businessId, ticketReturnId], references: [businessId, id], onDelete: Restrict)
+
   @@unique([businessId, idempotencyKey])
   @@index([businessId, originalEntryId])
+  @@index([businessId, ticketReturnId])
 }
 
 model FinancialCreditGrant {
@@ -4336,4 +4357,178 @@ model B2BQuoteRequest {
   @@unique([buyerBusinessId, keyHash])
   @@index([buyerBusinessId, createdAt])
   @@index([supplierBusinessId, createdAt])
+}
+
+enum LedgerTenderMethod {
+  CASH
+  POS
+  BANK_TRANSFER
+}
+
+enum CashDrawerDirection {
+  IN
+  OUT
+}
+
+model CashShift {
+  id                    String    @id @default(cuid())
+  businessId            String
+  openBusinessId        String?   @unique
+  currency              String    @db.Char(3)
+  openingMinor          BigInt
+  expectedClosingMinor  BigInt?
+  closingVarianceMinor  BigInt?
+  closingVarianceReason String?
+  countedClosingMinor   BigInt?
+  openedAt              DateTime  @default(now())
+  closedAt              DateTime?
+  openedById            String
+  closedById            String?
+  business              Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  collections FinancialLedgerEntry[]
+  movements   CashDrawerMovement[]
+
+  @@unique([businessId, id, currency])
+  @@index([businessId, openedAt])
+  @@index([businessId, closedAt])
+}
+
+model AppointmentTicket {
+  id                 String                  @id @default(cuid())
+  businessId         String
+  appointmentId      String?
+  businessCustomerId String?
+  retailRequestId    String?
+  currency           String                  @db.Char(3)
+  createdAt          DateTime                @default(now())
+  createdById        String
+  business           Business                @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  appointment        Appointment?            @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
+  customer           BusinessCustomer?       @relation(fields: [businessId, businessCustomerId], references: [businessId, id], onDelete: Restrict)
+  lines              AppointmentTicketLine[]
+  returns            TicketLineReturn[]
+
+  @@unique([businessId, appointmentId])
+  @@unique([businessId, retailRequestId])
+  @@unique([businessId, id])
+  @@index([businessId, createdAt, id])
+  @@index([businessId, businessCustomerId, createdAt, id])
+}
+
+model AppointmentTicketLine {
+  ticketId        String
+  position        Int
+  kind            String
+  referenceId     String
+  label           String
+  quantity        Int
+  unitAmountMinor BigInt
+  ticket          AppointmentTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+
+  returns TicketLineReturn[]
+
+  @@id([ticketId, position])
+}
+
+model TicketLineReturn {
+  id          String                @id @default(cuid())
+  businessId  String
+  ticketId    String
+  position    Int
+  quantity    Int
+  restocked   Boolean
+  waivedMinor BigInt                @default(0)
+  reason      String?               @db.VarChar(500)
+  requestId   String
+  requestHash String
+  actorId     String
+  createdAt   DateTime              @default(now())
+  line        AppointmentTicketLine @relation(fields: [ticketId, position], references: [ticketId, position], onDelete: Restrict)
+  refunds     RefundRecord[]
+  ticket      AppointmentTicket     @relation(fields: [businessId, ticketId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([businessId, id])
+  @@unique([businessId, requestId])
+  @@index([businessId, ticketId, position])
+}
+
+model CashDrawerMovement {
+  id          String              @id @default(cuid())
+  businessId  String
+  shiftId     String
+  currency    String              @db.Char(3)
+  direction   CashDrawerDirection
+  amountMinor BigInt
+  reason      String
+  actorId     String
+  requestId   String
+  createdAt   DateTime            @default(now())
+  shift       CashShift           @relation(fields: [businessId, shiftId, currency], references: [businessId, id, currency], onDelete: Restrict)
+
+  staffEarningPayment StaffEarningPayment?
+
+  @@unique([businessId, id])
+  @@unique([businessId, requestId])
+  @@index([businessId, shiftId, createdAt])
+  @@index([businessId, createdAt])
+}
+
+model StaffCommissionRate {
+  id          String   @id @default(cuid())
+  businessId  String
+  staffId     String
+  basisPoints Int
+  reason      String
+  actorId     String
+  requestId   String
+  effectiveAt DateTime @default(now())
+  staff       Staff    @relation(fields: [businessId, staffId], references: [businessId, id], onDelete: Restrict)
+
+  staffEarnings StaffEarning[]
+
+  @@unique([businessId, staffId, id])
+  @@unique([businessId, requestId])
+  @@index([businessId, staffId, effectiveAt, id])
+}
+
+model StaffEarning {
+  id            String               @id
+  businessId    String
+  staffId       String
+  appointmentId String?
+  requestId     String?
+  rateId        String?
+  basisPoints   Int?
+  serviceMinor  BigInt?
+  currency      String               @db.Char(3)
+  amountMinor   BigInt
+  reason        String
+  actorId       String
+  createdAt     DateTime             @default(now())
+  staff         Staff                @relation(fields: [businessId, staffId], references: [businessId, id], onDelete: Restrict, onUpdate: NoAction)
+  appointment   Appointment?         @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict, onUpdate: NoAction)
+  rate          StaffCommissionRate? @relation(fields: [businessId, staffId, rateId], references: [businessId, staffId, id], onDelete: Restrict, onUpdate: NoAction)
+  payment       StaffEarningPayment?
+
+  @@unique([businessId, id])
+  @@unique([businessId, appointmentId])
+  @@unique([businessId, requestId])
+  @@index([businessId, staffId, createdAt(sort: Desc), id(sort: Desc)], map: "StaffEarning_history_idx")
+}
+
+model StaffEarningPayment {
+  businessId String
+  earningId  String
+  method     String
+  reference  String
+  actorId    String
+  drawerId   String?
+  createdAt  DateTime            @default(now())
+  earning    StaffEarning        @relation(fields: [businessId, earningId], references: [businessId, id], onDelete: Restrict, onUpdate: NoAction)
+  drawer     CashDrawerMovement? @relation(fields: [businessId, drawerId], references: [businessId, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([businessId, earningId])
+  @@unique([businessId, method, reference])
+  @@unique([businessId, drawerId])
 }
