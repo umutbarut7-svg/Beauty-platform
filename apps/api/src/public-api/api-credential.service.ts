@@ -35,7 +35,7 @@ export class ApiCredentialService {
         `api-credential:${clientId}`,
       );
       const client = await tx.aPIClient.findFirst({
-        where: { id: clientId, status: "ACTIVE", application: { businessId, status: "ACTIVE" } },
+        where: { id: clientId, status: "ACTIVE", application: { businessId, status: "ACTIVE", business: { status: "ACTIVE" } } },
         select: { id: true },
       });
       if (!client) throw new ForbiddenException("API client access denied");
@@ -54,7 +54,7 @@ export class ApiCredentialService {
       where: {
         id: clientId,
         status: "ACTIVE",
-        application: { status: "ACTIVE" },
+        application: { status: "ACTIVE", business: { status: "ACTIVE" } },
       },
       select: { id: true },
     });
@@ -79,13 +79,21 @@ export class ApiCredentialService {
     };
   }
   async authenticate(raw: string): Promise<ApiPrincipal> {
+    if (typeof raw !== "string" || raw.length > 256)
+      throw new UnauthorizedException("Invalid API credential");
     const [keyId, secret, ...rest] = raw.split(".");
-    if (!keyId || !secret || rest.length)
+    if (!keyId || !secret || rest.length || !/^pk_[A-Za-z0-9_-]+$/.test(keyId) || !/^[A-Za-z0-9_-]+$/.test(secret))
       throw new UnauthorizedException("Invalid API credential");
     const credential = await this.db.aPICredential.findUnique({
       where: { keyId },
       include: {
-        client: { include: { application: { include: { grants: true } } } },
+        client: {
+          include: {
+            application: {
+              include: { grants: true, business: { select: { status: true } } },
+            },
+          },
+        },
       },
     });
     const supplied = Buffer.from(hash(secret), "hex"),
@@ -97,18 +105,46 @@ export class ApiCredentialService {
       credential.revokedAt ||
       (credential.expiresAt && credential.expiresAt <= new Date()) ||
       credential.client.status !== "ACTIVE" ||
-      credential.client.application.status !== "ACTIVE"
+      credential.client.application.status !== "ACTIVE" ||
+      credential.client.application.business.status !== "ACTIVE"
     )
       throw new UnauthorizedException("Invalid or inactive API credential");
-    await this.db.aPICredential.update({
-      where: { id: credential.id },
-      data: { lastUsedAt: new Date() },
-    });
     const scopes = credential.client.application.grants.map(
       (x: any) => x.scope,
     );
     if (scopes.some((x: string) => !API_SCOPES.includes(x as ApiScope)))
       throw new ForbiddenException("Unknown scope grant");
+
+    // Recheck active identity and the observed grant set at the database
+    // boundary. A revoked/expired credential must not pass via a stale read.
+    const now = new Date();
+    const accepted = await this.db.aPICredential.updateMany({
+      where: {
+        id: credential.id,
+        keyId,
+        secretHash: credential.secretHash,
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        client: {
+          id: credential.client.id,
+          status: "ACTIVE",
+          application: {
+            id: credential.client.application.id,
+            businessId: credential.client.application.businessId,
+            createdBy: credential.client.application.createdBy,
+            status: "ACTIVE",
+            business: { status: "ACTIVE" },
+            grants: {
+              every: { scope: { in: scopes } },
+            },
+            AND: scopes.map((scope: string) => ({ grants: { some: { scope } } })),
+          },
+        },
+      },
+      data: { lastUsedAt: now },
+    });
+    if (accepted.count !== 1)
+      throw new UnauthorizedException("Invalid or inactive API credential");
     return {
       applicationId: credential.client.application.id,
       clientId: credential.client.id,
