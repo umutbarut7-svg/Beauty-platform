@@ -406,7 +406,9 @@ export class MonetizationService {
               where: {
                 businessId,
                 createdAt,
-                type: { in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"] },
+                type: {
+                  in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
+                },
               },
               _sum: { amountMinor: true },
             }),
