@@ -27,6 +27,6 @@ CREATE TABLE "AICostReceipt" (
     )
 );
 CREATE UNIQUE INDEX "AICostReceipt_businessId_eventId_key" ON "AICostReceipt"("businessId", "eventId");
-CREATE INDEX "AICostReceipt_businessId_currency_configurationId_occurredAt_idx" ON "AICostReceipt"("businessId", "currency", "configurationId", "occurredAt");
+CREATE INDEX "AICostReceipt_scope_time_idx" ON "AICostReceipt"("businessId", "currency", "configurationId", "occurredAt");
 ALTER TABLE "AICostReceipt" ADD CONSTRAINT "AICostReceipt_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "AICostReceipt" ADD CONSTRAINT "AICostReceipt_configurationId_fkey" FOREIGN KEY ("configurationId") REFERENCES "AICostConfiguration"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
