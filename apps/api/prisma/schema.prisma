@@ -3341,7 +3341,7 @@ model AICostReceipt {
   configuration         AICostConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
 
   @@unique([businessId, eventId])
-  @@index([businessId, currency, configurationId, occurredAt])
+  @@index([businessId, currency, configurationId, occurredAt], map: "AICostReceipt_scope_time_idx")
 }
 
 model AICostConfiguration {
