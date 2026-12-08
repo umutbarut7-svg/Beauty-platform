@@ -125,6 +125,48 @@ describe("MonetizationService", () => {
         .create,
     ).toHaveBeenCalledTimes(1);
   });
+  it("rejects usage replay with a different quantity", async () => {
+    const { service, db } = fixture();
+    const input = {
+      marketId: "m",
+      metric: "ai.request",
+      quantity: 1n,
+      source: "AI",
+      idempotencyKey: "event",
+      occurredAt: new Date(),
+    };
+    const first = await service.ingestUsage(user, "a", input);
+    const usage = db.monetizationUsageRecord as {
+      findFirst: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    usage.findFirst.mockResolvedValueOnce(first);
+    await expect(
+      service.ingestUsage(user, "a", { ...input, quantity: 2n }),
+    ).rejects.toThrow("Usage idempotency payload mismatch");
+    expect(usage.create).toHaveBeenCalledTimes(1);
+  });
+  it.each([{ marketId: "other-market" }, { occurredAt: new Date(NaN) }])(
+    "rejects invalid usage context (%#)",
+    async (change) => {
+      const { service, db } = fixture();
+      await expect(
+        service.ingestUsage(user, "a", {
+          marketId: "m",
+          metric: "ai.request",
+          quantity: 1n,
+          source: "AI",
+          idempotencyKey: "event",
+          occurredAt: new Date(),
+          ...change,
+        }),
+      ).rejects.toThrow();
+      expect(
+        (db.monetizationUsageRecord as { create: ReturnType<typeof vi.fn> })
+          .create,
+      ).not.toHaveBeenCalled();
+    },
+  );
   it("prevents double and over refund", async () => {
     const { service, db } = fixture();
     (
@@ -143,7 +185,13 @@ describe("MonetizationService", () => {
     const { service, db } = fixture();
     (
       db.refundRecord as { findFirst: ReturnType<typeof vi.fn> }
-    ).findFirst.mockResolvedValueOnce({ id: "existing" });
+    ).findFirst.mockResolvedValueOnce({
+      id: "existing",
+      originalEntryId: "charge",
+      amountMinor: 100n,
+      reason: "partial",
+      actorId: user.id,
+    });
     await expect(
       service.refund(user, "a", {
         originalEntryId: "charge",
@@ -151,10 +199,26 @@ describe("MonetizationService", () => {
         idempotencyKey: "r",
         reason: "partial",
       }),
-    ).resolves.toEqual({ id: "existing" });
+    ).resolves.toMatchObject({ id: "existing" });
+  });
+  it("rejects a refund replay with a changed amount", async () => {
+    const { service, db } = fixture();
+    const input = {
+      originalEntryId: "charge",
+      amountMinor: 100n,
+      idempotencyKey: "r",
+      reason: "partial",
+    };
+    const first = await service.refund(user, "a", input);
+    (
+      db.refundRecord as { findFirst: ReturnType<typeof vi.fn> }
+    ).findFirst.mockResolvedValueOnce(first);
+    await expect(
+      service.refund(user, "a", { ...input, amountMinor: 200n }),
+    ).rejects.toThrow("Refund idempotency payload mismatch");
   });
   it("writes refund reversal and audit records", async () => {
-    const { service, audit } = fixture();
+    const { service, audit, db } = fixture();
     await service.refund(user, "a", {
       originalEntryId: "charge",
       amountMinor: 100n,
@@ -166,7 +230,68 @@ describe("MonetizationService", () => {
         action: "financial.refund_created",
         businessId: "a",
       }),
+      db,
     );
+  });
+  it.each([
+    { type: "REFUND" },
+    { type: "REVERSAL" },
+    { reversalOfId: "charge" },
+  ])("rejects new generic refund or reversal entries (%#)", async (change) => {
+    const { service, db, audit } = fixture();
+    const ledger = db.financialLedgerEntry as {
+      findFirst: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    ledger.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.createLedgerEntry(user, "a", {
+        type: "ADJUSTMENT",
+        amountMinor: 100n,
+        currency: "GBP",
+        sourceType: "TEST",
+        sourceId: "sale",
+        idempotencyKey: "generic",
+        reason: "test",
+        ...change,
+      }),
+    ).rejects.toThrow("Refunds and reversals require a dedicated workflow");
+    expect(ledger.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+  it("passes the ledger transaction to the audit writer", async () => {
+    const { service, db, audit } = fixture();
+    (
+      db.financialLedgerEntry as { findFirst: ReturnType<typeof vi.fn> }
+    ).findFirst.mockResolvedValueOnce(null);
+    await service.createLedgerEntry(user, "a", {
+      type: "CHARGE",
+      amountMinor: 100n,
+      currency: "GBP",
+      sourceType: "TEST",
+      sourceId: "sale",
+      idempotencyKey: "ledger-test",
+      reason: "test",
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "financial.ledger_entry_created",
+        resourceId: "entry",
+      }),
+      db,
+    );
+  });
+  it("propagates a refund audit failure to the transaction", async () => {
+    const { service, audit } = fixture();
+    audit.record.mockRejectedValueOnce(new Error("audit unavailable"));
+    await expect(
+      service.refund(user, "a", {
+        originalEntryId: "charge",
+        amountMinor: 100n,
+        idempotencyKey: "r",
+        reason: "partial",
+      }),
+    ).rejects.toThrow("audit unavailable");
   });
   it("enforces entitlements without plan-name branching", async () => {
     const { service } = fixture();
@@ -178,7 +303,7 @@ describe("MonetizationService", () => {
     ).resolves.toMatchObject({ key: "ai.requests.max" });
   });
   it("serializes subscription transitions and audits them", async () => {
-    const { service, audit } = fixture();
+    const { service, audit, db } = fixture();
     await service.transitionSubscription(
       user,
       "a",
@@ -188,6 +313,7 @@ describe("MonetizationService", () => {
     );
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: "financial.subscription_transition" }),
+      db,
     );
   });
   it("deduplicates verified payment webhooks and resolves tenant server-side", async () => {
@@ -217,6 +343,44 @@ describe("MonetizationService", () => {
     expect(
       (db.paymentWebhookEvent as { create: ReturnType<typeof vi.fn> }).create,
     ).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    { tenantReference: "b" },
+    { type: "payment.failed" },
+    { resourceReference: "different-payment" },
+  ])("rejects conflicting verified webhook replay %j", async (change) => {
+    const { service, db } = fixture();
+    const event = {
+      eventId: "evt",
+      type: "payment.succeeded",
+      tenantReference: "a",
+      resourceReference: "pay",
+    };
+    const provider = {
+      verifyAndParseWebhook: vi.fn().mockResolvedValue(event),
+    };
+    const first = await service.processPaymentWebhook(
+      provider as never,
+      Buffer.from("signed"),
+      "sig",
+    );
+    const events = db.paymentWebhookEvent as {
+      findFirst: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    events.findFirst.mockResolvedValueOnce(first);
+    provider.verifyAndParseWebhook.mockResolvedValueOnce({
+      ...event,
+      ...change,
+    });
+    await expect(
+      service.processPaymentWebhook(
+        provider as never,
+        Buffer.from("signed"),
+        "sig",
+      ),
+    ).rejects.toThrow("Payment webhook replay payload mismatch");
+    expect(events.create).toHaveBeenCalledTimes(1);
   });
   it("returns no-data rather than financial zero for an empty ledger", async () => {
     const { service, db } = fixture();
