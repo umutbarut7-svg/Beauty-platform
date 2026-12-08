@@ -41,6 +41,7 @@ import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
 import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
+import { DailyClose } from "./DailyClose";
 import { AppointmentCollection } from "./AppointmentCollection";
 import type { CollectionCommand } from "./appointment-collection";
 import { parsePassportPage, appendPassportPage } from "./passport-page";
@@ -1429,6 +1430,9 @@ export default function App() {
                     </View>
                     <View style={styles.card}>
                       <CashDesk authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                    </View>
+                    <View style={styles.card}>
+                      <DailyClose authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
                     </View>
                     <View style={styles.card}>
                       <FinancialForecast authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
