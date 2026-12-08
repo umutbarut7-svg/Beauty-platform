@@ -14,6 +14,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { GlobalizationEngine } from "../globalization/globalization-engine.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
+import { forecastCalendar } from "./forecast-calendar.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 @Injectable()
@@ -382,40 +383,47 @@ export class MonetizationService {
     if (!Number.isInteger(horizonDays) || horizonDays < 1 || horizonDays > 365)
       throw new BadRequestException("Forecast horizon must be 1 to 365 days");
 
-    // Use two complete, equally sized UTC windows; never use caller amounts.
-    const end = new Date();
-    end.setUTCHours(0, 0, 0, 0);
-    const dayMs = 86_400_000;
-    const start = new Date(end.getTime() - 60 * dayMs);
-    const middle = new Date(end.getTime() - 30 * dayMs);
-    const windows = [
-      { gte: start, lt: middle },
-      { gte: middle, lt: end },
-    ];
     type Row = {
       currency: string;
       type: string;
       _sum: { amountMinor: bigint | null };
     };
-    const periods: Row[][] = await this.db.$transaction(
-      async (tx: PrismaService) =>
-        Promise.all(
-          windows.map((createdAt) =>
-            tx.financialLedgerEntry.groupBy({
-              by: ["currency", "type"],
-              where: {
-                businessId,
-                createdAt,
-                type: {
-                  in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
-                },
-              },
-              _sum: { amountMinor: true },
-            }),
-          ),
-        ),
-      { isolationLevel: "RepeatableRead" },
-    );
+    const { calendar, periods, fullHistoryPossible } =
+      await this.db.$transaction(
+        async (tx: PrismaService) => {
+          const business = await tx.business.findUnique({
+            where: { id: businessId },
+            select: { timezone: true, createdAt: true },
+          });
+          if (!business) throw new NotFoundException("Business not found");
+          const calendar = forecastCalendar(business.timezone, new Date());
+          const fullHistoryPossible =
+            business.createdAt <= calendar.start;
+          const windows = [
+            { gte: calendar.start, lt: calendar.middle },
+            { gte: calendar.middle, lt: calendar.end },
+          ];
+          const periods: Row[][] = fullHistoryPossible
+            ? await Promise.all(
+                windows.map((createdAt) =>
+                  tx.financialLedgerEntry.groupBy({
+                    by: ["currency", "type"],
+                    where: {
+                      businessId,
+                      createdAt,
+                      type: {
+                        in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
+                      },
+                    },
+                    _sum: { amountMinor: true },
+                  }),
+                ),
+              )
+            : [];
+          return { calendar, periods, fullHistoryPossible };
+        },
+        { isolationLevel: "RepeatableRead" },
+      );
     const currencies = [
       ...new Set(periods.flatMap((rows) => rows.map((row) => row.currency))),
     ].sort();
@@ -457,10 +465,13 @@ export class MonetizationService {
     return {
       businessId,
       horizonDays,
-      method: "HISTORICAL_DAILY_AVERAGE_UTC",
-      historyStart: start.toISOString(),
-      historyEndExclusive: end.toISOString(),
-      historyDays: 60,
+      method: "HISTORICAL_DAILY_AVERAGE_LOCAL",
+      timezone: calendar.timezone,
+      historyStart: calendar.start.toISOString(),
+      historyEndExclusive: calendar.end.toISOString(),
+      historyDays: calendar.historyDays,
+      fullHistoryPossible,
+      coverage: "NOT_VERIFIED" as const,
       status: forecasts.some((forecast) => forecast.status === "AVAILABLE")
         ? "AVAILABLE"
         : "INSUFFICIENT_DATA",
