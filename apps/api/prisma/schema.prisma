@@ -614,6 +614,7 @@ model BackgroundJob {
   @@index([status, availableAt])
   @@index([businessId, status, createdAt])
   @@index([correlationId])
+  @@index([status, lockedAt])
 }
 
 model BusinessMember {
@@ -1378,6 +1379,8 @@ model Appointment {
   @@index([businessId, locationId, startsAt])
   @@index([customerId, startsAt])
   @@index([businessId, businessCustomerId, startsAt])
+  @@index([businessId, createdAt])
+  @@index([businessId, status, completedAt])
 }
 
 model AppointmentStatusHistory {
@@ -3717,6 +3720,7 @@ model AttributionTouch {
   @@unique([businessId, touchId])
   @@index([businessId, anonymousId, occurredAt])
   @@index([businessId, subjectId, occurredAt])
+  @@index([businessId, occurredAt])
 }
 
 model GrowthExperiment {
