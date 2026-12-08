@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports, @typescript-eslint/no-explicit-any */
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -427,6 +429,22 @@ export class ProfessionalIntelligenceService {
   }
   async processEvidence(event: SkillEvidenceEvent) {
     this.taxonomy.assert(event.category, event.skillCode);
+    if (
+      ![event.eventId, event.sourceId, event.businessId, event.professionalId]
+        .every((id) => typeof id === "string" && id.trim().length > 0 && id.length <= 256) ||
+      !["JOB_COMPLETED", "RESULT_VERIFIED", "REPEAT_CUSTOMER", "PORTFOLIO_VERIFIED", "CREDENTIAL_VERIFIED"].includes(event.eventType) ||
+      !Number.isFinite(event.weight) ||
+      event.weight <= 0 ||
+      event.weight > 1 ||
+      !(event.occurredAt instanceof Date) ||
+      !Number.isFinite(event.occurredAt.getTime()) ||
+      event.occurredAt.getTime() > Date.now()
+    )
+      throw new BadRequestException("Invalid professional evidence");
+    // Match the persisted Decimal(5,4) representation on replay.
+    const weight = Number(event.weight.toFixed(4));
+    if (weight <= 0)
+      throw new BadRequestException("Invalid professional evidence");
     const staff = await this.db.staff.findFirst({
       where: {
         id: event.professionalId,
@@ -438,8 +456,12 @@ export class ProfessionalIntelligenceService {
     if (!staff) throw new NotFoundException("Professional not found");
     const p = await this.profile(event.businessId, event.professionalId);
     return this.db.$transaction(async (tx: PrismaService) => {
-      await this.lock(tx, p.id);
       const key = `${event.eventType}:${event.eventId}`;
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["professional-evidence-event", event.businessId, key]),
+      );
+      await this.lock(tx, p.id);
       const duplicate = await tx.professionalSkillEvidence.findUnique({
         where: {
           businessId_idempotencyKey: {
@@ -447,8 +469,40 @@ export class ProfessionalIntelligenceService {
             idempotencyKey: key,
           },
         },
+        include: { skill: { select: { profileId: true, category: true, skillCode: true } } },
       });
-      if (duplicate) return { status: "DUPLICATE" };
+      if (duplicate) {
+        if (
+          duplicate.sourceType !== event.eventType ||
+          duplicate.sourceId !== event.sourceId ||
+          duplicate.skill.profileId !== p.id ||
+          duplicate.skill.category !== event.category ||
+          duplicate.skill.skillCode !== event.skillCode ||
+          Number(duplicate.weight) !== weight ||
+          duplicate.occurredAt.getTime() !== event.occurredAt.getTime()
+        )
+          throw new ConflictException("Professional evidence replay mismatch");
+        return { status: "DUPLICATE" };
+      }
+      // Multiple delivery IDs must not multiply the same verified result
+      // for a particular professional and skill.
+      if (event.eventType === "RESULT_VERIFIED") {
+        const existingResult = await tx.professionalSkillEvidence.findFirst({
+          where: {
+            businessId: event.businessId,
+            sourceType: "RESULT_VERIFIED",
+            sourceId: event.sourceId,
+            skill: {
+              businessId: event.businessId,
+              profileId: p.id,
+              category: event.category,
+              skillCode: event.skillCode,
+            },
+          },
+          select: { id: true },
+        });
+        if (existingResult) return { status: "DUPLICATE" };
+      }
       const skill = await tx.professionalSkill.upsert({
         where: {
           profileId_category_skillCode_sourceType: {
@@ -476,7 +530,7 @@ export class ProfessionalIntelligenceService {
           sourceType: event.eventType,
           sourceId: event.sourceId,
           idempotencyKey: key,
-          weight: event.weight,
+          weight,
           occurredAt: event.occurredAt,
           metadata: sanitizeTelemetry({ eventId: event.eventId }),
         },
@@ -496,6 +550,7 @@ export class ProfessionalIntelligenceService {
       const evidence = await tx.professionalSkillEvidence.findMany({
         where: { businessId: event.businessId, skillId: skill.id },
         select: { weight: true, occurredAt: true, sourceType: true },
+        orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
       });
       const completed = evidence.filter(
           (x: any) => x.sourceType === "JOB_COMPLETED",
