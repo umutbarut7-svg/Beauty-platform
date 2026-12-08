@@ -76,3 +76,89 @@ it("does not recommend a salon when only an unqualified professional has slots",
     }),
   ).toEqual([]);
 });
+
+describe("professional slot identity", () => {
+  const qualified = {
+    ...candidate,
+    staff: [
+      {
+        id: "staff-a",
+        displayName: "Selected professional",
+        title: null,
+        serviceIds: ["service-a"],
+        completedAppointments: 5,
+      },
+      {
+        id: "staff-b",
+        displayName: "Other service",
+        title: null,
+        serviceIds: ["service-b"],
+        completedAppointments: 5,
+      },
+    ],
+  };
+  const range = {
+    serviceId: "service-a",
+    availableFrom: "2026-10-01T08:00:00Z",
+    availableTo: "2026-10-01T10:00:00Z",
+  };
+  const slot = (staffId: string, startsAt = "2026-10-01T09:00:00Z") => ({
+    staffId,
+    startsAt,
+    endsAt: "2026-10-01T09:30:00Z",
+  });
+
+  it("does not substitute another staff member for a named professional", async () => {
+    const calculate = vi.fn().mockResolvedValue([slot("other-staff")]);
+    const service = new DiscoveryAvailabilityService({ calculate } as never);
+    expect(
+      await service.resolve([qualified], {
+        ...range,
+        professional: "Selected professional",
+      }),
+    ).toEqual([]);
+  });
+
+  it("requires the exact requested professional ID", async () => {
+    const calculate = vi.fn().mockResolvedValue([slot("staff-a")]);
+    const service = new DiscoveryAvailabilityService({ calculate } as never);
+    expect(
+      await service.resolve([qualified], {
+        ...range,
+        professionalId: "staff-b",
+      }),
+    ).toEqual([]);
+  });
+
+  it("excludes slots for staff assigned only to another service", async () => {
+    const calculate = vi.fn().mockResolvedValue([slot("staff-b")]);
+    const service = new DiscoveryAvailabilityService({ calculate } as never);
+    expect(
+      await service.resolve([qualified], {
+        ...range,
+        verifiedResultSkill: "balayage",
+      }),
+    ).toEqual([]);
+  });
+
+  it("returns the earliest valid slot and only eligible professional IDs", async () => {
+    const calculate = vi.fn().mockResolvedValue([
+      slot("staff-a"),
+      slot("staff-b", "2026-10-01T08:00:00Z"),
+      slot("staff-a", "2026-10-01T08:30:00Z"),
+      slot("staff-a", "2026-10-01T09:45:00Z"),
+    ]);
+    const service = new DiscoveryAvailabilityService({ calculate } as never);
+    expect(
+      await service.resolve([qualified], {
+        ...range,
+        professionalSkill: "balayage",
+      }),
+    ).toMatchObject([
+      {
+        nextAvailabilityAt: "2026-10-01T08:30:00Z",
+        availableStaffIds: ["staff-a"],
+      },
+    ]);
+  });
+});
