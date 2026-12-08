@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { MonetizationModule } from "../monetization/monetization.module.js";
 import { AuthModule } from "../auth/auth.module.js";
 import { AppointmentsModule } from "../appointments/appointments.module.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -16,7 +17,7 @@ import { OpenAiBeautyProvider } from "./providers/openai-beauty.provider.js";
 import { AISafetyEngine } from "../ai/ai-safety.service.js";
 
 @Module({
-  imports: [AuthModule, AppointmentsModule],
+  imports: [AuthModule, AppointmentsModule, MonetizationModule],
   controllers: [MvpController, VisualController],
   providers: [MvpService, ResourceIdPipe, PassportWorker, VisualService,
     MvpExternalGuard, VisualMatchesService, SemanticService, VerificationService,

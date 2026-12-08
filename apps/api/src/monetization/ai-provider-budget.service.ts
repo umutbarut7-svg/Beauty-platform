@@ -58,7 +58,7 @@ export class AIProviderBudgetService {
           })
         : null;
       if (input.businessId && !profile) throw deny();
-      const rate = await tx.aiCostConfiguration.findFirst({
+      const rate = await tx.aICostConfiguration.findFirst({
         where: {
           id: input.configurationId, provider: input.provider, model: input.model,
           currency: budget.currency, status: "ACTIVE",

@@ -158,6 +158,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     financialSettlement: any;
     financialPayout: any;
     aiCostConfiguration: any;
+    aICostConfiguration: PrismaPackage.PrismaClient["aICostConfiguration"];
     aiCostReceipt: any;
     aIProviderBudget: PrismaPackage.PrismaClient["aIProviderBudget"];
     aIProviderCall: PrismaPackage.PrismaClient["aIProviderCall"];

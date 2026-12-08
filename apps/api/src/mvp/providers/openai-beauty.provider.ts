@@ -5,6 +5,8 @@ import {
   Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { AIProviderBudgetService } from "../../monetization/ai-provider-budget.service.js";
+import { runCostedProviderCall, type ProviderCostContext } from "./provider-cost-call.js";
 import { MetricsService } from "../../infrastructure/metrics.service.js";
 import {
   aiConfigured,
@@ -101,11 +103,26 @@ export class OpenAiBeautyProvider {
     @Optional()
     @Inject(MVP_PROVIDER_FETCH)
     private readonly transport?: typeof fetch,
+    @Optional() @Inject(AIProviderBudgetService)
+    private readonly budget?: AIProviderBudgetService,
   ) {}
   canRequest() {
     return aiConfigured() && process.env.NODE_ENV === "test" && Boolean(this.transport);
   }
-  private async post(resource: "responses" | "embeddings", body: unknown) {
+  private async post(resource: "responses" | "embeddings", body: unknown, context?: ProviderCostContext) {
+    // This integration path remains restricted to injected test transport until
+    // provider bounds, DB settlement and release acceptance are verified.
+    if (context) {
+      if (!this.canRequest() || !this.budget)
+        throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
+      return runCostedProviderCall(this.budget, context, () => this.request(resource, body), resource);
+    }
+    if (!this.canRequest())
+      throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
+    return this.request(resource, body);
+  }
+
+  private async request(resource: "responses" | "embeddings", body: unknown) {
     if (!aiConfigured())
       throw new ServiceUnavailableException("AI_PROVIDER_UNAVAILABLE");
     // No paid external call until durable, tenant/account-scoped budget
@@ -152,16 +169,18 @@ export class OpenAiBeautyProvider {
       throw new ServiceUnavailableException("AI_PROVIDER_UNAVAILABLE");
     }
   }
-  async embed(text: string) {
+  async embed(text: string, context?: ProviderCostContext) {
     if (!text.trim() || text.length > 4000)
       throw new ServiceUnavailableException("EMBEDDING_INPUT_INVALID");
     const model = embeddingModel();
+    if (context && context.model !== model)
+      throw new ServiceUnavailableException("AI_COST_MODEL_MISMATCH");
     const response = await this.post("embeddings", {
       model,
       input: text,
       dimensions: EMBEDDING_DIMENSIONS,
       encoding_format: "float",
-    });
+    }, context);
     const data = response.data as Array<{ embedding?: unknown }> | undefined;
     if (response.model !== model || !Array.isArray(data) || data.length !== 1)
       throw new ServiceUnavailableException("EMBEDDING_OUTPUT_INVALID");
@@ -172,9 +191,11 @@ export class OpenAiBeautyProvider {
     intent: string;
     target: string;
     answers: string[];
-  }) {
+  }, context?: ProviderCostContext) {
     if (!visionConfigured())
       throw new ServiceUnavailableException("VISION_PROVIDER_UNAVAILABLE");
+    if (context && context.model !== process.env.OPENAI_VISION_MODEL)
+      throw new ServiceUnavailableException("AI_COST_MODEL_MISMATCH");
     const response = await this.post("responses", {
       model: process.env.OPENAI_VISION_MODEL,
       store: false,
@@ -209,7 +230,7 @@ export class OpenAiBeautyProvider {
           schema: visualPlanSchema,
         },
       },
-    });
+    }, context);
     if (response.status !== "completed")
       throw new ServiceUnavailableException("VISUAL_ANALYSIS_INCOMPLETE");
     const output = response.output as
