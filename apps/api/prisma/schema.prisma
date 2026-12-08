@@ -1217,6 +1217,8 @@ model Service {
   attributeValues       ServiceAttributeValue[]
   resourceRequirements  ServiceResourceRequirement[]
 
+  campaignReferences    GrowthCampaignReference[]
+
   @@unique([businessId, id])
   @@unique([businessId, slug])
   @@index([businessId])
@@ -3624,6 +3626,10 @@ model GrowthCampaign {
   createdAt          DateTime             @default(now())
   business           Business             @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
+  references         GrowthCampaignReference[]
+
+  @@unique([businessId, id])
+
   @@index([businessId, marketId, status, startsAt, endsAt])
 }
 
@@ -4141,4 +4147,19 @@ model GovernanceEvent {
 
   @@index([businessId, type, createdAt])
   @@index([marketId, type, createdAt])
+}
+
+model GrowthCampaignReference {
+  tokenHash  String         @id @db.Char(64)
+  businessId String
+  campaignId String
+  serviceId  String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime       @default(now())
+  campaign   GrowthCampaign @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Restrict)
+  service    Service        @relation(fields: [businessId, serviceId], references: [businessId, id], onDelete: Restrict)
+
+  @@index([businessId, campaignId, expiresAt])
+  @@index([expiresAt])
 }
