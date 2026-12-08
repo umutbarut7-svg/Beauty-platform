@@ -14,7 +14,9 @@ function setup(overrides: Record<string, unknown> = {}) {
       findUnique: vi.fn().mockResolvedValue({ marketId: "market-1" }),
     },
     referralProgram: { findMany: vi.fn(), findFirst: vi.fn() },
-    referralCode: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+    referralCode: {
+      findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(),
+    },
     attributionTouch: {
       upsert: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(),
     },
@@ -267,5 +269,104 @@ describe("attribution touch integrity", () => {
       await expect(service.recordAttribution(user, "tenant-a", { ...input, ...change })).rejects.toThrow("Invalid attribution touch");
     }
     expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("referral redemption integrity", () => {
+  const input = {
+    code: "ABC123",
+    referredType: "USER",
+    referredId: "customer",
+    idempotencyKey: "redemption",
+  };
+  const activeCode = () => ({
+    id: "code",
+    code: "ABC123",
+    marketId: "market-1",
+    programId: "program",
+    ownerId: "referrer",
+    ownerType: "USER",
+    usageLimit: 1,
+    usageCount: 0,
+    revokedAt: null,
+    expiresAt: null,
+    program: {
+      businessId: "tenant",
+      marketId: "market-1",
+      status: "ACTIVE",
+      versions: [{ id: "version", qualificationRules: {}, rewardRules: {} }],
+    },
+  });
+
+  it("reserves the remaining code use before creating a referral", async () => {
+    const { service, db } = setup();
+    db.referral.findUnique.mockResolvedValue(null);
+    db.referralCode.findFirst.mockResolvedValue(activeCode());
+    db.referralCode.updateMany.mockResolvedValue({ count: 1 });
+    db.referral.create.mockResolvedValue({ id: "referral" });
+    await service.createReferral(user, "tenant", input);
+    expect(db.referralCode.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          businessId: "tenant",
+          usageCount: 0,
+          usageLimit: { equals: 1, gt: 0 },
+          revokedAt: null,
+        }),
+        data: { usageCount: { increment: 1 } },
+      }),
+    );
+    expect(db.referralCode.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      db.referral.create.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("rejects a lost reservation before creating a referral", async () => {
+    const { service, db } = setup();
+    db.referral.findUnique.mockResolvedValue(null);
+    db.referralCode.findFirst.mockResolvedValue(activeCode());
+    db.referralCode.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.createReferral(user, "tenant", input)).rejects.toThrow(
+      "Referral code no longer available",
+    );
+    expect(db.referral.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects expired, exhausted and inactive codes", async () => {
+    const { service, db } = setup();
+    db.referral.findUnique.mockResolvedValue(null);
+    for (const code of [
+      { ...activeCode(), expiresAt: new Date("2020-01-01") },
+      { ...activeCode(), usageCount: 1 },
+      { ...activeCode(), program: { ...activeCode().program, status: "SCHEDULED" } },
+    ]) {
+      db.referralCode.findFirst.mockResolvedValue(code);
+      await expect(service.createReferral(user, "tenant", input)).rejects.toThrow();
+    }
+    expect(db.referralCode.updateMany).not.toHaveBeenCalled();
+    expect(db.referral.create).not.toHaveBeenCalled();
+  });
+
+  it("returns the original receipt without reserving another use", async () => {
+    const { service, db } = setup();
+    const receipt = { id: "referral", referredType: "USER", referredId: "customer", anonymousId: null };
+    db.referral.findUnique.mockResolvedValue({ ...receipt, referralCode: { code: "ABC123" } });
+    await expect(service.createReferral(user, "tenant", input)).resolves.toEqual(receipt);
+    expect(db.referralCode.findFirst).not.toHaveBeenCalled();
+    expect(db.referralCode.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects altered identities on replay", async () => {
+    const { service, db } = setup();
+    db.referral.findUnique.mockResolvedValue({
+      referredType: "USER",
+      referredId: "other-customer",
+      anonymousId: null,
+      referralCode: { code: "ABC123" },
+    });
+    await expect(service.createReferral(user, "tenant", input)).rejects.toThrow(
+      "Referral replay mismatch",
+    );
+    expect(db.referralCode.updateMany).not.toHaveBeenCalled();
   });
 });
