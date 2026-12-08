@@ -1,4 +1,5 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { sharedBookingEnabled } from "@beauty-platform/types";
 import type {
   OrzellShareTarget,
   PublishedShareService,
@@ -58,8 +59,10 @@ export class SharedServiceService {
               where: {
                 businessId: target.businessId,
                 isActive: true,
-                ...(process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED ===
-                `${target.businessId}/${target.serviceId}`
+                ...(sharedBookingEnabled(
+                  process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED,
+                  target,
+                )
                   ? {
                       staff: {
                         some: {
