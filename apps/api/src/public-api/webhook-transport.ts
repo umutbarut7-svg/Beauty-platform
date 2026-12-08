@@ -4,6 +4,29 @@ import { isIP } from "node:net";
 import { checkServerIdentity } from "node:tls";
 import { validateWebhookAddresses } from "./webhook-egress-guard.js";
 
+// Bound caller wait even if the OS resolver stalls. DNS lookup itself may
+// still finish later; its result cannot initiate a connection after timeout.
+export async function resolveWebhookAddresses(
+  hostname: string,
+  timeoutMs = 3000,
+  resolve: typeof lookup = lookup,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const addresses = await Promise.race([
+      resolve(hostname, { all: true }),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("Webhook DNS timeout")), timeoutMs);
+      }),
+    ]);
+    if (!validateWebhookAddresses(addresses.map((row) => row.address)))
+      throw new Error("Unsafe webhook network target");
+    return addresses;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function sendWebhook(
   target: string,
   body: string,
@@ -18,9 +41,7 @@ export async function sendWebhook(
   if (Buffer.byteLength(body) > 256 * 1024)
     throw new Error("Webhook payload too large");
   const hostname = url.hostname;
-  const addresses = await lookup(hostname, { all: true });
-  if (!validateWebhookAddresses(addresses.map((row) => row.address)))
-    throw new Error("Unsafe webhook network target");
+  const addresses = await resolveWebhookAddresses(hostname);
   const address = addresses[0]?.address;
   if (!address) throw new Error("Webhook target unavailable");
   return new Promise<number>((resolve, reject) => {
