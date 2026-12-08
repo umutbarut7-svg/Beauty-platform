@@ -18,7 +18,7 @@ import type {
 import { METRIC_CATEGORIES } from "./business-intelligence.types.js";
 @Injectable()
 export class BusinessIntelligenceService {
-  private readonly calculationVersion = "business-rules-v1";
+  private readonly calculationVersion = "business-rules-v2-evidence";
   constructor(
     @Inject(PRISMA_SERVICE) private readonly db: PrismaService,
     private readonly engine: BusinessIntelligenceEngine,
@@ -51,7 +51,7 @@ export class BusinessIntelligenceService {
   async metrics(u: AuthenticatedUser, b: string) {
     await this.authorize(u, b);
     return this.db.businessMetricSnapshot.findMany({
-      where: { businessId: b },
+      where: { businessId: b, calculationVersion: this.calculationVersion },
       select: {
         definition: { select: { metricKey: true, category: true, unit: true } },
         window: true,
@@ -70,7 +70,7 @@ export class BusinessIntelligenceService {
   async insights(u: AuthenticatedUser, b: string) {
     await this.authorize(u, b);
     return this.db.businessInsight.findMany({
-      where: { businessId: b },
+      where: { businessId: b, calculationVersion: this.calculationVersion },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
@@ -78,7 +78,7 @@ export class BusinessIntelligenceService {
   async opportunities(u: AuthenticatedUser, b: string) {
     await this.authorize(u, b);
     return this.db.businessOpportunity.findMany({
-      where: { businessId: b },
+      where: { businessId: b, calculationVersion: this.calculationVersion },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
@@ -86,7 +86,7 @@ export class BusinessIntelligenceService {
   async risks(u: AuthenticatedUser, b: string) {
     await this.authorize(u, b);
     return this.db.businessRiskSignal.findMany({
-      where: { businessId: b },
+      where: { businessId: b, calculationVersion: this.calculationVersion },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
@@ -94,7 +94,11 @@ export class BusinessIntelligenceService {
   async recommendations(u: AuthenticatedUser, b: string) {
     await this.authorize(u, b);
     return this.db.businessGrowthRecommendation.findMany({
-      where: { businessId: b, status: "PROPOSED" },
+      where: {
+        businessId: b,
+        status: "PROPOSED",
+        calculationVersion: this.calculationVersion,
+      },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
@@ -153,7 +157,11 @@ export class BusinessIntelligenceService {
             unit: this.unit(point.category),
             calculationVersion: this.calculationVersion,
           },
-          update: { isActive: true },
+          update: {
+            isActive: true,
+            unit: this.unit(point.category),
+            calculationVersion: this.calculationVersion,
+          },
         });
         await tx.businessMetricSnapshot.upsert({
           where: {
@@ -174,13 +182,9 @@ export class BusinessIntelligenceService {
             value: point.value,
             sampleSize: point.sampleSize,
             dataState: point.value === null ? "INSUFFICIENT_DATA" : "AVAILABLE",
-            confidence: this.engine.confidence(
-              point.sampleSize,
-              rows.length ? 1 : 0,
-              1,
-              1,
-              1,
-            ),
+            confidence: point.value === null
+              ? 0
+              : this.engine.confidence(point.sampleSize, rows.length ? 1 : 0, 1, 1, 1),
             calculationVersion: this.calculationVersion,
           },
           update: {},
@@ -456,17 +460,6 @@ export class BusinessIntelligenceService {
   }
   private points(c: any[], p: any[]): MetricPoint[] {
     const hasCoverage = c.length > 0 || p.length > 0;
-    const completedCurrencies = new Set(
-      [...c, ...p]
-        .filter((row) => row.status === "COMPLETED")
-        .map((row) => row.currency),
-    );
-    const monetaryDataComparable =
-      completedCurrencies.size <= 1 &&
-      [...completedCurrencies].every(
-        (currency) =>
-          typeof currency === "string" && /^[A-Z]{3}$/.test(currency),
-      );
     const metric = (
       category: MetricCategory,
       fn: (x: any[]) => number | null,
@@ -492,26 +485,25 @@ export class BusinessIntelligenceService {
           ? x.filter((y) => y.status === "NO_SHOW").length / x.length
           : null,
       ),
-      metric("REVENUE", (x) =>
-        hasCoverage && monetaryDataComparable
-          ? x
-              .filter((y) => y.status === "COMPLETED")
-              .reduce((a, y) => a + Number(y.price), 0)
-          : null,
-      ),
-      metric("AVERAGE_TICKET", (x) => {
-        if (!monetaryDataComparable) return null;
-        const z = x.filter((y) => y.status === "COMPLETED");
-        return z.length
-          ? z.reduce((a, y) => a + Number(y.price), 0) / z.length
-          : null;
-      }),
+      // Completed booking price is not proof of collection or recognized revenue.
+      // Keep the existing metric keys, but withhold them until a verified
+      // financial source with currency and period semantics is integrated.
+      metric("REVENUE", () => null),
+      metric("AVERAGE_TICKET", () => null),
       metric("REPEAT_CUSTOMERS", (x) => {
-        if (!x.length) return null;
+        const completed = x.filter((row) => row.status === "COMPLETED");
+        if (
+          !completed.length ||
+          completed.some(
+            (row) =>
+              typeof row.businessCustomerId !== "string" ||
+              !row.businessCustomerId.trim(),
+          )
+        )
+          return null;
         const m = new Map<string, number>();
-        x.forEach((y) =>
-          m.set(y.businessCustomerId, (m.get(y.businessCustomerId) ?? 0) + 1),
-        );
+        for (const row of completed)
+          m.set(row.businessCustomerId, (m.get(row.businessCustomerId) ?? 0) + 1);
         return [...m.values()].filter((n) => n > 1).length / m.size;
       }),
     ];
@@ -536,6 +528,7 @@ export class BusinessIntelligenceService {
             "NO_SHOWS",
             "UTILIZATION",
             "CUSTOMER_RETENTION",
+            "REPEAT_CUSTOMERS",
             "CONVERSION",
           ].includes(c)
         ? "RATIO"
