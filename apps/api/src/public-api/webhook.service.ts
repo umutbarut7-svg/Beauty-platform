@@ -6,9 +6,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { lookup } from "node:dns/promises";
-import { sendWebhook } from "./webhook-transport.js";
-import { validateWebhookAddresses } from "./webhook-egress-guard.js";
+import { resolveWebhookAddresses, sendWebhook } from "./webhook-transport.js";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
@@ -34,22 +32,27 @@ export class WebhookService {
       )
     )
       throw new BadRequestException("Unsafe webhook URL");
-    let addresses: { address: string }[];
     try {
-      addresses = await lookup(url.hostname, { all: true });
+      await resolveWebhookAddresses(url.hostname);
     } catch {
-      throw new BadRequestException("Webhook host cannot be resolved");
+      throw new BadRequestException("Unsafe or unavailable webhook network target");
     }
-    if (
-      !validateWebhookAddresses(addresses.map((x) => x.address))
-    )
-      throw new BadRequestException("Unsafe webhook network target");
     return url.toString();
   }
   async create(principal: ApiPrincipal, url: string, events: string[]) {
     const normalized = await this.validateUrl(url),
       secret = randomBytes(32).toString("base64url"),
       encrypted = this.encrypt(secret);
+    const application = await this.db.aPIApplication.findFirst({
+      where: {
+        id: principal.applicationId,
+        businessId: principal.businessId,
+        status: "ACTIVE",
+        business: { status: "ACTIVE" },
+      },
+      select: { id: true },
+    });
+    if (!application) throw new BadRequestException("Webhook application unavailable");
     const endpoint = await this.db.webhookEndpoint.create({
       data: {
         applicationId: principal.applicationId,
@@ -113,6 +116,8 @@ export class WebhookService {
         id: endpointId,
         businessId: envelope.businessId,
         status: "ACTIVE",
+        business: { status: "ACTIVE" },
+        application: { businessId: envelope.businessId, status: "ACTIVE" },
       },
     });
     if (!endpoint || !endpoint.events.includes(envelope.eventType))
@@ -133,16 +138,28 @@ export class WebhookService {
   async sendClaimedDelivery(deliveryId: string) {
     const delivery = await this.db.webhookDelivery.findUnique({
       where: { id: deliveryId },
-      include: { endpoint: true },
+      include: {
+        endpoint: {
+          include: {
+            business: { select: { status: true } },
+            application: { select: { businessId: true, status: true } },
+          },
+        },
+      },
     });
     if (!delivery || !["PENDING", "RETRYING"].includes(delivery.status))
       throw new BadRequestException("Delivery unavailable");
     const endpoint = delivery.endpoint;
     if (!endpoint || endpoint.status !== "ACTIVE" ||
+        endpoint.business.status !== "ACTIVE" ||
+        endpoint.application.status !== "ACTIVE" ||
+        endpoint.application.businessId !== endpoint.businessId ||
+        delivery.nextAttemptAt > new Date() ||
         !endpoint.events.includes(delivery.eventType) ||
         delivery.payload.businessId !== endpoint.businessId ||
         delivery.payload.eventId !== delivery.eventId ||
-        delivery.payload.eventType !== delivery.eventType)
+        delivery.payload.eventType !== delivery.eventType ||
+        delivery.payload.version !== delivery.eventVersion)
       throw new BadRequestException("Webhook endpoint unavailable");
     const body = JSON.stringify(delivery.payload);
     const timestamp = String(Math.floor(Date.now() / 1000));
