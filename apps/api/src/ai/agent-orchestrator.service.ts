@@ -5,6 +5,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { MetricsService } from "../infrastructure/metrics.service.js";
 import { AgentAuthorizationService } from "./agent-authorization.service.js";
+import { assertAgentOperation } from "./agent-operation-preflight.js";
 import { AgentPlanner } from "./planner.service.js";
 import { ContextBuilder } from "./context-builder.service.js";
 import { ToolRegistry } from "./tool-registry.service.js";
@@ -69,10 +70,12 @@ export class AgentOrchestrator {
     return this.public(session, "Session started");
   }
   async get(identity: AgentIdentity, sessionId: string) {
-    return this.public(
-      await this.authorization.assertOwnSession(identity, sessionId),
-      "Session state",
+    const session = await this.authorization.assertOwnSession(
+      identity,
+      sessionId,
     );
+    await this.authorization.assertSessionAccess(identity, session.agentType);
+    return this.public(session, "Session state");
   }
   async message(
     identity: AgentIdentity,
@@ -85,6 +88,7 @@ export class AgentOrchestrator {
       sessionId,
     );
     await this.authorization.assertSessionAccess(identity, session.agentType);
+    assertAgentOperation(session.status, "MESSAGE");
     const run = await this.traces.start({
       businessId: identity.businessId,
       sessionId,
@@ -144,10 +148,6 @@ export class AgentOrchestrator {
       this.metrics.aiSafetyBlock();
       throw new BadRequestException("AI_SAFETY_BLOCKED");
     }
-    if (
-      ["COMPLETED", "FAILED", "CANCELLED", "NO_MATCH"].includes(session.status)
-    )
-      throw new BadRequestException("Agent session is terminal");
     await this.db.agentTurn.create({
       data: {
         sessionId,
@@ -488,6 +488,7 @@ export class AgentOrchestrator {
       sessionId,
     );
     await this.authorization.assertSessionAccess(identity, session.agentType);
+    assertAgentOperation(session.status, "CONFIRM");
     const run = await this.traces.start({
       businessId: identity.businessId,
       sessionId,
@@ -600,6 +601,8 @@ export class AgentOrchestrator {
       identity,
       sessionId,
     );
+    await this.authorization.assertSessionAccess(identity, session.agentType);
+    assertAgentOperation(session.status, "REJECT");
     const run = await this.traces.start({
       businessId: identity.businessId,
       sessionId,
