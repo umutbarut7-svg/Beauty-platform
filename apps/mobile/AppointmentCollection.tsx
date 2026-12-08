@@ -1,0 +1,108 @@
+import { useEffect, useRef, useState } from "react";
+import { Pressable, TextInput, View } from "react-native";
+import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import { AppText as Text, palette } from "./ui";
+import { tryMinor } from "./financial-cash";
+import { METHODS, readAppointmentCollection, writeCollection, type CollectionSnapshot, type CollectionCommand, type Method } from "./appointment-collection";
+type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string; pendingStore: Map<string, CollectionCommand>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+const names: Record<Method, string> = { CASH: "Nakit", POS: "POS", BANK_TRANSFER: "Havale" };
+export function AppointmentCollection(props: Props) {
+  if (!props.authScopeKey.trim()) return null;
+  return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.appointmentId])} {...props} />;
+}
+function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, busy, run }: Props) {
+  const scope = { businessId, appointmentId };
+  const scopeKey = JSON.stringify([authScopeKey, businessId, appointmentId]);
+  const [data, setData] = useState<CollectionSnapshot | null>(null);
+  const [method, setMethod] = useState<Method>("CASH");
+  const [amount, setAmount] = useState("");
+  const [draft, setDraft] = useState<CollectionCommand | null>(null);
+  const [uncertain, setUncertain] = useState<CollectionCommand | null>(() => pendingStore.get(scopeKey) ?? null);
+  const [message, setMessage] = useState("");
+  const epoch = useRef(0), locked = useRef(false);
+  useEffect(() => {
+    setData(null); setDraft(null); setAmount(""); setMessage("");
+    setUncertain(pendingStore.get(scopeKey) ?? null);
+    return () => { epoch.current++; locked.current = false; };
+  }, [api, pendingStore, scopeKey]);
+  async function refresh() {
+    if (locked.current) return;
+    locked.current = true; const current = ++epoch.current;
+    setData(null); setDraft(null);
+    try {
+      const next = await readAppointmentCollection(api, scope);
+      if (current === epoch.current) setData(next);
+    } finally { if (current === epoch.current) locked.current = false; }
+  }
+  function prepare() {
+    if (!data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey)) return;
+    try {
+      const amountMinor = tryMinor(amount, true);
+      if (BigInt(amountMinor) > BigInt(data.remainingMinor)) throw new Error("Tutar kalan tahsilatı aşamaz.");
+      // A fresh key is created for each explicitly prepared, distinct payment.
+      const requestId = "collection-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+      setDraft({ method, amountMinor, requestId }); setMessage("");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Tutar geçersiz."); }
+  }
+  async function confirm(command: CollectionCommand) {
+    if (locked.current) return;
+    const existing = pendingStore.get(scopeKey);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
+    locked.current = true; const current = ++epoch.current;
+    pendingStore.set(scopeKey, command);
+    setUncertain(command); setDraft(null); setData(null); setMessage("");
+    try {
+      await writeCollection(api, scope, command);
+      // Only a verified receipt clears the exact pending request.
+      pendingStore.delete(scopeKey);
+      if (current === epoch.current) {
+        setUncertain(null); setAmount(""); setMessage("Tahsilat kaydı doğrulandı.");
+        const next = await readAppointmentCollection(api, scope);
+        if (current === epoch.current) setData(next);
+      }
+    } catch (error) {
+      if (current === epoch.current) {
+        setMessage(pendingStore.has(scopeKey)
+          ? "İşlem sonucu belirsiz. Yeni kayıt açmayın; mevcut isteği ve kayıtları kontrol edin."
+          : "Tahsilat kaydedildi; güncel kalan tutarı tekrar yükleyin.");
+        throw error;
+      }
+    } finally { if (current === epoch.current) locked.current = false; }
+  }
+  const link = (label: string, press: () => void) => <Pressable accessibilityRole="button" disabled={busy} onPress={press} style={{ paddingVertical: 8 }}><Text style={{ color: palette.lavender }}>{label}</Text></Pressable>;
+  const money = (value: string, currency: string) => currency === "TRY" ? formatMinorUnits(value, currency) : value + " " + currency + " (alt birim)";
+  return <View style={{ gap: 10 }}>
+    <Text style={{ fontSize: 18, fontWeight: "600" }}>Adisyon ve tahsilat</Text>
+    <Text>Burada gerçekleşmiş nakit, POS veya havale ödemesi kaydedilir. Bankaya ödeme talimatı gönderilmez.</Text>
+    {link("Adisyon ve tahsilatı yenile", () => void run(refresh))}
+    {message ? <Text accessibilityRole="alert">{message}</Text> : null}
+    {data && <>
+      <Text>Kalan tahsilat: {money(data.remainingMinor, data.currency)}</Text>
+      <Text>{data.ticket ? "Adisyon satırları" : "Henüz adisyon kaydı yok."}</Text>
+      {data.ticket?.lines.map(line => <Text key={line.position}>{line.label} · {line.quantity} × {money(line.unitAmountMinor, data.currency)}{line.returnedQuantity ? " · İade edilen adet: " + line.returnedQuantity : ""}</Text>)}
+      <Text>Son tahsilat kayıtları (iade hariç)</Text>
+      {data.items.map(row => <Text key={row.id}>{row.method ? names[row.method] : "Yöntem bilinmiyor"} · {money(row.amountMinor, data.currency)}</Text>)}
+      {data.currency !== "TRY" ? <Text>Bu para biriminde manuel tahsilat henüz etkin değil.</Text> :
+        !uncertain && !draft && BigInt(data.remainingMinor) > 0n && <>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {METHODS.map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: method === value }} disabled={busy} onPress={() => setMethod(value)} style={{ padding: 10, backgroundColor: value === method ? palette.primary : palette.surface }}>
+              <Text>{names[value]}</Text>
+            </Pressable>)}
+          </View>
+          <TextInput accessibilityLabel="Tahsilat tutarı TL" placeholder="Tahsilat tutarı (TL)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" maxLength={20} editable={!busy} style={{ padding: 10, color: palette.text, borderWidth: 1, borderColor: palette.border }} />
+          {link("Tahsilatı hazırla", prepare)}
+        </>}
+    </>}
+    {draft && <>
+      <Text>{names[draft.method]} · {formatMinorUnits(draft.amountMinor, "TRY")}</Text>
+      <Text>Bu tutarın gerçekten tahsil edildiğini doğrulayın.</Text>
+      {link("Tahsilat kaydını onayla", () => void run(() => confirm(draft)))}
+      {link("Vazgeç", () => setDraft(null))}
+    </>}
+    {uncertain && <>
+      <Text>Bekleyen doğrulama: {names[uncertain.method]} · {formatMinorUnits(uncertain.amountMinor, "TRY")}</Text>
+      <Text>Yalnızca aynı işlem anahtarı ile aynı kaydı doğrulayabilirsiniz. Yeni ödeme yapmayın.</Text>
+      {link("Aynı kaydı doğrulamayı dene", () => void run(() => confirm(uncertain)))}
+    </>}
+  </View>;
+}

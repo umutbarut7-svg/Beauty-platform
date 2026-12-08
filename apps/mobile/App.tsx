@@ -41,6 +41,8 @@ import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
 import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
+import { AppointmentCollection } from "./AppointmentCollection";
+import type { CollectionCommand } from "./appointment-collection";
 import { parsePassportPage, appendPassportPage } from "./passport-page";
 import { VisualJourney } from "./VisualJourney";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
@@ -168,6 +170,8 @@ export default function App() {
     netRevenueMinor?: string;
   } | null>(null);
   const keys = useRef(new Map<string, string>());
+  // Holds uncertain writes across screen changes within this signed-in session.
+  const pendingCollections = useRef(new Map<string, CollectionCommand>());
   const reset = () => {
     setMode("customer");
     setScreen("discover");
@@ -1652,6 +1656,11 @@ export default function App() {
                             </>
                           )}
                       </>
+                    )}
+                    {mode === "business" && business?.id === selected.businessId && selected.status === "COMPLETED" && (
+                      <AppointmentCollection api={api} authScopeKey={user.id}
+                        businessId={business.id} appointmentId={selected.id}
+                        pendingStore={pendingCollections.current} busy={busy} run={run} />
                     )}
                     {mode === "business" && selected.status === "COMPLETED" && (
                       <AppointmentMaterials
