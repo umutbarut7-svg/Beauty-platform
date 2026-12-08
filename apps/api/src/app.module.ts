@@ -26,6 +26,7 @@ import { GlobalizationModule } from "./globalization/globalization.module.js";
 import { MonetizationModule } from "./monetization/monetization.module.js";
 import { GrowthModule } from "./growth/growth.module.js";
 import { GovernanceModule } from "./governance/governance.module.js";
+import { MvpModule } from "./mvp/mvp.module.js";
 import { InventoryModule } from "./inventory/inventory.module.js";
 import { B2BModule } from "./b2b/b2b.module.js";
 
@@ -52,6 +53,7 @@ import { B2BModule } from "./b2b/b2b.module.js";
     MonetizationModule,
     GrowthModule,
     GovernanceModule,
+    MvpModule,
     InventoryModule,
     B2BModule,
     ThrottlerModule.forRootAsync({

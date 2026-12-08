@@ -34,6 +34,8 @@ const { PrismaClient } = PrismaPackage as unknown as {
     staffWorkingHour: any;
     staffTimeOff: any;
     appointment: any;
+    beautyJobResult: PrismaPackage.PrismaClient["beautyJobResult"];
+    beautyJobSatisfaction: PrismaPackage.PrismaClient["beautyJobSatisfaction"];
     appointmentStatusHistory: any;
     customer: any;
     businessCustomer: any;
