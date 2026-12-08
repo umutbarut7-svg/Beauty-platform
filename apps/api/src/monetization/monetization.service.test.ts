@@ -990,7 +990,15 @@ it("issues one mixed ticket and reduces tenant stock once, with the mixed balanc
       return ticket;
     });
     db.appointmentTicket = { findUnique, create };
-    const products = [{ productId: "retail", quantity: 2 }];
+    const products = [{ productId: "retail", quantity: 2, expectedRevision: 4, expectedUnitAmountMinor: "250" }];
+    await expect(service.createAppointmentTicket(user, "a", "booking", [
+      { ...products[0]!, expectedRevision: 3 },
+    ])).rejects.toThrow("Product price or stock changed");
+    await expect(service.createAppointmentTicket(user, "a", "booking", [
+      { ...products[0]!, expectedUnitAmountMinor: "251" },
+    ])).rejects.toThrow("Product price or stock changed");
+    expect(decrement).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
     await expect(
       service.createAppointmentTicket(user, "a", "booking", products),
     ).resolves.toMatchObject({

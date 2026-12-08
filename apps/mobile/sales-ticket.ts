@@ -72,3 +72,22 @@ export async function createSaleTicket(api: Pick<MvpApiClient, "request">, busin
     throw new Error("Ticket quote mismatch");
   return ticket;
 }
+
+export async function readRetailTickets(api: Pick<MvpApiClient, "request">, businessId: string, after?: string) {
+  if (!resourceId(businessId) || (after !== undefined && !resourceId(after))) throw new Error("Invalid retail history scope");
+  const r = object(await api.request<unknown>("/businesses/" + businessId + "/financial/retail-tickets" + (after ? "?after=" + after : "")));
+  if (!Array.isArray(r.items) || r.items.length > 30 || !(r.nextCursor === null || resourceId(r.nextCursor))) throw new Error("Invalid retail history");
+  const seen = new Set<string>();
+  const items = r.items.map((v: unknown) => {
+    const row = object(v);
+    if (!resourceId(row.id) || row.businessId !== businessId || row.appointmentId !== null ||
+        row.id === after || seen.has(row.id) || typeof row.createdAt !== "string" || !Number.isFinite(Date.parse(row.createdAt)))
+      throw new Error("Invalid retail ticket scope");
+    seen.add(row.id);
+    // Manual creation is TRY-only; preserve other currencies without claiming their scale.
+    return { id: row.id, createdAt: row.createdAt, ticket: row.currency === "TRY" ? parseSaleTicket(row, businessId, null) : null };
+  });
+  if (r.nextCursor !== null && (items.length !== 30 || items.at(-1)?.id !== r.nextCursor))
+    throw new Error("Invalid retail cursor");
+  return { items, nextCursor: r.nextCursor };
+}

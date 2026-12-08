@@ -3,14 +3,16 @@ import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
+import { SalesTicket } from "./SalesTicket";
+import type { TicketDraft } from "./sales-ticket";
 import { METHODS, readAppointmentCollection, writeCollection, type CollectionSnapshot, type CollectionCommand, type Method } from "./appointment-collection";
-type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string; pendingStore: Map<string, CollectionCommand>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string; pendingStore: Map<string, CollectionCommand>; ticketStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 const names: Record<Method, string> = { CASH: "Nakit", POS: "POS", BANK_TRANSFER: "Havale" };
 export function AppointmentCollection(props: Props) {
   if (!props.authScopeKey.trim()) return null;
   return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.appointmentId])} {...props} />;
 }
-function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, busy, run }: Props) {
+function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, ticketStore, busy, run }: Props) {
   const scope = { businessId, appointmentId };
   const scopeKey = JSON.stringify([authScopeKey, businessId, appointmentId]);
   const [data, setData] = useState<CollectionSnapshot | null>(null);
@@ -35,7 +37,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
     } finally { if (current === epoch.current) locked.current = false; }
   }
   function prepare() {
-    if (!data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey)) return;
+    if (!data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey) || ticketStore.has(scopeKey)) return;
     try {
       const amountMinor = tryMinor(amount, true);
       if (BigInt(amountMinor) > BigInt(data.remainingMinor)) throw new Error("Tutar kalan tahsilatı aşamaz.");
@@ -45,7 +47,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
     } catch (error) { setMessage(error instanceof Error ? error.message : "Tutar geçersiz."); }
   }
   async function confirm(command: CollectionCommand) {
-    if (locked.current) return;
+    if (locked.current || ticketStore.has(scopeKey)) return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
     locked.current = true; const current = ++epoch.current;
@@ -79,11 +81,13 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
     {data && <>
       <Text>Kalan tahsilat: {money(data.remainingMinor, data.currency)}</Text>
       <Text>{data.ticket ? "Adisyon satırları" : "Henüz adisyon kaydı yok."}</Text>
+      {!data.ticket && !uncertain && !draft && data.currency === "TRY" && <SalesTicket api={api} authScopeKey={authScopeKey} businessId={businessId} appointmentId={appointmentId}
+        pendingStore={ticketStore} busy={busy} run={run} onSaved={refresh} />}
       {data.ticket?.lines.map(line => <Text key={line.position}>{line.label} · {line.quantity} × {money(line.unitAmountMinor, data.currency)}{line.returnedQuantity ? " · İade edilen adet: " + line.returnedQuantity : ""}</Text>)}
       <Text>Son tahsilat kayıtları (iade hariç)</Text>
       {data.items.map(row => <Text key={row.id}>{row.method ? names[row.method] : "Yöntem bilinmiyor"} · {money(row.amountMinor, data.currency)}</Text>)}
       {data.currency !== "TRY" ? <Text>Bu para biriminde manuel tahsilat henüz etkin değil.</Text> :
-        !uncertain && !draft && BigInt(data.remainingMinor) > 0n && <>
+        !uncertain && !draft && !ticketStore.has(scopeKey) && BigInt(data.remainingMinor) > 0n && <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {METHODS.map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: method === value }} disabled={busy} onPress={() => setMethod(value)} style={{ padding: 10, backgroundColor: value === method ? palette.primary : palette.surface }}>
               <Text>{names[value]}</Text>

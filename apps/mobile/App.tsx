@@ -44,6 +44,8 @@ import { CashDesk } from "./CashDesk";
 import type { CashMovementCommand } from "./financial-cash";
 import { DailyClose } from "./DailyClose";
 import { AppointmentCollection } from "./AppointmentCollection";
+import { SalesTicket } from "./SalesTicket";
+import type { TicketDraft } from "./sales-ticket";
 import type { CollectionCommand } from "./appointment-collection";
 import { parsePassportPage, appendPassportPage } from "./passport-page";
 import { VisualJourney } from "./VisualJourney";
@@ -174,6 +176,7 @@ export default function App() {
   const keys = useRef(new Map<string, string>());
   // Holds uncertain writes across screen changes within this signed-in session.
   const pendingCollections = useRef(new Map<string, CollectionCommand>());
+  const pendingTickets = useRef(new Map<string, TicketDraft>());
   const pendingCashMovements = useRef(new Map<string, CashMovementCommand>());
   const reset = () => {
     setMode("customer");
@@ -1306,6 +1309,10 @@ export default function App() {
                 )}
                 <Text style={styles.title}>{business.name}</Text>
                 <View style={styles.card}>
+                  <SalesTicket api={api} authScopeKey={user.id} businessId={business.id} appointmentId={null}
+                    pendingStore={pendingTickets.current} busy={busy} run={run} />
+                </View>
+                <View style={styles.card}>
                   <ProductInventory
                     key={business.id}
                     api={api}
@@ -1666,7 +1673,7 @@ export default function App() {
                     {mode === "business" && business?.id === selected.businessId && selected.status === "COMPLETED" && (
                       <AppointmentCollection api={api} authScopeKey={user.id}
                         businessId={business.id} appointmentId={selected.id}
-                        pendingStore={pendingCollections.current} busy={busy} run={run} />
+                        pendingStore={pendingCollections.current} ticketStore={pendingTickets.current} busy={busy} run={run} />
                     )}
                     {mode === "business" && selected.status === "COMPLETED" && (
                       <AppointmentMaterials
