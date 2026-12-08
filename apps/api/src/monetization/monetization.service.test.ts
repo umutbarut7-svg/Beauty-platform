@@ -45,7 +45,13 @@ function fixture() {
       })),
       findMany: vi.fn().mockResolvedValue([charge]),
     },
-    business: { findUnique: vi.fn().mockResolvedValue({ id: "a" }) },
+    business: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: "a",
+        timezone: "Europe/Istanbul",
+        createdAt: new Date("2020-01-01T00:00:00Z"),
+      }),
+    },
     paymentWebhookEvent: {
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi
@@ -81,6 +87,165 @@ function fixture() {
   };
 }
 describe("MonetizationService", () => {
+  it("projects real ledger history separately by currency and horizon", async () => {
+    const { service, db, permissions } = fixture();
+    const groupBy = vi.fn().mockResolvedValue([
+      { currency: "GBP", type: "CHARGE", _sum: { amountMinor: 3000n } },
+      { currency: "GBP", type: "REFUND", _sum: { amountMinor: 300n } },
+      { currency: "GBP", type: "COMMISSION", _sum: { amountMinor: 150n } },
+      { currency: "EUR", type: "CHARGE", _sum: { amountMinor: 6000n } },
+    ]);
+    Object.assign(db.financialLedgerEntry as object, { groupBy });
+    const result = await service.ledgerForecast(user, "a", 90);
+    expect(result).toMatchObject({
+      businessId: "a",
+      status: "AVAILABLE",
+      horizonDays: 90,
+      historyDays: 60,
+      forecasts: [
+        {
+          currency: "EUR",
+          grossRevenueMinor: "18000",
+          netRevenueMinor: "18000",
+        },
+        {
+          currency: "GBP",
+          grossRevenueMinor: "9000",
+          refundsMinor: "900",
+          feesMinor: "450",
+          netRevenueMinor: "7650",
+        },
+      ],
+    });
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+      user,
+      "a",
+      "financial:read",
+    );
+    expect(groupBy).toHaveBeenCalledTimes(2);
+    for (const [query] of groupBy.mock.calls) {
+      expect(query.where.businessId).toBe("a");
+      expect(
+        query.where.createdAt.lt.getTime() -
+          query.where.createdAt.gte.getTime(),
+      ).toBe(30 * 86_400_000);
+      expect(query.where.createdAt.lt.getUTCHours()).toBe(21);
+    }
+    expect(groupBy.mock.calls[0]?.[0].where.createdAt.lt).toEqual(
+      groupBy.mock.calls[1]?.[0].where.createdAt.gte,
+    );
+  });
+  it("does not project currencies without charge evidence in both windows", async () => {
+    const { service, db } = fixture();
+    const groupBy = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { currency: "GBP", type: "CHARGE", _sum: { amountMinor: 100n } },
+      ])
+      .mockResolvedValueOnce([]);
+    Object.assign(db.financialLedgerEntry as object, { groupBy });
+    expect(await service.ledgerForecast(user, "a", 30)).toMatchObject({
+      status: "INSUFFICIENT_DATA",
+      forecasts: [
+        { currency: "GBP", observedWindows: 1, status: "INSUFFICIENT_DATA" },
+      ],
+    });
+  });
+  it("does not project history from before business creation", async () => {
+    const { service, db } = fixture();
+    const business = db.business as {
+      findUnique: ReturnType<typeof vi.fn>;
+    };
+    business.findUnique.mockResolvedValueOnce({
+      timezone: "Europe/Istanbul",
+      createdAt: new Date(),
+    });
+    const groupBy = vi.fn();
+    Object.assign(db.financialLedgerEntry as object, { groupBy });
+    expect(await service.ledgerForecast(user, "a", 30)).toMatchObject({
+      status: "INSUFFICIENT_DATA",
+      fullHistoryPossible: false,
+      coverage: "NOT_VERIFIED",
+      forecasts: [],
+    });
+    expect(groupBy).not.toHaveBeenCalled();
+  });
+  it("rejects invalid forecast horizons before reading the ledger", async () => {
+    const { service, db } = fixture();
+    for (const days of [0, -1, 1.5, 366, NaN, Infinity]) {
+      await expect(service.ledgerForecast(user, "a", days)).rejects.toThrow(
+        "Forecast horizon must be 1 to 365 days",
+      );
+    }
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+  it("does not query the ledger when financial access is denied", async () => {
+    const { service, db, permissions } = fixture();
+    permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Denied"));
+    await expect(service.ledgerForecast(user, "b", 30)).rejects.toThrow(
+      "Denied",
+    );
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+  it("reports refund reconciliation discrepancies without mutating records", async () => {
+    const { service, db, permissions } = fixture();
+    const query = vi.fn().mockResolvedValue([
+      {
+        receiptCount: "4",
+        mismatchedReceipts: "1",
+        unlinkedRefundEntries: "2",
+        overRefundedCharges: "1",
+      },
+    ]);
+    db.$queryRawUnsafe = query;
+    const result = await service.refundReconciliation(user, "a", 30);
+    expect(result).toMatchObject({
+      businessId: "a",
+      status: "REVIEW_REQUIRED",
+      mismatchedReceipts: "1",
+      unlinkedRefundEntries: "2",
+      overRefundedCharges: "1",
+    });
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+      user,
+      "a",
+      "financial:read",
+    );
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('r."businessId" = $1'),
+      "a",
+      expect.any(Date),
+      expect.any(Date),
+    );
+  });
+  it.each([
+    ["0", "INSUFFICIENT_DATA"],
+    ["1", "NO_DISCREPANCIES"],
+  ])("distinguishes absent receipts from clean receipts", async (count, status) => {
+    const { service, db } = fixture();
+    db.$queryRawUnsafe = vi.fn().mockResolvedValue([
+      {
+        receiptCount: count,
+        mismatchedReceipts: "0",
+        unlinkedRefundEntries: "0",
+        overRefundedCharges: "0",
+      },
+    ]);
+    expect(await service.refundReconciliation(user, "a", 1)).toMatchObject({
+      status,
+    });
+  });
+  it("rejects invalid ranges and denied access before reconciliation", async () => {
+    const { service, db, permissions } = fixture();
+    await expect(service.refundReconciliation(user, "a", 91)).rejects.toThrow(
+      "Reconciliation range must be 1 to 90 days",
+    );
+    permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Denied"));
+    await expect(service.refundReconciliation(user, "b", 1)).rejects.toThrow(
+      "Denied",
+    );
+    expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
   it("binds reads to server-side tenant authorization", async () => {
     const { service, permissions } = fixture();
     await service.summary(user, "a");

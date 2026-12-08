@@ -14,6 +14,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { GlobalizationEngine } from "../globalization/globalization-engine.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
+import { forecastCalendar } from "./forecast-calendar.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 @Injectable()
@@ -426,6 +427,204 @@ export class MonetizationService {
           horizonDays,
         ),
       );
+  }
+  async ledgerForecast(
+    user: AuthenticatedUser,
+    businessId: string,
+    horizonDays: number,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (!Number.isInteger(horizonDays) || horizonDays < 1 || horizonDays > 365)
+      throw new BadRequestException("Forecast horizon must be 1 to 365 days");
+
+    type Row = {
+      currency: string;
+      type: string;
+      _sum: { amountMinor: bigint | null };
+    };
+    const { calendar, periods, fullHistoryPossible } =
+      await this.db.$transaction(
+        async (tx: PrismaService) => {
+          const business = await tx.business.findUnique({
+            where: { id: businessId },
+            select: { timezone: true, createdAt: true },
+          });
+          if (!business) throw new NotFoundException("Business not found");
+          const calendar = forecastCalendar(business.timezone, new Date());
+          const fullHistoryPossible =
+            business.createdAt <= calendar.start;
+          const windows = [
+            { gte: calendar.start, lt: calendar.middle },
+            { gte: calendar.middle, lt: calendar.end },
+          ];
+          const periods: Row[][] = fullHistoryPossible
+            ? await Promise.all(
+                windows.map((createdAt) =>
+                  tx.financialLedgerEntry.groupBy({
+                    by: ["currency", "type"],
+                    where: {
+                      businessId,
+                      createdAt,
+                      type: {
+                        in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
+                      },
+                    },
+                    _sum: { amountMinor: true },
+                  }),
+                ),
+              )
+            : [];
+          return { calendar, periods, fullHistoryPossible };
+        },
+        { isolationLevel: "RepeatableRead" },
+      );
+    const currencies = [
+      ...new Set(periods.flatMap((rows) => rows.map((row) => row.currency))),
+    ].sort();
+    const forecasts = currencies.map((currency) => {
+      const rows = periods.map((period) =>
+        period.filter((row) => row.currency === currency),
+      );
+      const observed = rows.filter((period) =>
+        period.some((row) => row.type === "CHARGE"),
+      ).length;
+      const base = {
+        currency,
+        observedWindows: observed,
+      };
+      if (observed !== 2)
+        return { ...base, status: "INSUFFICIENT_DATA" as const };
+      const amount = (types: string[]) =>
+        rows.flat().reduce(
+          (sum, row) =>
+            types.includes(row.type)
+              ? sum + BigInt(row._sum.amountMinor ?? 0)
+              : sum,
+          0n,
+        );
+      const gross = amount(["CHARGE"]);
+      const refunds = amount(["REFUND"]);
+      const fees = amount(["COMMISSION", "PLATFORM_FEE"]);
+      const project = (value: bigint) =>
+        ((value * BigInt(horizonDays)) / 60n).toString();
+      return {
+        ...base,
+        status: "AVAILABLE" as const,
+        grossRevenueMinor: project(gross),
+        refundsMinor: project(refunds),
+        feesMinor: project(fees),
+        netRevenueMinor: project(gross - refunds - fees),
+      };
+    });
+    return {
+      businessId,
+      horizonDays,
+      method: "HISTORICAL_DAILY_AVERAGE_LOCAL",
+      timezone: calendar.timezone,
+      historyStart: calendar.start.toISOString(),
+      historyEndExclusive: calendar.end.toISOString(),
+      historyDays: calendar.historyDays,
+      fullHistoryPossible,
+      coverage: "NOT_VERIFIED" as const,
+      status: forecasts.some((forecast) => forecast.status === "AVAILABLE")
+        ? "AVAILABLE"
+        : "INSUFFICIENT_DATA",
+      forecasts,
+    };
+  }
+  async refundReconciliation(
+    user: AuthenticatedUser,
+    businessId: string,
+    days: number,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (!Number.isInteger(days) || days < 1 || days > 90)
+      throw new BadRequestException("Reconciliation range must be 1 to 90 days");
+    const end = new Date();
+    const start = new Date(end.getTime() - days * 86_400_000);
+    // A single statement provides a consistent read without exposing other tenants.
+    const rows: Array<{
+      receiptCount: string;
+      mismatchedReceipts: string;
+      unlinkedRefundEntries: string;
+      overRefundedCharges: string;
+    }> = await this.db.$queryRawUnsafe(
+      `WITH receipts AS (
+        SELECT * FROM "RefundRecord"
+        WHERE "businessId" = $1
+          AND "createdAt" >= $2 AND "createdAt" < $3
+      ), relevant_charges AS (
+        SELECT DISTINCT "originalEntryId" FROM receipts
+      ), totals AS (
+        SELECT r."originalEntryId", SUM(r."amountMinor") AS amount
+        FROM "RefundRecord" r
+        JOIN relevant_charges c
+          ON c."originalEntryId" = r."originalEntryId"
+        WHERE r."businessId" = $1 AND r."createdAt" < $3
+        GROUP BY r."originalEntryId"
+      )
+      SELECT
+        (SELECT COUNT(*)::text FROM receipts) AS "receiptCount",
+        (SELECT COUNT(*)::text FROM receipts r
+          LEFT JOIN "FinancialLedgerEntry" original
+            ON original.id = r."originalEntryId"
+            AND original."businessId" = r."businessId"
+          LEFT JOIN "FinancialLedgerEntry" reversal
+            ON reversal.id = r."ledgerEntryId"
+            AND reversal."businessId" = r."businessId"
+          WHERE original.id IS NULL OR reversal.id IS NULL
+            OR original.type <> 'CHARGE' OR reversal.type <> 'REFUND'
+            OR original.currency IS DISTINCT FROM r.currency
+            OR reversal.currency IS DISTINCT FROM r.currency
+            OR reversal."reversalOfId" IS DISTINCT FROM r."originalEntryId"
+            OR reversal."amountMinor" IS DISTINCT FROM r."amountMinor"
+            OR r."amountMinor" <= 0
+        ) AS "mismatchedReceipts",
+        (SELECT COUNT(*)::text FROM "FinancialLedgerEntry" e
+          WHERE e."businessId" = $1 AND e.type = 'REFUND'
+            AND e."createdAt" >= $2 AND e."createdAt" < $3
+            AND NOT EXISTS (
+              SELECT 1 FROM "RefundRecord" r
+              WHERE r."businessId" = e."businessId"
+                AND r."ledgerEntryId" = e.id
+            )
+        ) AS "unlinkedRefundEntries",
+        (SELECT COUNT(*)::text FROM totals t
+          JOIN "FinancialLedgerEntry" e ON e.id = t."originalEntryId"
+            AND e."businessId" = $1 AND e.type = 'CHARGE'
+          WHERE t.amount > e."amountMinor"
+        ) AS "overRefundedCharges"`,
+      businessId,
+      start,
+      end,
+    );
+    const result = rows[0];
+    if (!result) throw new ConflictException("Reconciliation result unavailable");
+    const issues =
+      BigInt(result.mismatchedReceipts) +
+      BigInt(result.unlinkedRefundEntries) +
+      BigInt(result.overRefundedCharges);
+    return {
+      businessId,
+      start: start.toISOString(),
+      endExclusive: end.toISOString(),
+      scope: "REFUND_RECEIPT_LEDGER",
+      status:
+        issues > 0n
+          ? "REVIEW_REQUIRED"
+          : BigInt(result.receiptCount) > 0n
+            ? "NO_DISCREPANCIES"
+            : "INSUFFICIENT_DATA",
+      ...result,
+    };
   }
   async settlements(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
