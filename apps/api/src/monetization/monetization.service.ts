@@ -101,16 +101,19 @@ export class MonetizationService {
           actorId: user.id,
         },
       });
-      await this.audit.record({
-        businessId,
-        actorId: user.id,
-        actorType: user.role,
-        action: "financial.subscription_transition",
-        resourceType: "MonetizationSubscription",
-        resourceId: subscriptionId,
-        result: "SUCCEEDED",
-        metadata: { fromStatus: current.status, toStatus: next, reason },
-      });
+      await this.audit.record(
+        {
+          businessId,
+          actorId: user.id,
+          actorType: user.role,
+          action: "financial.subscription_transition",
+          resourceType: "MonetizationSubscription",
+          resourceId: subscriptionId,
+          result: "SUCCEEDED",
+          metadata: { fromStatus: current.status, toStatus: next, reason },
+        },
+        tx,
+      );
       return updated;
     });
   }
@@ -245,21 +248,24 @@ export class MonetizationService {
           correlationId: requestContext.get()?.requestId,
         },
       });
-      await this.audit.record({
-        businessId,
-        actorId: user.id,
-        actorType: user.role,
-        action: "financial.ledger_entry_created",
-        resourceType: "FinancialLedgerEntry",
-        resourceId: entry.id,
-        result: "SUCCEEDED",
-        metadata: {
-          type: input.type,
-          reason: input.reason,
-          sourceType: input.sourceType,
-          sourceId: input.sourceId,
+      await this.audit.record(
+        {
+          businessId,
+          actorId: user.id,
+          actorType: user.role,
+          action: "financial.ledger_entry_created",
+          resourceType: "FinancialLedgerEntry",
+          resourceId: entry.id,
+          result: "SUCCEEDED",
+          metadata: {
+            type: input.type,
+            reason: input.reason,
+            sourceType: input.sourceType,
+            sourceId: input.sourceId,
+          },
         },
-      });
+        tx,
+      );
       return entry;
     });
   }
@@ -336,16 +342,19 @@ export class MonetizationService {
           actorId: user.id,
         },
       });
-      await this.audit.record({
-        businessId,
-        actorId: user.id,
-        actorType: user.role,
-        action: "financial.refund_created",
-        resourceType: "RefundRecord",
-        resourceId: record.id,
-        result: "SUCCEEDED",
-        metadata: { originalEntryId: original.id, reason: input.reason },
-      });
+      await this.audit.record(
+        {
+          businessId,
+          actorId: user.id,
+          actorType: user.role,
+          action: "financial.refund_created",
+          resourceType: "RefundRecord",
+          resourceId: record.id,
+          result: "SUCCEEDED",
+          metadata: { originalEntryId: original.id, reason: input.reason },
+        },
+        tx,
+      );
       return record;
     });
   }
