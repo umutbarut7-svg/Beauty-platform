@@ -239,3 +239,13 @@ export { createOrzellShareLink, parseOrzellShareLink } from "./everywhere-link.j
 export type { OrzellShareTarget } from "./everywhere-link.js";
 export { parsePublishedShareService, sharedBookingEnabled } from "./published-share-service.js";
 export type { PublishedShareService } from "./published-share-service.js";
+
+export type {
+  PhotoCapability,
+  MvpVisualSession,
+  MvpVisualSessionSummary,
+  SemanticMatches,
+  VisualMatchingStatus,
+  MvpVerificationPolicy,
+  MvpVerificationRequest,
+} from "./mvp-visual.js";
