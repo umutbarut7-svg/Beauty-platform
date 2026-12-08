@@ -441,6 +441,10 @@ export class ProfessionalIntelligenceService {
       event.occurredAt.getTime() > Date.now()
     )
       throw new BadRequestException("Invalid professional evidence");
+    // Match the persisted Decimal(5,4) representation on replay.
+    const weight = Number(event.weight.toFixed(4));
+    if (weight <= 0)
+      throw new BadRequestException("Invalid professional evidence");
     const staff = await this.db.staff.findFirst({
       where: {
         id: event.professionalId,
@@ -474,7 +478,7 @@ export class ProfessionalIntelligenceService {
           duplicate.skill.profileId !== p.id ||
           duplicate.skill.category !== event.category ||
           duplicate.skill.skillCode !== event.skillCode ||
-          Number(duplicate.weight) !== event.weight ||
+          Number(duplicate.weight) !== weight ||
           duplicate.occurredAt.getTime() !== event.occurredAt.getTime()
         )
           throw new ConflictException("Professional evidence replay mismatch");
@@ -526,7 +530,7 @@ export class ProfessionalIntelligenceService {
           sourceType: event.eventType,
           sourceId: event.sourceId,
           idempotencyKey: key,
-          weight: event.weight,
+          weight,
           occurredAt: event.occurredAt,
           metadata: sanitizeTelemetry({ eventId: event.eventId }),
         },
