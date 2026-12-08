@@ -119,7 +119,7 @@ describe("BusinessIntelligenceService", () => {
     ];
     const points = (s as any).points([], measured);
     expect(points.find((x: any) => x.category === "BOOKINGS").value).toBe(0);
-    expect(points.find((x: any) => x.category === "REVENUE").value).toBe(0);
+    expect(points.find((x: any) => x.category === "REVENUE").value).toBeNull();
   });
   it.each([
     [["TRY", "EUR"], []],
@@ -147,6 +147,87 @@ describe("BusinessIntelligenceService", () => {
       );
     },
   );
+  it("does not treat completed appointment prices as verified revenue", () => {
+    const { s } = setup();
+    const completed = {
+      status: "COMPLETED",
+      price: 1000,
+      currency: "TRY",
+      businessCustomerId: "c",
+    };
+    const points = (s as any).points([completed], [completed]);
+    for (const category of ["REVENUE", "AVERAGE_TICKET"]) {
+      expect(points.find((x: any) => x.category === category)).toMatchObject({
+        value: null,
+        previousValue: null,
+      });
+    }
+  });
+
+  it("uses distinct completed customers for repeat booking rate", () => {
+    const { s } = setup();
+    const rows = [
+      { status: "COMPLETED", businessCustomerId: "a" },
+      { status: "COMPLETED", businessCustomerId: "a" },
+      { status: "COMPLETED", businessCustomerId: "b" },
+      { status: "CANCELLED", businessCustomerId: "b" },
+      { status: "NO_SHOW", businessCustomerId: "c" },
+    ];
+    const points = (s as any).points(rows, []);
+    expect(points.find((x: any) => x.category === "REPEAT_CUSTOMERS")).toMatchObject({
+      value: 0.5,
+      sampleSize: 2,
+      previousValue: null,
+      source: "DERIVED",
+    });
+    expect((s as any).unit("REPEAT_CUSTOMERS")).toBe("RATIO");
+  });
+
+  it("withholds repeat rate if completed customer identities are missing", () => {
+    const { s } = setup();
+    const points = (s as any).points([
+      { status: "COMPLETED", businessCustomerId: "a" },
+      { status: "COMPLETED", businessCustomerId: null },
+    ], []);
+    expect(points.find((x: any) => x.category === "REPEAT_CUSTOMERS")).toMatchObject({
+      value: null,
+      sampleSize: 0,
+    });
+  });
+
+  it("reads only current-version metrics and derived recommendations", async () => {
+    const { s, db } = setup();
+    await Promise.all([
+      s.metrics(owner, "b"),
+      s.insights(owner, "b"),
+      s.opportunities(owner, "b"),
+      s.risks(owner, "b"),
+      s.recommendations(owner, "b"),
+    ]);
+    for (const table of [
+      db.businessMetricSnapshot,
+      db.businessInsight,
+      db.businessOpportunity,
+      db.businessRiskSignal,
+      db.businessGrowthRecommendation,
+    ]) {
+      expect(table.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({
+          businessId: "b",
+          calculationVersion: "business-rules-v2-evidence",
+        }),
+      }));
+    }
+  });
+
+  it("does not report availability for an unrecalculated profile", async () => {
+    const { s, db } = setup();
+    db.businessIntelligenceProfile.findUnique.mockResolvedValue({ version: 1 });
+    db.businessMetricSnapshot.findMany.mockResolvedValue([]);
+    expect(await s.overview(owner, "b")).toMatchObject({
+      status: "INSUFFICIENT_DATA",
+    });
+  });
   it("rejects invalid experiment transitions", async () => {
     const { db, s } = setup();
     db.businessGrowthExperiment.findFirst.mockResolvedValue({
