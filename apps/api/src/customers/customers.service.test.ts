@@ -57,6 +57,8 @@ function fixture() {
                 ),
             )
           : null),
+      findUnique: async ({ where }: any) =>
+        customers.find(item => item.id === where.businessId_id.id && item.businessId === where.businessId_id.businessId) ?? null,
       create: async ({ data }: any) => ({ id: "created", ...data }),
       update: async ({ where, data }: any) => ({
         ...customers.find((item) => item.id === where.id),
@@ -79,10 +81,11 @@ function fixture() {
       findFirst: async () => ({
         completedAt: new Date("2030-01-01T10:00:00Z"),
       }),
-      aggregate: async () => ({
+      groupBy: async () => [{
+        currency: "TRY",
         _sum: { price: "250.00" },
         _avg: { price: "125.00" },
-      }),
+      }],
     },
     customerNote: {
       create: async ({ data }: any) => {
@@ -159,6 +162,7 @@ function fixture() {
   return {
     service: new CustomersService(prisma, permissions),
     prisma,
+    permissions,
     getLastList: () => lastList,
   };
 }
@@ -314,6 +318,44 @@ describe("CustomersService", () => {
       }
     },
   );
+  it("never adds completed appointment values across currencies", async () => {
+    const { service, prisma } = fixture();
+    prisma.appointment.groupBy = vi.fn().mockResolvedValue([
+      { currency: "TRY", _sum: { price: "250.00" }, _avg: { price: "125.00" } },
+      { currency: "EUR", _sum: { price: "40.00" }, _avg: { price: "40.00" } },
+    ]);
+    await expect(service.detail(owner, "a", "customer-a")).resolves.toMatchObject({
+      summary: { completedAppointmentValue: null, totalSpend: null, averageSpend: null,
+        completedValuesByCurrency: [
+          { currency: "TRY", completedAppointmentValue: "250.00" },
+          { currency: "EUR", completedAppointmentValue: "40.00" },
+        ] },
+    });
+  });
+  it("searches account email only on canonical profiles and escapes wildcard input", async () => {
+    const current = fixture();
+    await current.service.list(owner, "a", { search: "A_%", page: 1, limit: 25, sort: "name", direction: "asc", archived: false });
+    expect(current.getLastList().where).toMatchObject({
+      businessId: "a",
+      OR: expect.arrayContaining([{ bookingProfile: true, userCustomer: { user: { email: { startsWith: "a\\_\\%", mode: "insensitive" } } } }]),
+    });
+  });
+  it("requires financial permission before reading the payment history", async () => {
+    const { service, prisma, permissions } = fixture();
+    permissions.assertBusinessAccess = vi.fn(async (_user, _business, permission) => {
+      if (permission === "financial:read") throw new Error("Denied");
+    });
+    prisma.$queryRawUnsafe = vi.fn();
+    await expect(service.activity(owner, "a", "customer-a", { section: "payments", limit: 25 })).rejects.toThrow("Denied");
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+  it("rejects a foreign activity cursor before querying appointments", async () => {
+    const { service, prisma } = fixture();
+    prisma.appointment.findMany = vi.fn();
+    const cursor = Buffer.from(JSON.stringify(["b", "customer-b", "appointments", new Date().toISOString(), "record"])).toString("base64url");
+    await expect(service.activity(owner, "a", "customer-a", { section: "appointments", limit: 25, cursor })).rejects.toThrow("Invalid customer activity cursor");
+    expect(prisma.appointment.findMany).not.toHaveBeenCalled();
+  });
   it("updates only scoped DTO fields", async () => {
     await expect(
       fixture().service.update(owner, "a", "customer-a", {

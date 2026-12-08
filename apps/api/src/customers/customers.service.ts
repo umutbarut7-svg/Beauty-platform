@@ -15,11 +15,21 @@ import type {
   CreateCustomerNoteDto,
   CustomerListQueryDto,
   CustomerHistoryPageQueryDto,
+  CustomerActivityQueryDto,
   UpdateBusinessCustomerDto,
   UpdateCustomerNoteDto,
   CreateCustomerTagDto,
   UpdateCustomerTagDto,
 } from "./customer.dto.js";
+
+import {
+  CustomerActivityPage,
+  customerAppointmentSelect,
+  customerOperationSelect,
+  customerPayments,
+  type CustomerAppointment,
+  type CustomerOperation,
+} from "./customer-activity.js";
 
 @Injectable()
 export class CustomersService {
@@ -56,6 +66,16 @@ export class CustomersService {
   }
 
   async list(
+    user: AuthenticatedUser,
+    businessId: string,
+    query: CustomerListQueryDto,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "customer:read",
+    );
+    const search = query.search?.trim().replace(/[\\%_]/g, "\\  async list(
     user: AuthenticatedUser,
     businessId: string,
     query: CustomerListQueryDto,
@@ -120,6 +140,86 @@ export class CustomersService {
     };
   }
 
+");
+    const phone =
+      search && /^[+\d ()-]+$/.test(search)
+        ? normalizePhone(search).replace(/^\+/, "")
+        : "";
+    const nameParts = search?.split(/\s+/) ?? [];
+    const email = search ? normalizeEmail(search) : "";
+    const mode = "insensitive" as const;
+    const where = {
+      businessId,
+      archivedAt: query.archived ? { not: null } : null,
+      ...(query.preferredStaffId
+        ? { preferredStaffId: query.preferredStaffId }
+        : {}),
+      ...(query.tagId ? { tags: { some: { tagId: query.tagId } } } : {}),
+      ...(search
+        ? {
+            OR: [
+              { firstName: { startsWith: search, mode } },
+              { lastName: { startsWith: search, mode } },
+              ...(nameParts.length > 1
+                ? Array.from({ length: nameParts.length - 1 }, (_, index) => ({
+                    firstName: {
+                      startsWith: nameParts.slice(0, index + 1).join(" "),
+                      mode,
+                    },
+                    lastName: {
+                      startsWith: nameParts.slice(index + 1).join(" "),
+                      mode,
+                    },
+                  }))
+                : []),
+              { email: { startsWith: email, mode } },
+              { alternateEmail: { startsWith: email, mode } },
+              {
+                bookingProfile: true,
+                userCustomer: { user: { email: { startsWith: email, mode } } },
+              },
+              ...(phone
+                ? [
+                    { phone: { startsWith: phone } },
+                    { phone: { startsWith: `+${phone}` } },
+                  ]
+                : []),
+            ],
+          }
+        : {}),
+    };
+    const skip = (query.page - 1) * query.limit;
+    const orderBy =
+      query.sort === "name"
+        ? [
+            { lastName: query.direction },
+            { firstName: query.direction },
+            { id: "asc" },
+          ]
+        : [{ createdAt: query.direction }, { id: "asc" }];
+    const [items, total] = await Promise.all([
+      this.prisma.businessCustomer.findMany({
+        where,
+        orderBy,
+        skip,
+        take: query.limit,
+        include: {
+          tags: { include: { tag: true } },
+          userCustomer: { select: { user: { select: { email: true } } } },
+        },
+      }),
+      this.prisma.businessCustomer.count({ where }),
+    ]);
+    return {
+      items: items.map((item: { bookingProfile?: boolean; userCustomer?: { user: { email: string } } | null }) => this.withAccountEmail(item)),
+      activityVersion: 1,
+      page: query.page,
+      limit: query.limit,
+      total,
+      pages: Math.ceil(total / query.limit),
+    };
+  }
+
   async detail(
     user: AuthenticatedUser,
     businessId: string,
@@ -130,8 +230,16 @@ export class CustomersService {
       businessId,
       "customer:read",
     );
-    const customer = await this.scopedCustomer(businessId, customerId);
+    const customer = await this.prisma.businessCustomer.findUnique({
+      where: { businessId_id: { businessId, id: customerId } },
+      include: {
+        tags: { select: { tag: { select: { id: true, name: true } } } },
+        userCustomer: { select: { user: { select: { email: true } } } },
+      },
+    });
+    if (!customer) throw new NotFoundException("Customer not found");
     const now = new Date();
+
     const [
       recentAppointments,
       upcomingCount,
@@ -140,7 +248,7 @@ export class CustomersService {
       noShowCount,
       latestCompletion,
       latestLegacyVisit,
-      completedValue,
+      completedValues,
       totalCount,
       nextAppointment,
     ] = await Promise.all([
@@ -205,7 +313,9 @@ export class CustomersService {
         orderBy: { startsAt: "desc" },
         select: { startsAt: true },
       }),
-      this.prisma.appointment.aggregate({
+      this.prisma.appointment.groupBy({
+        by: ["currency"],
+        orderBy: { currency: "asc" },
         where: {
           businessId,
           businessCustomerId: customerId,
@@ -234,8 +344,9 @@ export class CustomersService {
       legacyVisitAt && (!completionAt || legacyVisitAt > completionAt)
         ? legacyVisitAt
         : (completionAt ?? null);
+    const completedValue = completedValues.length === 1 ? completedValues[0] : undefined;
     return {
-      customer,
+      customer: this.withAccountEmail(customer),
       summary: {
         upcomingAppointments: upcomingCount,
         totalAppointments: totalCount,
@@ -244,9 +355,14 @@ export class CustomersService {
         noShowAppointments: noShowCount,
         totalVisits: completedCount,
         lastVisitAt,
-        completedAppointmentValue: completedValue._sum.price ?? null,
-        totalSpend: completedValue._sum.price ?? null,
-        averageSpend: completedValue._avg.price ?? null,
+        completedAppointmentValue: completedValue?._sum.price ?? null,
+        totalSpend: completedValue?._sum.price ?? null,
+        averageSpend: completedValue?._avg.price ?? null,
+        completedValuesByCurrency: completedValues.map(
+          ({ currency, _sum, _avg }: { currency: string; _sum: { price: unknown }; _avg: { price: unknown } }) => ({
+            currency, completedAppointmentValue: _sum.price, averageAppointmentValue: _avg.price,
+          }),
+        ),
         nextAppointmentAt: nextAppointment?.startsAt ?? null,
       },
       recentAppointments,
@@ -370,6 +486,87 @@ export class CustomersService {
       data: { archivedAt: new Date() },
     });
   }
+  async activity(
+    user: AuthenticatedUser,
+    businessId: string,
+    customerId: string,
+    query: CustomerActivityQueryDto,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "customer:read",
+    );
+    if (query.section === "payments")
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "financial:read",
+      );
+    if (query.section === "operations")
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "appointment:manage",
+      );
+    await this.scopedCustomer(businessId, customerId);
+
+    const page = new CustomerActivityPage(
+      [businessId, customerId, query.section],
+      query.limit,
+      query.cursor,
+    );
+    const appointment = { businessId, businessCustomerId: customerId };
+    if (query.section === "payments")
+      return customerPayments(this.prisma, businessId, customerId, page);
+    if (query.section === "operations") {
+      const rows: CustomerOperation[] =
+        await this.prisma.appointmentStatusHistory.findMany({
+          where: { businessId, appointment, ...page.where("changedAt") },
+          orderBy: [{ changedAt: "desc" }, { id: "desc" }],
+          take: page.take,
+          select: customerOperationSelect,
+        });
+      return page.result(rows, (row) => row.changedAt);
+    }
+
+    const rows: CustomerAppointment[] = await this.prisma.appointment.findMany({
+      where: {
+        ...appointment,
+        ...(query.section === "services" ? { status: "COMPLETED" } : {}),
+        ...page.where("startsAt"),
+      },
+      orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+      take: page.take,
+      select: customerAppointmentSelect,
+    });
+    return page.result(rows, (row) => row.startsAt);
+  }
+
+  async appointment(
+    user: AuthenticatedUser,
+    businessId: string,
+    customerId: string,
+    appointmentId: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "customer:read",
+    );
+    const row: CustomerAppointment | null =
+      await this.prisma.appointment.findFirst({
+        where: {
+          id: appointmentId,
+          businessId,
+          businessCustomerId: customerId,
+        },
+        select: customerAppointmentSelect,
+      });
+    if (!row) throw new NotFoundException("Customer appointment not found");
+    return row;
+  }
+
   async history(
     user: AuthenticatedUser,
     businessId: string,
@@ -570,6 +767,18 @@ export class CustomersService {
     });
   }
 
+  private withAccountEmail<
+    T extends {
+      bookingProfile?: boolean;
+      userCustomer?: { user: { email: string } } | null;
+    },
+  >({ bookingProfile, userCustomer, ...profile }: T) {
+    return {
+      ...profile,
+      accountEmail: bookingProfile ? (userCustomer?.user.email ?? null) : null,
+    };
+  }
+
   private async scopedCustomer(businessId: string, id: string) {
     const value = await this.prisma.businessCustomer.findFirst({
       where: { id, businessId },
@@ -586,7 +795,8 @@ export class CustomersService {
         : { firstName: dto.firstName.trim() }),
       ...(dto.lastName === undefined ? {} : { lastName: dto.lastName.trim() }),
       ...(dto.phone === undefined ? {} : { phone: normalizePhone(dto.phone) }),
-      ...(dto.email === undefined ? {} : { email: normalizeEmail(dto.email) }),
+      ...(dto.email == null ? {} : { email: normalizeEmail(dto.email) }),
+      ...(dto.alternateEmail == null ? {} : { alternateEmail: normalizeEmail(dto.alternateEmail) }),
       ...(dto.birthDate === undefined
         ? {}
         : { birthDate: new Date(`${dto.birthDate}T00:00:00.000Z`) }),
