@@ -39,7 +39,9 @@ export class BusinessIntelligenceService {
         this.recommendations(u, b),
       ]);
     return {
-      status: "AVAILABLE",
+      status: metrics.some((metric: { dataState: string }) => metric.dataState === "AVAILABLE")
+        ? "AVAILABLE"
+        : "INSUFFICIENT_DATA",
       profile: p,
       metrics,
       insights,
@@ -470,6 +472,29 @@ export class BusinessIntelligenceService {
       sampleSize: c.length,
       source: "OBSERVED",
     });
+    const repeat = (rows: any[]) => {
+      const completed = rows.filter((row) => row.status === "COMPLETED");
+      if (
+        !completed.length ||
+        completed.some(
+          (row) =>
+            typeof row.businessCustomerId !== "string" ||
+            !row.businessCustomerId.trim(),
+        )
+      )
+        return { value: null, sampleSize: 0 };
+      const customers = new Map<string, number>();
+      for (const row of completed)
+        customers.set(
+          row.businessCustomerId,
+          (customers.get(row.businessCustomerId) ?? 0) + 1,
+        );
+      return {
+        value: [...customers.values()].filter((n) => n > 1).length / customers.size,
+        sampleSize: customers.size,
+      };
+    };
+    const currentRepeat = repeat(c);
     return [
       metric("BOOKINGS", (x) => (hasCoverage ? x.length : null)),
       metric("COMPLETED_JOBS", (x) =>
@@ -490,22 +515,12 @@ export class BusinessIntelligenceService {
       // financial source with currency and period semantics is integrated.
       metric("REVENUE", () => null),
       metric("AVERAGE_TICKET", () => null),
-      metric("REPEAT_CUSTOMERS", (x) => {
-        const completed = x.filter((row) => row.status === "COMPLETED");
-        if (
-          !completed.length ||
-          completed.some(
-            (row) =>
-              typeof row.businessCustomerId !== "string" ||
-              !row.businessCustomerId.trim(),
-          )
-        )
-          return null;
-        const m = new Map<string, number>();
-        for (const row of completed)
-          m.set(row.businessCustomerId, (m.get(row.businessCustomerId) ?? 0) + 1);
-        return [...m.values()].filter((n) => n > 1).length / m.size;
-      }),
+      {
+        category: "REPEAT_CUSTOMERS",
+        ...currentRepeat,
+        previousValue: repeat(p).value,
+        source: "DERIVED",
+      },
     ];
   }
   private days(w: TimeWindow) {
