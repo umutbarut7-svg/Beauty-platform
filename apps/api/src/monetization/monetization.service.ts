@@ -214,7 +214,21 @@ export class MonetizationService {
       const prior = await tx.financialLedgerEntry.findFirst({
         where: { businessId, idempotencyKey: input.idempotencyKey },
       });
-      if (prior) return prior;
+      if (prior) {
+        if (
+          prior.type !== input.type ||
+          BigInt(prior.amountMinor) !== input.amountMinor ||
+          prior.currency !== input.currency ||
+          prior.sourceType !== input.sourceType ||
+          prior.sourceId !== input.sourceId ||
+          prior.reason !== input.reason ||
+          prior.actorId !== user.id ||
+          (prior.revenueStream ?? null) !== (input.revenueStream ?? null) ||
+          (prior.reversalOfId ?? null) !== (input.reversalOfId ?? null)
+        )
+          throw new ConflictException("Ledger idempotency payload mismatch");
+        return prior;
+      }
       const entry = await tx.financialLedgerEntry.create({
         data: {
           businessId,
@@ -264,7 +278,16 @@ export class MonetizationService {
       const prior = await tx.refundRecord.findFirst({
         where: { businessId, idempotencyKey: input.idempotencyKey },
       });
-      if (prior) return prior;
+      if (prior) {
+        if (
+          prior.originalEntryId !== input.originalEntryId ||
+          BigInt(prior.amountMinor) !== input.amountMinor ||
+          prior.reason !== input.reason ||
+          prior.actorId !== user.id
+        )
+          throw new ConflictException("Refund idempotency payload mismatch");
+        return prior;
+      }
       const original = await tx.financialLedgerEntry.findFirst({
         where: { id: input.originalEntryId, businessId, type: "CHARGE" },
       });
