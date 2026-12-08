@@ -45,6 +45,33 @@ describe("external provider contracts (transport doubles only; no live OpenAI ev
       .rejects.toThrow("AI_COST_ADMISSION_REQUIRED");
   });
 
+  it("routes cost-context calls through committed budget admission and actual usage settlement", async () => {
+    configured();
+    const vector = Array.from({ length: 1536 }, (_, i) => i === 0 ? 1 : 0);
+    const budget = {
+      reserve: vi.fn(async () => ({ provider: "OPENAI", id: "hold" })),
+      dispatch: vi.fn(async () => {}),
+      settle: vi.fn(async () => {}),
+      markUnknown: vi.fn(async () => {}),
+    };
+    const transport = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      model: "text-embedding-3-small", data: [{ embedding: vector }],
+      usage: { prompt_tokens: 12, total_tokens: 12 },
+    })));
+    const provider = new OpenAiBeautyProvider(new MetricsService(), transport, budget as never);
+    const context = {
+      provider: "OPENAI", model: "text-embedding-3-small", configurationId: "rate",
+      actorId: "owner", eventId: "embed-1", maxInputTokens: 100n, maxOutputTokens: 0n,
+    };
+    await expect(provider.embed("hair", context)).resolves.toMatchObject({ vector });
+    expect(budget.reserve).toHaveBeenCalledWith(context);
+    expect(budget.dispatch.mock.invocationCallOrder[0]!).toBeLessThan(transport.mock.invocationCallOrder[0]!);
+    expect(budget.settle).toHaveBeenCalledWith("OPENAI", "hold", 12n, 0n);
+    expect(budget.markUnknown).not.toHaveBeenCalled();
+    await expect(provider.embed("hair", { ...context, model: "wrong" })).rejects.toThrow("AI_COST_MODEL_MISMATCH");
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
   it("uses structured Responses with nonstored bounded image input and no tools", async () => {
     configured();
     const transport = vi.fn().mockResolvedValue(

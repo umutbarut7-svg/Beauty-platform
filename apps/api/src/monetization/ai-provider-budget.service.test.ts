@@ -21,7 +21,7 @@ function fixture() {
       update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })),
     },
     tenantGlobalizationProfile: { findUnique: vi.fn(async () => null) },
-    aiCostConfiguration: { findFirst: vi.fn(async () => ({
+    aICostConfiguration: { findFirst: vi.fn(async () => ({
       id: "rate", inputPerMillionMinor: 2n, outputPerMillionMinor: 2n,
     })) },
   };
