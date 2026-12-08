@@ -5,6 +5,7 @@ import { AvailabilityService } from "../appointments/availability.service.js";
 import { AppointmentsService } from "../appointments/appointments.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
+import { professionalBookingScope } from "./professional-booking-scope.js";
 import type { AgentTool } from "./agent.types.js";
 import type { DiscoverySearchQueryDto } from "../discovery/discovery.dto.js";
 import { BeautyDNAService } from "../beauty-dna/beauty-dna.service.js";
@@ -83,10 +84,83 @@ export class ToolRegistry {
           },
         });
       }),
-      this.tool("booking.get", "READ", false, ["appointmentId"], async (i, c) =>
-        this.safeAppointment(
-          await appointments.get(c.user, c.businessId, String(i.appointmentId)),
-        ),
+      this.tool(
+        "booking.get",
+        "READ",
+        false,
+        ["appointmentId"],
+        async (i, c) => {
+          const session = await db.agentSession.findFirst({
+            where: {
+              id: c.sessionId,
+              businessId: c.businessId,
+              userId: c.user.id,
+            },
+            select: { agentType: true },
+          });
+          if (!session)
+            throw new BadRequestException("Agent session unavailable");
+          if (session.agentType !== "PROFESSIONAL_COPILOT")
+            return this.safeAppointment(
+              await appointments.get(c.user, c.businessId, String(i.appointmentId)),
+            );
+
+          if (typeof i.appointmentId !== "string" || !i.appointmentId.trim())
+            throw new BadRequestException("Appointment unavailable");
+          const ownAssignment = async () => {
+            const [staff, member] = await Promise.all([
+              db.staff.findFirst({
+                where: {
+                  businessId: c.businessId,
+                  userId: c.user.id,
+                  isActive: true,
+                },
+                select: { id: true },
+              }),
+              db.businessMember.findUnique({
+                where: {
+                  userId_businessId: {
+                    userId: c.user.id,
+                    businessId: c.businessId,
+                  },
+                },
+                select: { id: true },
+              }),
+            ]);
+            if (!staff || !member)
+              throw new BadRequestException("Appointment unavailable");
+            return { staffId: staff.id, memberId: member.id };
+          };
+          const assignment = await ownAssignment();
+          const row = await db.appointment.findFirst({
+            where: professionalBookingScope(
+              c.businessId,
+              i.appointmentId,
+              c.user.id,
+              assignment.staffId,
+              assignment.memberId,
+            ),
+            select: {
+              id: true,
+              status: true,
+              serviceId: true,
+              staffMemberId: true,
+              locationId: true,
+              startsAt: true,
+              endsAt: true,
+              currency: true,
+              price: true,
+            },
+          });
+          const current = await ownAssignment();
+          if (
+            !row ||
+            current.staffId !== assignment.staffId ||
+            current.memberId !== assignment.memberId
+          )
+            throw new BadRequestException("Appointment unavailable");
+          return this.safeAppointment(row);
+        },
       ),
       this.tool(
         "booking.create",
