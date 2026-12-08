@@ -28,13 +28,41 @@ export class DiscoveryAvailabilityService {
             });
             const from = new Date(query.availableFrom!).getTime();
             const to = new Date(query.availableTo!).getTime();
-            const matching = slots.filter(
-              (slot) =>
-                new Date(slot.startsAt).getTime() >= from &&
-                new Date(slot.endsAt).getTime() <= to &&
-                (!(query.professionalSkill || query.verifiedResultSkill) ||
-                  candidate.staff.some((staff) => staff.id === slot.staffId)),
+            const requiresProfessional = Boolean(
+              query.professionalId ||
+              query.professional ||
+              query.professionalSkill ||
+              query.verifiedResultSkill ||
+              query.entityType === "PROFESSIONAL",
             );
+            const eligibleStaffIds = new Set(
+              candidate.staff
+                .filter(
+                  (staff) =>
+                    (!query.professionalId ||
+                      staff.id === query.professionalId) &&
+                    staff.serviceIds.includes(query.serviceId!),
+                )
+                .map((staff) => staff.id),
+            );
+            const matching = slots
+              .filter((slot) => {
+                const startsAt = new Date(slot.startsAt).getTime();
+                const endsAt = new Date(slot.endsAt).getTime();
+                return (
+                  startsAt >= from &&
+                  endsAt <= to &&
+                  startsAt < endsAt &&
+                  (!requiresProfessional ||
+                    (Boolean(slot.staffId) &&
+                      eligibleStaffIds.has(slot.staffId!)))
+                );
+              })
+              .sort(
+                (left, right) =>
+                  new Date(left.startsAt).getTime() -
+                  new Date(right.startsAt).getTime(),
+              );
             if (!matching.length) return null;
             return {
               ...candidate,
