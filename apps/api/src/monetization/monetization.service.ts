@@ -369,6 +369,96 @@ export class MonetizationService {
         ),
       );
   }
+  async refundReconciliation(
+    user: AuthenticatedUser,
+    businessId: string,
+    days: number,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (!Number.isInteger(days) || days < 1 || days > 90)
+      throw new BadRequestException("Reconciliation range must be 1 to 90 days");
+    const end = new Date();
+    const start = new Date(end.getTime() - days * 86_400_000);
+    // A single statement provides a consistent read without exposing other tenants.
+    const rows: Array<{
+      receiptCount: string;
+      mismatchedReceipts: string;
+      unlinkedRefundEntries: string;
+      overRefundedCharges: string;
+    }> = await this.db.$queryRawUnsafe(
+      `WITH receipts AS (
+        SELECT * FROM "RefundRecord"
+        WHERE "businessId" = $1
+          AND "createdAt" >= $2 AND "createdAt" < $3
+      ), relevant_charges AS (
+        SELECT DISTINCT "originalEntryId" FROM receipts
+      ), totals AS (
+        SELECT r."originalEntryId", SUM(r."amountMinor") AS amount
+        FROM "RefundRecord" r
+        JOIN relevant_charges c
+          ON c."originalEntryId" = r."originalEntryId"
+        WHERE r."businessId" = $1 AND r."createdAt" < $3
+        GROUP BY r."originalEntryId"
+      )
+      SELECT
+        (SELECT COUNT(*)::text FROM receipts) AS "receiptCount",
+        (SELECT COUNT(*)::text FROM receipts r
+          LEFT JOIN "FinancialLedgerEntry" original
+            ON original.id = r."originalEntryId"
+            AND original."businessId" = r."businessId"
+          LEFT JOIN "FinancialLedgerEntry" reversal
+            ON reversal.id = r."ledgerEntryId"
+            AND reversal."businessId" = r."businessId"
+          WHERE original.id IS NULL OR reversal.id IS NULL
+            OR original.type <> 'CHARGE' OR reversal.type <> 'REFUND'
+            OR original.currency IS DISTINCT FROM r.currency
+            OR reversal.currency IS DISTINCT FROM r.currency
+            OR reversal."reversalOfId" IS DISTINCT FROM r."originalEntryId"
+            OR reversal."amountMinor" IS DISTINCT FROM r."amountMinor"
+            OR r."amountMinor" <= 0
+        ) AS "mismatchedReceipts",
+        (SELECT COUNT(*)::text FROM "FinancialLedgerEntry" e
+          WHERE e."businessId" = $1 AND e.type = 'REFUND'
+            AND e."createdAt" >= $2 AND e."createdAt" < $3
+            AND NOT EXISTS (
+              SELECT 1 FROM "RefundRecord" r
+              WHERE r."businessId" = e."businessId"
+                AND r."ledgerEntryId" = e.id
+            )
+        ) AS "unlinkedRefundEntries",
+        (SELECT COUNT(*)::text FROM totals t
+          JOIN "FinancialLedgerEntry" e ON e.id = t."originalEntryId"
+            AND e."businessId" = $1 AND e.type = 'CHARGE'
+          WHERE t.amount > e."amountMinor"
+        ) AS "overRefundedCharges"`,
+      businessId,
+      start,
+      end,
+    );
+    const result = rows[0];
+    if (!result) throw new ConflictException("Reconciliation result unavailable");
+    const issues =
+      BigInt(result.mismatchedReceipts) +
+      BigInt(result.unlinkedRefundEntries) +
+      BigInt(result.overRefundedCharges);
+    return {
+      businessId,
+      start: start.toISOString(),
+      endExclusive: end.toISOString(),
+      scope: "REFUND_RECEIPT_LEDGER",
+      status:
+        issues > 0n
+          ? "REVIEW_REQUIRED"
+          : BigInt(result.receiptCount) > 0n
+            ? "NO_DISCREPANCIES"
+            : "INSUFFICIENT_DATA",
+      ...result,
+    };
+  }
   async settlements(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
       user,
