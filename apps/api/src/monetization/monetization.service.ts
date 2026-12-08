@@ -184,7 +184,9 @@ export class MonetizationService {
         select: { marketId: true },
       });
       if (!profile || profile.marketId !== input.marketId)
-        throw new ConflictException("Usage market does not match tenant market");
+        throw new ConflictException(
+          "Usage market does not match tenant market",
+        );
       return tx.monetizationUsageRecord.create({
         data: {
           businessId,
@@ -472,7 +474,9 @@ export class MonetizationService {
           existing.eventType !== event.type ||
           existing.resourceReference !== event.resourceReference
         )
-          throw new ConflictException("Payment webhook replay payload mismatch");
+          throw new ConflictException(
+            "Payment webhook replay payload mismatch",
+          );
         return existing;
       }
       const business = await tx.business.findUnique({
