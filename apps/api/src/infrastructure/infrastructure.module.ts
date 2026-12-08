@@ -14,6 +14,7 @@ import { AuditService } from "./audit.service.js";
 import { SecurityMonitoringService } from "./security-monitoring.service.js";
 import { AbuseProtectionService } from "./abuse-protection.service.js";
 import { RedisWakeupService } from "./redis-wakeup.service.js";
+import { RateBucketMaintenanceService } from "./rate-bucket-maintenance.service.js";
 
 @Global()
 @Module({
@@ -25,6 +26,7 @@ import { RedisWakeupService } from "./redis-wakeup.service.js";
     AuditService,
     SecurityMonitoringService,
     AbuseProtectionService,
+    RateBucketMaintenanceService,
     DatabaseCacheService,
     IdempotencyService,
     BackgroundJobsService,
@@ -37,6 +39,7 @@ import { RedisWakeupService } from "./redis-wakeup.service.js";
     AuditService,
     SecurityMonitoringService,
     AbuseProtectionService,
+    RateBucketMaintenanceService,
     DatabaseCacheService,
     IdempotencyService,
     BackgroundJobsService,
