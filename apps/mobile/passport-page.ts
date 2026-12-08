@@ -1,0 +1,42 @@
+import type { MvpResult } from "@beauty-platform/types";
+const id = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+type Page = { items: MvpResult[]; nextCursor: string | null };
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid passport page");
+  return value as Record<string, unknown>;
+}
+export function parsePassportPage(input: unknown): Page {
+  const value = record(input);
+  if (!Array.isArray(value.items) || value.items.length > 50 ||
+      !(value.nextCursor === null || id(value.nextCursor)))
+    throw new Error("Invalid passport page");
+  const seen = new Set<string>();
+  const items = value.items.map((input: unknown): MvpResult => {
+    const row = record(input);
+    if (!id(row.id) || seen.has(row.id) || !id(row.businessId) || !id(row.appointmentId) ||
+        typeof row.summary !== "string" || row.summary.length > 10000 ||
+        typeof row.createdAt !== "string" || !Number.isFinite(Date.parse(row.createdAt)))
+      throw new Error("Invalid passport page");
+    seen.add(row.id);
+    const satisfaction = row.satisfaction === null ? null : record(row.satisfaction);
+    if (satisfaction && (typeof satisfaction.outcome !== "string" ||
+        !["SATISFIED", "UNSATISFIED", "UNSURE"].includes(satisfaction.outcome)))
+      throw new Error("Invalid passport page");
+    return {
+      id: row.id, businessId: row.businessId, appointmentId: row.appointmentId,
+      summary: row.summary, createdAt: row.createdAt,
+      satisfaction: satisfaction ? { outcome: satisfaction.outcome as string } : null,
+    };
+  });
+  if (value.nextCursor !== null && (items.length !== 50 || items.at(-1)?.id !== value.nextCursor))
+    throw new Error("Invalid passport cursor");
+  return { items, nextCursor: value.nextCursor };
+}
+export function appendPassportPage(previous: MvpResult[], page: Page, requested: string): Page {
+  if (page.nextCursor === requested || page.items.some(item => item.id === requested))
+    throw new Error("Passport cursor did not advance");
+  const ids = new Set(previous.map(item => item.id));
+  return { items: [...previous, ...page.items.filter(item => !ids.has(item.id))], nextCursor: page.nextCursor };
+}

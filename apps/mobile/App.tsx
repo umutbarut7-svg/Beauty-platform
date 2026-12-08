@@ -33,6 +33,13 @@ import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
 import { PublicProducts } from "./PublicProducts";
 import { BusinessDemand } from "./BusinessDemand";
+import { DemandNotices } from "./DemandNotices";
+import { AssistantPanel } from "./AssistantPanel";
+import { CustomerAssistantResult } from "./CustomerAssistantResult";
+import { BusinessAssistantResult } from "./BusinessAssistantResult";
+import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
+import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
+import { parsePassportPage, appendPassportPage } from "./passport-page";
 import { VisualJourney } from "./VisualJourney";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
 import {
@@ -144,6 +151,9 @@ export default function App() {
     "idle" | "loading" | "ready" | "error"
   >("idle");
   const [passport, setPassport] = useState<MvpResult[]>([]);
+  const [passportCursor, setPassportCursor] = useState<string | null>(null);
+  const [passportReady, setPassportReady] = useState(false);
+  const passportEpoch = useRef(0);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [business, setBusiness] = useState<Business | null>(null);
   const [creatingBusiness, setCreatingBusiness] = useState(false);
@@ -175,7 +185,10 @@ export default function App() {
     setSelected(null);
     setResult(null);
     setResultRead("idle");
+    passportEpoch.current += 1;
     setPassport([]);
+    setPassportCursor(null);
+    setPassportReady(false);
     setBusinesses([]);
     setBusiness(null);
     setRevenue(null);
@@ -233,11 +246,16 @@ export default function App() {
                 : [];
           if (current) setBookings(items);
         } else if (screen === "passport" && mode === "customer") {
+          passportEpoch.current += 1;
           setPassport([]);
-          const value = await api.request<{ items: MvpResult[] }>(
-            "/mvp/v1/passport",
-          );
-          if (current) setPassport(value.items);
+          setPassportCursor(null);
+          setPassportReady(false);
+          const value = parsePassportPage(await api.request<unknown>("/mvp/v1/passport"));
+          if (current) {
+            setPassport(value.items);
+            setPassportCursor(value.nextCursor);
+            setPassportReady(true);
+          }
         } else if (screen === "workspace" && mode === "business") {
           const values = await api.request<Business[]>("/businesses");
           if (current) {
@@ -263,10 +281,23 @@ export default function App() {
     void load();
     return () => {
       current = false;
+      passportEpoch.current += 1;
       setLoading(false);
     };
     // Identity and workspace determine ownership; input edits never repeat a read.
   }, [user?.id, mode, screen, business?.id, refresh]);
+  async function loadMorePassport() {
+    if (!passportReady || !passportCursor || loading || !user) return;
+    const cursor = passportCursor;
+    const epoch = passportEpoch.current;
+    const page = parsePassportPage(await api.request<unknown>(
+      "/mvp/v1/passport?after=" + encodeURIComponent(cursor),
+    ));
+    if (epoch !== passportEpoch.current) return;
+    const next = appendPassportPage(passport, page, cursor);
+    setPassport(next.items);
+    setPassportCursor(next.nextCursor);
+  }
   function navigate(next: Screen) {
     if (busy) return;
     setNotice("");
@@ -508,7 +539,7 @@ export default function App() {
       )}
       <IncomingService api={api} />
       <ScrollView
-        key={user ? `${mode}-${screen}` : "auth"}
+        key={user ? JSON.stringify([user.id, mode, screen]) : "auth"}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
@@ -767,6 +798,18 @@ export default function App() {
                         />
                       ))}
                     </View>
+                    {user.role === "CUSTOMER" && (
+                      <View style={styles.card}>
+                        <AssistantPanel authScopeKey={user.id} api={api} businessId={catalog.id}
+                          kind="CUSTOMER_BEAUTY" busy={busy} run={run}
+                          renderResult={(kind, value) => {
+                            if (kind !== "beauty_dna.context" && kind !== "prediction.next_service" &&
+                                kind !== "prediction.maintenance_window" && kind !== "customer.service_history") return null;
+                            return <CustomerAssistantResult kind={kind} result={value} now={Date.now()}
+                              serviceNames={Object.fromEntries(catalog.services.map(s => [s.id, s.name]))} />;
+                          }} />
+                      </View>
+                    )}
                     {catalog.inventoryAvailable && (
                       <View style={styles.card}>
                         <PublicProducts
@@ -1075,7 +1118,7 @@ export default function App() {
                   },
                   true,
                 )}
-                {!loading && !passport.length && (
+                {passportReady && !loading && !passport.length && (
                   <View style={styles.empty}>
                     <Text style={styles.emptyMark}>✧</Text>
                     <Text style={styles.heading}>Hikâyen burada birikecek</Text>
@@ -1105,6 +1148,7 @@ export default function App() {
                     </Text>
                   </View>
                 ))}
+                {passportReady && passportCursor && button("Daha eski bakım kayıtları", loadMorePassport, true)}
               </>
             )}
             {mode === "business" && screen === "workspace" && (
@@ -1376,6 +1420,28 @@ export default function App() {
                         },
                         true,
                       )}
+                    </View>
+                    <View style={styles.card}>
+                      <BusinessGrowthSummary authScopeKey={user.id} api={api}
+                        businessId={business.id} busy={busy} run={run} />
+                    </View>
+                    <View style={styles.card}>
+                      <AssistantPanel authScopeKey={user.id} api={api} businessId={business.id}
+                        kind="BUSINESS_GROWTH" busy={busy} run={run}
+                        renderResult={(kind, value) => {
+                          if (kind !== "business_intelligence.insights" && kind !== "business_intelligence.opportunities" &&
+                              kind !== "business_intelligence.recommendations" && kind !== "marketplace.demand" &&
+                              kind !== "marketplace.capacity") return null;
+                          return <BusinessAssistantResult kind={kind} result={value} categoryNames={{}} />;
+                        }} />
+                    </View>
+                    <View style={styles.card}>
+                      <AssistantPanel authScopeKey={user.id} api={api} businessId={business.id}
+                        kind="PROFESSIONAL_COPILOT" busy={busy} run={run}
+                        renderResult={(kind, value) => {
+                          if (kind !== "professional_intelligence.context" && kind !== "professional_intelligence.timeline") return null;
+                          return <ProfessionalAssistantResult kind={kind} result={value} skillNames={{}} eventNames={{}} />;
+                        }} />
                     </View>
                     <View style={styles.card}>
                       <BusinessDemand
@@ -1659,6 +1725,23 @@ export default function App() {
                     },
                   )}
                 </View>
+                {mode === "customer" && user.role === "CUSTOMER" && (
+                  <View style={styles.card}>
+                    <DemandNotices api={api} authScopeKey={user.id} onError={report}
+                      onCheck={async (id) => {
+                        const value = await api.request<{id: string; status: string; items: DiscoverySearchResponse["items"]}>(
+                          "/discovery/result-demands/" + encodeURIComponent(id) + "/check", "POST",
+                        );
+                        if (value.id !== id || !Array.isArray(value.items) || value.items.length > 10 ||
+                            !["PENDING", "OPTIONS_AVAILABLE"].includes(value.status))
+                          throw new Error("Invalid demand response");
+                        setCatalog(null);
+                        setMatches(value.items);
+                        setSearched(true);
+                        setScreen("discover");
+                      }} />
+                  </View>
+                )}
                 {mode === "customer" && (
                   <View style={styles.card}>
                     <Text style={styles.heading}>Fotoğraf izinlerin</Text>
