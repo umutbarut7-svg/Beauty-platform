@@ -261,6 +261,44 @@ describe("MonetizationService", () => {
       (db.paymentWebhookEvent as { create: ReturnType<typeof vi.fn> }).create,
     ).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    { tenantReference: "b" },
+    { type: "payment.failed" },
+    { resourceReference: "different-payment" },
+  ])("rejects conflicting verified webhook replay %j", async (change) => {
+    const { service, db } = fixture();
+    const event = {
+      eventId: "evt",
+      type: "payment.succeeded",
+      tenantReference: "a",
+      resourceReference: "pay",
+    };
+    const provider = {
+      verifyAndParseWebhook: vi.fn().mockResolvedValue(event),
+    };
+    const first = await service.processPaymentWebhook(
+      provider as never,
+      Buffer.from("signed"),
+      "sig",
+    );
+    const events = db.paymentWebhookEvent as {
+      findFirst: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    events.findFirst.mockResolvedValueOnce(first);
+    provider.verifyAndParseWebhook.mockResolvedValueOnce({
+      ...event,
+      ...change,
+    });
+    await expect(
+      service.processPaymentWebhook(
+        provider as never,
+        Buffer.from("signed"),
+        "sig",
+      ),
+    ).rejects.toThrow("Payment webhook replay payload mismatch");
+    expect(events.create).toHaveBeenCalledTimes(1);
+  });
   it("returns no-data rather than financial zero for an empty ledger", async () => {
     const { service, db } = fixture();
     (
