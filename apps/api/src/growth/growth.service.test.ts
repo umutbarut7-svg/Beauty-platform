@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { GrowthService } from "./growth.service.js";
+import type { AttributionTouchInput } from "./attribution-touch-input.js";
 import { GrowthEngine } from "./growth-engine.service.js";
 import { GlobalizationEngine } from "../globalization/globalization-engine.service.js";
 const user = {
@@ -256,12 +257,13 @@ describe("attribution touch integrity", () => {
   });
   it("rejects invalid source and unrestricted campaign metadata before storage", async () => {
     const { service, db } = setup();
-    for (const change of [
+    const changes: Partial<AttributionTouchInput>[] = [
       { touchId: " " },
       { source: "invalid" },
       { utm: { email: "person@example.test" } },
       { utm: { utm_campaign: "https://example.test/path" } },
-    ]) {
+    ];
+    for (const change of changes) {
       await expect(service.recordAttribution(user, "tenant-a", { ...input, ...change })).rejects.toThrow("Invalid attribution touch");
     }
     expect(db.$transaction).not.toHaveBeenCalled();
