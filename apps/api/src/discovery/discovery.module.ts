@@ -3,6 +3,7 @@ import { SharedBookingService } from "./shared-booking.service.js";
 import { SharedServiceController } from "./shared-service.controller.js";
 import { SharedServiceService } from "./shared-service.service.js";
 import { Module } from "@nestjs/common";
+import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { DatabaseSearchProvider } from "./database-search.provider.js";
 import { DiscoveryController } from "./discovery.controller.js";
 import { DiscoveryService } from "./discovery.service.js";
@@ -22,6 +23,7 @@ import { DiscoveryAvailabilityService } from "./discovery-availability.service.j
     SharedBookingController,
   ],
   providers: [
+    ResourceIdPipe,
     DatabaseSearchProvider,
     GeoService,
     HistoricalExpertiseProvider,

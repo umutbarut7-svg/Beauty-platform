@@ -5,6 +5,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Inject,
   Injectable,
   NotFoundException,
@@ -24,6 +25,7 @@ import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
+import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { DiscoveryService } from "./discovery.service.js";
 import { normalizeSearchText } from "./search-normalization.js";
 
@@ -124,11 +126,51 @@ export class CustomerResultDemandService {
     return this.matchRequest(id, request);
   }
 
+  // This is a platform-owned in-app inbox, not a business notification.
+  // Only the demand owner sees these records; no external delivery is implied.
+  async notices(user: AuthenticatedUser) {
+    this.authorize(user);
+    const scope = { ownerId: user.id, matchNoticeAt: { not: null } };
+    return this.db.$transaction(async (tx: PrismaService) => {
+      const items = await tx.customerResultDemand.findMany({
+        where: scope,
+        orderBy: [{ matchNoticeAt: "desc" }, { id: "desc" }],
+        take: 50,
+        select: { id: true, matchNoticeAt: true, matchNoticeReadAt: true },
+      });
+      const unreadCount = await tx.customerResultDemand.count({
+        where: { ...scope, matchNoticeReadAt: null },
+      });
+      return { items: items.map((row) => ({
+        id: row.id, category: "DEMAND" as const,
+        createdAt: row.matchNoticeAt, readAt: row.matchNoticeReadAt,
+        title: "Talebinize uygun seçenek bulundu",
+        body: "Güncel seçenekleri görmek için kayıtlı talebinizi kontrol edin.",
+      })), unreadCount };
+    }, { isolationLevel: "RepeatableRead" });
+  }
+
+  async markNoticeRead(user: AuthenticatedUser, id: string) {
+    this.authorize(user);
+    const scope = { id, ownerId: user.id, matchNoticeAt: { not: null } };
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.customerResultDemand.updateMany({
+        where: { ...scope, matchNoticeReadAt: null },
+        data: { matchNoticeReadAt: new Date() },
+      });
+      const row = await tx.customerResultDemand.findFirst({
+        where: scope, select: { id: true, matchNoticeReadAt: true },
+      });
+      if (!row) throw new NotFoundException("Demand notice not found");
+      return { id: row.id, readAt: row.matchNoticeReadAt };
+    });
+  }
+
   async stopAutoCheck(user: AuthenticatedUser, id: string) {
     this.authorize(user);
     const updated = await this.db.customerResultDemand.updateMany({
       where: { id, ownerId: user.id },
-      data: { autoCheckAt: null, matchNoticeAt: null },
+      data: { autoCheckAt: null, matchNoticeAt: null, matchNoticeReadAt: null },
     });
     if (!updated.count) throw new NotFoundException("Demand not found");
     return { id };
@@ -144,22 +186,23 @@ export class CustomerResultDemandService {
            WHERE s."sourceEntityType" = 'CUSTOMER_RESULT_DEMAND'
            AND s."sourceEntityId" = d.id)
          ORDER BY d."autoCheckAt", d.id FOR UPDATE SKIP LOCKED LIMIT 1)
-       RETURNING id, service, city, "resultSkill", "autoCheckAttempts"`,
+       RETURNING id, "ownerId", service, city, "resultSkill", "autoCheckAttempts"`,
     )) as {
       id: string;
+      ownerId: string;
       service: string;
       city: string;
       resultSkill: string;
       autoCheckAttempts: number;
     }[];
     if (claim)
-      await this.matchRequest(claim.id, claim, claim.autoCheckAttempts);
+      await this.matchRequest(claim.id, claim, { ownerId: claim.ownerId, attempt: claim.autoCheckAttempts });
   }
 
   private async matchRequest(
     id: string,
     request: { service: string; city: string; resultSkill: string },
-    attempt?: number,
+    claim?: { ownerId: string; attempt: number },
   ) {
     const result = await this.discovery.match({
       source: "TEXT",
@@ -195,18 +238,19 @@ export class CustomerResultDemandService {
         calculationVersion: "marketplace-liquidity-v1",
       })),
     };
-    if (attempt === undefined) {
+    if (!claim) {
       await this.db.marketplaceDemandSignal.createMany(signalData);
     } else {
       await this.db.$transaction(async (tx: PrismaService) => {
         const updated = await tx.customerResultDemand.updateMany({
           where: {
             id,
+            ownerId: claim.ownerId,
             autoCheckAt: { not: null },
-            autoCheckAttempts: attempt,
+            autoCheckAttempts: claim.attempt,
             matchNoticeAt: null,
           },
-          data: { matchNoticeAt: new Date(), autoCheckAt: null },
+          data: { matchNoticeAt: new Date(), matchNoticeReadAt: null, autoCheckAt: null },
         });
         if (updated.count)
           await tx.marketplaceDemandSignal.createMany(signalData);
@@ -239,16 +283,31 @@ export class CustomerResultDemandController {
     return this.demands.list(user);
   }
 
+  @Get("notices")
+  @Header("Cache-Control", "no-store")
+  notices(@CurrentUser() user: AuthenticatedUser) {
+    return this.demands.notices(user);
+  }
+
+  @Post("notices/:id/read")
+  @Header("Cache-Control", "no-store")
+  markNoticeRead(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id", ResourceIdPipe) id: string,
+  ) {
+    return this.demands.markNoticeRead(user, id);
+  }
+
   @Post(":id/stop-auto-check")
   stopAutoCheck(
     @CurrentUser() user: AuthenticatedUser,
-    @Param("id") id: string,
+    @Param("id", ResourceIdPipe) id: string,
   ) {
     return this.demands.stopAutoCheck(user, id);
   }
 
   @Post(":id/check")
-  check(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
+  check(@CurrentUser() user: AuthenticatedUser, @Param("id", ResourceIdPipe) id: string) {
     return this.demands.check(user, id);
   }
 }

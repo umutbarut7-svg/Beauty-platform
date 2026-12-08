@@ -4248,11 +4248,13 @@ model CustomerResultDemand {
   autoCheckAt       DateTime?
   autoCheckAttempts Int       @default(0)
   matchNoticeAt     DateTime?
+  matchNoticeReadAt DateTime?
   createdAt         DateTime  @default(now())
   owner             User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@unique([ownerId, service, resultSkill, city])
   @@index([autoCheckAt])
+  @@index([ownerId, matchNoticeAt, matchNoticeReadAt], map: "CustomerResultDemand_owner_notice_idx")
 }
 
 enum InventoryUnit {

@@ -13,6 +13,7 @@ function setup() {
     findFirst: vi.fn(),
     updateMany: vi.fn(),
     findMany: vi.fn().mockResolvedValue([]),
+    count: vi.fn().mockResolvedValue(0),
   };
   const signals = { createMany: vi.fn(), findMany: vi.fn() };
   const match = vi.fn();
@@ -90,7 +91,7 @@ describe("customer result demand", () => {
     await demands.stopAutoCheck(user, "owned");
     expect(store.updateMany).toHaveBeenCalledWith({
       where: { id: "owned", ownerId: user.id },
-      data: { autoCheckAt: null, matchNoticeAt: null },
+      data: { autoCheckAt: null, matchNoticeAt: null, matchNoticeReadAt: null },
     });
     expect(signals.createMany).not.toHaveBeenCalled();
   });
@@ -100,6 +101,7 @@ describe("customer result demand", () => {
     claim.mockResolvedValue([
       {
         id: "demand",
+        ownerId: user.id,
         service: "saç",
         city: "istanbul",
         resultSkill: "BALAYAGE",
@@ -124,13 +126,51 @@ describe("customer result demand", () => {
     expect(store.updateMany).toHaveBeenCalledWith({
       where: {
         id: "demand",
+        ownerId: user.id,
         autoCheckAt: { not: null },
         autoCheckAttempts: 1,
         matchNoticeAt: null,
       },
-      data: { matchNoticeAt: expect.any(Date), autoCheckAt: null },
+      data: { matchNoticeAt: expect.any(Date), matchNoticeReadAt: null, autoCheckAt: null },
     });
     expect(signals.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns a private inbox and exact unread count without publishing another notification", async () => {
+    const { demands, store, signals } = setup();
+    const time = new Date("2026-12-09T12:00:00Z");
+    store.findMany.mockResolvedValue([{ id: "demand", matchNoticeAt: time, matchNoticeReadAt: null }]);
+    store.count.mockResolvedValue(1);
+    await expect(demands.notices({ ...user, role: "SUPER_ADMIN" })).rejects.toMatchObject({ status: 403 });
+    const result = await demands.notices(user);
+    expect(result).toMatchObject({ items: [{ id: "demand", category: "DEMAND", createdAt: time, readAt: null }], unreadCount: 1 });
+    expect(store.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { ownerId: user.id, matchNoticeAt: { not: null } },
+    }));
+    expect(store.count).toHaveBeenCalledWith({
+      where: { ownerId: user.id, matchNoticeAt: { not: null }, matchNoticeReadAt: null },
+    });
+    expect(signals.createMany).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain(user.email);
+  });
+
+  it("acknowledges an owned notice once and rejects foreign or withdrawn notices", async () => {
+    const { demands, store } = setup();
+    const time = new Date();
+    store.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
+    store.findFirst.mockResolvedValueOnce({ id: "owned", matchNoticeReadAt: time })
+      .mockResolvedValueOnce({ id: "owned", matchNoticeReadAt: time });
+    await expect(demands.markNoticeRead(user, "owned")).resolves.toEqual({ id: "owned", readAt: time });
+    await expect(demands.markNoticeRead(user, "owned")).resolves.toEqual({ id: "owned", readAt: time });
+    expect(store.updateMany).toHaveBeenCalledWith({
+      where: { id: "owned", ownerId: user.id, matchNoticeAt: { not: null }, matchNoticeReadAt: null },
+      data: { matchNoticeReadAt: expect.any(Date) },
+    });
+    await expect(demands.markNoticeRead(user, "foreign")).rejects.toMatchObject({ status: 404 });
+    expect(store.findFirst).toHaveBeenLastCalledWith({
+      where: { id: "foreign", ownerId: user.id, matchNoticeAt: { not: null } },
+      select: { id: true, matchNoticeReadAt: true },
+    });
   });
 
   it("requires opt-in and deduplicates normalized requests within an owner", async () => {
