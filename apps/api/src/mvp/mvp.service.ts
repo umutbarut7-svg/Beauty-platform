@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
@@ -17,6 +18,9 @@ import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import type { ResultDto, SatisfactionDto } from "./mvp.dto.js";
+import { VisualService } from "./visual.service.js";
+import { VerificationService } from "./verification.service.js";
+import { RedisWakeupService } from "../infrastructure/redis-wakeup.service.js";
 
 export const resultSelect = {
   id: true,
@@ -33,23 +37,26 @@ export class MvpService {
     @Inject(PRISMA_SERVICE) private readonly db: PrismaService,
     private readonly appointments: AppointmentsService,
     private readonly permissions: PermissionsService,
+    @Optional() @Inject(VisualService) private readonly visual?: VisualService,
+    @Optional() @Inject(VerificationService) private readonly verification?: VerificationService,
+    @Optional() @Inject(RedisWakeupService) private readonly wakeup?: RedisWakeupService,
   ) {}
 
   capabilities() {
     return {
       version: "v1",
-      redis: {
+      redis: this.wakeup?.status() ?? {
         enabled: false,
         ready: false,
         durableStore: "POSTGRESQL",
         fallback: "POSTGRES_POLLING",
       },
       enabled: process.env.STAGE33_MVP_ENABLED === "true",
-      privatePhotos: {
+      privatePhotos: this.visual?.capability() ?? {
         available: false,
         reason: "PRIVATE_STORAGE_AND_REVIEWED_OWNER_CONSENT_REQUIRED",
       },
-      visualAnalysis: {
+      visualAnalysis: this.visual?.capability() ?? {
         available: false,
         reason: "REVIEWED_POLICY_AND_PROVIDER_REQUIRED",
       },
@@ -59,7 +66,7 @@ export class MvpService {
         semanticEndpoint: "VISUAL_PLAN_OR_BUSINESS_CONSOLE",
         configurationOnly: true,
       },
-      verification: {
+      verification: this.verification?.policy() ?? {
         automatic: false,
         reason: "REVIEWED_BUSINESS_VERIFICATION_POLICY_REQUIRED",
       },
@@ -311,6 +318,7 @@ export class MvpService {
       });
       return { outcome: entry.outcome, createdAt: entry.createdAt };
     });
+    await this.wakeup?.notify();
     return value;
   }
   async passport(user: AuthenticatedUser, after?: string) {

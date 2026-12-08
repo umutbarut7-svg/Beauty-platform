@@ -2,6 +2,7 @@ import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
 import { Global, Module } from "@nestjs/common";
 import { APP_FILTER, APP_INTERCEPTOR } from "@nestjs/core";
 import { DatabaseModule } from "../database/database.module.js";
+import { RedisWakeupService } from "./redis-wakeup.service.js";
 import { BackgroundJobsService } from "./background-jobs.service.js";
 import { DatabaseCacheService } from "./cache.service.js";
 import { HealthController } from "./health.controller.js";
@@ -28,6 +29,7 @@ import { RateBucketMaintenanceService } from "./rate-bucket-maintenance.service.
     DatabaseCacheService,
     IdempotencyService,
     BackgroundJobsService,
+    RedisWakeupService,
     { provide: APP_INTERCEPTOR, useClass: RequestLoggingInterceptor },
     { provide: APP_FILTER, useClass: SafeExceptionFilter },
   ],
@@ -40,6 +42,7 @@ import { RateBucketMaintenanceService } from "./rate-bucket-maintenance.service.
     DatabaseCacheService,
     IdempotencyService,
     BackgroundJobsService,
+    RedisWakeupService,
   ],
 })
 export class InfrastructureModule implements NestModule {

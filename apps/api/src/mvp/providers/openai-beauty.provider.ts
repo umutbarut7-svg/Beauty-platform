@@ -102,6 +102,9 @@ export class OpenAiBeautyProvider {
     @Inject(MVP_PROVIDER_FETCH)
     private readonly transport?: typeof fetch,
   ) {}
+  canRequest() {
+    return aiConfigured() && process.env.NODE_ENV === "test" && Boolean(this.transport);
+  }
   private async post(resource: "responses" | "embeddings", body: unknown) {
     if (!aiConfigured())
       throw new ServiceUnavailableException("AI_PROVIDER_UNAVAILABLE");

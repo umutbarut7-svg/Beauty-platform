@@ -4,16 +4,20 @@ import { AppModule } from "./app.module.js";
 import { BackgroundJobsService } from "./infrastructure/background-jobs.service.js";
 import { CustomerResultDemandService } from "./discovery/customer-result-demand.js";
 import { loadRuntimeConfig } from "./infrastructure/config.js";
+import { PhotoMaintenanceService } from "./mvp/photo-maintenance.service.js";
 import { runMvpWorkerCycle } from "./infrastructure/mvp-worker-cycle.js";
 
 async function main() {
-  if (process.env.STAGE33_MVP_ENABLED !== "true" ||
+  const cleanupOnly = process.argv.includes("--privacy-cleanup");
+  if ((!cleanupOnly && process.env.STAGE33_MVP_ENABLED !== "true") ||
       process.env.MVP_WORKER_ENABLED !== "true")
     throw new Error("MVP_WORKER_DISABLED");
   loadRuntimeConfig();
   const app = await NestFactory.createApplicationContext(AppModule);
   const jobs = app.get(BackgroundJobsService);
   const demands = app.get(CustomerResultDemandService);
+  const maintenance = app.get(PhotoMaintenanceService);
+  let nextSweep = 0;
   const abort = new AbortController();
   const stop = () => {
     abort.abort();
@@ -23,7 +27,11 @@ async function main() {
   process.once("SIGINT", stop);
   try {
     while (!abort.signal.aborted) {
-      const processed = await runMvpWorkerCycle(jobs, demands, {
+      if (Date.now() >= nextSweep && (cleanupOnly || process.env.MVP_PRIVACY_CLEANUP_ENABLED === "true")) {
+        await maintenance.sweep();
+        nextSweep = Date.now() + 60_000;
+      }
+      const processed = cleanupOnly || abort.signal.aborted ? false : await runMvpWorkerCycle(jobs, demands, {
         demandEnabled: process.env.MVP_DEMAND_AUTO_CHECK_ENABLED === "true",
         stopping: () => abort.signal.aborted,
       });
