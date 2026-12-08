@@ -9,12 +9,13 @@ import { validateWebhookAddresses } from "./webhook-egress-guard.js";
 export async function resolveWebhookAddresses(
   hostname: string,
   timeoutMs = 3000,
-  resolve: typeof lookup = lookup,
+  resolve: (name: string) => Promise<{ address: string; family: number }[]> =
+    (name) => lookup(name, { all: true }),
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const addresses = await Promise.race([
-      resolve(hostname, { all: true }),
+      resolve(hostname),
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new Error("Webhook DNS timeout")), timeoutMs);
       }),
