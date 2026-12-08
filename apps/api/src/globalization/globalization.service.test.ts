@@ -5,6 +5,7 @@ const config = {
   id: "cfg",
   marketId: "m",
   version: 1,
+  status: "ACTIVE",
   defaultLocale: "en-GB",
   supportedLocales: ["en-GB"],
   defaultCurrency: "GBP",
@@ -26,7 +27,7 @@ const config = {
   },
   effectiveFrom: new Date("2020-01-01"),
   effectiveTo: null,
-  market: { key: "gb", countryCode: "GB" },
+  market: { id: "m", key: "gb", countryCode: "GB", status: "ACTIVE" },
 };
 function fixture() {
   const db = {
@@ -138,5 +139,73 @@ describe("GlobalizationService", () => {
     await expect(
       service.resolveForBookingIfConfigured("legacy", new Date()),
     ).resolves.toBeNull();
+  });
+});
+
+describe("active market policy integrity", () => {
+  function profile(marketConfiguration = config) {
+    return {
+      id: "p",
+      businessId: "b",
+      marketId: "m",
+      marketConfigurationId: "cfg",
+      preferredLocale: "en-GB",
+      preferredCurrency: "GBP",
+      preferredTimezone: "Europe/London",
+      measurementSystem: "METRIC",
+      marketConfiguration,
+    };
+  }
+
+  it("rejects a configuration belonging to another market", async () => {
+    const { db, service } = fixture();
+    db.tenantGlobalizationProfile.findFirst.mockResolvedValue(
+      profile({ ...config, marketId: "other" }),
+    );
+    await expect(service.resolveForBusiness("b")).rejects.toThrow(
+      "Tenant market configuration mismatch",
+    );
+  });
+
+  it.each([
+    { ...config, status: "DRAFT" },
+    { ...config, market: { ...config.market, status: "DRAFT" } },
+    { ...config, effectiveTo: new Date("2020-02-01") },
+    { ...config, effectiveFrom: new Date("2099-01-01") },
+    { ...config, effectiveFrom: new Date(NaN) },
+  ])("rejects inactive or invalid effective configurations", async (row) => {
+    const { db, service } = fixture();
+    db.tenantGlobalizationProfile.findFirst.mockResolvedValue(profile(row));
+    await expect(service.resolveForBusiness("b")).rejects.toThrow(
+      "Market configuration is not active",
+    );
+    await expect(
+      service.resolveForBookingIfConfigured("b", new Date()),
+    ).rejects.toThrow("Market configuration is not active");
+  });
+
+  it("does not reuse an earlier active configuration after withdrawal", async () => {
+    const { db, service } = fixture();
+    db.marketConfiguration.findFirst
+      .mockResolvedValueOnce(config)
+      .mockResolvedValueOnce(null);
+    await expect(service.activeConfiguration("gb")).resolves.toEqual(config);
+    await expect(service.activeConfiguration("gb")).rejects.toThrow(
+      "Unsupported market",
+    );
+    expect(db.marketConfiguration.findFirst).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects an invalid maximum advance booking window", async () => {
+    const { db, service } = fixture();
+    db.tenantGlobalizationProfile.findFirst.mockResolvedValue(
+      profile({
+        ...config,
+        bookingPolicy: { ...config.bookingPolicy, maximumAdvanceDays: -1 },
+      }),
+    );
+    await expect(service.resolveForBusiness("b")).rejects.toThrow(
+      "Invalid market policy configuration",
+    );
   });
 });

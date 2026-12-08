@@ -14,6 +14,11 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { GlobalizationEngine } from "../globalization/globalization-engine.service.js";
 import { AbuseProtectionService } from "../infrastructure/abuse-protection.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
+import {
+  normalizeAttributionTouch,
+  sameCampaignMetadata,
+  type AttributionTouchInput,
+} from "./attribution-touch-input.js";
 import { GrowthEngine } from "./growth-engine.service.js";
 import type { ReferralState } from "./growth.types.js";
 
@@ -200,31 +205,18 @@ export class GrowthService {
       businessId,
       "growth:manage",
     );
-    const code = await this.db.referralCode.findFirst({
-      where: { code: this.engine.normalizeCode(input.code), businessId },
-      include: {
-        program: {
-          include: { versions: { orderBy: { version: "desc" }, take: 1 } },
-        },
-      },
-    });
-    if (!code || code.revokedAt || !code.program.versions[0])
-      throw new NotFoundException("Referral unavailable");
-    const risk = this.engine.assessRisk({
-      ownerId: code.ownerId,
-      referredId: input.referredId,
-      existingUser: false,
-      codeUses: code.usageCount,
-      usageLimit: code.usageLimit ?? undefined,
-      conversionsLastHour: 0,
-      cyclic: false,
-    });
-    if (risk.decision === "BLOCK")
-      throw new ConflictException("Referral is not eligible");
+    const normalizedCode = this.engine.normalizeCode(input.code);
+    if (
+      ![input.referredType, input.referredId, input.idempotencyKey].every(
+        (value) => typeof value === "string" && value.trim().length > 0 &&
+          value.length <= 128,
+      )
+    )
+      throw new BadRequestException("Invalid referral identity");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        `referral:${businessId}:${input.idempotencyKey}`,
+        JSON.stringify(["referral-redemption-event", businessId, input.idempotencyKey]),
       );
       const prior = await tx.referral.findUnique({
         where: {
@@ -233,8 +225,82 @@ export class GrowthService {
             idempotencyKey: input.idempotencyKey,
           },
         },
+        include: { referralCode: { select: { code: true } } },
       });
-      if (prior) return prior;
+      if (prior) {
+        if (
+          prior.referralCode.code !== normalizedCode ||
+          prior.referredType !== input.referredType ||
+          prior.referredId !== input.referredId ||
+          (prior.anonymousId ?? null) !== (input.anonymousId ?? null)
+        )
+          throw new ConflictException("Referral replay mismatch");
+        const receipt = { ...prior };
+        delete receipt.referralCode;
+        return receipt;
+      }
+
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["referral-code-redemption", businessId, normalizedCode]),
+      );
+      const now = new Date();
+      const code = await tx.referralCode.findFirst({
+        where: { code: normalizedCode, businessId },
+        include: {
+          program: {
+            include: {
+              versions: {
+                where: {
+                  effectiveFrom: { lte: now },
+                  OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+                },
+                orderBy: { version: "desc" },
+                take: 1,
+              },
+            },
+          },
+        },
+      });
+      if (
+        !code ||
+        code.revokedAt ||
+        (code.expiresAt && code.expiresAt <= now) ||
+        code.program.businessId !== businessId ||
+        code.program.marketId !== code.marketId ||
+        code.program.status !== "ACTIVE" ||
+        !code.program.versions[0]
+      )
+        throw new NotFoundException("Referral unavailable");
+
+      const risk = this.engine.assessRisk({
+        ownerId: code.ownerId,
+        referredId: input.referredId,
+        existingUser: false,
+        codeUses: code.usageCount,
+        usageLimit: code.usageLimit ?? undefined,
+        conversionsLastHour: 0,
+        cyclic: false,
+      });
+      if (risk.decision === "BLOCK")
+        throw new ConflictException("Referral is not eligible");
+
+      const reserved = await tx.referralCode.updateMany({
+        where: {
+          id: code.id,
+          businessId,
+          usageCount: code.usageCount,
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          ...(code.usageLimit === null
+            ? { usageLimit: null }
+            : { usageLimit: { equals: code.usageLimit, gt: code.usageCount } }),
+          program: { status: "ACTIVE", businessId },
+        },
+        data: { usageCount: { increment: 1 } },
+      });
+      if (reserved.count !== 1)
+        throw new ConflictException("Referral code no longer available");
       const referral = await tx.referral.create({
         data: {
           businessId,
@@ -254,10 +320,6 @@ export class GrowthService {
           },
           idempotencyKey: input.idempotencyKey,
         },
-      });
-      await tx.referralCode.update({
-        where: { id: code.id },
-        data: { usageCount: { increment: 1 } },
       });
       await tx.growthRiskAssessment.create({
         data: {
@@ -347,13 +409,24 @@ export class GrowthService {
       businessId,
       "growth:manage",
     );
-    if (input.amountMinor <= 0n)
-      throw new BadRequestException("Reward amount must be positive");
+    if (
+      typeof input.amountMinor !== "bigint" ||
+      input.amountMinor <= 0n ||
+      input.amountMinor > 9223372036854775807n ||
+      ![input.ruleKey, input.idempotencyKey, input.beneficiaryId].every(
+        (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128,
+      ) ||
+      input.beneficiaryType !== "USER" ||
+      (input.expiresAt !== undefined &&
+        (!(input.expiresAt instanceof Date) ||
+          !Number.isFinite(input.expiresAt.getTime())))
+    )
+      throw new BadRequestException("Invalid credit reward");
     const currency = this.globalization.validateCurrency(input.currency);
     const result = await this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        `growth-reward:${businessId}:${referralId}:${input.ruleKey}:${input.beneficiaryId}`,
+        JSON.stringify(["growth-reward-event", businessId, input.idempotencyKey]),
       );
       const existing = await tx.growthReward.findUnique({
         where: {
@@ -363,7 +436,25 @@ export class GrowthService {
           },
         },
       });
-      if (existing) return existing;
+      if (existing) {
+        if (
+          existing.referralId !== referralId ||
+          existing.beneficiaryType !== input.beneficiaryType ||
+          existing.beneficiaryId !== input.beneficiaryId ||
+          existing.ruleKey !== input.ruleKey ||
+          existing.type !== "CREDIT" ||
+          existing.amountMinor !== input.amountMinor ||
+          existing.currency !== currency ||
+          (existing.expiresAt?.getTime() ?? null) !==
+            (input.expiresAt?.getTime() ?? null)
+        )
+          throw new ConflictException("Reward replay mismatch");
+        return { reward: existing, created: false };
+      }
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `referral-transition:${businessId}:${referralId}`,
+      );
       const referral = await tx.referral.findFirst({
         where: {
           id: referralId,
@@ -373,10 +464,31 @@ export class GrowthService {
       });
       if (!referral)
         throw new ConflictException("Referral is not reward eligible");
+      const beneficiaryMatches =
+        (referral.referrerType === "USER" &&
+          referral.referrerId === input.beneficiaryId) ||
+        (referral.referredType === "USER" &&
+          referral.referredId === input.beneficiaryId);
+      if (!beneficiaryMatches)
+        throw new ConflictException("Reward beneficiary is not a referral participant");
+      if (input.expiresAt && input.expiresAt <= new Date())
+        throw new BadRequestException("Reward expiration must be in the future");
+      const issued = await tx.growthReward.findFirst({
+        where: {
+          businessId,
+          referralId,
+          beneficiaryType: input.beneficiaryType,
+          beneficiaryId: input.beneficiaryId,
+          ruleKey: input.ruleKey,
+        },
+        select: { id: true },
+      });
+      if (issued)
+        throw new ConflictException("Reward rule already used for beneficiary");
       const credit = await tx.financialCreditGrant.create({
         data: {
           businessId,
-          userId: input.beneficiaryType === "USER" ? input.beneficiaryId : null,
+          userId: input.beneficiaryId,
           amountMinor: input.amountMinor,
           currency,
           sourceType: "GROWTH_REFERRAL",
@@ -423,15 +535,16 @@ export class GrowthService {
           where: { id: referral.id },
           data: { state: "REWARDED" },
         });
-      return reward;
+      return { reward, created: true };
     });
+    if (!result.created) return result.reward;
     await this.audit.record({
       businessId,
       actorId: user.id,
       actorType: user.role,
       action: "growth.reward_granted",
       resourceType: "GrowthReward",
-      resourceId: result.id,
+      resourceId: result.reward.id,
       correlationId: input.idempotencyKey,
       result: "SUCCEEDED",
       metadata: {
@@ -440,7 +553,7 @@ export class GrowthService {
         amountMinor: input.amountMinor.toString(),
       },
     });
-    return result;
+    return result.reward;
   }
   async reverseReward(
     user: AuthenticatedUser,
@@ -570,30 +683,240 @@ export class GrowthService {
       });
     }
   }
+  async completedBookingSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    const rows = (await this.db.$queryRawUnsafe(`
+      WITH recent AS (
+        SELECT "customerId" FROM "Appointment"
+        WHERE "businessId" = $1
+          AND "status" = 'COMPLETED'
+          AND "completedAt" >= $2 AND "completedAt" < $3
+      ), recent_customers AS (
+        SELECT DISTINCT "customerId" FROM recent
+      )
+      SELECT (SELECT COUNT(*) FROM recent) AS bookings,
+        COUNT(*) AS customers,
+        COUNT(*) FILTER (WHERE NOT EXISTS (
+          SELECT 1 FROM "Appointment" a
+          WHERE a."businessId" = $1
+            AND a."customerId" = recent_customers."customerId"
+            AND a."status" = 'COMPLETED'
+            AND (a."completedAt" < $2 OR a."completedAt" IS NULL)
+        )) AS "firstObservedCustomers"
+      FROM recent_customers
+    `, businessId, since, until)) as Array<{
+      bookings: bigint; customers: bigint; firstObservedCustomers: bigint;
+    }>;
+    const row = rows[0];
+    if (!row) throw new Error("Booking summary unavailable");
+    return {
+      metric: "COMPLETED_BOOKINGS",
+      since: since.toISOString(), until: until.toISOString(),
+      bookings: row.bookings.toString(),
+      customers: row.customers.toString(),
+      firstObservedCustomers: row.firstObservedCustomers.toString(),
+    };
+  }
+  async bookingCohortSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    const rows = (await this.db.$queryRawUnsafe(
+      `WITH cohort AS (
+        SELECT CASE
+          WHEN status = 'COMPLETED' AND "completedAt" >= "createdAt"
+            AND "completedAt" < $3 THEN 'COMPLETED'
+          WHEN status = 'CANCELLED' AND "cancelledAt" >= "createdAt"
+            AND "cancelledAt" < $3 THEN 'CANCELLED'
+          WHEN status = 'NO_SHOW' AND "noShowAt" >= "createdAt"
+            AND "noShowAt" < $3 THEN 'NO_SHOW'
+          WHEN status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS')
+            THEN 'OPEN'
+          ELSE 'UNRESOLVED'
+        END AS outcome
+        FROM "Appointment"
+        WHERE "businessId" = $1 AND "createdAt" >= $2 AND "createdAt" < $3
+      )
+      SELECT COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE outcome = 'COMPLETED') AS completed,
+        COUNT(*) FILTER (WHERE outcome = 'CANCELLED') AS cancelled,
+        COUNT(*) FILTER (WHERE outcome = 'NO_SHOW') AS "noShow",
+        COUNT(*) FILTER (WHERE outcome = 'OPEN') AS open,
+        COUNT(*) FILTER (WHERE outcome = 'UNRESOLVED') AS unresolved
+      FROM cohort`,
+      businessId,
+      since,
+      until,
+    )) as Array<{
+      total: bigint;
+      completed: bigint;
+      cancelled: bigint;
+      noShow: bigint;
+      open: bigint;
+      unresolved: bigint;
+    }>;
+    const row = rows[0];
+    if (!row) throw new Error("Booking cohort unavailable");
+    const counts = [row.completed, row.cancelled, row.noShow, row.open, row.unresolved];
+    if (
+      counts.some((count) => count < 0n) ||
+      counts.reduce((sum, count) => sum + count, 0n) !== row.total
+    )
+      throw new Error("Booking cohort counts inconsistent");
+
+    return {
+      metric: "CREATED_BOOKING_COHORT_CURRENT_OUTCOME",
+      since: since.toISOString(),
+      until: until.toISOString(),
+      total: row.total.toString(),
+      completed: row.completed.toString(),
+      cancelled: row.cancelled.toString(),
+      noShow: row.noShow.toString(),
+      open: row.open.toString(),
+      unresolved: row.unresolved.toString(),
+      dataState: row.total === 0n
+        ? "NO_OBSERVED_BOOKINGS"
+        : row.unresolved > 0n
+          ? "REVIEW_REQUIRED"
+          : "OBSERVED",
+      // An immature cohort is not a final conversion rate. No source or
+      // revenue is attributed from a booking record alone.
+      channelAttribution: "NOT_VERIFIED",
+    };
+  }
+  async retentionSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const boundary = new Date(until.getTime() - 30 * 86_400_000);
+    const since = new Date(boundary.getTime() - 30 * 86_400_000);
+    const rows = (await this.db.$queryRawUnsafe(`
+      WITH prior AS (
+        SELECT DISTINCT "customerId" FROM "Appointment"
+        WHERE "businessId" = $1 AND "status" = 'COMPLETED'
+          AND "completedAt" >= $2 AND "completedAt" < $3
+      ), current_period AS (
+        SELECT DISTINCT "customerId" FROM "Appointment"
+        WHERE "businessId" = $1 AND "status" = 'COMPLETED'
+          AND "completedAt" >= $3 AND "completedAt" < $4
+      )
+      SELECT COUNT(*) AS cohort, COUNT(current_period."customerId") AS returned
+      FROM prior LEFT JOIN current_period USING ("customerId")
+    `, businessId, since, boundary, until)) as Array<{ cohort: bigint; returned: bigint }>;
+    const row = rows[0];
+    if (!row) throw new Error("Retention summary unavailable");
+    return {
+      metric: "ADJACENT_PERIOD_REPEAT_CUSTOMERS",
+      since: since.toISOString(), boundary: boundary.toISOString(), until: until.toISOString(),
+      cohort: row.cohort.toString(), returned: row.returned.toString(),
+      notReturnedInWindow: (row.cohort - row.returned).toString(),
+    };
+  }
+  async referralLifecycleSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    const rows = await this.db.referral.groupBy({
+      by: ["state"],
+      where: { businessId, createdAt: { gte: since, lt: until } },
+      _count: { _all: true },
+      orderBy: { state: "asc" },
+    });
+    return {
+      metric: "REFERRAL_RECORD_CURRENT_STATE",
+      since: since.toISOString(),
+      until: until.toISOString(),
+      total: rows.reduce((sum: number, row: { _count: { _all: number } }) => sum + row._count._all, 0),
+      states: rows.map((row: { state: string; _count: { _all: number } }) => ({ state: row.state, count: row._count._all })),
+    };
+  }
+  async attributionSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    const rows = await this.db.attributionTouch.groupBy({
+      by: ["source"],
+      where: { businessId, occurredAt: { gte: since, lt: until } },
+      _count: { _all: true },
+      orderBy: [{ _count: { source: "desc" } }, { source: "asc" }],
+      take: 51,
+    });
+    const identified = (await this.db.$queryRawUnsafe(`
+      SELECT "source", COUNT(DISTINCT "subjectId") AS subjects
+      FROM "AttributionTouch"
+      WHERE "businessId" = $1
+        AND "occurredAt" >= $2
+        AND "occurredAt" < $3
+        AND "subjectId" IS NOT NULL
+        AND "subjectId" <> ''
+      GROUP BY "source"
+      ORDER BY subjects DESC, "source" ASC
+      LIMIT 51
+    `, businessId, since, until)) as Array<{ source: string; subjects: bigint }>;
+    return {
+      identifiedSubjectsBySource: identified.slice(0, 50).map((row) => ({
+        source: row.source,
+        subjects: row.subjects.toString(),
+      })),
+      identifiedSubjectsTruncated: identified.length > 50,
+      since: since.toISOString(),
+      until: until.toISOString(),
+      metric: "ATTRIBUTION_TOUCHES",
+      truncated: rows.length > 50,
+      sources: rows.slice(0, 50).map((row: { source: string; _count: { _all: number } }) => ({
+        source: row.source,
+        touches: row._count._all,
+      })),
+    };
+  }
   async recordAttribution(
     user: AuthenticatedUser,
     businessId: string,
-    input: {
-      touchId: string;
-      anonymousId?: string;
-      subjectId?: string;
-      source: string;
-      model: string;
-      utm?: Record<string, string>;
-    },
+    input: AttributionTouchInput,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "growth:manage",
     );
-    if (!input.anonymousId && !input.subjectId)
-      throw new BadRequestException("Attribution identity is required");
-    const marketId = await this.marketId(businessId);
-    return this.db.attributionTouch.upsert({
-      where: { businessId_touchId: { businessId, touchId: input.touchId } },
-      create: { businessId, marketId, ...input },
-      update: {},
+    let touch;
+    try {
+      touch = normalizeAttributionTouch(input);
+    } catch {
+      throw new BadRequestException("Invalid attribution touch");
+    }
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["attribution-touch", businessId, touch.touchId]),
+      );
+      const previous = await tx.attributionTouch.findUnique({
+        where: {
+          businessId_touchId: { businessId, touchId: touch.touchId },
+        },
+      });
+      if (previous) {
+        if (
+          previous.anonymousId !== touch.anonymousId ||
+          (previous.subjectId !== touch.subjectId &&
+            !(touch.subjectId === null && touch.anonymousId !== null)) ||
+          previous.source !== touch.source ||
+          previous.model !== touch.model ||
+          !sameCampaignMetadata(previous.utm, touch.utm)
+        )
+          throw new ConflictException("Attribution touch replay mismatch");
+        return previous;
+      }
+      const profile = await tx.tenantGlobalizationProfile.findUnique({
+        where: { businessId },
+        select: { marketId: true },
+      });
+      if (!profile)
+        throw new NotFoundException("Tenant market is not configured");
+      return tx.attributionTouch.create({
+        data: { businessId, marketId: profile.marketId, ...touch },
+      });
     });
   }
   async mergeAttribution(

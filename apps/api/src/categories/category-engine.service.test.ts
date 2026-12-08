@@ -32,11 +32,13 @@ function fixture(overrides: Record<string, unknown> = {}) {
       findFirst: vi.fn().mockResolvedValue({ id: "type" }),
     },
     tenantCategoryConfiguration: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([{ businessId: "b", categoryId: "cat", subcategoryId: null, serviceTypeId: null, enabled: true }]),
       findFirst: vi.fn().mockResolvedValue({ id: "cfg" }),
       create: vi.fn(),
       update: vi.fn(),
     },
+    tenantGlobalizationProfile: { findUnique: vi.fn().mockResolvedValue(null) },
+    marketCategoryAvailability: { findMany: vi.fn().mockResolvedValue([]) },
     service: {
       findFirst: vi.fn().mockResolvedValue({
         platformCategory: category,
@@ -123,7 +125,7 @@ describe("CategoryEngineService", () => {
   });
   it("fails closed when the tenant has not enabled the category", async () => {
     const { service, db } = fixture();
-    db.tenantCategoryConfiguration.findFirst.mockResolvedValueOnce(null);
+    db.tenantCategoryConfiguration.findMany.mockResolvedValueOnce([]);
     await expect(
       service.validateBooking("b", "s", "staff", { pressure: "firm" }),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -180,5 +182,93 @@ describe("CategoryEngineService", () => {
       "tenant-a",
       "service_category:read",
     );
+  });
+});
+
+describe("booking category policy integration", () => {
+  const parent = {
+    businessId: "b",
+    categoryId: "cat",
+    subcategoryId: null,
+    serviceTypeId: null,
+    enabled: true,
+  };
+
+  it("does not allow an enabled child to override a disabled parent", async () => {
+    const { service, db } = fixture();
+    db.tenantCategoryConfiguration.findMany.mockResolvedValue([
+      { ...parent, enabled: false },
+      { ...parent, subcategoryId: "sub", serviceTypeId: "type" },
+    ]);
+    await expect(
+      service.validateBooking("b", "s", "staff", { pressure: "firm" }),
+    ).rejects.toThrow("Category is not enabled");
+  });
+
+  it("does not use unrelated subcategory permissions", async () => {
+    const { service, db } = fixture();
+    db.tenantCategoryConfiguration.findMany.mockResolvedValue([
+      { ...parent, subcategoryId: "other" },
+    ]);
+    await expect(
+      service.validateBooking("b", "s", "staff", { pressure: "firm" }),
+    ).rejects.toThrow("Category is not enabled");
+  });
+
+  it("requires market permission for a configured tenant", async () => {
+    const { service, db } = fixture();
+    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({ marketId: "market" });
+    await expect(
+      service.validateBooking("b", "s", "staff", { pressure: "firm" }),
+    ).rejects.toThrow("Category is unavailable in market");
+  });
+
+  it("preserves explicit market denial even with an enabled service type", async () => {
+    const { service, db } = fixture();
+    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({ marketId: "market" });
+    db.marketCategoryAvailability.findMany.mockResolvedValue([
+      { marketId: "market", categoryId: "cat", serviceTypeId: null, enabled: false },
+      { marketId: "market", categoryId: "cat", serviceTypeId: "type", enabled: true },
+    ]);
+    await expect(
+      service.validateBooking("b", "s", "staff", { pressure: "firm" }),
+    ).rejects.toThrow("Category is unavailable in market");
+  });
+
+  it("allows a properly enabled market and tenant scope", async () => {
+    const { service, db } = fixture();
+    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({ marketId: "market" });
+    db.marketCategoryAvailability.findMany.mockResolvedValue([
+      { marketId: "market", categoryId: "cat", serviceTypeId: null, enabled: true },
+    ]);
+    await expect(
+      service.validateBooking("b", "s", "staff", { pressure: "firm" }),
+    ).resolves.toMatchObject({ legacy: false });
+  });
+
+  it("does not permit generic staff eligibility without a service type", async () => {
+    const { service, db } = fixture();
+    db.service.findFirst.mockResolvedValue({
+      platformCategory: {
+        ...category,
+        capabilities: [...category.capabilities, { capability: "PROFESSIONAL_MATCHING" }],
+      },
+      platformSubcategory: null,
+      platformServiceType: null,
+    });
+    await expect(
+      service.validateBooking("b", "s", "staff", { pressure: "firm" }),
+    ).rejects.toThrow("Professional matching requires a service type");
+    expect(db.professionalServiceTypeAssignment.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("rejects an impossible calendar date", async () => {
+    const { service, db } = fixture();
+    db.categoryAttributeDefinition.findMany.mockResolvedValue([
+      { key: "visit", type: "DATE", required: true, minValue: null, maxValue: null, options: [] },
+    ]);
+    await expect(
+      service.validateBooking("b", "s", "staff", { visit: "2026-02-29" }),
+    ).rejects.toThrow("Invalid category attribute");
   });
 });
