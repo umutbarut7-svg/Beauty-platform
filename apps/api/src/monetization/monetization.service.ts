@@ -1981,8 +1981,12 @@ export class MonetizationService {
       if (
         items.length > 20 ||
         items.some(
-          ({ quantity }) =>
-            !Number.isInteger(quantity) || quantity < 1 || quantity > 1000,
+          ({ quantity, expectedRevision, expectedUnitAmountMinor }) =>
+            !Number.isInteger(quantity) || quantity < 1 || quantity > 1000 ||
+            (expectedRevision === undefined) !== (expectedUnitAmountMinor === undefined) ||
+            (expectedRevision !== undefined &&
+              (!Number.isInteger(expectedRevision) || expectedRevision < 0 || expectedRevision > 2147483647 ||
+               typeof expectedUnitAmountMinor !== "string" || !/^[1-9]\d{0,17}$/.test(expectedUnitAmountMinor))),
         )
       )
         throw new BadRequestException("Invalid retail sale quantity");
@@ -2020,7 +2024,7 @@ export class MonetizationService {
                   appointmentId: appointmentId!,
                 },
               },
-          include: { lines: { orderBy: { position: "asc" } } },
+          include: { lines: { orderBy: { position: "asc" }, include: { returns: { select: { quantity: true } } } } },
         });
         if (previous) {
           const recorded = previous.lines.filter(
@@ -2037,7 +2041,9 @@ export class MonetizationService {
                 recorded.some(
                   (line, index) =>
                     line.referenceId !== items[index]?.productId ||
-                    line.quantity !== items[index]?.quantity,
+                    line.quantity !== items[index]?.quantity ||
+                    (items[index]?.expectedUnitAmountMinor !== undefined &&
+                      line.unitAmountMinor.toString() !== items[index]?.expectedUnitAmountMinor),
                 )))
           )
             throw new ConflictException(
@@ -2098,6 +2104,10 @@ export class MonetizationService {
           const unitAmountMinor = await this.appointmentAmount(tx, product);
           if (unitAmountMinor <= 0n)
             throw new ConflictException("Product has no collectible price");
+          if (item.expectedRevision !== undefined &&
+              (product.revision !== item.expectedRevision ||
+               unitAmountMinor.toString() !== item.expectedUnitAmountMinor))
+            throw new ConflictException("Product price or stock changed; reload and confirm again");
           const quantity = new Prisma.Decimal(item.quantity);
           const after = product.stockQuantity.minus(quantity);
           if (after.lt(0)) throw new ConflictException("Insufficient stock");
@@ -2199,6 +2209,7 @@ export class MonetizationService {
       lines: ticket.lines.map((line) => ({
         position: line.position,
         kind: line.kind,
+        referenceId: line.referenceId,
         label: line.label,
         quantity: line.quantity,
         returnedQuantity:

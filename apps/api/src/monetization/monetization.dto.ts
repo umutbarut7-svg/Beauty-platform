@@ -71,6 +71,8 @@ export class AppointmentCollectionDto {
 export class TicketProductDto {
   @IsString() @Matches(ID) productId!: string;
   @IsInt() @Min(1) @Max(1000) quantity!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647) expectedRevision?: number;
+  @IsOptional() @IsString() @Matches(/^[1-9]\d{0,17}$/) expectedUnitAmountMinor?: string;
 }
 
 export class AppointmentTicketDto {

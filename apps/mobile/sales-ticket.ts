@@ -1,0 +1,74 @@
+import type { MvpApiClient } from "@beauty-platform/types";
+import { object, resourceId, minor, tryMinor } from "./financial-cash";
+export type ProductQuote = { productId: string; label: string; unitAmountMinor: string; revision: number; stock: bigint };
+export type ProductSelection = { productId: string; quantity: number; expectedRevision: number; expectedUnitAmountMinor: string };
+export type TicketDraft = { products: ProductSelection[]; requestId: string };
+export async function readSaleProducts(api: Pick<MvpApiClient, "request">, businessId: string, after?: string) {
+  if (!resourceId(businessId) || (after !== undefined && !resourceId(after))) throw new Error("Invalid product scope");
+  const r = object(await api.request<unknown>("/businesses/" + businessId + "/products" + (after ? "?after=" + after : "")));
+  if (!Array.isArray(r.items) || r.items.length > 50 || !(r.nextCursor === null || resourceId(r.nextCursor))) throw new Error("Invalid product page");
+  const ids = new Set<string>(), products: ProductQuote[] = [];
+  for (const value of r.items) {
+    const p = object(value);
+    if (!resourceId(p.id) || p.businessId !== businessId || ids.has(p.id) || (after && p.id <= after))
+      throw new Error("Invalid product scope");
+    ids.add(p.id);
+    if (p.isActive !== true || p.unit !== "UNIT" || p.currency !== "TRY") continue;
+    if (typeof p.name !== "string" || !p.name.trim() || p.name.length > 500 ||
+        typeof p.revision !== "number" || !Number.isInteger(p.revision) || p.revision < 0 || p.revision > 2147483647 ||
+        typeof p.stockQuantity !== "string" || !/^\d{1,12}(?:\.0{1,3})?$/.test(p.stockQuantity) ||
+        typeof p.price !== "string") throw new Error("Invalid product quote");
+    const stock = BigInt(p.stockQuantity.split(".")[0]!);
+    if (stock === 0n) continue;
+    const amount = tryMinor(p.price);
+    if (amount === "0") continue;
+    products.push({ productId: p.id, label: p.name, unitAmountMinor: amount, revision: p.revision, stock });
+  }
+  if (r.nextCursor !== null && (r.items.length !== 50 || object(r.items.at(-1)).id !== r.nextCursor || r.nextCursor === after))
+    throw new Error("Invalid product cursor");
+  return { products, nextCursor: r.nextCursor };
+}
+export function selectProduct(quote: ProductQuote, count: string): ProductSelection {
+  if (!/^[1-9]\d{0,3}$/.test(count) || Number(count) > 1000 || BigInt(count) > quote.stock)
+    throw new Error("Adet ve stok miktarını kontrol edin.");
+  return { productId: quote.productId, quantity: Number(count), expectedRevision: quote.revision, expectedUnitAmountMinor: quote.unitAmountMinor };
+}
+export function validateSelections(products: ProductSelection[], retail: boolean) {
+  if (products.length > 20 || (retail && !products.length) || new Set(products.map(p => p.productId)).size !== products.length ||
+      products.some(p => !resourceId(p.productId) || !Number.isInteger(p.quantity) || p.quantity < 1 || p.quantity > 1000 ||
+      !Number.isInteger(p.expectedRevision) || p.expectedRevision < 0 || p.expectedRevision > 2147483647 ||
+      !/^[1-9]\d{0,17}$/.test(p.expectedUnitAmountMinor))) throw new Error("Invalid product selection");
+}
+export type SaleTicket = { id: string; currency: "TRY"; lines: { position: number; kind: "SERVICE" | "PRODUCT"; referenceId: string; label: string; quantity: number; returnedQuantity: number; unitAmountMinor: string }[] };
+export function parseSaleTicket(value: unknown, businessId: string, appointmentId: string | null): SaleTicket {
+  const r = object(value);
+  if (!resourceId(r.id) || r.businessId !== businessId || r.appointmentId !== appointmentId || r.currency !== "TRY" ||
+      !Array.isArray(r.lines) || !r.lines.length || r.lines.length > (appointmentId ? 21 : 20)) throw new Error("Invalid sale ticket");
+  const lines = r.lines.map((raw: unknown, index: number) => {
+    const l = object(raw), kind = appointmentId && index === 0 ? "SERVICE" : "PRODUCT";
+    if (l.position !== index + 1 || l.kind !== kind || !resourceId(l.referenceId) || typeof l.label !== "string" ||
+        !l.label.trim() || l.label.length > 500 || typeof l.quantity !== "number" || !Number.isInteger(l.quantity) ||
+        l.quantity < 1 || l.quantity > 1000 || (kind === "SERVICE" && l.quantity !== 1) ||
+        typeof l.returnedQuantity !== "number" || !Number.isInteger(l.returnedQuantity) || l.returnedQuantity < 0 || l.returnedQuantity > l.quantity)
+      throw new Error("Invalid ticket line");
+    return { position: index + 1, kind: kind as "SERVICE" | "PRODUCT", referenceId: l.referenceId, label: l.label,
+      quantity: l.quantity, returnedQuantity: l.returnedQuantity, unitAmountMinor: minor(l.unitAmountMinor) };
+  });
+  const products = lines.filter(l => l.kind === "PRODUCT");
+  if (new Set(products.map(l => l.referenceId)).size !== products.length) throw new Error("Duplicate ticket product");
+  return { id: r.id, currency: "TRY", lines };
+}
+export async function createSaleTicket(api: Pick<MvpApiClient, "request">, businessId: string, appointmentId: string | null, draft: TicketDraft) {
+  if (!resourceId(businessId) || (appointmentId !== null && !resourceId(appointmentId)) || !resourceId(draft.requestId))
+    throw new Error("Invalid ticket scope");
+  validateSelections(draft.products, appointmentId === null);
+  const base = "/businesses/" + businessId + "/financial/";
+  const wrapper = object(await api.request<unknown>(base + (appointmentId ? "appointments/" + appointmentId + "/ticket" : "retail-tickets"), "POST",
+    appointmentId ? { products: draft.products } : { products: draft.products, currency: "TRY", requestId: draft.requestId }));
+  const ticket = parseSaleTicket(wrapper.ticket, businessId, appointmentId);
+  if (!appointmentId && object(wrapper.ticket).retailRequestId !== draft.requestId) throw new Error("Retail request mismatch");
+  const lines = ticket.lines.filter(l => l.kind === "PRODUCT");
+  if (lines.length !== draft.products.length || draft.products.some(p => !lines.some(l => l.referenceId === p.productId && l.quantity === p.quantity && l.unitAmountMinor === p.expectedUnitAmountMinor)))
+    throw new Error("Ticket quote mismatch");
+  return ticket;
+}
