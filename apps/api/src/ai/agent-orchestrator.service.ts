@@ -1,5 +1,10 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { BadRequestException, Inject, Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
@@ -25,6 +30,7 @@ import { AITraceService } from "./ai-trace.service.js";
 import { AIEvaluationService } from "./ai-evaluation.service.js";
 import { AIKillSwitchService } from "./ai-kill-switch.service.js";
 import { AIRateLimitService } from "./ai-rate-limit.service.js";
+import { projectConfirmedResult } from "./confirmed-result-projection.js";
 import { redactAI } from "./ai-redaction.js";
 @Injectable()
 export class AgentOrchestrator {
@@ -542,11 +548,12 @@ export class AgentOrchestrator {
       { actionId, toolName: tool.name },
     );
     try {
-      const result = await this.executor.execute(tool, args, {
+      const raw = await this.executor.execute(tool, args, {
         ...identity,
         sessionId,
         confirmedActionId: actionId,
       });
+      const { result, withheld } = projectConfirmedResult(this.safety, raw);
       await this.confirmations.executed(actionId, result);
       const updated = await this.states.transition(executing, "COMPLETED", {
         candidateResults: result,
@@ -568,31 +575,21 @@ export class AgentOrchestrator {
       });
       return this.public(
         updated,
-        "Confirmed action completed",
+        withheld
+          ? "Confirmed action completed; result details unavailable"
+          : "Confirmed action completed",
         null,
         null,
         undefined,
         result,
       );
-    } catch (error) {
-      await this.states.transition(executing, "FAILED");
-      await this.event(identity, "tool.failed", sessionId, "FAILED", {
-        toolName: tool.name,
-        actionId,
-      });
-      await this.traces.event(identity.businessId, run.id, "AI_TOOL_FAILED", {
-        actionId,
-        toolName: tool.name,
-        error: "TOOL_EXECUTION_FAILED",
-      });
-      await this.finishRun(identity.businessId, run.id, started, {
-        status: "FAILED",
-        intent: session.intent,
-        goal: session.activeGoal ?? undefined,
-        errorCategory: "TOOL_EXECUTION_FAILED",
-        toolCalls: 1,
-      });
-      throw error;
+    } catch {
+      // A write can have committed before a timeout or receipt/telemetry
+      // failure. Do not transition to FAILED or issue a new action here.
+      // Recovery must consult the original domain operation and action ID.
+      throw new ServiceUnavailableException(
+        "Confirmed action outcome or receipt unavailable; do not repeat the action",
+      );
     }
   }
   async reject(identity: AgentIdentity, sessionId: string, actionId: string) {
