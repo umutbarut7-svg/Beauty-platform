@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -211,7 +212,7 @@ export class CustomersService {
       this.prisma.businessCustomer.count({ where }),
     ]);
     return {
-      items: items.map((item: { bookingProfile?: boolean; userCustomer?: { user: { email: string } } | null }) => this.withAccountEmail(item)),
+      items: items.map((item: Prisma.BusinessCustomerGetPayload<{ include: { tags: { include: { tag: true } }; userCustomer: { select: { user: { select: { email: true } } } } } }>) => this.withAccountEmail(item)),
       activityVersion: 1,
       page: query.page,
       limit: query.limit,

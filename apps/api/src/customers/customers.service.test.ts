@@ -342,7 +342,7 @@ describe("CustomersService", () => {
   });
   it("requires financial permission before reading the payment history", async () => {
     const { service, prisma, permissions } = fixture();
-    permissions.assertBusinessAccess = vi.fn(async (_user, _business, permission) => {
+    permissions.assertBusinessAccess = vi.fn(async (_user: unknown, _business: string, permission: string) => {
       if (permission === "financial:read") throw new Error("Denied");
     });
     prisma.$queryRawUnsafe = vi.fn();
