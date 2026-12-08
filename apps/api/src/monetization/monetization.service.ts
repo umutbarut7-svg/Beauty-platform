@@ -240,6 +240,14 @@ export class MonetizationService {
           throw new ConflictException("Ledger idempotency payload mismatch");
         return prior;
       }
+      if (
+        input.type === "REFUND" ||
+        input.type === "REVERSAL" ||
+        input.reversalOfId != null
+      )
+        throw new ConflictException(
+          "Refunds and reversals require a dedicated workflow",
+        );
       const entry = await tx.financialLedgerEntry.create({
         data: {
           businessId,
