@@ -240,15 +240,10 @@ export type { OrzellShareTarget } from "./everywhere-link.js";
 export { parsePublishedShareService, sharedBookingEnabled } from "./published-share-service.js";
 export type { PublishedShareService } from "./published-share-service.js";
 
-export type {
-  PhotoCapability,
-  MvpVisualSession,
-  MvpVisualSessionSummary,
-  SemanticMatches,
-  VisualMatchingStatus,
-  MvpVerificationPolicy,
-  MvpVerificationRequest,
-} from "./mvp-visual.js";
+export * from "./mvp-visual.js";
 
 export * from "./mvp-client.js";
 export { formatMinorUnits } from "./money.js";
+
+export * from "./mvp-inventory.js";
+export * from "./mvp-b2b.js";
