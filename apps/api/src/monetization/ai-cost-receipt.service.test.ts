@@ -22,7 +22,9 @@ function fixture() {
     $queryRawUnsafe: vi.fn(),
     aiCostReceipt: {
       findUnique: vi.fn().mockResolvedValue(null),
-      create: vi.fn().mockImplementation(({ data }) => ({ id: "receipt", ...data })),
+      create: vi
+        .fn()
+        .mockImplementation(({ data }) => ({ id: "receipt", ...data })),
     },
     tenantGlobalizationProfile: {
       findUnique: vi.fn().mockResolvedValue({ marketId: "market-a" }),
