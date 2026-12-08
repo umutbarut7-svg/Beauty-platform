@@ -149,6 +149,8 @@ export class MonetizationService {
     );
     if (input.quantity <= 0n)
       throw new BadRequestException("Usage quantity must be positive");
+    if (!Number.isFinite(input.occurredAt.getTime()))
+      throw new BadRequestException("Invalid usage timestamp");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
@@ -174,6 +176,12 @@ export class MonetizationService {
         });
         return prior;
       }
+      const profile = await tx.tenantGlobalizationProfile.findFirst({
+        where: { businessId },
+        select: { marketId: true },
+      });
+      if (!profile || profile.marketId !== input.marketId)
+        throw new ConflictException("Usage market does not match tenant market");
       return tx.monetizationUsageRecord.create({
         data: {
           businessId,
