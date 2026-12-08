@@ -59,6 +59,7 @@ export class DatabaseSearchProvider implements SearchProvider {
       isActive: true,
       isBookable: true,
       ...(q.serviceId ? { id: q.serviceId } : {}),
+      ...(q.currency ? { currency: q.currency.toUpperCase() } : {}),
       ...(q.subcategoryId ? { platformSubcategoryId: q.subcategoryId } : {}),
       ...(q.serviceTypeId ? { platformServiceTypeId: q.serviceTypeId } : {}),
       ...(q.capability
@@ -76,12 +77,54 @@ export class DatabaseSearchProvider implements SearchProvider {
     };
     const needsServiceFilter =
       q.serviceId !== undefined ||
+      q.currency !== undefined ||
       q.subcategoryId !== undefined ||
       q.serviceTypeId !== undefined ||
       q.capability !== undefined ||
       q.service !== undefined ||
       Object.keys(price).length > 0 ||
       Object.keys(duration).length > 0;
+    const staffWhere = {
+      isActive: true,
+      acceptsBookings: true,
+      ...(q.professionalId ? { id: q.professionalId } : {}),
+      ...(q.professional
+        ? { displayName: { contains: q.professional, mode: "insensitive" } }
+        : {}),
+      ...(q.professionalSkill
+        ? {
+            serviceTypeAssignments: {
+              some: {
+                isActive: true,
+                skills: { has: q.professionalSkill },
+                ...(q.serviceTypeId ? { serviceTypeId: q.serviceTypeId } : {}),
+              },
+            },
+          }
+        : {}),
+      ...(q.verifiedResultSkill
+        ? {
+            intelligenceProfile: {
+              is: {
+                status: "ACTIVE",
+                skills: {
+                  some: {
+                    status: "ACTIVE",
+                    skillCode: q.verifiedResultSkill,
+                    verifiedResultCount: { gt: 0 },
+                    evidence: { some: { sourceType: "RESULT_VERIFIED" } },
+                  },
+                },
+              },
+            },
+          }
+        : {}),
+      ...(q.serviceId ||
+      q.verifiedResultSkill ||
+      (q.professionalSkill && needsServiceFilter)
+        ? { services: { some: { isActive: true, service: serviceWhere } } }
+        : {}),
+    };
     const where: Record<string, unknown> = {
       isPublic: true,
       status: "ACTIVE",
@@ -94,53 +137,16 @@ export class DatabaseSearchProvider implements SearchProvider {
       ...(q.entityType === "SERVICE"
         ? { services: { some: serviceWhere } }
         : {}),
-      ...(q.entityType === "PROFESSIONAL"
-        ? {
-            staff: {
-              some: { isActive: true, acceptsBookings: true },
-            },
-          }
+      ...(q.entityType === "PROFESSIONAL" ||
+      q.professionalSkill ||
+      q.verifiedResultSkill ||
+      q.professionalId ||
+      q.professional
+        ? { staff: { some: staffWhere } }
         : {}),
       ...(needsServiceFilter ? { services: { some: serviceWhere } } : {}),
       ...(q.categoryId
         ? { serviceCategories: { some: { id: q.categoryId, isActive: true } } }
-        : {}),
-      ...(q.professionalSkill
-        ? {
-            staff: {
-              some: {
-                isActive: true,
-                serviceTypeAssignments: {
-                  some: {
-                    isActive: true,
-                    skills: { has: q.professionalSkill },
-                  },
-                },
-              },
-            },
-          }
-        : {}),
-      ...(q.professionalId
-        ? {
-            staff: {
-              some: {
-                id: q.professionalId,
-                isActive: true,
-                acceptsBookings: true,
-              },
-            },
-          }
-        : {}),
-      ...(q.professional
-        ? {
-            staff: {
-              some: {
-                displayName: { contains: q.professional, mode: "insensitive" },
-                isActive: true,
-                acceptsBookings: true,
-              },
-            },
-          }
         : {}),
       ...(q.locationId
         ? { locations: { some: { id: q.locationId, isActive: true } } }
@@ -329,26 +335,7 @@ export class DatabaseSearchProvider implements SearchProvider {
           },
         },
         staff: {
-          where: {
-            isActive: true,
-            acceptsBookings: true,
-            ...(q.professionalId ? { id: q.professionalId } : {}),
-            ...(q.professional
-              ? {
-                  displayName: {
-                    contains: q.professional,
-                    mode: "insensitive",
-                  },
-                }
-              : {}),
-            ...(q.serviceId
-              ? {
-                  services: {
-                    some: { serviceId: q.serviceId, isActive: true },
-                  },
-                }
-              : {}),
-          },
+          where: staffWhere,
           take: 20,
           orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
           select: {
@@ -367,33 +354,48 @@ export class DatabaseSearchProvider implements SearchProvider {
         reviews: { select: { rating: true } },
       },
     });
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      slug: r.slug,
-      description: r.description,
-      logoUrl: r.logoUrl,
-      city: r.city ?? r.locations[0]?.city ?? null,
-      district: r.district ?? r.locations[0]?.district ?? null,
-      latitude: r.latitude === null ? null : Number(r.latitude),
-      longitude: r.longitude === null ? null : Number(r.longitude),
-      isVerified: r.isVerified,
-      locations: r.locations.map((location) => ({
-        ...location,
-        latitude: location.latitude === null ? null : Number(location.latitude),
-        longitude:
-          location.longitude === null ? null : Number(location.longitude),
-      })),
-      categories: r.serviceCategories,
-      services: r.services.map((s) => ({ ...s, price: String(s.price) })),
-      staff: r.staff.map(({ services, _count, ...staff }) => ({
-        ...staff,
-        serviceIds: services.map((service) => service.serviceId),
-        completedAppointments: _count.appointments,
-      })),
-      ratings: r.reviews.map((x) => x.rating),
-      nextAvailabilityAt: null,
-      availableStaffIds: [],
-    }));
+    return rows
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        description: r.description,
+        logoUrl: r.logoUrl,
+        city: r.city ?? r.locations[0]?.city ?? null,
+        district: r.district ?? r.locations[0]?.district ?? null,
+        latitude: r.latitude === null ? null : Number(r.latitude),
+        longitude: r.longitude === null ? null : Number(r.longitude),
+        isVerified: r.isVerified,
+        locations: r.locations.map((location) => ({
+          ...location,
+          latitude:
+            location.latitude === null ? null : Number(location.latitude),
+          longitude:
+            location.longitude === null ? null : Number(location.longitude),
+        })),
+        categories: r.serviceCategories,
+        services: r.services
+          .filter(
+            (service) =>
+              !q.verifiedResultSkill ||
+              r.staff.some((staff) =>
+                staff.services.some(
+                  ({ serviceId }) => serviceId === service.id,
+                ),
+              ),
+          )
+          .map((s) => ({ ...s, price: String(s.price) })),
+        staff: r.staff.map(({ services, _count, ...staff }) => ({
+          ...staff,
+          serviceIds: services.map((service) => service.serviceId),
+          completedAppointments: _count.appointments,
+        })),
+        ratings: r.reviews.map((x) => x.rating),
+        nextAvailabilityAt: null,
+        availableStaffIds: [],
+      }))
+      .filter(
+        (candidate) => !q.verifiedResultSkill || candidate.services.length > 0,
+      );
   }
 }

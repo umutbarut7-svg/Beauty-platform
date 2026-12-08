@@ -167,6 +167,14 @@ export class DiscoveryService {
   private validate(q: DiscoverySearchQueryDto) {
     if (q.categoryId && q.category)
       throw new BadRequestException("Use categoryId or category, not both");
+    if (
+      q.verifiedResultSkill &&
+      !q.serviceId &&
+      !normalizeSearchText(q.service)
+    )
+      throw new BadRequestException(
+        "Verified result matching requires a service",
+      );
     if (q.serviceId && q.service)
       throw new BadRequestException("Use serviceId or service, not both");
     if (q.professionalId && q.professional)
