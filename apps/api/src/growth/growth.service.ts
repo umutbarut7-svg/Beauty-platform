@@ -14,6 +14,11 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { GlobalizationEngine } from "../globalization/globalization-engine.service.js";
 import { AbuseProtectionService } from "../infrastructure/abuse-protection.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
+import {
+  normalizeAttributionTouch,
+  sameCampaignMetadata,
+  type AttributionTouchInput,
+} from "./attribution-touch-input.js";
 import { GrowthEngine } from "./growth-engine.service.js";
 import type { ReferralState } from "./growth.types.js";
 
@@ -693,27 +698,50 @@ export class GrowthService {
   async recordAttribution(
     user: AuthenticatedUser,
     businessId: string,
-    input: {
-      touchId: string;
-      anonymousId?: string;
-      subjectId?: string;
-      source: string;
-      model: string;
-      utm?: Record<string, string>;
-    },
+    input: AttributionTouchInput,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "growth:manage",
     );
-    if (!input.anonymousId && !input.subjectId)
-      throw new BadRequestException("Attribution identity is required");
-    const marketId = await this.marketId(businessId);
-    return this.db.attributionTouch.upsert({
-      where: { businessId_touchId: { businessId, touchId: input.touchId } },
-      create: { businessId, marketId, ...input },
-      update: {},
+    let touch;
+    try {
+      touch = normalizeAttributionTouch(input);
+    } catch {
+      throw new BadRequestException("Invalid attribution touch");
+    }
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["attribution-touch", businessId, touch.touchId]),
+      );
+      const previous = await tx.attributionTouch.findUnique({
+        where: {
+          businessId_touchId: { businessId, touchId: touch.touchId },
+        },
+      });
+      if (previous) {
+        if (
+          previous.anonymousId !== touch.anonymousId ||
+          (previous.subjectId !== touch.subjectId &&
+            !(touch.subjectId === null && touch.anonymousId !== null)) ||
+          previous.source !== touch.source ||
+          previous.model !== touch.model ||
+          !sameCampaignMetadata(previous.utm, touch.utm)
+        )
+          throw new ConflictException("Attribution touch replay mismatch");
+        return previous;
+      }
+      const profile = await tx.tenantGlobalizationProfile.findUnique({
+        where: { businessId },
+        select: { marketId: true },
+      });
+      if (!profile)
+        throw new NotFoundException("Tenant market is not configured");
+      return tx.attributionTouch.create({
+        data: { businessId, marketId: profile.marketId, ...touch },
+      });
     });
   }
   async mergeAttribution(
