@@ -38,6 +38,16 @@ export class ToolRegistry {
       if (!subject) throw new BadRequestException("Customer context unavailable");
       return subject.id;
     };
+    const readOwnCustomer = async (
+      value: unknown,
+      c: Parameters<AgentTool["execute"]>[1],
+      read: (customerId: string) => Promise<unknown>,
+    ) => {
+      const customerId = await ownCustomerId(value, c);
+      const result = await read(customerId);
+      await ownCustomerId(customerId, c);
+      return result;
+    };
     const definitions: AgentTool[] = [
       this.tool(
         "discovery.search",
@@ -214,9 +224,16 @@ export class ToolRegistry {
             String(i.professionalId),
           ),
       ),
-      this.tool("beauty_dna.context", "READ", false, ["customerId"], async (i, c) => {
-        return beautyDNA.getCustomerBeautyContext(c.user, c.businessId, await ownCustomerId(i.customerId, c));
-      }),
+      this.tool(
+        "beauty_dna.context",
+        "READ",
+        false,
+        ["customerId"],
+        (i, c) =>
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            beautyDNA.getCustomerBeautyContext(c.user, c.businessId, customerId),
+          ),
+      ),
       this.tool(
         "customer.service_history",
         "READ",
@@ -239,20 +256,24 @@ export class ToolRegistry {
           return result;
         },
       ),
-      this.tool("prediction.list", "READ", false, ["customerId"], async (i, c) =>
-        predictions.list(c.user, c.businessId, await ownCustomerId(i.customerId, c), 20),
+      this.tool(
+        "prediction.list",
+        "READ",
+        false,
+        ["customerId"],
+        (i, c) =>
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            predictions.list(c.user, c.businessId, customerId, 20),
+          ),
       ),
       this.tool(
         "prediction.next_service",
         "READ",
         false,
         ["customerId"],
-        async (i, c) =>
-          predictions.get(
-            c.user,
-            c.businessId,
-            await ownCustomerId(i.customerId, c),
-            "NEXT_LIKELY_SERVICE",
+        (i, c) =>
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            predictions.get(c.user, c.businessId, customerId, "NEXT_LIKELY_SERVICE"),
           ),
       ),
       this.tool(
@@ -260,21 +281,20 @@ export class ToolRegistry {
         "READ",
         false,
         ["customerId"],
-        async (i, c) =>
-          predictions.get(
-            c.user,
-            c.businessId,
-            await ownCustomerId(i.customerId, c),
-            "MAINTENANCE_REFRESH_NEED",
+        (i, c) =>
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            predictions.get(c.user, c.businessId, customerId, "MAINTENANCE_REFRESH_NEED"),
           ),
       ),
-      this.tool("prediction.rebooking", "READ", false, ["customerId"], async (i, c) =>
-        predictions.get(
-          c.user,
-          c.businessId,
-          await ownCustomerId(i.customerId, c),
-          "REBOOKING_LIKELIHOOD",
-        ),
+      this.tool(
+        "prediction.rebooking",
+        "READ",
+        false,
+        ["customerId"],
+        (i, c) =>
+          readOwnCustomer(i.customerId, c, (customerId) =>
+            predictions.get(c.user, c.businessId, customerId, "REBOOKING_LIKELIHOOD"),
+          ),
       ),
     ];
     definitions.forEach((t) => this.tools.set(t.name, t));
