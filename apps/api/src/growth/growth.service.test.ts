@@ -14,7 +14,9 @@ function setup(overrides: Record<string, unknown> = {}) {
     },
     referralProgram: { findMany: vi.fn(), findFirst: vi.fn() },
     referralCode: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-    attributionTouch: { upsert: vi.fn(), updateMany: vi.fn() },
+    attributionTouch: {
+      upsert: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(),
+    },
     growthExperiment: { findFirst: vi.fn() },
     experimentAssignment: { findUnique: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(async (callback) => callback(db)),
@@ -205,5 +207,63 @@ describe("GrowthService security and exactly-once writes", () => {
       where: { id: "ref" },
       data: { state: "REVERSED" },
     });
+  });
+});
+
+describe("attribution touch integrity", () => {
+  const input = {
+    touchId: "touch-a",
+    anonymousId: "visitor-a",
+    source: "SOCIAL",
+    model: "LAST_TOUCH",
+    utm: { utm_campaign: "launch" },
+  };
+  it("creates a scoped touch with normalized fields", async () => {
+    const { service, db } = setup();
+    db.attributionTouch.findUnique.mockResolvedValue(null);
+    await service.recordAttribution(user, "tenant-a", input);
+    expect(db.attributionTouch.create).toHaveBeenCalledWith({
+      data: { businessId: "tenant-a", marketId: "market-1", ...input, subjectId: null },
+    });
+  });
+  it("returns an identical replay without creating another touch", async () => {
+    const { service, db } = setup();
+    const previous = { ...input, subjectId: null, id: "existing" };
+    db.attributionTouch.findUnique.mockResolvedValue(previous);
+    await expect(service.recordAttribution(user, "tenant-a", input)).resolves.toEqual(previous);
+    expect(db.attributionTouch.create).not.toHaveBeenCalled();
+  });
+  it("rejects changed campaign, source, model or visitor on replay", async () => {
+    const { service, db } = setup();
+    db.attributionTouch.findUnique.mockResolvedValue({ ...input, subjectId: null });
+    for (const change of [
+      { source: "PAID" },
+      { model: "FIRST_TOUCH" },
+      { anonymousId: "visitor-b" },
+      { utm: { utm_campaign: "other" } },
+    ]) {
+      await expect(service.recordAttribution(user, "tenant-a", { ...input, ...change })).rejects.toThrow("replay mismatch");
+    }
+    expect(db.attributionTouch.create).not.toHaveBeenCalled();
+  });
+  it("does not overwrite an existing subject link on anonymous replay", async () => {
+    const { service, db } = setup();
+    const previous = { ...input, subjectId: "subject-a" };
+    db.attributionTouch.findUnique.mockResolvedValue(previous);
+    await expect(service.recordAttribution(user, "tenant-a", input)).resolves.toEqual(previous);
+    await expect(service.recordAttribution(user, "tenant-a", { ...input, subjectId: "subject-b" })).rejects.toThrow("replay mismatch");
+    expect(db.attributionTouch.create).not.toHaveBeenCalled();
+  });
+  it("rejects invalid source and unrestricted campaign metadata before storage", async () => {
+    const { service, db } = setup();
+    for (const change of [
+      { touchId: " " },
+      { source: "invalid" },
+      { utm: { email: "person@example.test" } },
+      { utm: { utm_campaign: "https://example.test/path" } },
+    ]) {
+      await expect(service.recordAttribution(user, "tenant-a", { ...input, ...change })).rejects.toThrow("Invalid attribution touch");
+    }
+    expect(db.$transaction).not.toHaveBeenCalled();
   });
 });
