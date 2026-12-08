@@ -148,3 +148,69 @@ describe("BackgroundJobsService", () => {
     expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
   });
 });
+
+describe("exhausted worker attempt boundary", () => {
+  it("quarantines a stale final attempt without claiming it for another execution", async () => {
+    const db = { $queryRawUnsafe: vi.fn().mockResolvedValue([]) };
+    const handler = vi.fn();
+    const service = new BackgroundJobsService(db as never, new MetricsService());
+    service.register("notify", handler);
+    await expect(service.processNext()).resolves.toBe(false);
+    const sql = db.$queryRawUnsafe.mock.calls[0]![0] as string;
+    expect(sql).toContain('"attempts" >= "maxAttempts"');
+    expect(sql).toContain('"attempts" < "maxAttempts"');
+    expect(sql).not.toContain('"attempts" <= "maxAttempts"');
+    expect(sql).toContain("'FinalAttemptOutcomeUnknown'");
+    expect(sql).toContain("'DEAD_LETTER'");
+    expect(sql).toContain("FOR UPDATE SKIP LOCKED LIMIT 25");
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("restricts both claim and quarantine to registered handlers when requested", async () => {
+    const db = { $queryRawUnsafe: vi.fn().mockResolvedValue([]) };
+    const service = new BackgroundJobsService(db as never, new MetricsService());
+    service.register("notify", vi.fn());
+    await service.processNext(true);
+    expect(db.$queryRawUnsafe).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      ["notify"],
+    );
+    const sql = db.$queryRawUnsafe.mock.calls[0]![0] as string;
+    expect(sql.match(/"type" = ANY\(\$1::text\[\]\)/g)).toHaveLength(2);
+  });
+
+  it("does not query for registered work when no handlers exist", async () => {
+    const db = { $queryRawUnsafe: vi.fn() };
+    const service = new BackgroundJobsService(db as never, new MetricsService());
+    await expect(service.processNext(true)).resolves.toBe(false);
+    expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  it("can still complete a legitimate final attempt without an additional retry", async () => {
+    const job = {
+      id: "final",
+      businessId: "a",
+      type: "notify",
+      payload: {},
+      attempts: 3,
+      maxAttempts: 3,
+      correlationId: "c",
+      actorId: null,
+    };
+    const db = {
+      $queryRawUnsafe: vi.fn().mockResolvedValue([job]),
+      backgroundJob: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const service = new BackgroundJobsService(db as never, new MetricsService());
+    service.register("notify", handler);
+    await expect(service.processNext()).resolves.toBe(true);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(job);
+    expect(db.backgroundJob.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "final", status: "PROCESSING", attempts: 3 },
+        data: expect.objectContaining({ status: "SUCCEEDED" }),
+      }),
+    );
+  });
+});
