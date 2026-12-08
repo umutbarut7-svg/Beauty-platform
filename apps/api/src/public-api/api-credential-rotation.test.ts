@@ -21,7 +21,7 @@ describe("credential rotation", () => {
     const result = await service.rotate("tenant", "client");
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(tx.aPIClient.findFirst).toHaveBeenNthCalledWith(1, {
-      where: { id: "client", status: "ACTIVE", application: { businessId: "tenant", status: "ACTIVE" } },
+      where: { id: "client", status: "ACTIVE", application: { businessId: "tenant", status: "ACTIVE", business: { status: "ACTIVE" } } },
       select: { id: true },
     });
     expect(tx.aPICredential.updateMany).toHaveBeenCalledTimes(1);
