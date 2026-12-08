@@ -13,6 +13,7 @@ import { SafeExceptionFilter } from "./safe-exception.filter.js";
 import { AuditService } from "./audit.service.js";
 import { SecurityMonitoringService } from "./security-monitoring.service.js";
 import { AbuseProtectionService } from "./abuse-protection.service.js";
+import { RateBucketMaintenanceService } from "./rate-bucket-maintenance.service.js";
 
 @Global()
 @Module({
@@ -23,6 +24,7 @@ import { AbuseProtectionService } from "./abuse-protection.service.js";
     AuditService,
     SecurityMonitoringService,
     AbuseProtectionService,
+    RateBucketMaintenanceService,
     DatabaseCacheService,
     IdempotencyService,
     BackgroundJobsService,
@@ -34,6 +36,7 @@ import { AbuseProtectionService } from "./abuse-protection.service.js";
     AuditService,
     SecurityMonitoringService,
     AbuseProtectionService,
+    RateBucketMaintenanceService,
     DatabaseCacheService,
     IdempotencyService,
     BackgroundJobsService,
