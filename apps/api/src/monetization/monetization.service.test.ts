@@ -45,7 +45,13 @@ function fixture() {
       })),
       findMany: vi.fn().mockResolvedValue([charge]),
     },
-    business: { findUnique: vi.fn().mockResolvedValue({ id: "a" }) },
+    business: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: "a",
+        timezone: "Europe/Istanbul",
+        createdAt: new Date("2020-01-01T00:00:00Z"),
+      }),
+    },
     paymentWebhookEvent: {
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi
@@ -123,7 +129,7 @@ describe("MonetizationService", () => {
         query.where.createdAt.lt.getTime() -
           query.where.createdAt.gte.getTime(),
       ).toBe(30 * 86_400_000);
-      expect(query.where.createdAt.lt.getUTCHours()).toBe(0);
+      expect(query.where.createdAt.lt.getUTCHours()).toBe(21);
     }
     expect(groupBy.mock.calls[0]?.[0].where.createdAt.lt).toEqual(
       groupBy.mock.calls[1]?.[0].where.createdAt.gte,
@@ -144,6 +150,25 @@ describe("MonetizationService", () => {
         { currency: "GBP", observedWindows: 1, status: "INSUFFICIENT_DATA" },
       ],
     });
+  });
+  it("does not project history from before business creation", async () => {
+    const { service, db } = fixture();
+    const business = db.business as {
+      findUnique: ReturnType<typeof vi.fn>;
+    };
+    business.findUnique.mockResolvedValueOnce({
+      timezone: "Europe/Istanbul",
+      createdAt: new Date(),
+    });
+    const groupBy = vi.fn();
+    Object.assign(db.financialLedgerEntry as object, { groupBy });
+    expect(await service.ledgerForecast(user, "a", 30)).toMatchObject({
+      status: "INSUFFICIENT_DATA",
+      fullHistoryPossible: false,
+      coverage: "NOT_VERIFIED",
+      forecasts: [],
+    });
+    expect(groupBy).not.toHaveBeenCalled();
   });
   it("rejects invalid forecast horizons before reading the ledger", async () => {
     const { service, db } = fixture();
