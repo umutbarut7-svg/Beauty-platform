@@ -204,6 +204,78 @@ describe("AppointmentsService", () => {
       status: "PENDING",
     });
   });
+  it("binds public booking preparation and completion to the appointment transaction", async () => {
+    const { service, prisma, history } = fixture();
+    const prepare = vi.fn(async (tx) => {
+      expect(tx).toBe(prisma);
+      expect(history).toHaveLength(0);
+      return null;
+    });
+    const complete = vi.fn(async (tx, id) => {
+      expect(tx).toBe(prisma);
+      expect(id).toBe("created");
+      expect(history).toHaveLength(1);
+    });
+    await expect(
+      service.create(
+        customerUser,
+        "business",
+        {
+          serviceId: "service",
+          locationId: "location",
+          staffMemberId: "staff-member",
+          startsAt: "2030-01-07T10:00:00.000Z",
+          bookForSelf: true,
+        },
+        { prepare, complete },
+      ),
+    ).resolves.toMatchObject({ id: "created", customerId: "customer" });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns only an owned, tenant-scoped replay without creating history", async () => {
+    const { service, appointment, history } = fixture();
+    const prepare = vi.fn(async () => "appointment");
+    const complete = vi.fn(async () => {});
+    const booking = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-member",
+      startsAt: "2030-01-07T10:00:00.000Z",
+      bookForSelf: true,
+    };
+    await expect(
+      service.create(customerUser, "business", booking, { prepare, complete }),
+    ).resolves.toMatchObject({ id: "appointment", customerId: "customer" });
+    expect(history).toHaveLength(0);
+    appointment.customerId = "different-customer";
+    await expect(
+      service.create(customerUser, "business", booking, { prepare, complete }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("rejects public hooks without explicit self-booking and unrelated manager customer IDs", async () => {
+    const { service, prisma } = fixture();
+    const prepare = vi.fn(async () => null);
+    const complete = vi.fn(async () => {});
+    const booking = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-member",
+      startsAt: "2030-01-07T10:00:00.000Z",
+    };
+    await expect(
+      service.create(customerUser, "business", booking, { prepare, complete }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prepare).not.toHaveBeenCalled();
+    prisma.appointment.findFirst = vi.fn(async () => null);
+    await expect(
+      service.create(owner, "business", { ...booking, customerId: "customer" }),
+    ).rejects.toThrow("Customer not found in this business");
+  });
+
   it("prevents customers from spoofing another customer", async () => {
     await expect(
       fixture().service.create(customerUser, "business", {

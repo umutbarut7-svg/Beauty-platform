@@ -89,14 +89,24 @@ export class AppointmentsService {
     user: AuthenticatedUser,
     businessId: string,
     dto: CreateAppointmentDto,
+    publicBooking?: {
+      prepare(database: PrismaService): Promise<string | null>;
+      complete(database: PrismaService, appointmentId: string): Promise<void>;
+    },
   ) {
     const actor = await this.actor(user, businessId);
     if (actor.membership?.role === "STAFF")
       throw new ForbiddenException("Staff cannot create customer appointments");
-    const customerId = actor.manages ? dto.customerId : actor.customer?.id;
+    if (publicBooking && !dto.bookForSelf)
+      throw new ForbiddenException("Shared booking requires self-booking");
+    const customerId = dto.bookForSelf
+      ? actor.customer?.id
+      : actor.manages
+        ? dto.customerId
+        : actor.customer?.id;
     if (!customerId) throw new BadRequestException("A customer is required");
     if (
-      !actor.manages &&
+      (!actor.manages || dto.bookForSelf) &&
       dto.customerId &&
       dto.customerId !== actor.customer?.id
     )
@@ -106,6 +116,14 @@ export class AppointmentsService {
       select: { id: true },
     });
     if (!customer) throw new NotFoundException("Customer not found");
+    if (customerId !== actor.customer?.id) {
+      const existing = await this.prisma.appointment.findFirst({
+        where: { businessId, customerId },
+        select: { id: true },
+      });
+      if (!existing)
+        throw new NotFoundException("Customer not found in this business");
+    }
     const requestedStart = DateTime.fromISO(dto.startsAt, { setZone: true });
     if (!requestedStart.isValid || requestedStart.toUTC() <= DateTime.utc())
       throw new BadRequestException(
@@ -119,6 +137,17 @@ export class AppointmentsService {
             APPOINTMENT_LOCK_SQL,
             `${businessId}:${dto.staffMemberId}`,
           );
+          // Bind quote/replay and appointment to the same transaction.
+          const replayId = await publicBooking?.prepare(tx);
+          if (replayId) {
+            const replay = await tx.appointment.findFirst({
+              where: { id: replayId, businessId, customerId },
+              include: this.includes(),
+            });
+            if (!replay)
+              throw new ConflictException("Booking replay is unavailable");
+            return replay;
+          }
           const business = await tx.business.findUnique({
             where: { id: businessId },
             select: { timezone: true },
@@ -291,7 +320,10 @@ export class AppointmentsService {
               endsAt: new Date(slot.endsAt),
               status: "PENDING",
               customerNote: dto.customerNote,
-              internalNote: actor.manages ? dto.internalNote : undefined,
+              internalNote:
+                actor.manages && !dto.bookForSelf
+                  ? dto.internalNote
+                  : undefined,
               price: assignment.customPrice ?? assignment.service.price,
               currency: assignment.service.currency,
             },
@@ -316,6 +348,7 @@ export class AppointmentsService {
               changedById: user.id,
             },
           });
+          await publicBooking?.complete(tx, created.id);
           return created;
         },
         { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
