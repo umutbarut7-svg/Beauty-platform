@@ -80,10 +80,24 @@ export class BackgroundJobsService implements OnModuleDestroy {
     if (registeredOnly && !this.handlers.size) return false;
     const typeFilter = registeredOnly ? ' AND "type" = ANY($1::text[])' : "";
     const rows = (await this.db.$queryRawUnsafe(
-      `UPDATE "BackgroundJob" SET "status" = 'PROCESSING', "lockedAt" = NOW(), "attempts" = "attempts" + 1, "updatedAt" = NOW()
+      `WITH exhausted AS (
+         SELECT "id" FROM "BackgroundJob"
+         WHERE "status" = 'PROCESSING'
+           AND "lockedAt" < NOW() - INTERVAL '5 minutes'
+           AND "attempts" >= "maxAttempts"${typeFilter}
+         ORDER BY "lockedAt", "id" FOR UPDATE SKIP LOCKED LIMIT 25
+       ), quarantined AS (
+         UPDATE "BackgroundJob" SET "status" = 'DEAD_LETTER',
+           "failedAt" = NOW(), "lockedAt" = NULL, "updatedAt" = NOW(),
+           "lastError" = 'FinalAttemptOutcomeUnknown'
+         WHERE "id" IN (SELECT "id" FROM exhausted)
+         RETURNING "id"
+       )
+       UPDATE "BackgroundJob" SET "status" = 'PROCESSING', "lockedAt" = NOW(), "attempts" = "attempts" + 1, "updatedAt" = NOW()
        WHERE "id" = (SELECT "id" FROM "BackgroundJob"
-         WHERE (("status" IN ('PENDING','RETRYING') AND "availableAt" <= NOW() AND "attempts" < "maxAttempts")
-           OR ("status" = 'PROCESSING' AND "lockedAt" < NOW() - INTERVAL '5 minutes' AND "attempts" <= "maxAttempts"))${typeFilter}
+         WHERE (( "status" IN ('PENDING','RETRYING') AND "availableAt" <= NOW())
+           OR ("status" = 'PROCESSING' AND "lockedAt" < NOW() - INTERVAL '5 minutes'))
+           AND "attempts" < "maxAttempts"${typeFilter}
          ORDER BY "availableAt", "id" FOR UPDATE SKIP LOCKED LIMIT 1)
        RETURNING "id", "businessId", "type", "payload", "attempts", "maxAttempts", "correlationId", "actorId"`,
       ...(registeredOnly ? [[...this.handlers.keys()]] : []),
