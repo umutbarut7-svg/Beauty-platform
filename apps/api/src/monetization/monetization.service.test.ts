@@ -146,6 +146,27 @@ describe("MonetizationService", () => {
     ).rejects.toThrow("Usage idempotency payload mismatch");
     expect(usage.create).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    { marketId: "other-market" },
+    { occurredAt: new Date(NaN) },
+  ])("rejects invalid usage context before writing (%#)", async (change) => {
+    const { service, db } = fixture();
+    await expect(
+      service.ingestUsage(user, "a", {
+        marketId: "m",
+        metric: "ai.request",
+        quantity: 1n,
+        source: "AI",
+        idempotencyKey: "event",
+        occurredAt: new Date(),
+        ...change,
+      }),
+    ).rejects.toThrow();
+    expect(
+      (db.monetizationUsageRecord as { create: ReturnType<typeof vi.fn> })
+        .create,
+    ).not.toHaveBeenCalled();
+  });
   it("prevents double and over refund", async () => {
     const { service, db } = fixture();
     (
