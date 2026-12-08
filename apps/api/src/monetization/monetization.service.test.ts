@@ -125,6 +125,27 @@ describe("MonetizationService", () => {
         .create,
     ).toHaveBeenCalledTimes(1);
   });
+  it("rejects usage replay with a different quantity", async () => {
+    const { service, db } = fixture();
+    const input = {
+      marketId: "m",
+      metric: "ai.request",
+      quantity: 1n,
+      source: "AI",
+      idempotencyKey: "event",
+      occurredAt: new Date(),
+    };
+    const first = await service.ingestUsage(user, "a", input);
+    const usage = db.monetizationUsageRecord as {
+      findFirst: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    usage.findFirst.mockResolvedValueOnce(first);
+    await expect(
+      service.ingestUsage(user, "a", { ...input, quantity: 2n }),
+    ).rejects.toThrow("Usage idempotency payload mismatch");
+    expect(usage.create).toHaveBeenCalledTimes(1);
+  });
   it("prevents double and over refund", async () => {
     const { service, db } = fixture();
     (
