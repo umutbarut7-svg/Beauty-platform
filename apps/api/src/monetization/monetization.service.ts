@@ -369,6 +369,102 @@ export class MonetizationService {
         ),
       );
   }
+  async ledgerForecast(
+    user: AuthenticatedUser,
+    businessId: string,
+    horizonDays: number,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (!Number.isInteger(horizonDays) || horizonDays < 1 || horizonDays > 365)
+      throw new BadRequestException("Forecast horizon must be 1 to 365 days");
+
+    // Use two complete, equally sized UTC windows; never use caller amounts.
+    const end = new Date();
+    end.setUTCHours(0, 0, 0, 0);
+    const dayMs = 86_400_000;
+    const start = new Date(end.getTime() - 60 * dayMs);
+    const middle = new Date(end.getTime() - 30 * dayMs);
+    const windows = [
+      { gte: start, lt: middle },
+      { gte: middle, lt: end },
+    ];
+    type Row = {
+      currency: string;
+      type: string;
+      _sum: { amountMinor: bigint | null };
+    };
+    const periods: Row[][] = await this.db.$transaction(
+      async (tx: PrismaService) =>
+        Promise.all(
+          windows.map((createdAt) =>
+            tx.financialLedgerEntry.groupBy({
+              by: ["currency", "type"],
+              where: {
+                businessId,
+                createdAt,
+                type: { in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"] },
+              },
+              _sum: { amountMinor: true },
+            }),
+          ),
+        ),
+      { isolationLevel: "RepeatableRead" },
+    );
+    const currencies = [
+      ...new Set(periods.flatMap((rows) => rows.map((row) => row.currency))),
+    ].sort();
+    const forecasts = currencies.map((currency) => {
+      const rows = periods.map((period) =>
+        period.filter((row) => row.currency === currency),
+      );
+      const observed = rows.filter((period) =>
+        period.some((row) => row.type === "CHARGE"),
+      ).length;
+      const base = {
+        currency,
+        observedWindows: observed,
+      };
+      if (observed !== 2)
+        return { ...base, status: "INSUFFICIENT_DATA" as const };
+      const amount = (types: string[]) =>
+        rows.flat().reduce(
+          (sum, row) =>
+            types.includes(row.type)
+              ? sum + BigInt(row._sum.amountMinor ?? 0)
+              : sum,
+          0n,
+        );
+      const gross = amount(["CHARGE"]);
+      const refunds = amount(["REFUND"]);
+      const fees = amount(["COMMISSION", "PLATFORM_FEE"]);
+      const project = (value: bigint) =>
+        ((value * BigInt(horizonDays)) / 60n).toString();
+      return {
+        ...base,
+        status: "AVAILABLE" as const,
+        grossRevenueMinor: project(gross),
+        refundsMinor: project(refunds),
+        feesMinor: project(fees),
+        netRevenueMinor: project(gross - refunds - fees),
+      };
+    });
+    return {
+      businessId,
+      horizonDays,
+      method: "HISTORICAL_DAILY_AVERAGE_UTC",
+      historyStart: start.toISOString(),
+      historyEndExclusive: end.toISOString(),
+      historyDays: 60,
+      status: forecasts.some((forecast) => forecast.status === "AVAILABLE")
+        ? "AVAILABLE"
+        : "INSUFFICIENT_DATA",
+      forecasts,
+    };
+  }
   async settlements(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(
       user,
