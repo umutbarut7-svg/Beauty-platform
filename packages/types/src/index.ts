@@ -255,3 +255,6 @@ export * as financialForecast from "./finance/financial-forecast.js";
 export * as staffFinance from "./finance/staff-finance.js";
 export * as tenderLinks from "./finance/tender-links.js";
 export * as recoveryReview from "./finance/recovery-review.js";
+
+export * as businessCustomers from "./business-customers.js";
+export * as businessInventory from "./business-inventory.js";

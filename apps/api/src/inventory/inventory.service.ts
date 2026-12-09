@@ -560,6 +560,8 @@ export class InventoryService {
       },
       select: {
         id: true,
+        businessId: true,
+        productId: true,
         direction: true,
         quantity: true,
         quantityAfter: true,
