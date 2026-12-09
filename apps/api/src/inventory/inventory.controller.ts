@@ -36,6 +36,13 @@ export class InventoryController {
   ) {
     return this.inventory.importProducts(user, businessId, dto);
   }
+  @Post("import/confirmed") importConfirmedProducts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: ImportProductsDto,
+  ) {
+    return this.inventory.importProducts(user, businessId, dto, true);
+  }
   @Patch(":productId") update(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

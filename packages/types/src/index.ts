@@ -282,3 +282,5 @@ export * as businessCustomers from "./business-customers.js";
 export * as businessInventory from "./business-inventory.js";
 
 export * as businessAppointments from "./business-appointments.js";
+
+export { parseProductRows } from "./product-import.js";

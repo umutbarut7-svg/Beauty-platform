@@ -1,6 +1,7 @@
 import type { MvpApiClient } from "./mvp-client.js";
-import type { CatalogProduct, StockMovement } from "./mvp-inventory.js";
+import type { CatalogProduct, StockMovement, ProductImportRow } from "./mvp-inventory.js";
 import { object, resourceId, currencyCode } from "./finance/financial-cash.js";
+import { parseProductRows } from "./product-import.js";
 type Api=Pick<MvpApiClient,"request">;
 const decimal=(v:unknown):string=>{
  if(typeof v!=="string"||!/^\d{1,16}(?:\.\d{1,3})?$/.test(v))throw new Error("Invalid inventory decimal");
@@ -84,4 +85,27 @@ export async function postStockMovement(api:Api,businessId:string,command:Confir
     r.direction!==direction||r.reason!==reason||scale(decimal(r.quantity))!==scale(quantity)||scale(decimal(r.quantityAfter))!==scale(command.expectedAfter))
   throw new Error("Stock movement receipt mismatch");
  return {id:r.movementId,quantityAfter:decimal(r.quantityAfter)};
+}
+
+export type ConfirmedProductImport={businessId:string;idempotencyKey:string;products:ProductImportRow[]};
+const importKey=(v:string)=>/^web-import:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
+export function prepareProductImport(businessId:string,requestId:string,paste:string):ConfirmedProductImport{
+ base(businessId);
+ const idempotencyKey="web-import:"+requestId;
+ if(!importKey(idempotencyKey))throw new Error("Invalid import request ID");
+ return {businessId,idempotencyKey,products:parseProductRows(paste)};
+}
+export async function postProductImport(api:Api,businessId:string,command:ConfirmedProductImport){
+ if(command.businessId!==businessId||!importKey(command.idempotencyKey)||command.products.length<1||command.products.length>50)
+  throw new Error("Product import scope mismatch");
+ const r=object(await api.request<unknown>(base(businessId)+"/import/confirmed","POST",{idempotencyKey:command.idempotencyKey,products:command.products}));
+ if(r.businessId!==businessId||r.idempotencyKey!==command.idempotencyKey||!Array.isArray(r.items)||r.items.length!==command.products.length)
+  throw new Error("Product import receipt mismatch");
+ const items=r.items.map((v,i)=>{
+  const item=object(v);
+  if(!resourceId(item.id)||item.sku!==command.products[i]?.sku)throw new Error("Product import item mismatch");
+  return {id:item.id,sku:command.products[i]!.sku};
+ });
+ if(new Set(items.map(v=>v.id)).size!==items.length)throw new Error("Duplicate import receipt");
+ return items;
 }

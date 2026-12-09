@@ -173,8 +173,11 @@ export class InventoryService {
     user: AuthenticatedUser,
     businessId: string,
     dto: ImportProductsDto,
+    confirmed = false,
   ) {
     await this.access(user, businessId, true);
+    if (confirmed && (!/^web-import:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(dto.idempotencyKey) || dto.products.some(p=>p.isPublic===true)))
+      throw new BadRequestException("Invalid confirmed import");
     const products = dto.products.map((p) => ({
       ...p,
       sku: p.sku.toUpperCase(),
@@ -194,7 +197,7 @@ export class InventoryService {
       user,
       businessId,
       dto.idempotencyKey,
-      "IMPORT",
+      confirmed ? "CONFIRMED_IMPORT" : "IMPORT",
       products,
       async (tx) => {
         const existing = await tx.catalogProduct.count({
@@ -211,8 +214,9 @@ export class InventoryService {
           });
           ids.push(created.id);
         }
-        return { ids };
+        return confirmed ? {businessId,idempotencyKey:dto.idempotencyKey,items:ids.map((id,index)=>({id,sku:products[index]!.sku}))} : { ids };
       },
+      (tx) => this.permissions.assertBusinessAccess(user, businessId, "inventory:manage", tx),
     );
   }
   async update(
