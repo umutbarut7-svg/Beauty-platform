@@ -1,0 +1,40 @@
+"use client";
+import {useState} from "react";
+import {customerAssistant as a,assistantCanAsk,serviceMatch,type AssistantResponse,type MvpApiClient,type PublishedShareService,customerPanel} from "@beauty-platform/types";
+type Props={api:MvpApiClient;actorId:string;bookings:readonly customerPanel.OwnBooking[];busy:boolean;run:(fn:()=>Promise<void>)=>Promise<void>};
+export function CustomerAssistant({api,actorId,bookings,busy,run}:Props){
+ const [choices,setChoices]=useState<a.BusinessChoice[]|null>(null),[businessId,setBusinessId]=useState("");
+ const [response,setResponse]=useState<AssistantResponse|null>(null),[question,setQuestion]=useState<a.Question|null>(null),[failed,setFailed]=useState(false);
+ const [publication,setPublication]=useState<PublishedShareService|null>(null),[evaluatedAt,setEvaluatedAt]=useState(0);
+ const selected=choices?.find(x=>x.businessId===businessId);
+ const blocked=failed||!assistantCanAsk(response);
+ function reset(){setResponse(null);setQuestion(null);setFailed(false);setPublication(null);setEvaluatedAt(0);}
+ async function refresh(){reset();setBusinessId("");setChoices(null);setChoices(await a.readChoices(api,actorId));}
+ async function ask(q:a.Question){
+  if(!selected||blocked)return;
+  const prior=response;setResponse(null);setQuestion(q);setPublication(null);setEvaluatedAt(0);
+  try{const next=await a.ask(api,selected.businessId,q,prior);setResponse(next);setEvaluatedAt(Date.now());}
+  catch(error){setFailed(true);throw error;}
+ }
+ const result=response&&question&&!failed?a.view(response,question,evaluatedAt):null;
+ const date=(v:string)=>new Date(v).toLocaleDateString("tr-TR",{timeZone:selected?.timezone??"UTC"});
+ return <section aria-label="Kişisel bakım asistanı"><h2>ORZELL kişisel bakım asistanı</h2>
+ <p>Hesabınıza bağlı işletme kayıtlarından bilgi verir. Genel sohbet, tıbbi değerlendirme, otomatik randevu veya ücretli AI çağrısı değildir.</p>
+ <button type="button" disabled={busy} onClick={()=>void run(refresh)}>Bağlı işletmelerimi yükle</button>
+ {choices&&(!choices.length?<p>Hesabınıza bağlı tekil aktif ve herkese açık işletme profili bulunamadı.</p>:<label>İşletme<select disabled={busy} value={businessId} onChange={e=>{reset();setBusinessId(e.target.value);}}><option value="">Seçin</option>{choices.map(x=><option key={x.businessId} value={x.businessId}>{x.name}</option>)}</select></label>)}
+ {selected&&<><p>{selected.name} · Yalnızca bu işletmedeki kendi kayıtlarınız kullanılır.</p>
+ {!blocked&&(Object.keys(a.questions) as a.Question[]).map(q=><button type="button" key={q} disabled={busy} onClick={()=>void run(()=>ask(q))}>{q}</button>)}
+ {failed&&<p role="alert">İstek doğrulanamadı. Otomatik tekrar yapılmadı.</p>}
+ {response&&!failed&&<div role="status">
+ {response.pendingAction?<p>Bu ekran işlem onaylamaz. Yeni soru bekleyen işlemi iptal etmez.</p>:response.meta.capability==="NOT_AVAILABLE"?<p>Bu özellik şu anda kullanılamıyor.</p>:response.meta.noMatch||response.status==="NO_MATCH"?<p>Uygun sonuç bulunamadı.</p>:response.status==="NEEDS_INFORMATION"?<p>Hesabınıza bağlı profil veya gerekli bilgi doğrulanamadı. İşletme bağlantınızı kontrol edin; kimlik numarası paylaşmayın.</p>:response.status==="COMPLETED"&&result?<>
+ {result.kind==="preferences"&&<><h3>Bakım tercihlerim</h3>{result.state!=="available"&&<p>Yeterli tercih bilgisi yok.</p>}{result.preferences.map((x,i)=><p key={i}>{x.value} · {x.certainty==="SUPPORTED"?"Verilerle desteklenen tercih":"Olası tercih"}</p>)}<p>Tercihler kesin sonuç veya tıbbi değerlendirme değildir.</p></>}
+ {result.kind==="history"&&<><h3>Tamamlanan hizmetler</h3>{result.state==="empty"&&<p>Tamamlanmış hizmet kaydı yok.</p>}{result.state==="unavailable"&&<p>Hizmet geçmişi doğrulanamadı.</p>}{result.items.map(x=>{const own=bookings.find(b=>b.id===x.appointmentId&&b.businessId===selected.businessId&&b.status==="COMPLETED"&&Date.parse(b.startsAt)===Date.parse(x.startsAt));return <p key={x.appointmentId}>{own?.serviceName??"Tamamlanan hizmet"} · {date(x.startsAt)}</p>;})}<p>Hizmet geçmişi doğrulanmış sonuç veya ödeme kaydı değildir. Hizmet adları yüklü kişisel randevularınızla eşleştiğinde gösterilir.</p></>}
+ {result.kind==="suggestions"&&<><h3>Geçmiş hizmetlere dayalı öneri</h3>{!result.items.length&&<p>Güncel öneri bulunamadı.</p>}{result.items.map(x=>x.kind==="maintenance"?<p key="maintenance">{date(x.windowStart)} – {date(x.windowEnd)}</p>:<p key="service">Bir hizmet önerisi mevcut. <button type="button" disabled={busy} onClick={()=>void run(async()=>{setPublication(null);if(Date.parse(x.expiresAt)<=Date.now())throw new Error("Suggestion expired");setPublication(await a.readSuggestedService(api,selected.businessId,x.serviceId));})}>Güncel hizmeti doğrula</button></p>)}<p>Öneriler zorunlu bakım, tıbbi tavsiye veya kesin sonuç değildir.</p></>}
+ {result.kind==="unavailable"&&<p>Doğrulanabilir sonuç bulunmuyor.</p>}
+ </>:<p>Oturum sonucu henüz tamamlanmadı.</p>}
+ </div>}
+ {publication&&result?.kind==="suggestions"&&result.items.some(x=>x.kind==="service"&&x.serviceId===publication.service.id&&Date.parse(x.expiresAt)>Date.now())&&<article><h3>{publication.service.name}</h3>{publication.professionals.map(p=><p key={p.id}>{p.displayName} · {p.price} {publication.service.currency} · {p.durationMinutes} dakika {publication.locations.length>0&&<a href={serviceMatch.matchBookingPath(publication,p.id)}>Randevu seçenekleri</a>}</p>)}<p>Güncel katalog bilgisi. Müsaitlik rezervasyon ekranında yeniden kontrol edilir.</p></article>}
+ {blocked&&<button type="button" disabled={busy} onClick={reset}>Yeni soru başlat</button>}
+ </>}
+ </section>;
+}

@@ -326,3 +326,5 @@ export * as campaignLinks from "./growth/campaign-link.js";
 
 export * from "./demand-notices.js";
 export * as customerDemand from "./customer-demand.js";
+
+export * as customerAssistant from "./assistant/customer-assistant.js";

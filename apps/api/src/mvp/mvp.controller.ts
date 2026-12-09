@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -10,6 +10,11 @@ export class MvpController {
   constructor(private readonly service: MvpService) {}
   @Get("capabilities") capabilities() {
     return this.service.capabilities();
+  }
+  @Get("customer/assistant-businesses")
+  @Header("Cache-Control","no-store")
+  ownAssistantBusinesses(@CurrentUser() user:AuthenticatedUser){
+    return this.service.ownAssistantBusinesses(user);
   }
   @Get("customer/bookings") ownBookings(@CurrentUser() user:AuthenticatedUser,@Query("after") after?:string){
     return this.service.ownBookings(user,after);

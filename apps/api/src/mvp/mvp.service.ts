@@ -118,6 +118,19 @@ export class MvpService {
     if (!business) throw new NotFoundException("Public business not found");
     return { ...business, inventoryAvailable: inventoryEnabled() };
   }
+  async ownAssistantBusinesses(user:AuthenticatedUser){
+    this.enabled();
+    if(user.role!=="CUSTOMER")throw new ForbiddenException("Customer account required");
+    const rows:Array<{businessId:string;business:{name:string;timezone:string}}>=await this.db.businessCustomer.findMany({
+      where:{userCustomer:{userId:user.id},archivedAt:null,mergedIntoId:null,business:{status:"ACTIVE",isPublic:true}},
+      select:{businessId:true,business:{select:{name:true,timezone:true}}},
+      orderBy:[{businessId:"asc"},{id:"asc"}],take:101,
+    });
+    if(rows.length>100)throw new ConflictException("Assistant business selection limit");
+    const counts=new Map<string,number>();
+    for(const row of rows)counts.set(row.businessId,(counts.get(row.businessId)??0)+1);
+    return {actorId:user.id,items:rows.filter(row=>counts.get(row.businessId)===1).map(row=>({businessId:row.businessId,name:row.business.name,timezone:row.business.timezone}))};
+  }
   async ownBookings(user:AuthenticatedUser,after?:string){
     this.enabled();
     if(user.role!=="CUSTOMER")throw new ForbiddenException("Customer account required");
