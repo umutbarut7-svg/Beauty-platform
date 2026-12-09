@@ -1,0 +1,350 @@
+name: ORZELL one-time isolated formatter
+
+on:
+  push:
+    branches: [work/format-only-290-20261209]
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    if: github.ref == 'refs/heads/work/format-only-290-20261209' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 10.28.1
+          run_install: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Format only known failing files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "868844b47a629ec6b79477751335a715718f13a7"
+          pnpm install --frozen-lockfile --ignore-scripts
+          cat > /tmp/orzell-format-files <<'ORZELL_FILES'
+          apps/admin/app/BusinessAppointments.tsx
+          apps/admin/app/BusinessAssistants.tsx
+          apps/admin/app/BusinessCashDesk.tsx
+          apps/admin/app/BusinessCrm.tsx
+          apps/admin/app/BusinessFinance.tsx
+          apps/admin/app/BusinessGrowth.tsx
+          apps/admin/app/BusinessInventory.tsx
+          apps/admin/app/BusinessSales.tsx
+          apps/admin/app/BusinessSchedule.tsx
+          apps/admin/app/BusinessStaffFinance.tsx
+          apps/admin/app/CampaignLinksPanel.tsx
+          apps/admin/app/ManagerBooking.tsx
+          apps/admin/app/SignedTenderComparison.tsx
+          apps/admin/app/business-contract.test.ts
+          apps/admin/app/business-contract.ts
+          apps/admin/app/customer/CustomerAssistant.tsx
+          apps/admin/app/customer/CustomerDemands.tsx
+          apps/admin/app/customer/CustomerPanel.tsx
+          apps/admin/app/customer/LaunchInterestPanel.tsx
+          apps/admin/app/customer/page.tsx
+          apps/admin/app/discover/ServiceMatchPanel.tsx
+          apps/admin/app/discover/page.tsx
+          apps/admin/app/discover/service/SharedBooking.tsx
+          apps/admin/app/discover/service/page.tsx
+          apps/admin/app/metadata.ts
+          apps/admin/app/page.tsx
+          apps/admin/app/r/[code]/page.tsx
+          apps/admin/app/robots.ts
+          apps/admin/app/styles.css
+          apps/admin/app/waitlist/WaitlistAccount.tsx
+          apps/admin/app/waitlist/page.tsx
+          apps/api/integration/appointments.test.ts
+          apps/api/integration/shared-booking.test.ts
+          apps/api/src/ai/agent-authorization.service.ts
+          apps/api/src/ai/agent-authorization.test.ts
+          apps/api/src/ai/agent-core.test.ts
+          apps/api/src/ai/agent-orchestrator.service.ts
+          apps/api/src/ai/agent-profiles.ts
+          apps/api/src/ai/assistant-self-context.test.ts
+          apps/api/src/ai/assistant-self-context.ts
+          apps/api/src/ai/confirmation-manager.service.test.ts
+          apps/api/src/ai/planner.service.ts
+          apps/api/src/ai/professional-booking-scope.test.ts
+          apps/api/src/ai/tool-registry.service.ts
+          apps/api/src/appointments/appointment.dto.ts
+          apps/api/src/appointments/appointments.controller.ts
+          apps/api/src/appointments/appointments.service.test.ts
+          apps/api/src/appointments/appointments.service.ts
+          apps/api/src/appointments/confirmed-schedule.test.ts
+          apps/api/src/appointments/manager-booking.test.ts
+          apps/api/src/appointments/reschedule-confirmed.test.ts
+          apps/api/src/business-intelligence/business-intelligence.service.test.ts
+          apps/api/src/business-intelligence/business-intelligence.service.ts
+          apps/api/src/categories/category-engine.service.test.ts
+          apps/api/src/categories/category-engine.service.ts
+          apps/api/src/categories/category-scope.ts
+          apps/api/src/customers/crm-create.test.ts
+          apps/api/src/customers/customer-activity.ts
+          apps/api/src/customers/customer-contact.test.ts
+          apps/api/src/customers/customer.dto.ts
+          apps/api/src/customers/customers.service.test.ts
+          apps/api/src/customers/customers.service.ts
+          apps/api/src/discovery/customer-result-demand.test.ts
+          apps/api/src/discovery/customer-result-demand.ts
+          apps/api/src/discovery/database-search.provider.test.ts
+          apps/api/src/discovery/database-search.provider.ts
+          apps/api/src/discovery/discovery-availability.service.test.ts
+          apps/api/src/discovery/discovery.module.ts
+          apps/api/src/discovery/shared-booking.dto.ts
+          apps/api/src/discovery/shared-booking.service.ts
+          apps/api/src/globalization/globalization.service.test.ts
+          apps/api/src/globalization/globalization.service.ts
+          apps/api/src/governance/consent-guard.ts
+          apps/api/src/governance/governance-engine.service.ts
+          apps/api/src/governance/governance.service.test.ts
+          apps/api/src/governance/governance.service.ts
+          apps/api/src/governance/local-foundations.test.ts
+          apps/api/src/governance/privacy-guard.ts
+          apps/api/src/governance/retention-guard.ts
+          apps/api/src/growth/campaign-links.controller.ts
+          apps/api/src/growth/campaign-reference.service.test.ts
+          apps/api/src/growth/campaign-reference.service.ts
+          apps/api/src/growth/growth-engine.service.test.ts
+          apps/api/src/growth/growth.controller.ts
+          apps/api/src/growth/growth.module.ts
+          apps/api/src/growth/growth.service.test.ts
+          apps/api/src/growth/growth.service.ts
+          apps/api/src/growth/launch-growth.test.ts
+          apps/api/src/growth/launch-growth.ts
+          apps/api/src/infrastructure/abuse-protection.service.ts
+          apps/api/src/infrastructure/background-jobs.service.test.ts
+          apps/api/src/infrastructure/mvp-worker-cycle.test.ts
+          apps/api/src/infrastructure/rate-bucket-maintenance.service.test.ts
+          apps/api/src/infrastructure/rate-bucket-maintenance.service.ts
+          apps/api/src/inventory/confirmed-import.test.ts
+          apps/api/src/inventory/inventory.service.ts
+          apps/api/src/inventory/inventory.test.ts
+          apps/api/src/marketplace-liquidity/marketplace-liquidity.controller.ts
+          apps/api/src/marketplace-liquidity/marketplace-liquidity.service.test.ts
+          apps/api/src/monetization/ai-cost-budget.ts
+          apps/api/src/monetization/ai-cost-receipt.service.test.ts
+          apps/api/src/monetization/ai-cost-totals.test.ts
+          apps/api/src/monetization/ai-provider-budget.service.test.ts
+          apps/api/src/monetization/ai-provider-budget.service.ts
+          apps/api/src/monetization/cash-recovery.controller.ts
+          apps/api/src/monetization/cash-recovery.service.test.ts
+          apps/api/src/monetization/cash-recovery.service.ts
+          apps/api/src/monetization/external-tender-reconciliation.ts
+          apps/api/src/monetization/forecast-calendar.test.ts
+          apps/api/src/monetization/forecast-calendar.ts
+          apps/api/src/monetization/grant-credit-balance.test.ts
+          apps/api/src/monetization/grant-credit-balance.ts
+          apps/api/src/monetization/monetization.dto.ts
+          apps/api/src/monetization/monetization.module.ts
+          apps/api/src/monetization/monetization.service.test.ts
+          apps/api/src/monetization/monetization.service.ts
+          apps/api/src/monetization/operating-profit.test.ts
+          apps/api/src/monetization/operating-profit.ts
+          apps/api/src/monetization/recovery-evidence.test.ts
+          apps/api/src/monetization/recovery-evidence.ts
+          apps/api/src/monetization/recovery-review.controller.ts
+          apps/api/src/monetization/recovery-review.service.test.ts
+          apps/api/src/monetization/recovery-review.service.ts
+          apps/api/src/monetization/sales-recovery.controller.ts
+          apps/api/src/monetization/sales-recovery.service.test.ts
+          apps/api/src/monetization/sales-recovery.service.ts
+          apps/api/src/monetization/signed-tender-evidence.test.ts
+          apps/api/src/monetization/signed-tender-evidence.ts
+          apps/api/src/monetization/signed-tender.service.ts
+          apps/api/src/monetization/staff-earnings.service.ts
+          apps/api/src/monetization/tender-link.controller.ts
+          apps/api/src/monetization/tender-link.service.test.ts
+          apps/api/src/monetization/tender-link.service.ts
+          apps/api/src/mvp/mvp.controller.ts
+          apps/api/src/mvp/mvp.dto.ts
+          apps/api/src/mvp/mvp.module.ts
+          apps/api/src/mvp/mvp.service.ts
+          apps/api/src/mvp/own-assistant-businesses.test.ts
+          apps/api/src/mvp/providers/openai-beauty.provider.ts
+          apps/api/src/mvp/providers/provider-cost-call.test.ts
+          apps/api/src/mvp/providers/provider-cost-call.ts
+          apps/api/src/mvp/providers/provider-cost-context.test.ts
+          apps/api/src/mvp/providers/provider-cost-context.ts
+          apps/api/src/mvp/providers/providers.test.ts
+          apps/api/src/mvp/semantic.service.ts
+          apps/api/src/mvp/visual-analysis-attempt.test.ts
+          apps/api/src/mvp/visual.service.ts
+          apps/api/src/professional-intelligence/professional-intelligence.service.test.ts
+          apps/api/src/professional-intelligence/professional-intelligence.service.ts
+          apps/api/src/public-api/api-credential-rotation.test.ts
+          apps/api/src/public-api/api-credential.service.test.ts
+          apps/api/src/public-api/api-credential.service.ts
+          apps/api/src/public-api/public-api-rate-limit.service.test.ts
+          apps/api/src/public-api/public-api-rate-limit.service.ts
+          apps/api/src/public-api/webhook-egress-guard.test.ts
+          apps/api/src/public-api/webhook-transport.test.ts
+          apps/api/src/public-api/webhook-transport.ts
+          apps/api/src/public-api/webhook.service.test.ts
+          apps/api/src/public-api/webhook.service.ts
+          apps/api/src/worker.ts
+          apps/mobile/App.tsx
+          apps/mobile/AppointmentCollection.tsx
+          apps/mobile/AssistantPanel.tsx
+          apps/mobile/BusinessAssistantResult.tsx
+          apps/mobile/BusinessCustomers.tsx
+          apps/mobile/BusinessGrowthSummary.tsx
+          apps/mobile/CashDesk.tsx
+          apps/mobile/CustomerAssistantResult.tsx
+          apps/mobile/DailyClose.tsx
+          apps/mobile/DemandNotices.tsx
+          apps/mobile/FinancialForecast.tsx
+          apps/mobile/FinancialReconciliation.tsx
+          apps/mobile/GrowthBookingSummary.tsx
+          apps/mobile/GrowthReferralSummary.tsx
+          apps/mobile/GrowthRetentionSummary.tsx
+          apps/mobile/ProfessionalAssistantResult.tsx
+          apps/mobile/RecoveryReview.tsx
+          apps/mobile/SalesRecoveryGate.tsx
+          apps/mobile/SalesTicket.tsx
+          apps/mobile/StaffFinance.tsx
+          apps/mobile/TenderLinks.tsx
+          apps/mobile/TicketReturn.tsx
+          apps/mobile/appointment-collection.test.ts
+          apps/mobile/appointment-collection.ts
+          apps/mobile/assistant-care-suggestions.test.ts
+          apps/mobile/assistant-care-suggestions.ts
+          apps/mobile/assistant-client.ts
+          apps/mobile/assistant-result-cards.ts
+          apps/mobile/assistant-result-routing.ts
+          apps/mobile/assistant-security.test.ts
+          apps/mobile/assistant-service-history.ts
+          apps/mobile/beauty-assistant-results.ts
+          apps/mobile/cash-recovery.test.ts
+          apps/mobile/cash-recovery.ts
+          apps/mobile/daily-close.test.ts
+          apps/mobile/daily-close.ts
+          apps/mobile/demand-notices.test.ts
+          apps/mobile/demand-notices.ts
+          apps/mobile/financial-cash.test.ts
+          apps/mobile/financial-cash.ts
+          apps/mobile/financial-forecast.test.ts
+          apps/mobile/financial-forecast.ts
+          apps/mobile/financial-reconciliation.test.ts
+          apps/mobile/financial-reconciliation.ts
+          apps/mobile/growth-customer-metrics.test.ts
+          apps/mobile/growth-customer-metrics.ts
+          apps/mobile/growth-referral-validation.test.ts
+          apps/mobile/growth-referral-validation.ts
+          apps/mobile/growth-summary-validation.ts
+          apps/mobile/passport-page.test.ts
+          apps/mobile/passport-page.ts
+          apps/mobile/professional-assistant-results.ts
+          apps/mobile/recovery-review.test.ts
+          apps/mobile/recovery-review.ts
+          apps/mobile/sales-recovery.test.ts
+          apps/mobile/sales-recovery.ts
+          apps/mobile/sales-ticket.test.ts
+          apps/mobile/sales-ticket.ts
+          apps/mobile/service-share.ts
+          apps/mobile/social-growth-summary.test.ts
+          apps/mobile/social-growth-summary.ts
+          apps/mobile/src/business-customers.test.ts
+          apps/mobile/src/business-customers.ts
+          apps/mobile/staff-finance.test.ts
+          apps/mobile/staff-finance.ts
+          apps/mobile/tender-links.test.ts
+          apps/mobile/tender-links.ts
+          apps/mobile/ticket-return.test.ts
+          apps/mobile/ticket-return.ts
+          docs/stage-33/result-sharing-acceptance.md
+          docs/stage-33/smart-links-acquisition-acceptance.md
+          docs/stage-33/work-handoff-2026-12-07.md
+          packages/types/src/assistant/assistant-care-suggestions.ts
+          packages/types/src/assistant/assistant-client.ts
+          packages/types/src/assistant/assistant-prompts.test.ts
+          packages/types/src/assistant/assistant-prompts.ts
+          packages/types/src/assistant/assistant-result-cards.ts
+          packages/types/src/assistant/assistant-result-routing.ts
+          packages/types/src/assistant/assistant-service-history.ts
+          packages/types/src/assistant/beauty-assistant-results.ts
+          packages/types/src/assistant/customer-assistant.test.ts
+          packages/types/src/assistant/customer-assistant.ts
+          packages/types/src/assistant/observation-views.ts
+          packages/types/src/assistant/professional-assistant-results.ts
+          packages/types/src/business-appointments.test.ts
+          packages/types/src/business-appointments.ts
+          packages/types/src/business-crm-create.test.ts
+          packages/types/src/business-customer-contact.test.ts
+          packages/types/src/business-customer-name.test.ts
+          packages/types/src/business-customers.ts
+          packages/types/src/business-inventory.test.ts
+          packages/types/src/business-inventory.ts
+          packages/types/src/business-product-import.test.ts
+          packages/types/src/business-reschedule.test.ts
+          packages/types/src/business-schedule.test.ts
+          packages/types/src/business-schedule.ts
+          packages/types/src/customer-demand.test.ts
+          packages/types/src/customer-demand.ts
+          packages/types/src/customer-panel.test.ts
+          packages/types/src/customer-panel.ts
+          packages/types/src/demand-notices.ts
+          packages/types/src/finance/appointment-collection.ts
+          packages/types/src/finance/cash-recovery.test.ts
+          packages/types/src/finance/cash-recovery.ts
+          packages/types/src/finance/daily-close.ts
+          packages/types/src/finance/financial-cash.ts
+          packages/types/src/finance/financial-forecast.ts
+          packages/types/src/finance/financial-reconciliation.ts
+          packages/types/src/finance/recovery-review.test.ts
+          packages/types/src/finance/recovery-review.ts
+          packages/types/src/finance/sales-recovery.test.ts
+          packages/types/src/finance/sales-recovery.ts
+          packages/types/src/finance/sales-ticket.ts
+          packages/types/src/finance/signed-tender.test.ts
+          packages/types/src/finance/signed-tender.ts
+          packages/types/src/finance/staff-finance-write.test.ts
+          packages/types/src/finance/staff-finance.ts
+          packages/types/src/finance/tender-links.ts
+          packages/types/src/finance/ticket-return.test.ts
+          packages/types/src/finance/ticket-return.ts
+          packages/types/src/growth/business-growth.test.ts
+          packages/types/src/growth/business-growth.ts
+          packages/types/src/growth/campaign-link.test.ts
+          packages/types/src/growth/campaign-link.ts
+          packages/types/src/growth/demand-dashboard.test.ts
+          packages/types/src/growth/growth-customer-metrics.ts
+          packages/types/src/growth/growth-referral-validation.ts
+          packages/types/src/growth/growth-summary-validation.ts
+          packages/types/src/growth/launch-growth.test.ts
+          packages/types/src/growth/launch-growth.ts
+          packages/types/src/growth/service-share.ts
+          packages/types/src/growth/social-growth-summary.ts
+          packages/types/src/index.ts
+          packages/types/src/manager-booking.test.ts
+          packages/types/src/passport-page.ts
+          packages/types/src/service-match.test.ts
+          packages/types/src/service-match.ts
+          ORZELL_FILES
+          xargs -d '\n' pnpm exec prettier --write < /tmp/orzell-format-files
+          git diff --name-only | LC_ALL=C sort > /tmp/orzell-changed-files
+          LC_ALL=C sort /tmp/orzell-format-files > /tmp/orzell-expected-files
+          diff -u /tmp/orzell-expected-files /tmp/orzell-changed-files
+          xargs -d '\n' pnpm exec prettier --check < /tmp/orzell-format-files
+          git diff --check
+          git add -u
+          git -c user.name='ORZELL formatter' -c user.email='actions@users.noreply.github.com' commit -m 'style: apply locked Prettier to 297 identified files'
+      - name: Push only disposable formatting branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/work/format-only-290-20261209"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/work/format-only-290-20261209
+          git rev-parse HEAD
