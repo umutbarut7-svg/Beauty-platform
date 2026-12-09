@@ -523,6 +523,7 @@ export class MonetizationService {
     ticketId: string,
     position: number,
     input: TicketLineReturnDto,
+    expected?: { currency: string; waivedMinor: string },
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -577,8 +578,13 @@ export class MonetizationService {
         };
         const previous = await tx.ticketLineReturn.findUnique({ where });
         if (previous) {
-          if (previous.requestHash !== requestHash)
+          if (previous.requestHash !== requestHash || (expected &&
+              (previous.actorId !== user.id || previous.waivedMinor.toString() !== expected.waivedMinor)))
             throw new ConflictException("Return request ID already used");
+          if (expected) {
+            const originalTicket = await tx.appointmentTicket.findFirst({ where: { id: ticketId, businessId, currency: expected.currency }, select: { id: true } });
+            if (!originalTicket) throw new ConflictException("Return currency changed");
+          }
           return this.ticketReturnReceipt(previous);
         }
         const ticket = await tx.appointmentTicket.findFirst({
@@ -610,6 +616,8 @@ export class MonetizationService {
             "Refund allocation exceeds the ticket line price",
           );
         const waivedMinor = amountMinor - refundMinor;
+        if (expected && (ticket.currency !== expected.currency || waivedMinor.toString() !== expected.waivedMinor))
+          throw new ConflictException("Return quote changed");
         if (waivedMinor > 0n) {
           const { currency, total } = await this.collectionValue(
             tx,
@@ -1762,6 +1770,7 @@ export class MonetizationService {
     amountMinor?: string,
     requestId?: string,
     retail = false,
+    expectedCurrency?: string,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -1796,7 +1805,8 @@ export class MonetizationService {
           if (existing) {
             if (
               existing.tenderMethod !== method ||
-              BigInt(existing.amountMinor) !== part
+              BigInt(existing.amountMinor) !== part ||
+              (expectedCurrency !== undefined && (existing.currency !== expectedCurrency || existing.actorId !== user.id))
             )
               throw new ConflictException("Collection request ID already used");
             return this.collectionReceipt(existing);
@@ -1826,6 +1836,8 @@ export class MonetizationService {
           appointmentId,
           retail,
         );
+        if (expectedCurrency !== undefined && currency !== expectedCurrency)
+          throw new ConflictException("Collection currency changed");
         const amount = part ?? total;
         if (amount <= 0n)
           throw new ConflictException("Appointment price is not collectible");
@@ -2036,8 +2048,9 @@ export class MonetizationService {
     businessId: string,
     appointmentId: string,
     products?: TicketProductDto[],
+    expectedCurrency?: string,
   ) {
-    return this.createTicket(user, businessId, appointmentId, products);
+    return this.createTicket(user, businessId, appointmentId, products, undefined, expectedCurrency);
   }
 
   async retailTicket(user: AuthenticatedUser, businessId: string, ticketId: string) {
@@ -2093,6 +2106,7 @@ export class MonetizationService {
     user: AuthenticatedUser,
     businessId: string,
     input: RetailTicketDto,
+    expectedCurrency?: string,
   ) {
     if (!input.products?.length)
       throw new BadRequestException(
@@ -2104,6 +2118,7 @@ export class MonetizationService {
       undefined,
       input.products,
       input,
+      expectedCurrency,
     );
   }
 
@@ -2113,6 +2128,7 @@ export class MonetizationService {
     appointmentId: string | undefined,
     products?: TicketProductDto[],
     retail?: RetailTicketDto,
+    expectedCurrency?: string,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -2182,6 +2198,7 @@ export class MonetizationService {
             (line) => line.kind === "PRODUCT",
           );
           if (
+            (expectedCurrency !== undefined && (previous.currency !== expectedCurrency || previous.createdById !== user.id)) ||
             (retail
               ? previous.currency !== retail.currency ||
                 previous.businessCustomerId !==
@@ -2228,6 +2245,8 @@ export class MonetizationService {
         if (!retail && !appointment)
           throw new NotFoundException("Completed appointment not found");
         const currency = retail?.currency ?? appointment!.currency;
+        if (expectedCurrency !== undefined && currency !== expectedCurrency)
+          throw new ConflictException("Ticket currency changed");
         const serviceLine = appointment && {
           position: 1,
           kind: "SERVICE",

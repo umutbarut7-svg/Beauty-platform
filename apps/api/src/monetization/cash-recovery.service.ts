@@ -43,11 +43,11 @@ export class CashRecoveryService {
       const scope = this.scope(user,businessId);
       const [row, completed] = await Promise.all([
         tx.cashRecoveryOperation.findFirst({ where: { ...scope, status: { in: pending } } }),
-        tx.cashRecoveryOperation.findMany({ where: { ...scope, status: "COMPLETED" },
+        tx.cashRecoveryOperation.findMany({ where: { ...scope, domain: "CASH", status: "COMPLETED" },
           orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 10 }),
       ]);
-      return { businessId, actorId: user.id, operation: row ? receipt(row) : null,
-        completed: completed.map(receipt) };
+      return { businessId, actorId: user.id, operation: row?.domain === "CASH" ? receipt(row) : null,
+        blockedByOtherDomain: !!row && row.domain !== "CASH", completed: completed.map(receipt) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
   async prepare(user: AuthenticatedUser, businessId: string, requestId: string, input: unknown) {
@@ -58,7 +58,7 @@ export class CashRecoveryService {
       await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))::text", JSON.stringify(["cash-recovery", businessId, user.id]));
       const previous = await tx.cashRecoveryOperation.findUnique({ where: { businessId_actorId_requestId: { ...scope, requestId } } });
       if (previous) {
-        if (JSON.stringify(parseCashRecoveryCommand(previous.command)) !== JSON.stringify(command))
+        if (previous.domain !== "CASH" || JSON.stringify(parseCashRecoveryCommand(previous.command)) !== JSON.stringify(command))
           throw new ConflictException("Recovery request already used");
         return receipt(previous);
       }
@@ -77,7 +77,7 @@ export class CashRecoveryService {
   }
   async execute(user: AuthenticatedUser, businessId: string, operationId: string) {
     await this.permissions.assertBusinessAccess(user, businessId, "financial:manage");
-    const scope = { ...this.scope(user,businessId), id: operationId };
+    const scope = { ...this.scope(user,businessId), id: operationId, domain: "CASH" };
     const row = await this.db.cashRecoveryOperation.findFirst({ where: scope });
     if (!row) throw new NotFoundException("Cash recovery operation not found");
     if (row.status === "COMPLETED") return receipt(row);
@@ -101,7 +101,7 @@ export class CashRecoveryService {
   async cancelPrepared(user: AuthenticatedUser, businessId: string, operationId: string) {
     await this.permissions.assertBusinessAccess(user,businessId,"financial:manage");
     // Never cancel an operation that may have reached financial mutation.
-    const changed = await this.db.cashRecoveryOperation.updateMany({ where: { ...this.scope(user,businessId), id: operationId, status: "PREPARED" }, data: { status: "CANCELLED" } });
+    const changed = await this.db.cashRecoveryOperation.updateMany({ where: { ...this.scope(user,businessId), id: operationId, domain: "CASH", status: "PREPARED" }, data: { status: "CANCELLED" } });
     if (!changed.count) throw new ConflictException("Only undispatched operations may be cancelled");
     return { businessId, actorId: user.id, id: operationId, status: "CANCELLED" };
   }

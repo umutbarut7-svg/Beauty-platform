@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CashRecoveryService, parseCashRecoveryCommand } from "./cash-recovery.service.js";
 const user = { id: "actor", email: "actor@example.test", role: "BUSINESS_OWNER" as const };
-const row = { id: "operation", actorId: user.id, businessId: "a", requestId: "request", command: { kind: "open", amountMinor: "100" }, status: "PREPARED", createdAt: new Date() };
+const row = { domain: "CASH", id: "operation", actorId: user.id, businessId: "a", requestId: "request", command: { kind: "open", amountMinor: "100" }, status: "PREPARED", createdAt: new Date() };
 function fixture() {
   const journal = { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), create: vi.fn().mockResolvedValue(row) };
   const db = { cashRecoveryOperation: journal, business: { findUnique: vi.fn().mockResolvedValue({ currency: "TRY" }) },
@@ -39,7 +39,7 @@ describe("durable cash recovery", () => {
     journal.findFirst.mockResolvedValue(null);
     journal.findMany.mockResolvedValue([{ ...row,status: "COMPLETED" }]);
     await expect(service.pending(user,"a")).resolves.toMatchObject({ operation: null, completed: [{ id: "operation",status: "COMPLETED" }] });
-    expect(journal.findMany).toHaveBeenCalledExactlyOnceWith({ where: { businessId: "a",actorId: user.id,status: "COMPLETED" },orderBy:[{updatedAt:"desc"},{id:"desc"}],take:10 });
+    expect(journal.findMany).toHaveBeenCalledExactlyOnceWith({ where: { businessId: "a",actorId: user.id,domain: "CASH",status: "COMPLETED" },orderBy:[{updatedAt:"desc"},{id:"desc"}],take:10 });
     expect(cash.openCashShift).not.toHaveBeenCalled();
   });
   it("retains a dispatched hold on failure and reuses the exact opening key", async () => {
@@ -54,6 +54,6 @@ describe("durable cash recovery", () => {
   it("never cancels a dispatched operation", async () => {
     const { service,journal } = fixture(); journal.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.cancelPrepared(user,"a","operation")).rejects.toThrow("undispatched");
-    expect(journal.updateMany).toHaveBeenCalledWith({ where: { businessId: "a",actorId: user.id,id: "operation",status: "PREPARED" },data: { status: "CANCELLED" } });
+    expect(journal.updateMany).toHaveBeenCalledWith({ where: { businessId: "a",actorId: user.id,id: "operation",domain: "CASH",status: "PREPARED" },data: { status: "CANCELLED" } });
   });
 });

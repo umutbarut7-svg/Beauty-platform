@@ -4746,6 +4746,8 @@ model CashRecoveryOperation {
   actorId    String
   requestId  String
   command    Json
+  domain     String   @default("CASH")
+  resultId   String?
   status     String   @default("PREPARED")
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
