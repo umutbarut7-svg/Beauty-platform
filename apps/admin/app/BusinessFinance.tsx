@@ -15,6 +15,7 @@ export function BusinessFinance({api,businessId,actorId,busy,run}:Props){
  const [review,setReview]=useState<Awaited<ReturnType<typeof recoveryReview.readReviewQueue>>|null>(null);
  const [earnings,setEarnings]=useState<{staffId:string;page:Awaited<ReturnType<typeof staffFinance.readEarnings>>}|null>(null);
  const [inspection,setInspection]=useState<recoveryReview.ReviewEvidence|null>(null);
+ const [reviewDraft,setReviewDraft]=useState<recoveryReview.ReviewItem|null>(null),[reviewReason,setReviewReason]=useState<recoveryReview.ReviewReason|null>(null),[reviewNotice,setReviewNotice]=useState("");
  const btn=(label:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{label}</button>;
  async function loadLinks(more=false){
   const previous=more?links:null;setLinks(null);
@@ -23,7 +24,7 @@ export function BusinessFinance({api,businessId,actorId,busy,run}:Props){
   setLinks({...next,items:[...(previous?.items??[]),...next.items.filter(v=>!seen.has(v.id))]});
  }
  async function loadReview(more=false){
-  const previous=more?review:null;setReview(null);setInspection(null);
+  const previous=more?review:null;setReview(null);setInspection(null);setReviewDraft(null);setReviewReason(null);
   const next=await recoveryReview.readReviewQueue(api,businessId,previous?.nextCursor??undefined);
   const seen=new Set(previous?.items.map(v=>v.id)??[]);
   setReview({...next,items:[...(previous?.items??[]),...next.items.filter(v=>!seen.has(v.id))]});
@@ -63,9 +64,22 @@ export function BusinessFinance({api,businessId,actorId,busy,run}:Props){
    <label>İşlem günü<input type="date" value={statementDay} disabled={busy} onChange={e=>{setStatementDay(e.target.value);setLinks(null);}}/></label><label>Yöntem<select value={method} disabled={busy} onChange={e=>{setMethod(e.target.value==="POS"?"POS":"BANK_TRANSFER");setLinks(null);}}><option value="POS">POS</option><option value="BANK_TRANSFER">Havale</option></select></label>
    {btn("İşlem kayıtlarını yükle",()=>loadLinks())}{links&&<>{!links.items.length&&<p>Kayıt bulunamadı.</p>}{links.items.map(e=><p key={e.id}>{e.type==="CHARGE"?"Tahsilat":"İade"} · {money(e.amountMinor,"TRY")} · {e.id} · {e.linkStatus==="MANUALLY_LINKED"?"Manuel bağlantı":e.linkStatus==="REVIEW_REQUIRED"?"İnceleme gerekli":"Bağlantı yok"}</p>)}{links.nextCursor&&btn("Daha eski işlemler",()=>loadLinks(true))}</>}
   </section>
-  <section><h3>Bekleyen finansal işlemler</h3><p>Yönetici incelemesi; finans ve üye yönetimi yetkileri gerektirir. Bu ekran yalnızca okur.</p>
+  <section><h3>Bekleyen finansal işlemler</h3><p>Yönetici incelemesi; finans ve üye yönetimi yetkileri gerektirir. Gönderilmiş olabilecek bir işlem iptal edilemez. Yalnızca kesin iç kayıt kanıtı varsa kurtarma tamamlanabilir.</p>
+   {reviewNotice&&<p role="status">{reviewNotice}</p>}
    {btn("Bekleyen işlemleri yükle",()=>loadReview())}
-   {review&&<>{!review.items.length&&<p>Bekleyen işlem yok.</p>}{review.items.map(r=><article key={r.id}><p>{r.kind} · {r.status==="PREPARED"?"Gönderilmedi":"Gönderilmiş olabilir"} · {r.id} · Operatör {r.actorId}</p>{r.status==="DISPATCHED"&&btn("İç kayıt kanıtını incele",async()=>{setInspection(null);setInspection(await recoveryReview.inspectRecoveryEvidence(api,businessId,r));})}{inspection?.id===r.id&&<p>{inspection.status==="RECORDED"?"İç kayıt bulundu: "+inspection.resultId:"Kesin kanıt yok; kilit korunuyor."} · Banka doğrulaması değildir.</p>}</article>)}{review.nextCursor&&btn("Daha eski bekleyen işlemler",()=>loadReview(true))}</>}
+   {review&&<>{!review.items.length&&<p>Bekleyen işlem yok.</p>}{review.items.map(item=><article key={item.id}><p>{item.kind} · {item.status==="PREPARED"?"Gönderilmedi":"Gönderilmiş olabilir"} · {item.id} · Operatör {item.actorId}</p>
+    {item.status==="PREPARED"&&!reviewDraft&&!inspection&&<button type="button" disabled={busy} onClick={()=>{setReviewDraft(item);setReviewReason(null);setReviewNotice("");}}>Hazırlığın iptalini değerlendir</button>}
+    {item.status==="DISPATCHED"&&!reviewDraft&&!inspection&&btn("İç kayıt kanıtını incele",async()=>{setInspection(null);setReviewNotice("");setInspection(await recoveryReview.inspectRecoveryEvidence(api,businessId,item));})}
+    {inspection?.id===item.id&&<><p>{inspection.status==="RECORDED"?"İç kayıt bulundu: "+inspection.resultId:inspection.status==="NOT_FOUND"?"İç kayıt bulunamadı; işlemin gerçekleşmediği kanıtlanmış değildir.":inspection.status==="MISMATCH"?"Kayıt uyuşmuyor.":"Kanıt desteği yok."} · Banka doğrulaması değildir.</p>
+     {inspection.status==="RECORDED"?btn("Mevcut kaydı onayla ve kurtarmayı tamamla",async()=>{const evidence=inspection;if(!window.confirm("Yalnızca mevcut finans kaydının kurtarma durumu tamamlanacak; yeni para hareketi yapılmayacak. Onaylıyor musunuz?"))return;setReview(null);setInspection(null);setReviewNotice("Sonuç belirsizse kuyruğu yenileyin; finansal işlemi tekrarlamayın.");await recoveryReview.resolveRecordedReview(api,businessId,item,evidence);await loadReview();setReviewNotice("İç finans kaydı doğrulandı; kurtarma tamamlandı. Yeni para hareketi yapılmadı.");}):<p>İşlem kilidi korunuyor.</p>}
+     <button type="button" disabled={busy} onClick={()=>setInspection(null)}>İncelemeyi kapat</button>
+    </>}
+   </article>)}{review.nextCursor&&!reviewDraft&&!inspection&&btn("Daha eski bekleyen işlemler",()=>loadReview(true))}</>}
+   {reviewDraft&&<article><p>İptal edilecek gönderilmemiş hazırlık: {reviewDraft.id}. Fiziksel para hareketi geri alınmaz.</p>
+    <label>İptal nedeni<select disabled={busy} value={reviewReason??""} onChange={e=>{const value=recoveryReview.REASONS.find(v=>v===e.target.value);setReviewReason(value??null);}}><option value="">Seçin</option><option value="OPERATOR_UNAVAILABLE">Operatöre ulaşılamıyor</option><option value="DUPLICATE_PREPARATION">Tekrarlanan hazırlık</option><option value="ENTRY_CORRECTION">Giriş düzeltmesi</option></select></label>
+    <button type="button" disabled={busy||!reviewReason} onClick={()=>void run(async()=>{if(!reviewReason||!window.confirm("Yalnızca gönderilmemiş sunucu hazırlığı iptal edilsin mi?"))return;const item=reviewDraft,reason=reviewReason;setReviewDraft(null);setReviewReason(null);setReview(null);setReviewNotice("İptal sonucu belirsizse kuyruğu yeniden yükleyin.");await recoveryReview.cancelPreparedReview(api,businessId,item,reason);await loadReview();setReviewNotice("Gönderilmemiş hazırlık iptal edildi; denetim kaydı oluşturuldu.");})}>İptali onayla</button>
+    <button type="button" disabled={busy} onClick={()=>{setReviewDraft(null);setReviewReason(null);}}>Vazgeç</button>
+   </article>}
   </section>
  </div>;
 }
