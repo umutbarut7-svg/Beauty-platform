@@ -325,3 +325,22 @@ export async function postCrmCreate(api:Pick<MvpApiClient,"request">,businessId:
  if(r.businessId!==businessId||r.requestId!==command.requestId||r.operation!==command.operation||!resourceId(r.resultId))throw new Error("CRM create receipt mismatch");
  return {id:r.resultId};
 }
+
+export type CustomerContactEdit={phone:string;email:string;alternateEmail:string};
+export function prepareContactEdit(draft:CustomerContactEdit){
+ const raw=draft.phone.trim(),phone=raw?(raw.startsWith("+")?"+":"")+raw.replace(/\D/g,""):null;
+ const email=draft.email.trim().toLowerCase()||null,alternateEmail=draft.alternateEmail.trim().toLowerCase()||null;
+ if((raw&&(!/^\+?[0-9][0-9 ()-]{5,24}$/.test(raw)||!phone||!/^\+?\d{6,25}$/.test(phone)))||
+    [email,alternateEmail].some(v=>v!==null&&(v.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))))throw new Error("Invalid customer contact");
+ return {phone,email,alternateEmail};
+}
+export async function reviseCustomerContact(api:Pick<MvpApiClient,"request">,businessId:string,customer:BusinessCustomer,draft:CustomerContactEdit){
+ const revision=customer.updatedAt,data=prepareContactEdit(draft);
+ if(!resourceId(businessId)||customer.businessId!==businessId||!resourceId(customer.id)||typeof revision!=="string"||
+    !Number.isFinite(Date.parse(revision))||new Date(revision).toISOString()!==revision)throw new Error("Invalid customer contact revision");
+ const r=object(await api.request<unknown>(customerPath(businessId,customer.id)+"/contact/revision","PATCH",{...data,expectedUpdatedAt:revision}));
+ if(r.id!==customer.id||r.businessId!==businessId||r.phone!==data.phone||r.email!==data.email||r.alternateEmail!==data.alternateEmail||
+    typeof r.updatedAt!=="string"||!Number.isFinite(Date.parse(r.updatedAt))||Date.parse(r.updatedAt)<=Date.parse(revision))
+   throw new Error("Customer contact receipt mismatch");
+ return {id:customer.id};
+}

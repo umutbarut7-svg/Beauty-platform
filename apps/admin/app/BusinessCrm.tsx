@@ -25,11 +25,12 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
  const [edit,setEdit]=useState<{id:string;draft:string}|null>(null);
  const [notice,setNotice]=useState("");
  const [nameEdit,setNameEdit]=useState<crm.CustomerNameEdit|null>(null),[nameNotice,setNameNotice]=useState("");
+ const [contactEdit,setContactEdit]=useState<crm.CustomerContactEdit|null>(null),[contactNotice,setContactNotice]=useState("");
  const [appointment,setAppointment]=useState<crm.CustomerAppointment|null>(null);
  const [newCustomer,setNewCustomer]=useState<crm.NewCustomerDraft|null>(null),[newNote,setNewNote]=useState<string|null>(null);
  const [pendingCreate,setPendingCreate]=useState<crm.CrmCreateCommand|null>(null),[createNotice,setCreateNotice]=useState("");
  const btn=(title:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{title}</button>;
- function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);setEdit(null);setNotice("");setNameEdit(null);setNewNote(null);}
+ function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);setEdit(null);setNotice("");setNameEdit(null);setNewNote(null);setContactEdit(null);}
  async function load(query:string,n=1){
   clearDetail();setPage(null);setApplied(query);
   setPage(await crm.listBusinessCustomers(api,businessId,query,n));
@@ -57,6 +58,7 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
   <p>Yalnızca seçilen işletmeye ait kayıtlar. Finans ve işlem geçmişi sunucudaki ek yetkilere tabidir.</p>
   <label>Ad, soyad, telefon veya e-posta<input maxLength={100} value={search} disabled={busy} onChange={e=>{setSearch(e.target.value);setPage(null);clearDetail();}}/></label>
   {nameNotice&&<p role="status">{nameNotice}</p>}
+  {contactNotice&&<p role="status">{contactNotice}</p>}
   {createNotice&&<p role="status">{createNotice}</p>}
   {pendingCreate&&<article><p>Sonucu doğrulanmamış {pendingCreate.operation==="CUSTOMER"?"müşteri":"not"} kaydı. Aynı işlem kimliğiyle tekrar kontrol edilebilir.</p>
    {btn("Aynı istekle sonucu doğrula",()=>submitCreate(pendingCreate))}
@@ -83,7 +85,7 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
   {detail&&<>
    <button type="button" disabled={busy} onClick={clearDetail}>Müşteri listesine dön</button>
    <h4>{label(detail.customer)}</h4>
-   {detail.customer.updatedAt&&!nameEdit&&<button type="button" disabled={busy} onClick={()=>{setNameNotice("");setNameEdit({firstName:detail.customer.firstName??"",lastName:detail.customer.lastName??""});}}>Müşteri adını düzenle</button>}
+   {detail.customer.updatedAt&&!nameEdit&&<button type="button" disabled={busy} onClick={()=>{setContactEdit(null);setNameNotice("");setNameEdit({firstName:detail.customer.firstName??"",lastName:detail.customer.lastName??""});}}>Müşteri adını düzenle</button>}
    {nameEdit&&<article>
     <label>Ad<input maxLength={100} disabled={busy} value={nameEdit.firstName} onChange={e=>setNameEdit({...nameEdit,firstName:e.target.value})}/></label>
     <label>Soyad<input maxLength={100} disabled={busy} value={nameEdit.lastName} onChange={e=>setNameEdit({...nameEdit,lastName:e.target.value})}/></label>
@@ -95,6 +97,21 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
       await crm.reviseCustomerName(api,businessId,customer,draft);await load(applied);await open(customer.id);setNameNotice("Müşteri adı kaydedildi; liste ve profil yenilendi.");});
     }}>Ad değişikliğini onayla</button>
     <button type="button" disabled={busy} onClick={()=>setNameEdit(null)}>Vazgeç</button>
+   </article>}
+   {detail.customer.updatedAt&&!contactEdit&&<button type="button" disabled={busy||!!pendingCreate} onClick={()=>{setNameEdit(null);setContactNotice("");setContactEdit({phone:detail.customer.phone??"",email:detail.customer.email??"",alternateEmail:detail.customer.alternateEmail??""});}}>İletişim bilgilerini düzenle</button>}
+   {contactEdit&&<article><h5>İşletme müşteri iletişim bilgileri</h5>
+    <label>Telefon<input type="tel" maxLength={26} disabled={busy} value={contactEdit.phone} onChange={e=>setContactEdit({...contactEdit,phone:e.target.value})}/></label>
+    <label>E-posta<input type="email" maxLength={254} disabled={busy} value={contactEdit.email} onChange={e=>setContactEdit({...contactEdit,email:e.target.value})}/></label>
+    <label>Alternatif e-posta<input type="email" maxLength={254} disabled={busy} value={contactEdit.alternateEmail} onChange={e=>setContactEdit({...contactEdit,alternateEmail:e.target.value})}/></label>
+    <p>Boş alan ilgili işletme iletişim kaydını kaldırır. Hesap e-postası, hesap kimliği ve izinler değişmez. Aktif iletişim izni varsa önce izinlerin gözden geçirilmesi gerekir.</p>
+    <button type="button" disabled={busy} onClick={()=>setContactEdit(null)}>Vazgeç</button>
+    <button type="button" disabled={busy||!!pendingCreate} onClick={()=>void run(async()=>{
+      const customer=detail.customer,draft=contactEdit;crm.prepareContactEdit(draft);
+      if(!window.confirm("Seçilen müşterinin işletme iletişim bilgileri değiştirilsin mi?"))return;
+      clearDetail();setPage(null);setContactNotice("Sonuç doğrulanana kadar müşteri listesini yeniden yükleyin; otomatik tekrar yapılmaz.");
+      await crm.reviseCustomerContact(api,businessId,customer,draft);await load(applied);await open(customer.id);
+      setContactNotice("İletişim bilgileri kaydedildi; müşteri kartı yenilendi.");
+    })}>İletişim değişikliğini onayla</button>
    </article>}
    <dl><dt>Telefon</dt><dd>{detail.customer.phone??"—"}</dd><dt>E-posta</dt><dd>{detail.customer.email??"—"}</dd><dt>Hesap e-postası</dt><dd>{detail.customer.accountEmail??"—"}</dd><dt>Alternatif e-posta</dt><dd>{detail.customer.alternateEmail??"—"}</dd>
     <dt>Tamamlanan randevu</dt><dd>{detail.summary.completedAppointments}</dd><dt>Yaklaşan randevu</dt><dd>{detail.summary.upcomingAppointments}</dd>

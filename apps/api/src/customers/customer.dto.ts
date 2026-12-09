@@ -12,6 +12,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from "class-validator";
 
 const PHONE = /^\+?[0-9][0-9 ()-]{5,24}$/;
@@ -59,6 +60,12 @@ export class RevisionCustomerNameDto {
   @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
   @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) expectedUpdatedAt!: string;
+}
+export class RevisionCustomerContactDto {
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) expectedUpdatedAt!: string;
+  @ValidateIf((_object, value) => value !== null) @IsString() @Matches(PHONE) phone!: string | null;
+  @ValidateIf((_object, value) => value !== null) @IsEmail() @MaxLength(254) email!: string | null;
+  @ValidateIf((_object, value) => value !== null) @IsEmail() @MaxLength(254) alternateEmail!: string | null;
 }
 export class CustomerListQueryDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(100) search?: string;

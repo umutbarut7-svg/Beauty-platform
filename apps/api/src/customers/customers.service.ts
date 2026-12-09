@@ -25,6 +25,7 @@ import type {
   UpdateCustomerNoteDto,
   RevisionCustomerNoteDto,
   RevisionCustomerNameDto,
+  RevisionCustomerContactDto,
   CreateCustomerTagDto,
   UpdateCustomerTagDto,
 } from "./customer.dto.js";
@@ -427,6 +428,54 @@ export class CustomersService {
     });
     if (!updated) throw new ConflictException("Customer unavailable or changed; reload before editing");
     return updated;
+  }
+
+  async reviseContact(
+    user: AuthenticatedUser, businessId: string, customerId: string, dto: RevisionCustomerContactDto,
+  ) {
+    await this.permissions.assertBusinessAccess(user,businessId,"customer:manage");
+    const expected = new Date(dto.expectedUpdatedAt);
+    if (!Number.isFinite(expected.getTime()) || expected.toISOString() !== dto.expectedUpdatedAt ||
+        [dto.phone,dto.email,dto.alternateEmail].some(v=>v!==null && typeof v!=="string"))
+      throw new BadRequestException("Invalid customer contact revision");
+    const phone=dto.phone===null?null:normalizePhone(dto.phone);
+    const email=dto.email===null?null:normalizeEmail(dto.email);
+    const alternateEmail=dto.alternateEmail===null?null:normalizeEmail(dto.alternateEmail);
+    if ((phone!==null&&!/^\+?\d{6,25}$/.test(phone)) ||
+        (dto.email!==null&&!email) || (dto.alternateEmail!==null&&!alternateEmail))
+      throw new BadRequestException("Invalid contact");
+    const data={phone,email,alternateEmail};
+    try {
+      return await this.prisma.$transaction(async tx=>{
+        await this.permissions.assertBusinessAccess(user,businessId,"customer:manage",tx);
+        const current=await tx.businessCustomer.findFirst({
+          where:{id:customerId,businessId,updatedAt:expected,archivedAt:null,mergedIntoId:null},
+          select:{phone:true,email:true,alternateEmail:true,marketingConsent:true,smsConsent:true,emailConsent:true,userCustomerId:true},
+        });
+        if(!current)throw new ConflictException("Customer unavailable or changed; reload before editing");
+        if(!phone&&!email&&!alternateEmail&&!current.userCustomerId)
+          throw new BadRequestException("At least one contact is required for an unlinked customer");
+        const changed=current.phone!==phone||current.email!==email||current.alternateEmail!==alternateEmail;
+        if(!changed)throw new BadRequestException("No contact change");
+        // Never silently transfer existing contact-dependent consent to a new destination.
+        if(current.marketingConsent||current.smsConsent||current.emailConsent)
+          throw new ConflictException("Active communication consent; review consent before changing contact");
+        const [updated]=await tx.businessCustomer.updateManyAndReturn({
+          where:{id:customerId,businessId,updatedAt:expected,archivedAt:null,mergedIntoId:null,
+            phone:current.phone,email:current.email,alternateEmail:current.alternateEmail,
+            marketingConsent:false,smsConsent:false,emailConsent:false},
+          data:{...data,updatedAt:new Date(Math.max(Date.now(),expected.getTime()+1))},
+          select:{id:true,businessId:true,phone:true,email:true,alternateEmail:true,updatedAt:true},
+        });
+        if(!updated)throw new ConflictException("Customer or consent changed; reload before editing");
+        return updated;
+      },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    }catch(error){
+      if(this.isUnique(error))throw new ConflictException("A customer with this phone or email already exists");
+      if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==="P2034")
+        throw new ConflictException("Customer changed; reload before editing");
+      throw error;
+    }
   }
 
   async listNotes(
