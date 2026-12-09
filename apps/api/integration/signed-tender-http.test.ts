@@ -71,29 +71,47 @@ it("verifies tenant-bound signed POS and bank totals through the full authentica
       { businessId: other.id, userId: outsider.id, role: "BUSINESS_OWNER" },
     ],
   });
-  const entries = [
-    [business.id, 1, "POS", "CHARGE", 10000n],
-    [business.id, 1, "POS", "REFUND", 1500n],
-    [business.id, 1, "BANK_TRANSFER", "CHARGE", 9000n],
-    [business.id, 1, "BANK_TRANSFER", "REFUND", 1000n],
-    [business.id, 2, "POS", "CHARGE", 99999n],
-    [other.id, 1, "POS", "CHARGE", 99999n],
-  ] as const;
-  await db.financialLedgerEntry.createMany({
-    data: entries.map(
-      ([businessId, day, tenderMethod, type, amountMinor], index) => ({
+  const charge = (
+    businessId: string,
+    day: number,
+    tenderMethod: "POS" | "BANK_TRANSFER",
+    amountMinor: bigint,
+  ) =>
+    db.financialLedgerEntry.create({
+      data: {
         businessId,
         currency: "TRY",
         tenderMethod,
-        type,
+        type: "CHARGE",
         amountMinor,
         createdAt: date(day),
-        sourceType: "CI_TENDER",
-        sourceId: key + "-" + index,
-        idempotencyKey: key + "-" + index,
-        reason: "Synthetic statement evidence",
-      }),
-    ),
+        sourceType: "APPOINTMENT",
+        sourceId: randomUUID(),
+        idempotencyKey: randomUUID(),
+        reason: "Synthetic statement charge",
+      },
+    });
+  const pos = await charge(business.id, 1, "POS", 10000n);
+  const bank = await charge(business.id, 1, "BANK_TRANSFER", 9000n);
+  await charge(business.id, 2, "POS", 99999n);
+  await charge(other.id, 1, "POS", 99999n);
+  await db.financialLedgerEntry.createMany({
+    data: [
+      { entry: pos, amountMinor: 1500n },
+      { entry: bank, amountMinor: 1000n },
+    ].map(({ entry, amountMinor }) => ({
+      businessId: entry.businessId,
+      currency: entry.currency,
+      tenderMethod: entry.tenderMethod,
+      type: "REFUND",
+      amountMinor,
+      createdAt: date(1),
+      sourceType: "REFUND",
+      sourceId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      reversalOfId: entry.id,
+      reason: "Synthetic statement refund",
+    })),
   });
 
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
