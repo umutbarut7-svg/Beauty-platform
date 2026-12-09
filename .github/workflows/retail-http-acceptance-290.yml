@@ -59,6 +59,8 @@ jobs:
           echo FORMAT_PATCH_END
       - name: Type-check integration test
         run: pnpm --filter @beauty-platform/api exec tsc --noEmit -p tsconfig.integration.json
+      - name: Run targeted infrastructure and AI regression tests
+        run: pnpm --filter @beauty-platform/api exec vitest run src/infrastructure/request-context.test.ts src/infrastructure/safe-exception.filter.test.ts src/ai/ai-observability.service.test.ts src/ai/ai-guards.test.ts
       - name: Run three assistants and passport HTTP journey
         run: pnpm --filter @beauty-platform/api exec vitest run integration/assistant-passport-http.test.ts
       - name: Lint new test

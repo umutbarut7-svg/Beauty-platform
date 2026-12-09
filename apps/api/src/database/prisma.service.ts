@@ -76,11 +76,10 @@ const { PrismaClient } = PrismaPackage as unknown as {
     agentTurn: any;
     agentPendingAction: any;
     agentToolExecution: any;
-    aiRun: any;
-    aiTraceEvent: any;
-    aiEvaluation: any;
-    aiSafetyIncident: any;
-    aiKillSwitch: any;
+    aIRun: PrismaPackage.PrismaClient["aIRun"];
+    aITraceEvent: PrismaPackage.PrismaClient["aITraceEvent"];
+    aIEvaluation: PrismaPackage.PrismaClient["aIEvaluation"];
+    aISafetyIncident: PrismaPackage.PrismaClient["aISafetyIncident"];
     aIKillSwitch: PrismaPackage.PrismaClient["aIKillSwitch"];
     predictionStrategyVersion: any;
     prediction: any;
@@ -218,6 +217,24 @@ export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
+  // Keep the existing service-facing delegate names mapped to generated Prisma
+  // model names. The legacy adapter signatures are unchanged.
+  get aiRun(): any {
+    return this.aIRun;
+  }
+  get aiTraceEvent(): any {
+    return this.aITraceEvent;
+  }
+  get aiEvaluation(): any {
+    return this.aIEvaluation;
+  }
+  get aiSafetyIncident(): any {
+    return this.aISafetyIncident;
+  }
+  get aiKillSwitch(): any {
+    return this.aIKillSwitch;
+  }
+
   async onModuleInit(): Promise<void> {
     await this.$connect();
   }

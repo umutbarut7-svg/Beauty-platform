@@ -281,6 +281,20 @@ it("uses the full application module for three authenticated assistants and cust
         status: "COMPLETED",
       }),
     ]);
+    const historyRun = await db.aIRun.findFirstOrThrow({
+      where: { businessId, sessionId: beautySession.sessionId },
+    });
+    expect(historyRun.status).toBe("COMPLETED");
+    expect(
+      await db.aITraceEvent.count({
+        where: { businessId, runId: historyRun.id },
+      }),
+    ).toBeGreaterThan(0);
+    expect(
+      await db.aIEvaluation.findUnique({
+        where: { businessId_runId: { businessId, runId: historyRun.id } },
+      }),
+    ).toMatchObject({ outcome: "SUCCESS" });
     await expect(
       beauty.ask(beautySession.sessionId, "Hizmet geçmişim"),
     ).rejects.toMatchObject({ status: 409 });
@@ -330,6 +344,15 @@ it("uses the full application module for three authenticated assistants and cust
         where: { sessionId: attack.sessionId },
       }),
     ).toBe(0);
+    const blockedRun = await db.aIRun.findFirstOrThrow({
+      where: { businessId, sessionId: attack.sessionId },
+    });
+    expect(blockedRun.status).toBe("BLOCKED");
+    expect(
+      await db.aISafetyIncident.count({
+        where: { businessId, runId: blockedRun.id, blocked: true },
+      }),
+    ).toBe(1);
     const stopped = await growth.start("BUSINESS_GROWTH");
     await db.aIKillSwitch.create({
       data: {
