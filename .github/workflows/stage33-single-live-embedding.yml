@@ -101,6 +101,15 @@ jobs:
           role-session-name: stage33-embedding-${{ github.run_id }}
           role-duration-seconds: 900
           mask-aws-account-id: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+              {"Effect":"Allow","Action":"ssm:GetParameter","Resource":"arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key"},
+              {"Effect":"Allow","Action":"kms:Decrypt","Resource":"arn:aws:kms:eu-north-1:926642724499:key/*","Condition":{"StringEquals":{"kms:ViaService":"ssm.eu-north-1.amazonaws.com","kms:EncryptionContext:PARAMETER_ARN":"arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key"}}},
+              {"Effect":"Deny","Action":"ssm:GetParameter","NotResource":"arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key"},
+              {"Effect":"Deny","Action":["ssm:GetParameters","ssm:GetParametersByPath","ssm:GetParameterHistory","s3:*","secretsmanager:*"],"Resource":"*"},
+              {"Effect":"Deny","Action":"kms:Decrypt","Resource":"*","Condition":{"StringNotEquals":{"kms:EncryptionContext:PARAMETER_ARN":"arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key"}}},
+              {"Effect":"Deny","Action":"kms:Decrypt","Resource":"*","Condition":{"StringNotEquals":{"kms:ViaService":"ssm.eu-north-1.amazonaws.com"}}}
+            ]}
       - name: Verify identity and run exactly one synthetic embedding
         working-directory: application/apps/api
         env:
@@ -119,11 +128,12 @@ jobs:
                   raise ValueError()
               parameter = aws("ssm", "get-parameter", "--name", "/beauty-platform/dev/openai-api-key", "--with-decryption", "--region", "eu-north-1")["Parameter"]
               secret = parameter["Value"].strip()
-              if parameter["Type"] != "SecureString" or not secret or any(c.isspace() for c in secret):
+              if parameter["ARN"] != "arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key" or parameter["Type"] != "SecureString" or not secret or any(c.isspace() for c in secret) or not secret.startswith("sk-"):
                   raise ValueError()
           except Exception:
               print("FAIL: scoped provider credential binding")
               sys.exit(1)
+          print("::add-mask::" + secret, flush=True)
           allowed = ("PATH", "HOME", "RUNNER_TEMP", "DATABASE_URL", "APPROVED_RATE_CENTS",
               "APPROVED_MAX_MICROCENTS", "STAGE33_EMBEDDING_ACCEPTANCE", "NODE_ENV",
               "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")
