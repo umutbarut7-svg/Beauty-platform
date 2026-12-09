@@ -71,6 +71,28 @@ it("uses the full application module for three authenticated assistants and cust
       status: "COMPLETED", price: "100", currency: "TRY",
     } });
 
+    // Both staff-profile and membership ids must use the same DELETE route.
+    const member = await db.businessMember.findUniqueOrThrow({
+      where: { userId_businessId: { userId: staffUser.id, businessId } },
+    });
+    await db.staffProfileService.create({
+      data: { businessId, staffId: staff.id, serviceId: service.id },
+    });
+    await db.staffService.create({
+      data: { businessId, businessMemberId: member.id, serviceId: service.id },
+    });
+    const assignment = (id: string) =>
+      "/businesses/" + businessId + "/staff/" + id + "/services/" + service.id;
+    await expect(stranger.request(assignment(staff.id), "DELETE")).rejects.toMatchObject({ status: 403 });
+    await expect(professional.request(assignment(staff.id), "DELETE")).rejects.toMatchObject({ status: 403 });
+    expect(await db.staffProfileService.count({ where: { businessId, staffId: staff.id, serviceId: service.id } })).toBe(1);
+    await manager.request(assignment(staff.id), "DELETE");
+    expect(await db.staffProfileService.count({ where: { businessId, staffId: staff.id, serviceId: service.id } })).toBe(0);
+    expect(await db.staffService.count({ where: { businessId, businessMemberId: member.id, serviceId: service.id } })).toBe(1);
+    await manager.request(assignment(member.id), "DELETE");
+    expect(await db.staffService.count({ where: { businessId, businessMemberId: member.id, serviceId: service.id } })).toBe(0);
+    await expect(manager.request(assignment(staff.id), "DELETE")).rejects.toMatchObject({ status: 404 });
+
     const beauty = createAssistantClient(customer, businessId);
     const beautySession = await beauty.start("CUSTOMER_BEAUTY");
     await expect(createAssistantClient(stranger, businessId).get(beautySession.sessionId)).rejects.toMatchObject({ status: 404 });
