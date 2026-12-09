@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { calculateGrantCreditBalance } from "./grant-credit-balance.js";
+import {
+  calculateGrantCreditBalance,
+  describeCreditGrant,
+} from "./grant-credit-balance.js";
 
 const createdAt = new Date("2026-11-01T00:00:00Z");
 const expiresAt = new Date("2026-12-01T00:00:00Z");
@@ -97,5 +100,79 @@ describe("grant-linked credit balance", () => {
         ),
       ).toThrow(RangeError);
     }
+  });
+});
+
+describe("referral credit reporting eligibility", () => {
+  const grant = {
+    ...active,
+    businessId: "business",
+    userId: "customer",
+    sourceType: "GROWTH_REFERRAL",
+    sourceId: "referral",
+  };
+  const reward = {
+    businessId: grant.businessId,
+    creditGrantId: grant.id,
+    referralId: grant.sourceId,
+    beneficiaryType: "USER",
+    beneficiaryId: grant.userId,
+    type: "CREDIT",
+    status: "GRANTED",
+    amountMinor: grant.amountMinor,
+    currency: grant.currency,
+    expiresAt: null,
+    reversedAt: null,
+  };
+  it("reports exact remainder without enabling spending", () => {
+    expect(describeCreditGrant(grant, [reward], asOf)).toEqual({
+      creditStatus: "RECORDED",
+      eligibleRemainderMinor: "100",
+      spendingEnabled: false,
+    });
+  });
+  it("excludes revoked rewards even with an unexpired grant", () => {
+    expect(
+      describeCreditGrant(grant, [{ ...reward, status: "REVERSED" }], asOf),
+    ).toMatchObject({
+      creditStatus: "REVOKED",
+      eligibleRemainderMinor: "0",
+      spendingEnabled: false,
+    });
+  });
+  it("fails closed for missing, duplicate and mismatched reward evidence", () => {
+    for (const evidence of [
+      [],
+      [reward, reward],
+      [{ ...reward, businessId: "other" }],
+      [{ ...reward, beneficiaryId: "other" }],
+      [{ ...reward, amountMinor: 101n }],
+      [{ ...reward, currency: "USD" }],
+    ]) {
+      expect(describeCreditGrant(grant, evidence, asOf)).toMatchObject({
+        creditStatus: "REVIEW_REQUIRED",
+        eligibleRemainderMinor: "0",
+        spendingEnabled: false,
+      });
+    }
+  });
+  it("reports expired and exhausted grants without eligible remainder", () => {
+    expect(
+      describeCreditGrant(
+        { ...grant, expiresAt },
+        [{ ...reward, expiresAt }],
+        asOf,
+      ),
+    ).toMatchObject({ creditStatus: "EXPIRED", eligibleRemainderMinor: "0" });
+    expect(
+      describeCreditGrant(
+        {
+          ...grant,
+          consumptions: [{ ...consumed, grantId: grant.id, amountMinor: 100n }],
+        },
+        [reward],
+        asOf,
+      ),
+    ).toMatchObject({ creditStatus: "EXHAUSTED", eligibleRemainderMinor: "0" });
   });
 });
