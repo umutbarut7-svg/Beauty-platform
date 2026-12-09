@@ -25,6 +25,11 @@ import {
   embeddingModel,
 } from "./providers/provider-config.js";
 import { MvpExternalGuard } from "./visual.service.js";
+import {
+  assertSemanticPilotTenant,
+  reviewedPilotCatalog,
+  reviewedPilotQuery,
+} from "./providers/semantic-pilot-data.js";
 
 @Injectable()
 export class SemanticService implements OnModuleInit {
@@ -59,8 +64,10 @@ export class SemanticService implements OnModuleInit {
       businessId,
       "service:update",
     );
+    assertSemanticPilotTenant(businessId);
     const service = await this.catalogService(businessId, serviceId);
     if (!service) throw new NotFoundException("PUBLIC_SERVICE_UNAVAILABLE");
+    reviewedPilotCatalog(businessId, serviceId, this.catalogInput(service));
     const job = await this.jobs.enqueue({
       businessId,
       type: "MVP_CATALOG_EMBED_V1",
@@ -90,8 +97,18 @@ export class SemanticService implements OnModuleInit {
       },
     });
   }
+  private catalogInput(source: {
+    name: string;
+    description: string | null;
+    business: { name: string };
+  }) {
+    return [source.business.name, source.name, source.description ?? ""]
+      .join("\n")
+      .slice(0, 4000);
+  }
   async index(job: ClaimedJob) {
     const model = this.enabled();
+    assertSemanticPilotTenant(job.businessId);
     const payload = job.payload as { serviceId?: unknown } | null;
     if (!job.actorId || typeof payload?.serviceId !== "string")
       throw new Error("InvalidCatalogIndexJob");
@@ -116,9 +133,11 @@ export class SemanticService implements OnModuleInit {
       source.business.updatedAt,
     );
     if (existing.length) return;
-    const input = [source.business.name, source.name, source.description ?? ""]
-      .join("\n")
-      .slice(0, 4000);
+    const input = reviewedPilotCatalog(
+      job.businessId,
+      source.id,
+      this.catalogInput(source),
+    );
     await this.guard.consume(user.id, input, "MVP_SEMANTIC");
     const result = await this.ai.embedForActor(input, {
       actorId: user.id,
@@ -175,8 +194,9 @@ export class SemanticService implements OnModuleInit {
   }
   async search(user: AuthenticatedUser, query: string, businessId?: string) {
     const model = this.enabled();
-    await this.guard.consume(user.id, query, "MVP_SEMANTIC");
-    const { vector } = await this.ai.embedForActor(query, {
+    const input = reviewedPilotQuery(query, businessId);
+    await this.guard.consume(user.id, input, "MVP_SEMANTIC");
+    const { vector } = await this.ai.embedForActor(input, {
       actorId: user.id,
       ...(businessId ? { businessId } : {}),
     });
