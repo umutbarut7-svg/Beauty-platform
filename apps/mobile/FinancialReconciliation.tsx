@@ -3,12 +3,13 @@ import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
+import { TenderLinks } from "./TenderLinks";
 import { compareTender, readRevenueSummary, type ComparisonInput, type Comparison, type RevenueSummary } from "./financial-reconciliation";
 type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 const money = (v: string, currency = "TRY") => currency === "TRY" ? formatMinorUnits(v, currency) : v + " " + currency + " (alt birim)";
 export function FinancialReconciliation(props: Props) {
   if (!props.authScopeKey.trim()) return null;
-  return <Panel key={JSON.stringify([props.authScopeKey, props.businessId])} {...props} />;
+  return <View style={{gap:16}}><Panel key={JSON.stringify([props.authScopeKey, props.businessId])} {...props} /><TenderLinks {...props} /></View>;
 }
 function Panel({ api, businessId, busy, run }: Props) {
   const [summary, setSummary] = useState<RevenueSummary | null>(null);
