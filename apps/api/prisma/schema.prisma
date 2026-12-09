@@ -354,6 +354,7 @@ model User {
 }
 
 model Business {
+  cashRecoveryOperations CashRecoveryOperation[]
   id                               String                            @id @default(cuid())
   name                             String
   slug                             String                            @unique
@@ -4737,4 +4738,19 @@ model AIProviderCall {
   @@index([provider, state])
   @@index([businessId, createdAt])
   @@index([actorKey, createdAt])
+}
+
+model CashRecoveryOperation {
+  id         String   @id @default(cuid())
+  businessId String
+  actorId    String
+  requestId  String
+  command    Json
+  status     String   @default("PREPARED")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, actorId, requestId])
+  @@index([businessId, actorId, status])
 }
