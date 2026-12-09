@@ -503,7 +503,10 @@ it("uses the full application module for three authenticated assistants and cust
           locations,
         };
       });
-      throw new Error("Isolated HTTP exception evidence: " + JSON.stringify(evidence));
+      throw new Error(
+        "Isolated HTTP exception evidence: " + JSON.stringify(evidence),
+        { cause: failure },
+      );
     }
     throw failure;
   } finally {
