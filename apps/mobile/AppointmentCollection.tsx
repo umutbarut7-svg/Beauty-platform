@@ -3,17 +3,20 @@ import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
+import { submitSalesRecovery } from "./sales-recovery";
+import { SalesRecoveryGate, useSalesRecoveryInvalidation } from "./SalesRecoveryGate";
 import { SalesTicket } from "./SalesTicket";
 import { TicketReturn, type PendingReturn } from "./TicketReturn";
 import type { TicketDraft } from "./sales-ticket";
-import { METHODS, readAppointmentCollection, writeCollection, type CollectionSnapshot, type CollectionCommand, type Method } from "./appointment-collection";
+import { METHODS, readAppointmentCollection, type CollectionSnapshot, type CollectionCommand, type Method } from "./appointment-collection";
 type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string; retail?: boolean; pendingStore: Map<string, CollectionCommand>; ticketStore: Map<string, TicketDraft>; returnStore: Map<string, PendingReturn>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 const names: Record<Method, string> = { CASH: "Nakit", POS: "POS", BANK_TRANSFER: "Havale" };
 export function AppointmentCollection(props: Props) {
   if (!props.authScopeKey.trim()) return null;
-  return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.retail ? "retail" : "appointment", props.appointmentId])} {...props} />;
+  return <SalesRecoveryGate {...props}><Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.retail ? "retail" : "appointment", props.appointmentId])} {...props} /></SalesRecoveryGate>;
 }
 function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, pendingStore, ticketStore, returnStore, busy, run }: Props) {
+  const invalidateRecovery = useSalesRecoveryInvalidation();
   const scope = retail ? { businessId, ticketId: appointmentId, retail: true as const } : { businessId, appointmentId };
   const scopeKey = JSON.stringify(retail ? [authScopeKey, businessId, "retail", appointmentId] : [authScopeKey, businessId, appointmentId]);
   const ticketPending = () => !retail && ticketStore.has(scopeKey);
@@ -57,10 +60,10 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
     locked.current = true; const current = ++epoch.current;
-    pendingStore.set(scopeKey, command);
+    // Durable journal is authoritative; do not create a second local-only hold.
     setUncertain(command); setDraft(null); setData(null); setMessage("");
     try {
-      await writeCollection(api, scope, command);
+      await submitSalesRecovery(api,businessId,authScopeKey,command.requestId,{kind:"collection",saleId:appointmentId,retail,method:command.method,amountMinor:command.amountMinor});
       // Only a verified receipt clears the exact pending request.
       pendingStore.delete(scopeKey);
       if (current === epoch.current) {
@@ -70,9 +73,8 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
       }
     } catch (error) {
       if (current === epoch.current) {
-        setMessage(pendingStore.has(scopeKey)
-          ? "İşlem sonucu belirsiz. Yeni kayıt açmayın; mevcut isteği ve kayıtları kontrol edin."
-          : "Tahsilat kaydedildi; güncel kalan tutarı tekrar yükleyin.");
+        invalidateRecovery?.();
+        setMessage("Kurtarma kayıtlarını kontrol edin; yeni tahsilat yapmayın.");
         throw error;
       }
     } finally { if (current === epoch.current) locked.current = false; }

@@ -2,13 +2,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
-import { createSaleTicket, readSaleProducts, readRetailTickets, searchSaleCustomers, selectProduct, validateSelections, type ProductQuote, type TicketDraft, type SaleTicket, type SaleCustomer } from "./sales-ticket";
+import { createRecoveredTicket } from "./sales-recovery";
+import { SalesRecoveryGate, useSalesRecoveryInvalidation } from "./SalesRecoveryGate";
+import { readSaleProducts, readRetailTickets, searchSaleCustomers, selectProduct, validateSelections, type ProductQuote, type TicketDraft, type SaleTicket, type SaleCustomer } from "./sales-ticket";
 type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string | null; pendingStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; onSaved?: () => Promise<void>; renderCollection?: (ticketId: string) => ReactNode };
 export function SalesTicket(props: Props) {
   if (!props.authScopeKey.trim()) return null;
-  return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.appointmentId])} {...props} />;
+  return <SalesRecoveryGate {...props}><Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.appointmentId])} {...props} /></SalesRecoveryGate>;
 }
 function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, busy, run, onSaved, renderCollection }: Props) {
+  const invalidateRecovery = useSalesRecoveryInvalidation();
   const scopeKey = JSON.stringify([authScopeKey, businessId, appointmentId]);
   const [products, setProducts] = useState<ProductQuote[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -83,9 +86,9 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
     locked.current = true; const current = ++epoch.current;
-    pendingStore.set(scopeKey, command); setDraft(null); setUncertain(command); setMessage("");
+    setDraft(null); setUncertain(command); setMessage("");
     try {
-      const result = await createSaleTicket(api, businessId, appointmentId, command);
+      const result = await createRecoveredTicket(api,businessId,authScopeKey,appointmentId,command);
       pendingStore.delete(scopeKey);
       if (current === epoch.current) {
         setUncertain(null); setSaved(result); setHistory(null); setCounts({});
@@ -94,7 +97,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
         await onSaved?.();
       }
     } catch (error) {
-      if (current === epoch.current) { setMessage(pendingStore.has(scopeKey) ? "Sonuç belirsiz. Yeni adisyon açmayın; aynı isteği doğrulayın." : "Adisyon kaydedildi. Ekranı yenileyin."); throw error; }
+      if (current === epoch.current) { invalidateRecovery?.(); setMessage("Kurtarma kayıtlarını kontrol edin; yeni adisyon açmayın."); throw error; }
     } finally { if (current === epoch.current) locked.current = false; }
   }
   const link = (label: string, action: () => void) => <Pressable accessibilityRole="button" disabled={busy} onPress={action} style={{ paddingVertical: 8 }}><Text style={{ color: palette.lavender }}>{label}</Text></Pressable>;

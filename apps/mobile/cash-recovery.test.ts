@@ -3,13 +3,13 @@ import { cancelRecovery, executeRecovery, parseRecovery, prepareRecovery, readCa
 const row = { id: "operation", businessId: "a", actorId: "operator", requestId: "key", command: { kind: "open", amountMinor: "100" }, status: "PREPARED", createdAt: "2026-12-09T10:00:00Z" };
 describe("cash recovery client", () => {
   it("reloads a pending operation without executing it", async () => {
-    const request = vi.fn().mockResolvedValue({ businessId: "a",actorId: "operator",operation: row,completed: [] });
+    const request = vi.fn().mockResolvedValue({ businessId: "a",actorId: "operator",operation: row,blockedByOtherDomain:false,completed: [] });
     await expect(readCashRecovery({request},"a","operator")).resolves.toMatchObject({ pending: { id: "operation",status: "PREPARED" },completed: [] });
     expect(request).toHaveBeenCalledExactlyOnceWith("/businesses/a/financial/cash-recovery");
   });
   it("shows completed operations without reexecuting and rejects conflicting status", async () => {
-    const request = vi.fn().mockResolvedValueOnce({ businessId:"a",actorId:"operator",operation:null,completed:[{...row,status:"COMPLETED"}] })
-      .mockResolvedValueOnce({businessId:"a",actorId:"operator",operation:row,completed:[{...row,status:"COMPLETED"}]});
+    const request = vi.fn().mockResolvedValueOnce({ businessId:"a",actorId:"operator",operation:null,blockedByOtherDomain:false,completed:[{...row,status:"COMPLETED"}] })
+      .mockResolvedValueOnce({businessId:"a",actorId:"operator",operation:row,blockedByOtherDomain:false,completed:[{...row,status:"COMPLETED"}]});
     await expect(readCashRecovery({request},"a","operator")).resolves.toMatchObject({pending:null,completed:[{id:"operation",status:"COMPLETED"}]});
     await expect(readCashRecovery({request},"a","operator")).rejects.toThrow("pending status");
     expect(request.mock.calls).toEqual(Array(2).fill(["/businesses/a/financial/cash-recovery"]));

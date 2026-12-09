@@ -16,6 +16,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
   const [recovery,setRecovery] = useState<Recovery | null>(null);
   const [completed,setCompleted] = useState<Recovery[]>([]);
   const [checked,setChecked] = useState(false);
+  const [otherPending,setOtherPending] = useState(false);
   const [draft,setDraft] = useState<{requestId:string;command:RecoveryCommand} | null>(null);
   const [amount,setAmount] = useState(""), [reason,setReason] = useState("");
   const [moveAmount,setMoveAmount] = useState(""), [moveReason,setMoveReason] = useState("");
@@ -34,7 +35,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
     // another operator's pending mutation. A failed journal read blocks writes.
     const journal = await readCashRecovery(api,businessId,authScopeKey);
     if (current !== epoch.current) return;
-    setRecovery(journal.pending); setCompleted(journal.completed); setChecked(true);
+    setRecovery(journal.pending); setCompleted(journal.completed); setOtherPending(journal.blockedByOtherDomain); setChecked(true);
     setAmount(""); setReason(""); setMoveAmount(""); setMoveReason("");
   }
   async function refresh() {
@@ -46,7 +47,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
     finally { if(current===epoch.current) locked.current=false; }
   }
   function prepare(movement: boolean) {
-    if (!checked || !data || data.currency !== "TRY" || recovery || locked.current || draft) return;
+    if (!checked || otherPending || !data || data.currency !== "TRY" || recovery || locked.current || draft) return;
     try {
       let command: RecoveryCommand;
       if (movement) {
@@ -64,7 +65,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
     } catch(error){setMessage(error instanceof Error?error.message:"Geçersiz kasa işlemi.");}
   }
   async function act(action: "confirm" | "resume" | "cancel") {
-    if(locked.current || !checked || (action==="confirm" ? !draft || recovery : !recovery)) return;
+    if(locked.current || !checked || otherPending || (action==="confirm" ? !draft || recovery : !recovery)) return;
     locked.current=true; const current=++epoch.current;
     setChecked(false);setHistory(null);setMessage("");
     try {
@@ -112,7 +113,8 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       {(history?.items??data.movements).map(row=><Text key={row.id}>{row.direction==="IN"?"Giriş":"Çıkış"} · {money(row.amountMinor,(data.current??data.lastClosed)?.currency??data.currency)} · {row.reason} · {new Date(row.createdAt).toLocaleString("tr-TR")}</Text>)}
       {(data.current||data.lastClosed)&&(!history||history.nextCursor)&&link(history?"Daha eski hareketler":"Hareket geçmişini yükle",()=>void run(loadHistory))}
       {history&&!history.nextCursor&&<Text>Vardiya geçmişinin sonu.</Text>}
-      {checked&&!recovery&&!draft&&data.currency==="TRY"&&<>
+      {checked&&otherPending&&<Text>Bekleyen satış işlemini satış / tahsilat ekranından çözün.</Text>}
+      {checked&&!otherPending&&!recovery&&!draft&&data.currency==="TRY"&&<>
         {data.current&&<>
           <Text style={{fontWeight:"600"}}>Satış ve iade dışı nakit hareketi</Text>
           {(["IN","OUT"] as const).map(v=><Pressable key={v} accessibilityRole="button" accessibilityState={{selected:direction===v}} disabled={busy} onPress={()=>setDirection(v)}><Text>{direction===v?"✓ ":""}{v==="IN"?"Giriş":"Çıkış"}</Text></Pressable>)}

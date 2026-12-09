@@ -39,7 +39,8 @@ export async function readCashRecovery(api: Api, businessId: string, actorId: st
   const pending = r.operation === null ? null : parseRecovery(r.operation,businessId,actorId);
   if (pending && ((pending.status !== "PREPARED" && pending.status !== "DISPATCHED") || completed.some(v => v.id === pending.id)))
     throw new Error("Invalid pending status");
-  return { pending, completed };
+  if (typeof r.blockedByOtherDomain !== "boolean" || (pending && r.blockedByOtherDomain)) throw new Error("Invalid recovery domain");
+  return { pending, completed, blockedByOtherDomain: r.blockedByOtherDomain };
 }
 export async function prepareRecovery(api: Api, businessId: string, actorId: string, requestId: string, input: RecoveryCommand) {
   const command = parseRecoveryCommand(input);

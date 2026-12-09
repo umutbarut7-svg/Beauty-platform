@@ -3,7 +3,9 @@ import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
-import { readRefundEvidence, validateReturn, writeTicketReturn, type RefundEvidence, type ReturnCommand } from "./ticket-return";
+import { submitSalesRecovery } from "./sales-recovery";
+import { useSalesRecoveryInvalidation } from "./SalesRecoveryGate";
+import { readRefundEvidence, validateReturn, type RefundEvidence, type ReturnCommand } from "./ticket-return";
 import type { CollectionScope } from "./appointment-collection";
 export type PendingReturn = { command: ReturnCommand; refundMinor: string; waivedMinor: string };
 type Props = { api: MvpApiClient; authScopeKey: string; scope: CollectionScope; ticketId: string; pendingStore: Map<string, PendingReturn>; onPendingChange: () => void; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; onSaved: () => Promise<void> };
@@ -14,6 +16,7 @@ export function TicketReturn(props: Props) {
   return <Panel key={JSON.stringify([props.authScopeKey, props.scope.businessId, props.ticketId])} {...props} />;
 }
 function Panel({ api, authScopeKey, scope, ticketId, pendingStore, onPendingChange, busy, run, onSaved }: Props) {
+  const invalidateRecovery = useSalesRecoveryInvalidation();
   const scopeKey = JSON.stringify([authScopeKey, scope.businessId, ticketId]);
   const [evidence, setEvidence] = useState<RefundEvidence | null>(null);
   const [position, setPosition] = useState<number | null>(null);
@@ -57,9 +60,10 @@ function Panel({ api, authScopeKey, scope, ticketId, pendingStore, onPendingChan
     const previous = pendingStore.get(scopeKey);
     if (previous && JSON.stringify(previous) !== JSON.stringify(value)) return;
     locked.current = true; const current = ++epoch.current;
-    pendingStore.set(scopeKey, value); setUncertain(value); setDraft(null); setEvidence(null); setMessage(""); onPendingChange();
+    setUncertain(value); setDraft(null); setEvidence(null); setMessage(""); onPendingChange();
     try {
-      await writeTicketReturn(api, scope.businessId, ticketId, value.command, value.waivedMinor);
+      const c=value.command;
+      await submitSalesRecovery(api,scope.businessId,authScopeKey,c.requestId,{kind:"return",ticketId,position:c.position,quantity:c.quantity,restock:c.restock,reason:c.reason,waivedMinor:value.waivedMinor,allocations:c.allocations});
       pendingStore.delete(scopeKey);
       if (current === epoch.current) {
         setUncertain(null); setAmounts({}); setReason(""); setPosition(null); onPendingChange();
@@ -68,7 +72,7 @@ function Panel({ api, authScopeKey, scope, ticketId, pendingStore, onPendingChan
       }
     } catch (error) {
       if (current === epoch.current) {
-        setMessage(pendingStore.has(scopeKey) ? "İade sonucu belirsiz. Yeni iade yapmayın; yalnızca aynı kaydı doğrulayın." : "İade kaydedildi; adisyonu yenileyin.");
+        invalidateRecovery?.(); setMessage("Kurtarma kayıtlarını kontrol edin; yeni iade yapmayın.");
         throw error;
       }
     } finally { if (current === epoch.current) locked.current = false; }
