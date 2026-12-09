@@ -5,6 +5,7 @@ import {
   Inject,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { createHealthStatus } from "@beauty-platform/types";
 import { Public } from "../auth/auth.decorators.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
@@ -19,7 +20,7 @@ export class HealthController {
   @Public()
   @Get()
   live() {
-    return { status: "ok" as const };
+    return createHealthStatus("api");
   }
   @Public()
   @Get("ready")

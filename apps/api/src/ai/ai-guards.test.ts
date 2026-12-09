@@ -11,7 +11,7 @@ describe("AI operational guards", () => {
     const findFirst = vi.fn().mockResolvedValue({ id: "disabled" });
     await expect(
       new AIKillSwitchService({
-        aiKillSwitch: { findFirst },
+        aIKillSwitch: { findFirst },
       } as never).assertEnabled({
         businessId: "b",
         agentType: "BOOKING",
@@ -23,7 +23,7 @@ describe("AI operational guards", () => {
   it("allows when no kill switch matches", async () => {
     await expect(
       new AIKillSwitchService({
-        aiKillSwitch: { findFirst: async () => null },
+        aIKillSwitch: { findFirst: async () => null },
       } as never).assertEnabled({ businessId: "b", agentType: "BOOKING" }),
     ).resolves.toBeUndefined();
   });

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
+import type { ServerResponse } from "node:http";
 import type { ArgumentsHost, ExceptionFilter } from "@nestjs/common";
 import { Catch, HttpException, HttpStatus, Logger } from "@nestjs/common";
 import { requestContext } from "./request-context.js";
@@ -14,7 +15,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(SafeExceptionFilter.name);
   constructor(private readonly security: SecurityMonitoringService) {}
   async catch(exception: unknown, host: ArgumentsHost): Promise<void> {
-    const reply = host.switchToHttp().getResponse<ReplyLike>();
+    const reply = host.switchToHttp().getResponse<ReplyLike | ServerResponse>();
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const response = exception.getResponse();
@@ -31,7 +32,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
       const details = Array.isArray(rawMessage) ? rawMessage : undefined;
       const message =
         typeof rawMessage === "string" ? rawMessage : exception.message;
-      reply.status(status).send({
+      this.respond(reply, status, {
         code: this.code(status),
         message,
         requestId: requestContext.get()?.requestId,
@@ -41,11 +42,30 @@ export class SafeExceptionFilter implements ExceptionFilter {
     }
     const requestId = requestContext.get()?.requestId;
     this.logger.error({ event: "unhandled_exception", requestId });
-    reply.status(HttpStatus.INTERNAL_SERVER_ERROR).send({
+    this.respond(reply, HttpStatus.INTERNAL_SERVER_ERROR, {
       code: "INTERNAL_ERROR",
       message: "Internal server error",
       requestId,
     });
+  }
+  private respond(
+    reply: ReplyLike | ServerResponse,
+    status: number,
+    body: unknown,
+  ): void {
+    if ("status" in reply) {
+      reply.status(status).send(body);
+      return;
+    }
+    // Fastify middleware errors can expose the underlying Node response.
+    if (reply.writableEnded) return;
+    if (reply.headersSent) {
+      reply.end();
+      return;
+    }
+    reply.statusCode = status;
+    reply.setHeader("content-type", "application/json; charset=utf-8");
+    reply.end(JSON.stringify(body));
   }
   private code(status: number) {
     if (status === 400) return "VALIDATION_ERROR";

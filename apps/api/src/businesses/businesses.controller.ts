@@ -135,19 +135,6 @@ export class StaffController {
       serviceId,
     );
   }
-  @Delete(":staffId/services/:serviceId") @HttpCode(204) removeService(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("businessId") businessId: string,
-    @Param("staffId") staffId: string,
-    @Param("serviceId") serviceId: string,
-  ) {
-    return this.businesses.removeStaffService(
-      user,
-      businessId,
-      staffId,
-      serviceId,
-    );
-  }
 }
 
 @Controller("businesses/:businessId/services")

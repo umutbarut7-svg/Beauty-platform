@@ -5,6 +5,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
   MinLength,
@@ -53,7 +54,7 @@ export class GrantRewardDto {
   @IsString() beneficiaryType!: string;
   @IsString() beneficiaryId!: string;
   @IsString() ruleKey!: string;
-  @IsString() amountMinor!: string;
+  @IsString() @Matches(/^[0-9]{1,19}$/) amountMinor!: string;
   @IsString() currency!: string;
   @IsString() idempotencyKey!: string;
   @IsOptional() @IsDateString() expiresAt?: string;
