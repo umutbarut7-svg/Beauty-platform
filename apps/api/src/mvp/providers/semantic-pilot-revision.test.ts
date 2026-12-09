@@ -12,18 +12,10 @@ describe("semantic catalog revision identity", () => {
   const later = new Date("2026-01-02T00:00:00Z");
 
   it("keeps repeated indexing requests on one source and model revision", () => {
-    const revision = pilotCatalogRevision(
-      "b",
-      "s",
-      "text",
-      "model",
-      date,
-      date,
-    );
-    expect(revision).toMatch(/^[a-f0-9]{64}$/);
-    expect(
-      pilotCatalogRevision("b", "s", "text", "model", date, date),
-    ).toBe(revision);
+    const rev = pilotCatalogRevision("b", "s", "text", "model", date, date);
+    expect(rev).toMatch(/^[a-f0-9]{64}$/);
+    const same = pilotCatalogRevision("b", "s", "text", "model", date, date);
+    expect(same).toBe(rev);
     for (const changed of [
       pilotCatalogRevision("other", "s", "text", "model", date, date),
       pilotCatalogRevision("b", "other", "text", "model", date, date),
@@ -32,7 +24,7 @@ describe("semantic catalog revision identity", () => {
       pilotCatalogRevision("b", "s", "text", "model", later, date),
       pilotCatalogRevision("b", "s", "text", "model", date, later),
     ])
-      expect(changed).not.toBe(revision);
+      expect(changed).not.toBe(rev);
   });
 
   it("uses the exact same review digest for preview and provider admission", () => {
@@ -44,8 +36,7 @@ describe("semantic catalog revision identity", () => {
       pilotCatalogDigest("b", "s", "text"),
     );
     expect(reviewedPilotCatalog("b", "s", "text")).toBe("text");
-    expect(() => reviewedPilotCatalog("b", "s", "changed")).toThrow(
-      "DATA_REVIEW",
-    );
+    const changed = () => reviewedPilotCatalog("b", "s", "changed");
+    expect(changed).toThrow("DATA_REVIEW");
   });
 });
