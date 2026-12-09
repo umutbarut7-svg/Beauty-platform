@@ -2,7 +2,7 @@
 import {useState} from "react";
 import {BusinessCashDesk} from "./BusinessCashDesk";
 import {BusinessSales} from "./BusinessSales";
-import {dailyClose,financialReconciliation,financialForecast,staffFinance,tenderLinks,recoveryReview,formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
+import {dailyClose,financialReconciliation,financialForecast,tenderLinks,recoveryReview,formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
 type Props={api:MvpApiClient;businessId:string;actorId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 const money=(v:string|null|undefined,currency:string)=>v==null?"—":currency==="TRY"?formatMinorUnits(v,currency):v+" "+currency+" (alt birim)";
 const tenderName=(v:string|null)=>v==="CASH"?"Nakit":v==="POS"?"POS":v==="BANK_TRANSFER"?"Havale":"Bilinmiyor";
@@ -10,11 +10,9 @@ export function BusinessFinance({api,businessId,actorId,timezone,busy,run}:Props
  const [summary,setSummary]=useState<financialReconciliation.RevenueSummary|null>(null);
  const [day,setDay]=useState(""),[daily,setDaily]=useState<dailyClose.DailyReport|null>(null);
  const [horizon,setHorizon]=useState<financialForecast.ForecastHorizon>(30),[forecast,setForecast]=useState<financialForecast.Forecast|null>(null);
- const [month,setMonth]=useState(""),[staff,setStaff]=useState<staffFinance.StaffReport|null>(null);
  const [statementDay,setStatementDay]=useState(""),[method,setMethod]=useState<tenderLinks.Scope["method"]>("POS");
  const [links,setLinks]=useState<Awaited<ReturnType<typeof tenderLinks.readTenderLinks>>|null>(null);
  const [review,setReview]=useState<Awaited<ReturnType<typeof recoveryReview.readReviewQueue>>|null>(null);
- const [earnings,setEarnings]=useState<{staffId:string;page:Awaited<ReturnType<typeof staffFinance.readEarnings>>}|null>(null);
  const [inspection,setInspection]=useState<recoveryReview.ReviewEvidence|null>(null);
  const [reviewDraft,setReviewDraft]=useState<recoveryReview.ReviewItem|null>(null),[reviewReason,setReviewReason]=useState<recoveryReview.ReviewReason|null>(null),[reviewNotice,setReviewNotice]=useState("");
  const btn=(label:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{label}</button>;
@@ -52,15 +50,6 @@ export function BusinessFinance({api,businessId,actorId,timezone,busy,run}:Props
    <label>Tahmin süresi<select value={horizon} disabled={busy} onChange={e=>{const n=Number(e.target.value) as financialForecast.ForecastHorizon;if(financialForecast.FORECAST_HORIZONS.includes(n)){setHorizon(n);setForecast(null);}}}>{financialForecast.FORECAST_HORIZONS.map(n=><option key={n} value={n}>{n} gün</option>)}</select></label>
    {btn("Tahmini hesapla",async()=>{setForecast(null);setForecast(await financialForecast.readForecast(api,businessId,horizon));})}
    {forecast&&<><p>Geçmiş: {forecast.historyStart} – {forecast.historyEndExclusive} (bitiş hariç)</p>{!forecast.forecasts.length&&<p>Yeterli kayıt yok.</p>}{forecast.forecasts.map(t=><article key={t.currency}><h4>{t.currency}</h4>{t.status==="AVAILABLE"?<dl><dt>Tahmini brüt</dt><dd>{money(t.grossRevenueMinor,t.currency)}</dd><dt>Tahmini iade</dt><dd>{money(t.refundsMinor,t.currency)}</dd><dt>Tahmini kesintiler</dt><dd>{money(t.feesMinor,t.currency)}</dd><dt>Tahmini net</dt><dd>{money(t.netRevenueMinor,t.currency)}</dd></dl>:<p>Yeterli veri yok.</p>}</article>)}</>}
-  </section>
-  <section><h3>Personel kazançları</h3><label>Ay<input type="month" value={month} disabled={busy} onChange={e=>{setMonth(e.target.value);setStaff(null);setEarnings(null);}}/></label>
-   {btn("Personel raporunu yükle",async()=>{setStaff(null);setEarnings(null);setStaff(await staffFinance.readStaffReport(api,businessId,month||undefined));})}
-   {staff&&<><p>{staff.month} · {staff.timezone}</p>{!staff.rows.length&&<p>Personel kaydı yok.</p>}{staff.rows.map(s=><article key={s.staffId}><h4>{s.name}{s.isActive?"":" (pasif)"}</h4><p>{s.completed} tamamlanan hizmet · Komisyon oranı {s.currentRate===null?"Tanımlı değil":"%"+(s.currentRate/100).toFixed(2)}</p>
-    {s.totals.map(t=><p key={t.currency}>Hizmet bedeli {money(t.completedServiceMinor,t.currency)} · Tahmini komisyon {money(t.commissionPreviewMinor,t.currency)}</p>)}
-    {s.posted.map(t=><p key={t.currency}>Kesin hakediş {money(t.accruedMinor,t.currency)} · Ödenen {money(t.paidMinor,t.currency)} · Ödenmemiş {money(t.unpaidMinor,t.currency)}</p>)}
-    {btn("Hakediş geçmişini görüntüle",async()=>{setEarnings(null);setEarnings({staffId:s.staffId,page:await staffFinance.readEarnings(api,businessId,s.staffId)});})}
-    {earnings?.staffId===s.staffId&&<>{earnings.page.items.map(e=><p key={e.id}>{e.reason} · {money(e.amountMinor,e.currency)} · {e.payment?"Ödendi · "+tenderName(e.payment.method):"Ödenmedi"}</p>)}{earnings.page.nextCursor&&btn("Daha eski hakedişler",async()=>{const prior=earnings.page;setEarnings(null);const next=await staffFinance.readEarnings(api,businessId,s.staffId,prior.nextCursor??undefined);const seen=new Set(prior.items.map(e=>e.id));setEarnings({staffId:s.staffId,page:{...next,items:[...prior.items,...next.items.filter(e=>!seen.has(e.id))]}});})}</>}
-   </article>)}</>}
   </section>
   <section><h3>Banka ve POS işlem bağlantıları</h3><p>Manuel ekstre bağlantılarıdır; banka tarafından doğrulanmış işlem değildir.</p>
    <label>İşlem günü<input type="date" value={statementDay} disabled={busy} onChange={e=>{setStatementDay(e.target.value);setLinks(null);}}/></label><label>Yöntem<select value={method} disabled={busy} onChange={e=>{setMethod(e.target.value==="POS"?"POS":"BANK_TRANSFER");setLinks(null);}}><option value="POS">POS</option><option value="BANK_TRANSFER">Havale</option></select></label>

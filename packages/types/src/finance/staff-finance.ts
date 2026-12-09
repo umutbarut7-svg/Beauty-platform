@@ -1,5 +1,5 @@
 import type { MvpApiClient } from "../mvp-client.js";
-import { object, minor, resourceId, currencyCode } from "./financial-cash.js";
+import { object, minor, resourceId, currencyCode, tryMinor } from "./financial-cash.js";
 type Api = Pick<MvpApiClient, "request">;
 const date = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v));
 const count = (v: unknown): number => {
@@ -121,4 +121,32 @@ export async function writeStaffCommand(api: Api, businessId: string, staffId: s
   if (command.kind === "bonus" && (r.appointmentId !== null || r.currency !== "TRY" || r.amountMinor !== command.amountMinor || r.reason !== command.reason)) throw new Error("Bonus receipt mismatch");
   if (command.kind === "payment" && (r.id !== command.earningId || r.currency !== "TRY" || r.amountMinor !== command.amountMinor ||
       r.payment?.method !== command.method || r.payment.reference !== command.reference || r.payment.actorId !== actorId)) throw new Error("Payment receipt mismatch");
+}
+
+export type StaffFinanceInput=
+ | {kind:"commission";appointmentId:string}
+ | {kind:"rate";percent:string;reason:string}
+ | {kind:"bonus";amount:string;reason:string}
+ | {kind:"payment";earningId:string;method:"CASH"|"BANK_TRANSFER";reference:string};
+export function prepareStaffFinance(report:StaffReport,staffId:string,history:Awaited<ReturnType<typeof readEarnings>>,input:StaffFinanceInput){
+ const staff=report.rows.find(r=>r.staffId===staffId);
+ if(!report.canManage||!resourceId(staffId)||!staff||history.currency!=="TRY")throw new Error("Personel finans işlemi yetkisi veya para birimi geçersiz.");
+ if(input.kind==="commission"){
+  if(!history.candidates.some(c=>c.id===input.appointmentId)||!resourceId(input.appointmentId))throw new Error("Güncel komisyon adayını seçin.");
+  return {kind:"staff-commission" as const,staffId,appointmentId:input.appointmentId};
+ }
+ if(input.kind==="payment"){
+  const earning=history.items.find(e=>e.id===input.earningId);
+  const reference=input.reference.trim().toUpperCase();
+  if(!earning||earning.payment||earning.currency!=="TRY"||!resourceId(earning.id)||!/^[1-9]\d{0,17}$/.test(earning.amountMinor)||!reference||reference.length>128||!(input.method==="CASH"||input.method==="BANK_TRANSFER"))throw new Error("Ödenmemiş hakedişi ve ödeme referansını kontrol edin.");
+  return {kind:"staff-payment" as const,staffId,earningId:earning.id,amountMinor:earning.amountMinor,method:input.method,reference};
+ }
+ const reason=input.reason.trim();
+ if(!staff.isActive||!reason||reason.length>500)throw new Error("Aktif personel ve işlem nedeni gerekli.");
+ if(input.kind==="rate"){
+  const points=BigInt(tryMinor(input.percent));
+  if(points>10000n)throw new Error("Komisyon oranı %0–100 arasında olmalıdır.");
+  return {kind:"staff-rate" as const,staffId,basisPoints:Number(points),reason};
+ }
+ return {kind:"staff-bonus" as const,staffId,amountMinor:tryMinor(input.amount,true),reason};
 }

@@ -1,5 +1,6 @@
 "use client";
 import {useState} from "react";
+import {BusinessStaffFinance} from "./BusinessStaffFinance";
 import {businessAppointments as a,appointmentCollection as col,salesTicket as t,salesRecovery as r,ticketReturn as tr,financialCash as c,formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
 type Props={api:MvpApiClient;businessId:string;actorId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 const methodNames:Record<col.Method,string>={CASH:"Nakit",POS:"POS",BANK_TRANSFER:"Havale"};
@@ -23,12 +24,13 @@ export function BusinessSales({api,businessId,actorId,timezone,busy,run}:Props){
  const [search,setSearch]=useState(""),[customers,setCustomers]=useState<Awaited<ReturnType<typeof t.searchSaleCustomers>>|null>(null),[customer,setCustomer]=useState<t.SaleCustomer|null>(null);
  const [amount,setAmount]=useState(""),[method,setMethod]=useState<col.Method>("CASH");
  const [draft,setDraft]=useState<{requestId:string;command:r.SalesCommand}|null>(null);
+ const [staffRevision,setStaffRevision]=useState(0);
  const [evidence,setEvidence]=useState<tr.RefundEvidence|null>(null),[returnPosition,setReturnPosition]=useState<number|null>(null),[returnQuantity,setReturnQuantity]=useState("1"),[returnReason,setReturnReason]=useState(""),[restock,setRestock]=useState(false),[refundAmounts,setRefundAmounts]=useState<Record<string,string>>({});
  function clearReturn(){setEvidence(null);setReturnPosition(null);setReturnQuantity("1");setReturnReason("");setRestock(false);setRefundAmounts({});}
  const writable=!!journal&&!journal.pending&&!journal.blockedByOtherDomain;
  const btn=(label:string,fn:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(fn)}>{label}</button>;
  function clearSale(){clearReturn();setScope(null);setData(null);setProducts(null);setCounts({});setDraft(null);setAmount("");setCustomers(null);setCustomer(null);setSearch("");}
- async function reloadJournal(){clearReturn();setJournal(null);setDraft(null);setData(null);setProducts(null);setCounts({});setNotice("Sunucu kurtarma kaydı doğrulanana kadar yazma kapalı.");setJournal(await r.readSalesRecovery(api,businessId,actorId));setNotice("");}
+ async function reloadJournal(){setStaffRevision(v=>v+1);clearReturn();setJournal(null);setDraft(null);setData(null);setProducts(null);setCounts({});setNotice("Sunucu kurtarma kaydı doğrulanana kadar yazma kapalı.");setJournal(await r.readSalesRecovery(api,businessId,actorId));setNotice("");}
  async function loadAppointments(more=false){
   const old=more?appointments:null;if(more&&!old?.nextCursor)return;
   clearSale();setAppointments(null);const next=await a.readAppointmentDay(api,businessId,day,timezone,old?.nextCursor??undefined);
@@ -79,7 +81,7 @@ export function BusinessSales({api,businessId,actorId,timezone,busy,run}:Props){
   }catch(error){setNotice(error instanceof Error?error.message:"İade bilgilerini kontrol edin.");}
  }
  async function mutate(fn:()=>Promise<r.SalesRecovery|void>,success:string){
-  const previous=scope;clearReturn();setJournal(null);setDraft(null);setData(null);setProducts(null);setCounts({});setAmount("");
+  const previous=scope;setStaffRevision(v=>v+1);clearReturn();setJournal(null);setDraft(null);setData(null);setProducts(null);setCounts({});setAmount("");
   setNotice("Sonuç belirsizse yeni finansal işlem oluşturmayın. Fiziksel ödemeyi tekrarlamayın; sunucu kayıtlarını yenileyin.");
   const receipt=await fn();
   let target=previous;
@@ -137,9 +139,10 @@ export function BusinessSales({api,businessId,actorId,timezone,busy,run}:Props){
    {products?.nextCursor&&btn("Daha fazla ürün",()=>loadProducts(true))}
    {products&&<button type="button" disabled={busy} onClick={prepareTicket}>Adisyonu hazırla</button>}
   </article>}
+  <BusinessStaffFinance key={staffRevision} api={api} businessId={businessId} timezone={timezone} busy={busy} run={run} writable={writable&&!draft&&!evidence} onPrepare={command=>{if(!writable||draft||evidence)return;setDraft({requestId:crypto.randomUUID(),command:r.parseSalesCommand(command)});setNotice("");}}/>
   {draft&&writable&&<article><p>{describe(draft.command)}</p>{draft.command.kind==="ticket"&&draft.command.products.map(p=><p key={p.productId}>{products?.products.find(x=>x.productId===p.productId)?.label??p.productId} · {p.quantity} × {money(p.expectedUnitAmountMinor)}</p>)}
    {draft.command.kind==="return"&&<><p>İade satırı: {evidence?.ticket.lines.find(l=>l.position===(draft.command.kind==="return"?draft.command.position:0))?.label??"—"}</p>{draft.command.allocations.map(part=><p key={part.originalEntryId}>{evidence?.charges.find(ch=>ch.id===part.originalEntryId)?.method??"Yöntem doğrulanamadı"} · {part.originalEntryId} · {money(part.amountMinor)}</p>)}<p>Ödenmemiş iptal: {money(draft.command.waivedMinor)} · Stok geri girişi: {draft.command.restock?"Evet":"Hayır"}</p></>}
-   <p>{draft.command.kind==="collection"?"Tutarın gerçekten tahsil edildiğini doğrulayın.":draft.command.kind==="return"?"Para iadesi gerçekten gerçekleştiyse kaydedin. Ödenmemiş iptal para hareketi değildir. Fiziksel iadeyi tekrarlamayın.":"Stoktan düşülecek ürünleri kontrol edin."}</p>
+   <p>{draft.command.kind==="collection"?"Tutarın gerçekten tahsil edildiğini doğrulayın.":draft.command.kind==="return"?"Para iadesi gerçekten gerçekleştiyse kaydedin. Ödenmemiş iptal para hareketi değildir. Fiziksel iadeyi tekrarlamayın.":draft.command.kind==="staff-payment"?"Yalnızca gerçekten yapılmış personel ödemesini kaydedin. Bankaya talimat gönderilmez.":draft.command.kind==="ticket"?"Stoktan düşülecek ürünleri kontrol edin.":"Personel finans kaydı ve geçerli oran kurallarını kontrol edin."}</p>
    {btn("Onayla ve kaydet",async()=>{const d=draft;if(window.confirm(describe(d.command)+" · Onaylıyor musunuz?"))await mutate(()=>r.submitSalesRecovery(api,businessId,actorId,d.requestId,d.command),"Finansal işlem makbuzu doğrulandı.");})}
    <button type="button" disabled={busy} onClick={()=>setDraft(null)}>Vazgeç</button>
   </article>}
