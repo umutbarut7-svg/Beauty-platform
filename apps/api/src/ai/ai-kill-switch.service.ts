@@ -3,6 +3,7 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 @Injectable()
@@ -13,7 +14,7 @@ export class AIKillSwitchService {
     agentType: string;
     toolName?: string;
   }) {
-    const targets = [
+    const targets: Prisma.AIKillSwitchWhereInput[] = [
       { scope: "GLOBAL", target: "*", businessId: null },
       {
         scope: "TENANT",
@@ -28,14 +29,14 @@ export class AIKillSwitchService {
       ...(input.toolName
         ? [
             {
-              scope: "TOOL",
+              scope: "TOOL" as const,
               target: input.toolName,
               businessId: input.businessId,
             },
           ]
         : []),
     ];
-    const disabled = await this.db.aiKillSwitch.findFirst({
+    const disabled = await this.db.aIKillSwitch.findFirst({
       where: { enabled: true, OR: targets },
     });
     if (disabled)

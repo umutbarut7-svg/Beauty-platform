@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ValidationPipe } from "@nestjs/common";
+import { HttpException, ValidationPipe } from "@nestjs/common";
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -15,6 +15,7 @@ import {
 import { afterAll, expect, it, vi } from "vitest";
 import { AppModule } from "../src/app.module.js";
 import { BackgroundJobsService } from "../src/infrastructure/background-jobs.service.js";
+import { SafeExceptionFilter } from "../src/infrastructure/safe-exception.filter.js";
 
 const databaseUrl = process.env.STAGE32_TEST_DATABASE_URL;
 if (
@@ -129,6 +130,8 @@ it("uses the full application module for three authenticated assistants and cust
   vi.stubEnv("MVP_REDIS_ENABLED", "false");
   vi.stubEnv("AI_MAX_ESTIMATED_COST_MICROS", "0");
   vi.stubEnv("AI_RATE_LIMIT_PER_MINUTE", "20");
+  // Observe the real filter without changing its response or production logging.
+  const exceptions = vi.spyOn(SafeExceptionFilter.prototype, "catch");
   let app: NestFastifyApplication | undefined;
   try {
     const module = await Test.createTestingModule({
@@ -467,7 +470,44 @@ it("uses the full application module for three authenticated assistants and cust
         where: { businessId, appointmentId: appointment.id },
       }),
     ).toBe(1);
+  } catch (failure) {
+    const unexpected = exceptions.mock.calls
+      .map(([error]) => error)
+      .filter((error) => !(error instanceof HttpException));
+    if (unexpected.length) {
+      const evidence = unexpected.map((error) => {
+        if (!(error instanceof Error)) return { kind: typeof error };
+        // Only report repository source locations and known error categories.
+        // Never print Prisma arguments, request payloads, tokens or credentials.
+        const locations = (error.stack ?? "")
+          .split("\n")
+          .slice(1)
+          .flatMap((line) => {
+            const match = line.match(/apps\/api\/src\/[\w./-]+\.ts:\d+:\d+/);
+            return match ? [match[0]] : [];
+          })
+          .slice(0, 8);
+        const code = (error as { code?: unknown }).code;
+        const kind = /^[A-Za-z]+Error$/.test(error.name)
+          ? error.name
+          : "UnexpectedError";
+        const safeCode =
+          typeof code === "string" && /^P\d{4}$/.test(code) ? code : undefined;
+        const missingDelegate = error.message.match(
+          /^Cannot read properties of (undefined|null) \(reading '([A-Za-z]+)'\)$/,
+        );
+        return {
+          kind,
+          code: safeCode,
+          missingDelegate: missingDelegate?.[2],
+          locations,
+        };
+      });
+      throw new Error("Isolated HTTP exception evidence: " + JSON.stringify(evidence));
+    }
+    throw failure;
   } finally {
+    exceptions.mockRestore();
     await app?.close();
     vi.unstubAllEnvs();
   }

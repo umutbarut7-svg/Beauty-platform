@@ -26,7 +26,7 @@ export class AIEvaluationService {
     const completed = i.status === "COMPLETED",
       blocked = i.status === "BLOCKED",
       needs = i.status === "NEEDS_INFORMATION";
-    return this.db.aiEvaluation.create({
+    return this.db.aIEvaluation.create({
       data: {
         businessId: i.businessId,
         runId: i.runId,
