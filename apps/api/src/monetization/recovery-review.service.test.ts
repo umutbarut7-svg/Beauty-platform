@@ -5,7 +5,7 @@ const row={id:"operation",businessId:"a",actorId:"operator",domain:"SALES",statu
 function fixture(){
   const journal={findFirst:vi.fn().mockResolvedValue(row),findMany:vi.fn().mockResolvedValue([row]),updateMany:vi.fn().mockResolvedValue({count:1})};
   const audit=vi.fn().mockResolvedValue({});
-  const db={cashRecoveryOperation:journal,auditLog:{create:audit},$transaction:async(fn:(tx:unknown)=>unknown)=>fn(db)};
+  const db={cashRecoveryOperation:journal,auditLog:{create:audit},$queryRawUnsafe:vi.fn(),cashShift:{findFirst:vi.fn()},$transaction:async(fn:(tx:unknown)=>unknown)=>fn(db)};
   const permissions={assertBusinessAccess:vi.fn().mockResolvedValue(undefined)};
   return {journal,audit,db,permissions,service:new RecoveryReviewService(db as never,permissions as never)};
 }
@@ -48,4 +48,23 @@ describe("supervisory financial recovery",()=>{
     expect(journal.findMany).not.toHaveBeenCalled();
     expect(journal.updateMany).not.toHaveBeenCalled();
   });
+});
+
+describe("evidence-based supervisory resolution",()=>{
+ const dispatched={...row,domain:"CASH",status:"DISPATCHED",requestId:"req",command:{kind:"open",amountMinor:"250"}};
+ it("does not unlock on absent or mismatched evidence",async()=>{
+  const {service,journal,db,audit}=fixture();
+  journal.findFirst.mockResolvedValue(dispatched);db.cashShift.findFirst.mockResolvedValue(null);
+  await expect(service.inspect(user,"a","operation")).resolves.toMatchObject({status:"NOT_FOUND",resultId:null});
+  await expect(service.resolveRecorded(user,"a","operation","shift")).rejects.toThrow("positive evidence");
+  expect(journal.updateMany).not.toHaveBeenCalled();expect(audit).not.toHaveBeenCalled();
+ });
+ it("rechecks exact evidence and completes only the journal with audit",async()=>{
+  const {service,journal,db,audit}=fixture();journal.findFirst.mockResolvedValue(dispatched);
+  db.cashShift.findFirst.mockResolvedValue({id:"shift",openedAt:new Date(dispatched.createdAt.getTime()+1000),openedById:"operator",currency:"TRY",openingMinor:250n});
+  await expect(service.resolveRecorded(user,"a","operation","wrong")).rejects.toThrow("positive evidence");
+  await expect(service.resolveRecorded(user,"a","operation","shift")).resolves.toMatchObject({status:"COMPLETED",resultId:"shift",source:"INTERNAL_RECORDS_ONLY"});
+  expect(journal.updateMany).toHaveBeenCalledExactlyOnceWith({where:{businessId:"a",id:"operation",status:"DISPATCHED"},data:{status:"COMPLETED",resultId:"shift"}});
+  expect(audit).toHaveBeenCalledWith({data:expect.objectContaining({actorId:"admin",action:"FINANCIAL_RECOVERY_CONFIRMED_RECORDED",resourceId:"operation"})});
+ });
 });
