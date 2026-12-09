@@ -1,6 +1,9 @@
-import {createOrzellShareLink,type OrzellShareTarget} from "../everywhere-link.js";
-import {parsePublishedShareService} from "../published-share-service.js";
-import type {MvpApiClient} from "../mvp-client.js";
+import {
+  createOrzellShareLink,
+  type OrzellShareTarget,
+} from "../everywhere-link.js";
+import { parsePublishedShareService } from "../published-share-service.js";
+import type { MvpApiClient } from "../mvp-client.js";
 
 /** A draft is made only from the current published business/service/staff projection. */
 export async function prepareServiceShare(

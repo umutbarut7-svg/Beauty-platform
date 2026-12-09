@@ -167,7 +167,13 @@ export class AgentOrchestrator {
       source: message.source,
       contentLength: message.content.length,
     });
-    const plan = await bindAssistantSelfContext(this.db,identity,session.agentType,message,this.planner.plan(message, session.agentType));
+    const plan = await bindAssistantSelfContext(
+      this.db,
+      identity,
+      session.agentType,
+      message,
+      this.planner.plan(message, session.agentType),
+    );
     await this.traces.event(identity.businessId, run.id, "AI_PLAN_CREATED", {
       intent: plan.intent,
       toolName: plan.toolName,

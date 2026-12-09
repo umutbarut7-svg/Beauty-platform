@@ -27,7 +27,10 @@ describe("forecast calendar", () => {
 
   it("supports the UTC timezone", () => {
     expect(
-      forecastCalendar("UTC", new Date("2026-12-08T12:00:00Z")).end.toISOString(),
+      forecastCalendar(
+        "UTC",
+        new Date("2026-12-08T12:00:00Z"),
+      ).end.toISOString(),
     ).toBe("2026-12-08T00:00:00.000Z");
   });
 

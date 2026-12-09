@@ -430,9 +430,22 @@ export class ProfessionalIntelligenceService {
   async processEvidence(event: SkillEvidenceEvent) {
     this.taxonomy.assert(event.category, event.skillCode);
     if (
-      ![event.eventId, event.sourceId, event.businessId, event.professionalId]
-        .every((id) => typeof id === "string" && id.trim().length > 0 && id.length <= 256) ||
-      !["JOB_COMPLETED", "RESULT_VERIFIED", "REPEAT_CUSTOMER", "PORTFOLIO_VERIFIED", "CREDENTIAL_VERIFIED"].includes(event.eventType) ||
+      ![
+        event.eventId,
+        event.sourceId,
+        event.businessId,
+        event.professionalId,
+      ].every(
+        (id) =>
+          typeof id === "string" && id.trim().length > 0 && id.length <= 256,
+      ) ||
+      ![
+        "JOB_COMPLETED",
+        "RESULT_VERIFIED",
+        "REPEAT_CUSTOMER",
+        "PORTFOLIO_VERIFIED",
+        "CREDENTIAL_VERIFIED",
+      ].includes(event.eventType) ||
       !Number.isFinite(event.weight) ||
       event.weight <= 0 ||
       event.weight > 1 ||
@@ -469,7 +482,11 @@ export class ProfessionalIntelligenceService {
             idempotencyKey: key,
           },
         },
-        include: { skill: { select: { profileId: true, category: true, skillCode: true } } },
+        include: {
+          skill: {
+            select: { profileId: true, category: true, skillCode: true },
+          },
+        },
       });
       if (duplicate) {
         if (

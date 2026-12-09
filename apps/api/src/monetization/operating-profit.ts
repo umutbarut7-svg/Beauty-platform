@@ -19,8 +19,10 @@ export interface ProfitScope {
   basis: "ACCRUAL_EXCLUDING_INDIRECT_TAX";
 }
 
-export interface ProfitEntry
-  extends Pick<ProfitScope, "businessId" | "currency" | "basis"> {
+export interface ProfitEntry extends Pick<
+  ProfitScope,
+  "businessId" | "currency" | "basis"
+> {
   category: ProfitCategory;
   sourceKey: string;
   recognizedAt: Date;
@@ -62,7 +64,10 @@ export function calculateOperatingProfit(
     item.businessId === scope.businessId &&
     item.currency === scope.currency &&
     item.basis === scope.basis;
-  const coverageByCategory = new Map<ProfitCategory, ProfitCoverage["status"]>();
+  const coverageByCategory = new Map<
+    ProfitCategory,
+    ProfitCoverage["status"]
+  >();
   for (const item of coverage) {
     if (
       !sameScope(item) ||

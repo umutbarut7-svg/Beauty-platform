@@ -73,7 +73,10 @@ export class TicketProductDto {
   @IsString() @Matches(ID) productId!: string;
   @IsInt() @Min(1) @Max(1000) quantity!: number;
   @IsOptional() @IsInt() @Min(0) @Max(2147483647) expectedRevision?: number;
-  @IsOptional() @IsString() @Matches(/^[1-9]\d{0,17}$/) expectedUnitAmountMinor?: string;
+  @IsOptional()
+  @IsString()
+  @Matches(/^[1-9]\d{0,17}$/)
+  expectedUnitAmountMinor?: string;
 }
 
 export class AppointmentTicketDto {
@@ -114,7 +117,9 @@ export class ExternalTenderComparisonDto {
   @IsIn(["POS", "BANK_TRANSFER"]) method!: "POS" | "BANK_TRANSFER";
   @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) collectedMinor!: string;
   @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) refundedMinor!: string;
-  @IsIn(["COMPLETE", "PARTIAL", "UNKNOWN"]) coverage!: "COMPLETE" | "PARTIAL" | "UNKNOWN";
-  @IsIn(["GROSS_TRANSACTIONS", "NET_SETTLEMENT", "UNKNOWN"]) basis!: "GROSS_TRANSACTIONS" | "NET_SETTLEMENT" | "UNKNOWN";
+  @IsIn(["COMPLETE", "PARTIAL", "UNKNOWN"]) coverage!:
+    "COMPLETE" | "PARTIAL" | "UNKNOWN";
+  @IsIn(["GROSS_TRANSACTIONS", "NET_SETTLEMENT", "UNKNOWN"]) basis!:
+    "GROSS_TRANSACTIONS" | "NET_SETTLEMENT" | "UNKNOWN";
   @IsString() @MaxLength(128) evidenceId!: string;
 }

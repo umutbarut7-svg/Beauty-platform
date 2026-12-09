@@ -14,7 +14,10 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import { sanitizeTelemetry } from "../infrastructure/sanitizer.js";
-import { requestReplayMatches, transitionReplayMatches } from "./privacy-guard.js";
+import {
+  requestReplayMatches,
+  transitionReplayMatches,
+} from "./privacy-guard.js";
 import { permitsConsent } from "./consent-guard.js";
 import { GovernanceEngine } from "./governance-engine.service.js";
 import type {
@@ -463,8 +466,17 @@ export class GovernanceService {
       "privacy:manage",
     );
     if (
-      ![input.subjectId, input.purpose, input.noticeVersion, input.idempotencyKey]
-        .every((value) => typeof value === "string" && value.trim().length > 0 && value.length <= 256) ||
+      ![
+        input.subjectId,
+        input.purpose,
+        input.noticeVersion,
+        input.idempotencyKey,
+      ].every(
+        (value) =>
+          typeof value === "string" &&
+          value.trim().length > 0 &&
+          value.length <= 256,
+      ) ||
       !["GRANTED", "WITHDRAWN"].includes(input.status)
     )
       throw new BadRequestException("Invalid consent record");
@@ -475,11 +487,19 @@ export class GovernanceService {
       );
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        JSON.stringify(["consent-scope", businessId, input.subjectId, input.purpose]),
+        JSON.stringify([
+          "consent-scope",
+          businessId,
+          input.subjectId,
+          input.purpose,
+        ]),
       );
       const prior = await tx.consentRecord.findUnique({
         where: {
-          businessId_idempotencyKey: { businessId, idempotencyKey: input.idempotencyKey },
+          businessId_idempotencyKey: {
+            businessId,
+            idempotencyKey: input.idempotencyKey,
+          },
         },
       });
       if (prior) {
@@ -569,7 +589,19 @@ export class GovernanceService {
       },
       update: {},
     });
-    if (!requestReplayMatches({ businessId, marketId, subjectId, type, requestedBy: user.id, idempotencyKey }, record))
+    if (
+      !requestReplayMatches(
+        {
+          businessId,
+          marketId,
+          subjectId,
+          type,
+          requestedBy: user.id,
+          idempotencyKey,
+        },
+        record,
+      )
+    )
       throw new ConflictException("Privacy request idempotency conflict");
     return record;
   }
@@ -595,7 +627,19 @@ export class GovernanceService {
         where: { businessId_idempotencyKey: { businessId, idempotencyKey } },
       });
       if (prior) {
-        if (!transitionReplayMatches({ businessId, requestId, toState: next, reason, actorId: user.id, idempotencyKey }, prior))
+        if (
+          !transitionReplayMatches(
+            {
+              businessId,
+              requestId,
+              toState: next,
+              reason,
+              actorId: user.id,
+              idempotencyKey,
+            },
+            prior,
+          )
+        )
           throw new ConflictException(
             "Idempotency key belongs to another privacy request",
           );

@@ -35,7 +35,9 @@ export class WebhookService {
     try {
       await resolveWebhookAddresses(url.hostname);
     } catch {
-      throw new BadRequestException("Unsafe or unavailable webhook network target");
+      throw new BadRequestException(
+        "Unsafe or unavailable webhook network target",
+      );
     }
     return url.toString();
   }
@@ -52,7 +54,8 @@ export class WebhookService {
       },
       select: { id: true },
     });
-    if (!application) throw new BadRequestException("Webhook application unavailable");
+    if (!application)
+      throw new BadRequestException("Webhook application unavailable");
     const endpoint = await this.db.webhookEndpoint.create({
       data: {
         applicationId: principal.applicationId,
@@ -150,16 +153,19 @@ export class WebhookService {
     if (!delivery || !["PENDING", "RETRYING"].includes(delivery.status))
       throw new BadRequestException("Delivery unavailable");
     const endpoint = delivery.endpoint;
-    if (!endpoint || endpoint.status !== "ACTIVE" ||
-        endpoint.business.status !== "ACTIVE" ||
-        endpoint.application.status !== "ACTIVE" ||
-        endpoint.application.businessId !== endpoint.businessId ||
-        delivery.nextAttemptAt > new Date() ||
-        !endpoint.events.includes(delivery.eventType) ||
-        delivery.payload.businessId !== endpoint.businessId ||
-        delivery.payload.eventId !== delivery.eventId ||
-        delivery.payload.eventType !== delivery.eventType ||
-        delivery.payload.version !== delivery.eventVersion)
+    if (
+      !endpoint ||
+      endpoint.status !== "ACTIVE" ||
+      endpoint.business.status !== "ACTIVE" ||
+      endpoint.application.status !== "ACTIVE" ||
+      endpoint.application.businessId !== endpoint.businessId ||
+      delivery.nextAttemptAt > new Date() ||
+      !endpoint.events.includes(delivery.eventType) ||
+      delivery.payload.businessId !== endpoint.businessId ||
+      delivery.payload.eventId !== delivery.eventId ||
+      delivery.payload.eventType !== delivery.eventType ||
+      delivery.payload.version !== delivery.eventVersion
+    )
       throw new BadRequestException("Webhook endpoint unavailable");
     const body = JSON.stringify(delivery.payload);
     const timestamp = String(Math.floor(Date.now() / 1000));

@@ -28,7 +28,11 @@ function setup() {
       findUnique: vi.fn().mockResolvedValue({ role: "OWNER" }),
     },
     marketplaceLiquiditySnapshot: { findFirst: vi.fn() },
-    marketplaceDemandSignal: { findMany: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() },
+    marketplaceDemandSignal: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      findFirst: vi.fn(),
+    },
     marketplaceSupplySignal: { findMany: vi.fn() },
     marketplaceCapacityObservation: { findMany: vi.fn() },
     marketplaceSupplyGap: { findMany: vi.fn() },

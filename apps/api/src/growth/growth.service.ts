@@ -208,7 +208,9 @@ export class GrowthService {
     const normalizedCode = this.engine.normalizeCode(input.code);
     if (
       ![input.referredType, input.referredId, input.idempotencyKey].every(
-        (value) => typeof value === "string" && value.trim().length > 0 &&
+        (value) =>
+          typeof value === "string" &&
+          value.trim().length > 0 &&
           value.length <= 128,
       )
     )
@@ -216,7 +218,11 @@ export class GrowthService {
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        JSON.stringify(["referral-redemption-event", businessId, input.idempotencyKey]),
+        JSON.stringify([
+          "referral-redemption-event",
+          businessId,
+          input.idempotencyKey,
+        ]),
       );
       const prior = await tx.referral.findUnique({
         where: {
@@ -242,7 +248,11 @@ export class GrowthService {
 
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        JSON.stringify(["referral-code-redemption", businessId, normalizedCode]),
+        JSON.stringify([
+          "referral-code-redemption",
+          businessId,
+          normalizedCode,
+        ]),
       );
       const now = new Date();
       const code = await tx.referralCode.findFirst({
@@ -414,7 +424,10 @@ export class GrowthService {
       input.amountMinor <= 0n ||
       input.amountMinor > 9223372036854775807n ||
       ![input.ruleKey, input.idempotencyKey, input.beneficiaryId].every(
-        (value) => typeof value === "string" && value.trim().length > 0 && value.length <= 128,
+        (value) =>
+          typeof value === "string" &&
+          value.trim().length > 0 &&
+          value.length <= 128,
       ) ||
       input.beneficiaryType !== "USER" ||
       (input.expiresAt !== undefined &&
@@ -426,7 +439,11 @@ export class GrowthService {
     const result = await this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-        JSON.stringify(["growth-reward-event", businessId, input.idempotencyKey]),
+        JSON.stringify([
+          "growth-reward-event",
+          businessId,
+          input.idempotencyKey,
+        ]),
       );
       const existing = await tx.growthReward.findUnique({
         where: {
@@ -470,9 +487,13 @@ export class GrowthService {
         (referral.referredType === "USER" &&
           referral.referredId === input.beneficiaryId);
       if (!beneficiaryMatches)
-        throw new ConflictException("Reward beneficiary is not a referral participant");
+        throw new ConflictException(
+          "Reward beneficiary is not a referral participant",
+        );
       if (input.expiresAt && input.expiresAt <= new Date())
-        throw new BadRequestException("Reward expiration must be in the future");
+        throw new BadRequestException(
+          "Reward expiration must be in the future",
+        );
       const issued = await tx.growthReward.findFirst({
         where: {
           businessId,
@@ -683,23 +704,39 @@ export class GrowthService {
       });
     }
   }
-  async dashboard(user:AuthenticatedUser,businessId:string){
-    await this.permissions.assertBusinessAccess(user,businessId,"growth:read");
+  async dashboard(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:read",
+    );
     // Reuse the existing individually authorized aggregates. Each has its own
     // observed cutoff; this is not an atomic or channel-attributed funnel.
-    const [attribution,bookings,cohort,retention,referrals]=await Promise.all([
-      this.attributionSummary(user,businessId),this.completedBookingSummary(user,businessId),
-      this.bookingCohortSummary(user,businessId),this.retentionSummary(user,businessId),
-      this.referralLifecycleSummary(user,businessId),
-    ]);
-    await this.permissions.assertBusinessAccess(user,businessId,"growth:read");
-    return {businessId,attribution,bookings,cohort,retention,referrals};
+    const [attribution, bookings, cohort, retention, referrals] =
+      await Promise.all([
+        this.attributionSummary(user, businessId),
+        this.completedBookingSummary(user, businessId),
+        this.bookingCohortSummary(user, businessId),
+        this.retentionSummary(user, businessId),
+        this.referralLifecycleSummary(user, businessId),
+      ]);
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:read",
+    );
+    return { businessId, attribution, bookings, cohort, retention, referrals };
   }
   async completedBookingSummary(user: AuthenticatedUser, businessId: string) {
-    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:read",
+    );
     const until = new Date();
     const since = new Date(until.getTime() - 30 * 86_400_000);
-    const rows = (await this.db.$queryRawUnsafe(`
+    const rows = (await this.db.$queryRawUnsafe(
+      `
       WITH recent AS (
         SELECT CASE WHEN "customerId" IS NOT NULL THEN 'account:' || "customerId" ELSE 'crm:' || "businessCustomerId" END AS "identityKey" FROM "Appointment"
         WHERE "businessId" = $1
@@ -718,21 +755,32 @@ export class GrowthService {
             AND (a."completedAt" < $2 OR a."completedAt" IS NULL)
         )) AS "firstObservedCustomers"
       FROM recent_customers
-    `, businessId, since, until)) as Array<{
-      bookings: bigint; customers: bigint; firstObservedCustomers: bigint;
+    `,
+      businessId,
+      since,
+      until,
+    )) as Array<{
+      bookings: bigint;
+      customers: bigint;
+      firstObservedCustomers: bigint;
     }>;
     const row = rows[0];
     if (!row) throw new Error("Booking summary unavailable");
     return {
       metric: "COMPLETED_BOOKINGS",
-      since: since.toISOString(), until: until.toISOString(),
+      since: since.toISOString(),
+      until: until.toISOString(),
       bookings: row.bookings.toString(),
       customers: row.customers.toString(),
       firstObservedCustomers: row.firstObservedCustomers.toString(),
     };
   }
   async bookingCohortSummary(user: AuthenticatedUser, businessId: string) {
-    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:read",
+    );
     const until = new Date();
     const since = new Date(until.getTime() - 30 * 86_400_000);
     const rows = (await this.db.$queryRawUnsafe(
@@ -771,7 +819,13 @@ export class GrowthService {
     }>;
     const row = rows[0];
     if (!row) throw new Error("Booking cohort unavailable");
-    const counts = [row.completed, row.cancelled, row.noShow, row.open, row.unresolved];
+    const counts = [
+      row.completed,
+      row.cancelled,
+      row.noShow,
+      row.open,
+      row.unresolved,
+    ];
     if (
       counts.some((count) => count < 0n) ||
       counts.reduce((sum, count) => sum + count, 0n) !== row.total
@@ -788,22 +842,28 @@ export class GrowthService {
       noShow: row.noShow.toString(),
       open: row.open.toString(),
       unresolved: row.unresolved.toString(),
-      dataState: row.total === 0n
-        ? "NO_OBSERVED_BOOKINGS"
-        : row.unresolved > 0n
-          ? "REVIEW_REQUIRED"
-          : "OBSERVED",
+      dataState:
+        row.total === 0n
+          ? "NO_OBSERVED_BOOKINGS"
+          : row.unresolved > 0n
+            ? "REVIEW_REQUIRED"
+            : "OBSERVED",
       // An immature cohort is not a final conversion rate. No source or
       // revenue is attributed from a booking record alone.
       channelAttribution: "NOT_VERIFIED",
     };
   }
   async retentionSummary(user: AuthenticatedUser, businessId: string) {
-    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:read",
+    );
     const until = new Date();
     const boundary = new Date(until.getTime() - 30 * 86_400_000);
     const since = new Date(boundary.getTime() - 30 * 86_400_000);
-    const rows = (await this.db.$queryRawUnsafe(`
+    const rows = (await this.db.$queryRawUnsafe(
+      `
       WITH prior AS (
         SELECT DISTINCT CASE WHEN "customerId" IS NOT NULL THEN 'account:' || "customerId" ELSE 'crm:' || "businessCustomerId" END AS "identityKey" FROM "Appointment"
         WHERE "businessId" = $1 AND "status" = 'COMPLETED'
@@ -815,18 +875,30 @@ export class GrowthService {
       )
       SELECT COUNT(*) AS cohort, COUNT(current_period."identityKey") AS returned
       FROM prior LEFT JOIN current_period USING ("identityKey")
-    `, businessId, since, boundary, until)) as Array<{ cohort: bigint; returned: bigint }>;
+    `,
+      businessId,
+      since,
+      boundary,
+      until,
+    )) as Array<{ cohort: bigint; returned: bigint }>;
     const row = rows[0];
     if (!row) throw new Error("Retention summary unavailable");
     return {
       metric: "ADJACENT_PERIOD_REPEAT_CUSTOMERS",
-      since: since.toISOString(), boundary: boundary.toISOString(), until: until.toISOString(),
-      cohort: row.cohort.toString(), returned: row.returned.toString(),
+      since: since.toISOString(),
+      boundary: boundary.toISOString(),
+      until: until.toISOString(),
+      cohort: row.cohort.toString(),
+      returned: row.returned.toString(),
       notReturnedInWindow: (row.cohort - row.returned).toString(),
     };
   }
   async referralLifecycleSummary(user: AuthenticatedUser, businessId: string) {
-    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:read",
+    );
     const until = new Date();
     const since = new Date(until.getTime() - 30 * 86_400_000);
     const rows = await this.db.referral.groupBy({
@@ -839,12 +911,23 @@ export class GrowthService {
       metric: "REFERRAL_RECORD_CURRENT_STATE",
       since: since.toISOString(),
       until: until.toISOString(),
-      total: rows.reduce((sum: number, row: { _count: { _all: number } }) => sum + row._count._all, 0),
-      states: rows.map((row: { state: string; _count: { _all: number } }) => ({ state: row.state, count: row._count._all })),
+      total: rows.reduce(
+        (sum: number, row: { _count: { _all: number } }) =>
+          sum + row._count._all,
+        0,
+      ),
+      states: rows.map((row: { state: string; _count: { _all: number } }) => ({
+        state: row.state,
+        count: row._count._all,
+      })),
     };
   }
   async attributionSummary(user: AuthenticatedUser, businessId: string) {
-    await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:read",
+    );
     const until = new Date();
     const since = new Date(until.getTime() - 30 * 86_400_000);
     const rows = await this.db.attributionTouch.groupBy({
@@ -854,7 +937,8 @@ export class GrowthService {
       orderBy: [{ _count: { source: "desc" } }, { source: "asc" }],
       take: 51,
     });
-    const identified = (await this.db.$queryRawUnsafe(`
+    const identified = (await this.db.$queryRawUnsafe(
+      `
       SELECT "source", COUNT(DISTINCT "subjectId") AS subjects
       FROM "AttributionTouch"
       WHERE "businessId" = $1
@@ -865,7 +949,11 @@ export class GrowthService {
       GROUP BY "source"
       ORDER BY subjects DESC, "source" ASC
       LIMIT 51
-    `, businessId, since, until)) as Array<{ source: string; subjects: bigint }>;
+    `,
+      businessId,
+      since,
+      until,
+    )) as Array<{ source: string; subjects: bigint }>;
     return {
       identifiedSubjectsBySource: identified.slice(0, 50).map((row) => ({
         source: row.source,
@@ -876,10 +964,12 @@ export class GrowthService {
       until: until.toISOString(),
       metric: "ATTRIBUTION_TOUCHES",
       truncated: rows.length > 50,
-      sources: rows.slice(0, 50).map((row: { source: string; _count: { _all: number } }) => ({
-        source: row.source,
-        touches: row._count._all,
-      })),
+      sources: rows
+        .slice(0, 50)
+        .map((row: { source: string; _count: { _all: number } }) => ({
+          source: row.source,
+          touches: row._count._all,
+        })),
     };
   }
   async recordAttribution(

@@ -1,4 +1,3 @@
 // Shared growth contract; mobile compatibility facade.
-import {businessGrowth as g} from "@beauty-platform/types";
-export const {prepareServiceShare}=g;
-
+import { businessGrowth as g } from "@beauty-platform/types";
+export const { prepareServiceShare } = g;

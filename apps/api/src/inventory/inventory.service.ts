@@ -176,7 +176,13 @@ export class InventoryService {
     confirmed = false,
   ) {
     await this.access(user, businessId, true);
-    if (confirmed && (!/^web-import:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(dto.idempotencyKey) || dto.products.some(p=>p.isPublic===true)))
+    if (
+      confirmed &&
+      (!/^web-import:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        dto.idempotencyKey,
+      ) ||
+        dto.products.some((p) => p.isPublic === true))
+    )
       throw new BadRequestException("Invalid confirmed import");
     const products = dto.products.map((p) => ({
       ...p,
@@ -214,9 +220,24 @@ export class InventoryService {
           });
           ids.push(created.id);
         }
-        return confirmed ? {businessId,idempotencyKey:dto.idempotencyKey,items:ids.map((id,index)=>({id,sku:products[index]!.sku}))} : { ids };
+        return confirmed
+          ? {
+              businessId,
+              idempotencyKey: dto.idempotencyKey,
+              items: ids.map((id, index) => ({
+                id,
+                sku: products[index]!.sku,
+              })),
+            }
+          : { ids };
       },
-      (tx) => this.permissions.assertBusinessAccess(user, businessId, "inventory:manage", tx),
+      (tx) =>
+        this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "inventory:manage",
+          tx,
+        ),
     );
   }
   async update(
@@ -256,14 +277,21 @@ export class InventoryService {
     dto: StockMovementDto,
   ) {
     await this.access(user, businessId, true);
-    if (dto.expectedRevision !== undefined && (!Number.isInteger(dto.expectedRevision) || dto.expectedRevision < 0 || dto.expectedRevision > 2147483646))
+    if (
+      dto.expectedRevision !== undefined &&
+      (!Number.isInteger(dto.expectedRevision) ||
+        dto.expectedRevision < 0 ||
+        dto.expectedRevision > 2147483646)
+    )
       throw new BadRequestException("Invalid stock revision");
     const payload = {
       productId,
       direction: dto.direction,
       quantity: new Prisma.Decimal(dto.quantity).toString(),
       reason: dto.reason.trim(),
-      ...(dto.expectedRevision === undefined ? {} : { expectedRevision: dto.expectedRevision }),
+      ...(dto.expectedRevision === undefined
+        ? {}
+        : { expectedRevision: dto.expectedRevision }),
     };
     if (!payload.reason)
       throw new BadRequestException("Movement reason is required");
@@ -278,8 +306,13 @@ export class InventoryService {
           where: { id: productId, businessId },
         });
         if (!product) throw new NotFoundException("Product not found");
-        if (dto.expectedRevision !== undefined && product.revision !== dto.expectedRevision)
-          throw new ConflictException("Stock revision changed; reload before confirming a new movement");
+        if (
+          dto.expectedRevision !== undefined &&
+          product.revision !== dto.expectedRevision
+        )
+          throw new ConflictException(
+            "Stock revision changed; reload before confirming a new movement",
+          );
         const quantity = this.quantity(payload.quantity, product.unit);
         if (!quantity.gt(0))
           throw new BadRequestException("Movement quantity must be positive");
@@ -315,11 +348,24 @@ export class InventoryService {
           productId,
           quantityAfter: after.toString(),
           unit: product.unit,
-          ...(dto.expectedRevision === undefined ? {} : { businessId, direction: payload.direction,
-            quantity: payload.quantity, reason: payload.reason, expectedRevision: dto.expectedRevision }),
+          ...(dto.expectedRevision === undefined
+            ? {}
+            : {
+                businessId,
+                direction: payload.direction,
+                quantity: payload.quantity,
+                reason: payload.reason,
+                expectedRevision: dto.expectedRevision,
+              }),
         };
       },
-      (tx) => this.permissions.assertBusinessAccess(user, businessId, "inventory:manage", tx),
+      (tx) =>
+        this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "inventory:manage",
+          tx,
+        ),
     );
   }
 

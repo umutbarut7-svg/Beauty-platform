@@ -12,20 +12,39 @@ class PrepareCashRecoveryDto {
 @Controller("businesses/:businessId/financial/cash-recovery")
 export class CashRecoveryController {
   constructor(private readonly service: CashRecoveryService) {}
-  @Get() @Header("Cache-Control","no-store")
-  pending(@CurrentUser() user: AuthenticatedUser, @Param("businessId",ResourceIdPipe) businessId: string) {
-    return this.service.pending(user,businessId);
+  @Get()
+  @Header("Cache-Control", "no-store")
+  pending(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.pending(user, businessId);
   }
-  @Post() @Header("Cache-Control","no-store")
-  prepare(@CurrentUser() user: AuthenticatedUser, @Param("businessId",ResourceIdPipe) businessId: string, @Body() dto: PrepareCashRecoveryDto) {
-    return this.service.prepare(user,businessId,dto.requestId,dto.command);
+  @Post()
+  @Header("Cache-Control", "no-store")
+  prepare(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: PrepareCashRecoveryDto,
+  ) {
+    return this.service.prepare(user, businessId, dto.requestId, dto.command);
   }
-  @Post(":operationId/execute") @Header("Cache-Control","no-store")
-  execute(@CurrentUser() user: AuthenticatedUser, @Param("businessId",ResourceIdPipe) businessId: string, @Param("operationId",ResourceIdPipe) operationId: string) {
-    return this.service.execute(user,businessId,operationId);
+  @Post(":operationId/execute")
+  @Header("Cache-Control", "no-store")
+  execute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("operationId", ResourceIdPipe) operationId: string,
+  ) {
+    return this.service.execute(user, businessId, operationId);
   }
-  @Post(":operationId/cancel") @Header("Cache-Control","no-store")
-  cancel(@CurrentUser() user: AuthenticatedUser, @Param("businessId",ResourceIdPipe) businessId: string, @Param("operationId",ResourceIdPipe) operationId: string) {
-    return this.service.cancelPrepared(user,businessId,operationId);
+  @Post(":operationId/cancel")
+  @Header("Cache-Control", "no-store")
+  cancel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("operationId", ResourceIdPipe) operationId: string,
+  ) {
+    return this.service.cancelPrepared(user, businessId, operationId);
   }
 }

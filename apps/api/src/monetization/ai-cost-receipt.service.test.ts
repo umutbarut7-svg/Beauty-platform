@@ -85,7 +85,9 @@ describe("AICostReceiptService", () => {
       "configuration unavailable",
     );
     expect(tx.aICostReceipt.findUnique).toHaveBeenCalledWith({
-      where: { businessId_eventId: { businessId: "b", eventId: input.eventId } },
+      where: {
+        businessId_eventId: { businessId: "b", eventId: input.eventId },
+      },
     });
     expect(tx.aICostReceipt.create).not.toHaveBeenCalled();
   });

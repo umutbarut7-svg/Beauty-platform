@@ -7,7 +7,10 @@ import { GrowthBookingSummary } from "./GrowthBookingSummary";
 import { GrowthRetentionSummary } from "./GrowthRetentionSummary";
 import { GrowthReferralSummary } from "./GrowthReferralSummary";
 
-import { parseGrowthSummary, type GrowthSummary as Summary } from "./growth-summary-validation";
+import {
+  parseGrowthSummary,
+  type GrowthSummary as Summary,
+} from "./growth-summary-validation";
 
 export function BusinessGrowthSummary(props: {
   authScopeKey: string;
@@ -17,10 +20,20 @@ export function BusinessGrowthSummary(props: {
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
   if (!props.authScopeKey.trim()) return null;
-  return <GrowthSummary key={JSON.stringify([props.authScopeKey, props.businessId])} {...props} />;
+  return (
+    <GrowthSummary
+      key={JSON.stringify([props.authScopeKey, props.businessId])}
+      {...props}
+    />
+  );
 }
 
-function GrowthSummary({ api, businessId, busy, run }: {
+function GrowthSummary({
+  api,
+  businessId,
+  busy,
+  run,
+}: {
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
@@ -33,7 +46,10 @@ function GrowthSummary({ api, businessId, busy, run }: {
   useEffect(() => {
     setData(null);
     setFailed(false);
-    return () => { request.current += 1; locked.current = false; };
+    return () => {
+      request.current += 1;
+      locked.current = false;
+    };
   }, [api]);
   async function load() {
     if (locked.current || busy) return;
@@ -62,29 +78,78 @@ function GrowthSummary({ api, businessId, busy, run }: {
     <View style={styles.panel}>
       <Text style={styles.heading}>Müşteri edinimi</Text>
       <Text>Son 30 günlük kayıtlı pazarlama etkileşimleri.</Text>
-      <Pressable accessibilityRole="button" disabled={busy}
-        style={styles.button} onPress={() => void run(load)}>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        style={styles.button}
+        onPress={() => void run(load)}
+      >
         <Text style={styles.white}>Büyüme verilerini yükle</Text>
       </Pressable>
-      {failed ? <Text accessibilityRole="alert">Veriler yüklenemedi.</Text> :
-        !data ? <Text>Özeti görüntülemek için verileri yükleyin.</Text> : (
+      {failed ? (
+        <Text accessibilityRole="alert">Veriler yüklenemedi.</Text>
+      ) : !data ? (
+        <Text>Özeti görüntülemek için verileri yükleyin.</Text>
+      ) : (
         <>
-          <Text>{new Date(data.since).toLocaleString("tr-TR")} – {new Date(data.until).toLocaleString("tr-TR")}</Text>
+          <Text>
+            {new Date(data.since).toLocaleString("tr-TR")} –{" "}
+            {new Date(data.until).toLocaleString("tr-TR")}
+          </Text>
           <Text style={styles.heading}>Etkileşimler</Text>
           {!data.sources.length && <Text>Kayıtlı etkileşim bulunamadı.</Text>}
-          {channels === null ? <Text>Kaynak özeti doğrulanamadı.</Text> : channels.map((item) => <Text key={item.channel}>{item.channel}: {item.touches}</Text>)}
+          {channels === null ? (
+            <Text>Kaynak özeti doğrulanamadı.</Text>
+          ) : (
+            channels.map((item) => (
+              <Text key={item.channel}>
+                {item.channel}: {item.touches}
+              </Text>
+            ))
+          )}
           {data.truncated && <Text>Yalnızca ilk 50 kaynak gösteriliyor.</Text>}
-          <Text style={styles.heading}>Kanal bazında farklı kayıt kimlikleri</Text>
-          {!data.identifiedSubjectsBySource.length && <Text>Kimlik alanı bulunan kayıt yok.</Text>}
-          {data.identifiedSubjectsBySource.map((item) => <Text key={item.source}>{item.source}: {item.subjects}</Text>)}
-          {data.identifiedSubjectsTruncated && <Text>Yalnızca ilk 50 kaynak gösteriliyor.</Text>}
-          <Text>Kayıt kimlikleri doğrulanmış kullanıcı kimliği değildir ve birden fazla kaynakta bulunabilir. Bu sayılar yeni müşteri, tamamlanmış randevu veya gelir değildir.</Text>
-          <Text>Kanal bazlı randevu dönüşümü ve gelir verisi henüz doğrulanmadı.</Text>
+          <Text style={styles.heading}>
+            Kanal bazında farklı kayıt kimlikleri
+          </Text>
+          {!data.identifiedSubjectsBySource.length && (
+            <Text>Kimlik alanı bulunan kayıt yok.</Text>
+          )}
+          {data.identifiedSubjectsBySource.map((item) => (
+            <Text key={item.source}>
+              {item.source}: {item.subjects}
+            </Text>
+          ))}
+          {data.identifiedSubjectsTruncated && (
+            <Text>Yalnızca ilk 50 kaynak gösteriliyor.</Text>
+          )}
+          <Text>
+            Kayıt kimlikleri doğrulanmış kullanıcı kimliği değildir ve birden
+            fazla kaynakta bulunabilir. Bu sayılar yeni müşteri, tamamlanmış
+            randevu veya gelir değildir.
+          </Text>
+          <Text>
+            Kanal bazlı randevu dönüşümü ve gelir verisi henüz doğrulanmadı.
+          </Text>
         </>
       )}
-      <GrowthBookingSummary api={api} businessId={businessId} busy={busy} run={run}/>
-      <GrowthRetentionSummary api={api} businessId={businessId} busy={busy} run={run}/>
-      <GrowthReferralSummary api={api} businessId={businessId} busy={busy} run={run}/>
+      <GrowthBookingSummary
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
+      <GrowthRetentionSummary
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
+      <GrowthReferralSummary
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
     </View>
   );
 }

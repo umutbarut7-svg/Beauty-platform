@@ -273,7 +273,8 @@ export class GlobalizationService {
       bookingPolicy.minimumLeadMinutes < 0 ||
       !Number.isInteger(bookingPolicy.maximumAdvanceDays) ||
       bookingPolicy.maximumAdvanceDays < 0 ||
-      bookingPolicy.minimumLeadMinutes > bookingPolicy.maximumAdvanceDays * 1440 ||
+      bookingPolicy.minimumLeadMinutes >
+        bookingPolicy.maximumAdvanceDays * 1440 ||
       !addressPolicy
     )
       throw new BadRequestException("Invalid market policy configuration");

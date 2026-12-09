@@ -102,10 +102,44 @@ describe("mobile CRM reads", () => {
 });
 
 it("accepts scoped retail events and rejects cross-customer data", async () => {
-  const row = { id: "sale-ticket", businessId: "salon-a", businessCustomerId: "customer-1", ticketId: "ticket", type: "SALE", amountMinor: "12550", currency: "TRY", minorUnit: 2, createdAt: "2026-12-09T10:00:00Z" };
-  await expect(readCustomerActivity(client({ items: [row], nextCursor: null }).api, "salon-a", "customer-1", "retail")).resolves.toMatchObject({ items: [row] });
-  await expect(readCustomerActivity(client({ items: [{ ...row, businessCustomerId: "foreign" }], nextCursor: null }).api, "salon-a", "customer-1", "retail")).rejects.toThrow("scope mismatch");
-  await expect(readCustomerActivity(client({ items: [row], nextCursor: null }).api, "salon-a", "customer-1", "payments")).rejects.toThrow("scope mismatch");
+  const row = {
+    id: "sale-ticket",
+    businessId: "salon-a",
+    businessCustomerId: "customer-1",
+    ticketId: "ticket",
+    type: "SALE",
+    amountMinor: "12550",
+    currency: "TRY",
+    minorUnit: 2,
+    createdAt: "2026-12-09T10:00:00Z",
+  };
+  await expect(
+    readCustomerActivity(
+      client({ items: [row], nextCursor: null }).api,
+      "salon-a",
+      "customer-1",
+      "retail",
+    ),
+  ).resolves.toMatchObject({ items: [row] });
+  await expect(
+    readCustomerActivity(
+      client({
+        items: [{ ...row, businessCustomerId: "foreign" }],
+        nextCursor: null,
+      }).api,
+      "salon-a",
+      "customer-1",
+      "retail",
+    ),
+  ).rejects.toThrow("scope mismatch");
+  await expect(
+    readCustomerActivity(
+      client({ items: [row], nextCursor: null }).api,
+      "salon-a",
+      "customer-1",
+      "payments",
+    ),
+  ).rejects.toThrow("scope mismatch");
   expect(hasCustomerActivity({ activityVersion: 1 })).toBe(true);
   expect(hasCustomerActivity({ activityVersion: 2 })).toBe(true);
 });

@@ -20,14 +20,24 @@ describe("care suggestion projection", () => {
     expect(careSuggestions(base, Date.parse(base.expiresAt))).toEqual([]);
   });
   it("rejects malformed prediction types without coercion", () => {
-    expect(careSuggestions({ ...base, predictionType: { toString: null } }, now)).toEqual([]);
+    expect(
+      careSuggestions({ ...base, predictionType: { toString: null } }, now),
+    ).toEqual([]);
   });
   it("rejects maintenance starting at expiry", () => {
-    expect(careSuggestions({
-      ...base,
-      predictionType: "MAINTENANCE_REFRESH_NEED",
-      predictedValue: { windowStart: base.expiresAt, windowEnd: "2026-12-09T00:00:00Z" },
-    }, now)).toEqual([]);
+    expect(
+      careSuggestions(
+        {
+          ...base,
+          predictionType: "MAINTENANCE_REFRESH_NEED",
+          predictedValue: {
+            windowStart: base.expiresAt,
+            windowEnd: "2026-12-09T00:00:00Z",
+          },
+        },
+        now,
+      ),
+    ).toEqual([]);
   });
   it("deduplicates repeated service suggestions", () => {
     expect(careSuggestions([base, base], now)).toHaveLength(1);

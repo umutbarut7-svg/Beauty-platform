@@ -33,7 +33,9 @@ function setup(overrides: any = {}) {
     aPIClient: { findFirst: vi.fn().mockResolvedValue({ id: "client" }) },
   };
   db.$queryRawUnsafe = vi.fn();
-  db.$transaction = vi.fn(async (callback: (tx: typeof db) => Promise<unknown>) => callback(db));
+  db.$transaction = vi.fn(
+    async (callback: (tx: typeof db) => Promise<unknown>) => callback(db),
+  );
   return { db, service: new ApiCredentialService(db) };
 }
 describe("ApiCredentialService", () => {
@@ -108,14 +110,18 @@ describe("active credential authentication boundary", () => {
     const { db, service } = setup();
     const credential = await db.aPICredential.findUnique();
     credential.client.application.business.status = status;
-    await expect(service.authenticate("pk_test.secret")).rejects.toThrow("inactive");
+    await expect(service.authenticate("pk_test.secret")).rejects.toThrow(
+      "inactive",
+    );
     expect(db.aPICredential.updateMany).not.toHaveBeenCalled();
   });
 
   it("rejects a credential invalidated after the initial read", async () => {
     const { db, service } = setup();
     db.aPICredential.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.authenticate("pk_test.secret")).rejects.toThrow("inactive");
+    await expect(service.authenticate("pk_test.secret")).rejects.toThrow(
+      "inactive",
+    );
     expect(db.aPICredential.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -137,12 +143,15 @@ describe("active credential authentication boundary", () => {
     );
   });
 
-  it.each(["pk_test.secret.extra", "pk_test.sec ret", "pk_test." + "a".repeat(256)])(
-    "rejects malformed credentials before database access",
-    async (raw) => {
-      const { db, service } = setup();
-      await expect(service.authenticate(raw)).rejects.toThrow("Invalid API credential");
-      expect(db.aPICredential.findUnique).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    "pk_test.secret.extra",
+    "pk_test.sec ret",
+    "pk_test." + "a".repeat(256),
+  ])("rejects malformed credentials before database access", async (raw) => {
+    const { db, service } = setup();
+    await expect(service.authenticate(raw)).rejects.toThrow(
+      "Invalid API credential",
+    );
+    expect(db.aPICredential.findUnique).not.toHaveBeenCalled();
+  });
 });

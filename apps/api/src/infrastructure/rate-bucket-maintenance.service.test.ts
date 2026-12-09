@@ -60,6 +60,8 @@ describe("expired rate bucket maintenance", () => {
   it("propagates a database failure without claiming deletion", async () => {
     const { service, db } = setup();
     db.$queryRawUnsafe.mockRejectedValue(new Error("Database unavailable"));
-    await expect(service.pruneExpired()).rejects.toThrow("Database unavailable");
+    await expect(service.pruneExpired()).rejects.toThrow(
+      "Database unavailable",
+    );
   });
 });

@@ -174,7 +174,9 @@ describe("BusinessIntelligenceService", () => {
       { status: "NO_SHOW", businessCustomerId: "c" },
     ];
     const points = (s as any).points(rows, []);
-    expect(points.find((x: any) => x.category === "REPEAT_CUSTOMERS")).toMatchObject({
+    expect(
+      points.find((x: any) => x.category === "REPEAT_CUSTOMERS"),
+    ).toMatchObject({
       value: 0.5,
       sampleSize: 2,
       previousValue: null,
@@ -185,11 +187,16 @@ describe("BusinessIntelligenceService", () => {
 
   it("withholds repeat rate if completed customer identities are missing", () => {
     const { s } = setup();
-    const points = (s as any).points([
-      { status: "COMPLETED", businessCustomerId: "a" },
-      { status: "COMPLETED", businessCustomerId: null },
-    ], []);
-    expect(points.find((x: any) => x.category === "REPEAT_CUSTOMERS")).toMatchObject({
+    const points = (s as any).points(
+      [
+        { status: "COMPLETED", businessCustomerId: "a" },
+        { status: "COMPLETED", businessCustomerId: null },
+      ],
+      [],
+    );
+    expect(
+      points.find((x: any) => x.category === "REPEAT_CUSTOMERS"),
+    ).toMatchObject({
       value: null,
       sampleSize: 0,
     });
@@ -211,12 +218,14 @@ describe("BusinessIntelligenceService", () => {
       db.businessRiskSignal,
       db.businessGrowthRecommendation,
     ]) {
-      expect(table.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({
-          businessId: "b",
-          calculationVersion: "business-rules-v2-evidence",
+      expect(table.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            businessId: "b",
+            calculationVersion: "business-rules-v2-evidence",
+          }),
         }),
-      }));
+      );
     }
   });
 

@@ -153,7 +153,10 @@ describe("exhausted worker attempt boundary", () => {
   it("quarantines a stale final attempt without claiming it for another execution", async () => {
     const db = { $queryRawUnsafe: vi.fn().mockResolvedValue([]) };
     const handler = vi.fn();
-    const service = new BackgroundJobsService(db as never, new MetricsService());
+    const service = new BackgroundJobsService(
+      db as never,
+      new MetricsService(),
+    );
     service.register("notify", handler);
     await expect(service.processNext()).resolves.toBe(false);
     const sql = db.$queryRawUnsafe.mock.calls[0]![0] as string;
@@ -168,7 +171,10 @@ describe("exhausted worker attempt boundary", () => {
 
   it("restricts both claim and quarantine to registered handlers when requested", async () => {
     const db = { $queryRawUnsafe: vi.fn().mockResolvedValue([]) };
-    const service = new BackgroundJobsService(db as never, new MetricsService());
+    const service = new BackgroundJobsService(
+      db as never,
+      new MetricsService(),
+    );
     service.register("notify", vi.fn());
     await service.processNext(true);
     expect(db.$queryRawUnsafe).toHaveBeenCalledExactlyOnceWith(
@@ -181,7 +187,10 @@ describe("exhausted worker attempt boundary", () => {
 
   it("does not query for registered work when no handlers exist", async () => {
     const db = { $queryRawUnsafe: vi.fn() };
-    const service = new BackgroundJobsService(db as never, new MetricsService());
+    const service = new BackgroundJobsService(
+      db as never,
+      new MetricsService(),
+    );
     await expect(service.processNext(true)).resolves.toBe(false);
     expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
   });
@@ -202,7 +211,10 @@ describe("exhausted worker attempt boundary", () => {
       backgroundJob: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     };
     const handler = vi.fn().mockResolvedValue(undefined);
-    const service = new BackgroundJobsService(db as never, new MetricsService());
+    const service = new BackgroundJobsService(
+      db as never,
+      new MetricsService(),
+    );
     service.register("notify", handler);
     await expect(service.processNext()).resolves.toBe(true);
     expect(handler).toHaveBeenCalledExactlyOnceWith(job);

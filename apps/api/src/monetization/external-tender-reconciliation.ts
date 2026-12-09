@@ -39,8 +39,7 @@ export function reconcileExternalTender(
     !validAmount(ledger.refundedMinor)
   )
     throw new RangeError("Invalid ledger reconciliation input");
-  if (observation === null)
-    return { status: "MISSING_EVIDENCE" };
+  if (observation === null) return { status: "MISSING_EVIDENCE" };
   if (
     !validScope(observation) ||
     observation.businessId !== ledger.businessId ||
@@ -61,8 +60,7 @@ export function reconcileExternalTender(
     return { status: "INSUFFICIENT_EVIDENCE" };
   const collectionVarianceMinor =
     observation.collectedMinor - ledger.collectedMinor;
-  const refundVarianceMinor =
-    observation.refundedMinor - ledger.refundedMinor;
+  const refundVarianceMinor = observation.refundedMinor - ledger.refundedMinor;
   return {
     status:
       collectionVarianceMinor === 0n && refundVarianceMinor === 0n

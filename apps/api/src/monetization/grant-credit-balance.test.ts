@@ -64,9 +64,9 @@ describe("grant-linked credit balance", () => {
       ...active,
       createdAt: new Date("2026-12-09T00:00:00Z"),
     };
-    expect(
-      calculateGrantCreditBalance([future], "TRY", asOf),
-    ).toMatchObject({ unexpiredUnconsumedMinor: 0n });
+    expect(calculateGrantCreditBalance([future], "TRY", asOf)).toMatchObject({
+      unexpiredUnconsumedMinor: 0n,
+    });
   });
 
   it("rejects mixed currencies and duplicated grants", () => {

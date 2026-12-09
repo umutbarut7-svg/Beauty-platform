@@ -32,7 +32,15 @@ function fixture(overrides: Record<string, unknown> = {}) {
       findFirst: vi.fn().mockResolvedValue({ id: "type" }),
     },
     tenantCategoryConfiguration: {
-      findMany: vi.fn().mockResolvedValue([{ businessId: "b", categoryId: "cat", subcategoryId: null, serviceTypeId: null, enabled: true }]),
+      findMany: vi.fn().mockResolvedValue([
+        {
+          businessId: "b",
+          categoryId: "cat",
+          subcategoryId: null,
+          serviceTypeId: null,
+          enabled: true,
+        },
+      ]),
       findFirst: vi.fn().mockResolvedValue({ id: "cfg" }),
       create: vi.fn(),
       update: vi.fn(),
@@ -217,7 +225,9 @@ describe("booking category policy integration", () => {
 
   it("requires market permission for a configured tenant", async () => {
     const { service, db } = fixture();
-    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({ marketId: "market" });
+    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({
+      marketId: "market",
+    });
     await expect(
       service.validateBooking("b", "s", "staff", { pressure: "firm" }),
     ).rejects.toThrow("Category is unavailable in market");
@@ -225,10 +235,22 @@ describe("booking category policy integration", () => {
 
   it("preserves explicit market denial even with an enabled service type", async () => {
     const { service, db } = fixture();
-    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({ marketId: "market" });
+    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({
+      marketId: "market",
+    });
     db.marketCategoryAvailability.findMany.mockResolvedValue([
-      { marketId: "market", categoryId: "cat", serviceTypeId: null, enabled: false },
-      { marketId: "market", categoryId: "cat", serviceTypeId: "type", enabled: true },
+      {
+        marketId: "market",
+        categoryId: "cat",
+        serviceTypeId: null,
+        enabled: false,
+      },
+      {
+        marketId: "market",
+        categoryId: "cat",
+        serviceTypeId: "type",
+        enabled: true,
+      },
     ]);
     await expect(
       service.validateBooking("b", "s", "staff", { pressure: "firm" }),
@@ -237,9 +259,16 @@ describe("booking category policy integration", () => {
 
   it("allows a properly enabled market and tenant scope", async () => {
     const { service, db } = fixture();
-    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({ marketId: "market" });
+    db.tenantGlobalizationProfile.findUnique.mockResolvedValue({
+      marketId: "market",
+    });
     db.marketCategoryAvailability.findMany.mockResolvedValue([
-      { marketId: "market", categoryId: "cat", serviceTypeId: null, enabled: true },
+      {
+        marketId: "market",
+        categoryId: "cat",
+        serviceTypeId: null,
+        enabled: true,
+      },
     ]);
     await expect(
       service.validateBooking("b", "s", "staff", { pressure: "firm" }),
@@ -251,7 +280,10 @@ describe("booking category policy integration", () => {
     db.service.findFirst.mockResolvedValue({
       platformCategory: {
         ...category,
-        capabilities: [...category.capabilities, { capability: "PROFESSIONAL_MATCHING" }],
+        capabilities: [
+          ...category.capabilities,
+          { capability: "PROFESSIONAL_MATCHING" },
+        ],
       },
       platformSubcategory: null,
       platformServiceType: null,
@@ -259,13 +291,22 @@ describe("booking category policy integration", () => {
     await expect(
       service.validateBooking("b", "s", "staff", { pressure: "firm" }),
     ).rejects.toThrow("Professional matching requires a service type");
-    expect(db.professionalServiceTypeAssignment.findFirst).not.toHaveBeenCalled();
+    expect(
+      db.professionalServiceTypeAssignment.findFirst,
+    ).not.toHaveBeenCalled();
   });
 
   it("rejects an impossible calendar date", async () => {
     const { service, db } = fixture();
     db.categoryAttributeDefinition.findMany.mockResolvedValue([
-      { key: "visit", type: "DATE", required: true, minValue: null, maxValue: null, options: [] },
+      {
+        key: "visit",
+        type: "DATE",
+        required: true,
+        minValue: null,
+        maxValue: null,
+        options: [],
+      },
     ]);
     await expect(
       service.validateBooking("b", "s", "staff", { visit: "2026-02-29" }),

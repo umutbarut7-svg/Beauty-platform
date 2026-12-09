@@ -9,8 +9,10 @@ import { runMvpWorkerCycle } from "./infrastructure/mvp-worker-cycle.js";
 
 async function main() {
   const cleanupOnly = process.argv.includes("--privacy-cleanup");
-  if ((!cleanupOnly && process.env.STAGE33_MVP_ENABLED !== "true") ||
-      process.env.MVP_WORKER_ENABLED !== "true")
+  if (
+    (!cleanupOnly && process.env.STAGE33_MVP_ENABLED !== "true") ||
+    process.env.MVP_WORKER_ENABLED !== "true"
+  )
     throw new Error("MVP_WORKER_DISABLED");
   loadRuntimeConfig();
   const app = await NestFactory.createApplicationContext(AppModule);
@@ -27,19 +29,28 @@ async function main() {
   process.once("SIGINT", stop);
   try {
     while (!abort.signal.aborted) {
-      if (Date.now() >= nextSweep && (cleanupOnly || process.env.MVP_PRIVACY_CLEANUP_ENABLED === "true")) {
+      if (
+        Date.now() >= nextSweep &&
+        (cleanupOnly || process.env.MVP_PRIVACY_CLEANUP_ENABLED === "true")
+      ) {
         await maintenance.sweep();
         nextSweep = Date.now() + 60_000;
       }
-      const processed = cleanupOnly || abort.signal.aborted ? false : await runMvpWorkerCycle(jobs, demands, {
-        demandEnabled: process.env.MVP_DEMAND_AUTO_CHECK_ENABLED === "true",
-        stopping: () => abort.signal.aborted,
-      });
+      const processed =
+        cleanupOnly || abort.signal.aborted
+          ? false
+          : await runMvpWorkerCycle(jobs, demands, {
+              demandEnabled:
+                process.env.MVP_DEMAND_AUTO_CHECK_ENABLED === "true",
+              stopping: () => abort.signal.aborted,
+            });
       if (process.argv.includes("--once")) break;
       if (!processed && !abort.signal.aborted)
-        await delay(5000, undefined, { signal: abort.signal }).catch((error: unknown) => {
-          if (!abort.signal.aborted) throw error;
-        });
+        await delay(5000, undefined, { signal: abort.signal }).catch(
+          (error: unknown) => {
+            if (!abort.signal.aborted) throw error;
+          },
+        );
     }
   } finally {
     process.off("SIGTERM", stop);

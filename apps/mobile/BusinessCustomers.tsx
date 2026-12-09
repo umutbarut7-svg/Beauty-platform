@@ -35,7 +35,11 @@ const sections: Array<[CustomerActivitySection, string, string]> = [
     "Tahsilatlar ve iadeler",
     "Randevuya bağlı tahsilat veya iade kaydı bulunamadı.",
   ],
-  ["retail", "Perakende satışlar", "Müşteriye bağlı perakende kayıt bulunamadı."],
+  [
+    "retail",
+    "Perakende satışlar",
+    "Müşteriye bağlı perakende kayıt bulunamadı.",
+  ],
   ["operations", "İşlem geçmişi", "Randevu durum değişikliği bulunamadı."],
 ];
 
@@ -199,11 +203,17 @@ function CustomerCard({
         <LegacyHistory items={detail.recentAppointments ?? []} />
       )}
       {activityAvailable &&
-        sections.filter(([section]) => section !== "retail" || retailAvailable).map(([section, label]) => (
-          <View key={section}>
-            {button(label, () => load(section), activity?.section !== section)}
-          </View>
-        ))}
+        sections
+          .filter(([section]) => section !== "retail" || retailAvailable)
+          .map(([section, label]) => (
+            <View key={section}>
+              {button(
+                label,
+                () => load(section),
+                activity?.section !== section,
+              )}
+            </View>
+          ))}
       {!!message && <Text accessibilityRole="alert">{message}</Text>}
       {activity && (
         <>
@@ -214,25 +224,29 @@ function CustomerCard({
           )}
           {activity.items.map((item) => (
             <View key={item.id}>
-              {"ticketId" in item ? <Text>{activityLabel(item)}</Text> : button(
-                activityLabel(item),
-                async () => {
-                  const appointmentId =
-                    "appointment" in item
-                      ? item.appointment.id
-                      : "appointmentId" in item
-                        ? item.appointmentId
-                        : item.id;
-                  setSelected(
-                    await readCustomerAppointment(
-                      api,
-                      businessId,
-                      customer.id,
-                      appointmentId,
-                    ),
-                  );
-                },
-                true,
+              {"ticketId" in item ? (
+                <Text>{activityLabel(item)}</Text>
+              ) : (
+                button(
+                  activityLabel(item),
+                  async () => {
+                    const appointmentId =
+                      "appointment" in item
+                        ? item.appointment.id
+                        : "appointmentId" in item
+                          ? item.appointmentId
+                          : item.id;
+                    setSelected(
+                      await readCustomerAppointment(
+                        api,
+                        businessId,
+                        customer.id,
+                        appointmentId,
+                      ),
+                    );
+                  },
+                  true,
+                )
               )}
             </View>
           ))}

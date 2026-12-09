@@ -36,27 +36,39 @@ describe("agent core", () => {
   it.each([
     ["İşletmemin performansı nasıl?", "business_intelligence.insights"],
     ["How can I increase revenue?", "business_intelligence.recommendations"],
-    ["Daha fazla müşteri kazanmak istiyorum", "business_intelligence.opportunities"],
+    [
+      "Daha fazla müşteri kazanmak istiyorum",
+      "business_intelligence.opportunities",
+    ],
     ["Boş randevularımı nasıl doldurabilirim?", "marketplace.capacity"],
     ["Hangi hizmetler talep görüyor?", "marketplace.demand"],
   ])("routes business request %s", (content, expected) => {
-    const plan = new AgentPlanner().plan({ source: "TEXT", content }, "BUSINESS_GROWTH");
+    const plan = new AgentPlanner().plan(
+      { source: "TEXT", content },
+      "BUSINESS_GROWTH",
+    );
     expect(plan.intent).toBe("BUSINESS_INSIGHT");
     expect(plan.toolName).toBe(expected);
   });
-  it.each(["boş randevu ve müşteri talebi", "işletme hakkında", "randevu iptal"])(
-    "does not guess a business tool for %s",
-    (content) => {
-      const plan = new AgentPlanner().plan(
-        { source: "TEXT", content },
-        "BUSINESS_GROWTH",
-      );
-      expect(plan.intent).toBe("UNKNOWN");
-      expect(plan.toolName).toBeUndefined();
-    },
-  );
+  it.each([
+    "boş randevu ve müşteri talebi",
+    "işletme hakkında",
+    "randevu iptal",
+  ])("does not guess a business tool for %s", (content) => {
+    const plan = new AgentPlanner().plan(
+      { source: "TEXT", content },
+      "BUSINESS_GROWTH",
+    );
+    expect(plan.intent).toBe("UNKNOWN");
+    expect(plan.toolName).toBeUndefined();
+  });
   it("preserves booking routing outside the business agent", () => {
-    expect(new AgentPlanner().plan({ source: "TEXT", content: "boş randevu" }, "BOOKING").toolName).toBe("booking.create");
+    expect(
+      new AgentPlanner().plan(
+        { source: "TEXT", content: "boş randevu" },
+        "BOOKING",
+      ).toolName,
+    ).toBe("booking.create");
   });
   it("produces UNKNOWN and asks for the highest-information missing field", () => {
     const planner = new AgentPlanner();

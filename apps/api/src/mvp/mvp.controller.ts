@@ -1,5 +1,13 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Header, Param, Post, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -12,18 +20,32 @@ export class MvpController {
     return this.service.capabilities();
   }
   @Get("customer/assistant-businesses")
-  @Header("Cache-Control","no-store")
-  ownAssistantBusinesses(@CurrentUser() user:AuthenticatedUser){
+  @Header("Cache-Control", "no-store")
+  ownAssistantBusinesses(@CurrentUser() user: AuthenticatedUser) {
     return this.service.ownAssistantBusinesses(user);
   }
-  @Get("customer/bookings") ownBookings(@CurrentUser() user:AuthenticatedUser,@Query("after") after?:string){
-    return this.service.ownBookings(user,after);
+  @Get("customer/bookings") ownBookings(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("after") after?: string,
+  ) {
+    return this.service.ownBookings(user, after);
   }
-  @Get("customer/businesses/:businessId/appointments/:appointmentId/result") ownResult(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("appointmentId",ResourceIdPipe) appointmentId:string){
-    return this.service.ownResult(user,businessId,appointmentId);
+  @Get("customer/businesses/:businessId/appointments/:appointmentId/result")
+  ownResult(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.service.ownResult(user, businessId, appointmentId);
   }
-  @Post("customer/businesses/:businessId/appointments/:appointmentId/cancel") ownCancel(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("appointmentId",ResourceIdPipe) appointmentId:string,@Body() dto:OwnCancellationDto){
-    return this.service.ownCancel(user,businessId,appointmentId,dto);
+  @Post("customer/businesses/:businessId/appointments/:appointmentId/cancel")
+  ownCancel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: OwnCancellationDto,
+  ) {
+    return this.service.ownCancel(user, businessId, appointmentId, dto);
   }
   @Get("bookings") bookings(@CurrentUser() user: AuthenticatedUser) {
     return this.service.bookings(user);

@@ -7,7 +7,10 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { DatabaseSearchProvider } from "./database-search.provider.js";
 import { DiscoveryController } from "./discovery.controller.js";
 import { DiscoveryService } from "./discovery.service.js";
-import { CustomerResultDemandController, CustomerResultDemandService } from "./customer-result-demand.js";
+import {
+  CustomerResultDemandController,
+  CustomerResultDemandService,
+} from "./customer-result-demand.js";
 import { RankingService } from "./ranking.service.js";
 import { AppointmentsModule } from "../appointments/appointments.module.js";
 import { GeoService } from "./geo.service.js";

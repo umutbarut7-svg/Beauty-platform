@@ -72,23 +72,31 @@ function fixture(
           Object.entries(where).every(([key, value]) => profile[key] === value),
         ) ?? null,
       create: async ({ data }: any) => {
-        if (profiles.some((profile) =>
-          profile.businessId === data.businessId &&
-          ((data.phone && profile.phone === data.phone) ||
-            (data.email && profile.email === data.email)),
-        )) throw { code: "P2002", meta: { target: ["businessId", "email"] } };
+        if (
+          profiles.some(
+            (profile) =>
+              profile.businessId === data.businessId &&
+              ((data.phone && profile.phone === data.phone) ||
+                (data.email && profile.email === data.email)),
+          )
+        )
+          throw { code: "P2002", meta: { target: ["businessId", "email"] } };
         const row = { id: "business-customer", ...data };
         profiles.push(row);
         if (profileRace) {
           profileRace = false;
-          throw { code: "P2002", meta: { target: ["businessId", "userCustomerId"] } };
+          throw {
+            code: "P2002",
+            meta: { target: ["businessId", "userCustomerId"] },
+          };
         }
         return row;
       },
       update: async ({ where, data }: any) => {
-        const profile = profiles.find((row) =>
-          row.businessId === where.businessId_id.businessId &&
-          row.id === where.businessId_id.id,
+        const profile = profiles.find(
+          (row) =>
+            row.businessId === where.businessId_id.businessId &&
+            row.id === where.businessId_id.id,
         );
         if (!profile) throw new Error("Unexpected customer profile update");
         for (const [key, value] of Object.entries(data))
@@ -345,7 +353,13 @@ describe("AppointmentsService", () => {
         email: "ada@example.test",
       },
     };
-    const manual = { id: "manual-profile", businessId: "business", userCustomerId: null, email: "ada@example.test", bookingProfile: false };
+    const manual = {
+      id: "manual-profile",
+      businessId: "business",
+      userCustomerId: null,
+      email: "ada@example.test",
+      bookingProfile: false,
+    };
     await expect(
       fixture({ profiles: [manual] }).service.create(
         customerUser,
@@ -353,7 +367,12 @@ describe("AppointmentsService", () => {
         appointment,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
-    const linked = { id: "linked-profile", businessId: "business", userCustomerId: "customer", bookingProfile: true };
+    const linked = {
+      id: "linked-profile",
+      businessId: "business",
+      userCustomerId: "customer",
+      bookingProfile: true,
+    };
     await expect(
       fixture({ profiles: [linked] }).service.create(
         customerUser,
@@ -371,38 +390,66 @@ describe("AppointmentsService", () => {
       startsAt: "2030-01-07T10:00:00.000Z",
     };
     for (let index = 0; index < 2; index++)
-      await expect(service.create(customerUser, "business", booking))
-        .resolves.toMatchObject({ businessCustomerId: "business-customer" });
-    expect(profiles).toEqual([expect.objectContaining({
-      businessId: "business", userCustomerId: "customer", bookingProfile: true,
-      firstName: undefined, lastName: undefined, phone: undefined,
-      email: undefined, marketingConsent: false,
-    })]);
+      await expect(
+        service.create(customerUser, "business", booking),
+      ).resolves.toMatchObject({ businessCustomerId: "business-customer" });
+    expect(profiles).toEqual([
+      expect.objectContaining({
+        businessId: "business",
+        userCustomerId: "customer",
+        bookingProfile: true,
+        firstName: undefined,
+        lastName: undefined,
+        phone: undefined,
+        email: undefined,
+        marketingConsent: false,
+      }),
+    ]);
   });
 
   it("reuses the winning canonical identity after a concurrent profile insert", async () => {
     const { service, profiles } = fixture({ profileRace: true });
-    await expect(service.create(customerUser, "business", {
-      serviceId: "service", locationId: "location", staffMemberId: "staff-member",
-      startsAt: "2030-01-07T10:00:00.000Z",
-    })).resolves.toMatchObject({ businessCustomerId: "business-customer" });
+    await expect(
+      service.create(customerUser, "business", {
+        serviceId: "service",
+        locationId: "location",
+        staffMemberId: "staff-member",
+        startsAt: "2030-01-07T10:00:00.000Z",
+      }),
+    ).resolves.toMatchObject({ businessCustomerId: "business-customer" });
     expect(profiles).toHaveLength(1);
   });
 
   it("does not overwrite established CRM contact or consent from a booking", async () => {
     const profile = {
-      id: "canonical", businessId: "business", userCustomerId: "customer",
-      bookingProfile: true, firstName: "Existing", lastName: "Name",
-      email: "existing@example.test", marketingConsent: false,
+      id: "canonical",
+      businessId: "business",
+      userCustomerId: "customer",
+      bookingProfile: true,
+      firstName: "Existing",
+      lastName: "Name",
+      email: "existing@example.test",
+      marketingConsent: false,
     };
     const { service, profiles } = fixture({ profiles: [profile] });
-    await expect(service.create(customerUser, "business", {
-      serviceId: "service", locationId: "location", staffMemberId: "staff-member",
-      startsAt: "2030-01-07T10:00:00.000Z",
-      customerProfile: { firstName: "Other", lastName: "Name", email: "new@example.test", marketingConsent: true },
-    })).resolves.toMatchObject({ businessCustomerId: "canonical" });
+    await expect(
+      service.create(customerUser, "business", {
+        serviceId: "service",
+        locationId: "location",
+        staffMemberId: "staff-member",
+        startsAt: "2030-01-07T10:00:00.000Z",
+        customerProfile: {
+          firstName: "Other",
+          lastName: "Name",
+          email: "new@example.test",
+          marketingConsent: true,
+        },
+      }),
+    ).resolves.toMatchObject({ businessCustomerId: "canonical" });
     expect(profiles[0]).toMatchObject({
-      firstName: "Existing", email: "existing@example.test", marketingConsent: false,
+      firstName: "Existing",
+      email: "existing@example.test",
+      marketingConsent: false,
     });
   });
 
@@ -687,28 +734,85 @@ describe("AppointmentsService", () => {
   });
 });
 
-describe("web appointment operation guards",()=>{
- it("checks the exact displayed status and revision under the existing write lock",async()=>{
-  const {service,appointment,history}=fixture();
-  await expect(service.changeStatus(owner,"business","appointment","CHECKED_IN",undefined,"PENDING",appointment.updatedAt.toISOString())).rejects.toThrow("Appointment changed");
-  await expect(service.changeStatus(owner,"business","appointment","CHECKED_IN",undefined,"CONFIRMED","2026-12-08T10:00:00.000Z")).rejects.toThrow("Appointment changed");
-  expect(history).toHaveLength(0);
-  await expect(service.changeStatus(owner,"business","appointment","CHECKED_IN",undefined,"CONFIRMED",appointment.updatedAt.toISOString())).resolves.toMatchObject({status:"CHECKED_IN"});
-  expect(history).toHaveLength(1);
- });
- it("requires both optimistic guard fields",async()=>{
-  const {service,history}=fixture();
-  await expect(service.changeStatus(owner,"business","appointment","CHECKED_IN",undefined,"CONFIRMED")).rejects.toThrow("Both expected");
-  expect(history).toHaveLength(0);
- });
- it("scopes day appointments to the assigned staff and exact business-local day",async()=>{
-  const {service,getListWhere}=fixture();
-  await expect(service.businessDay(staffUser,"business","2026-12-09")).resolves.toMatchObject({businessId:"business",day:"2026-12-09",items:[],nextCursor:null});
-  expect(getListWhere()).toMatchObject({businessId:"business",staffMemberId:"staff-member",startsAt:{gte:new Date("2026-12-09T00:00:00Z"),lt:new Date("2026-12-10T00:00:00Z")}});
- });
- it("rejects invalid days and missing scoped cursors",async()=>{
-  const {service}=fixture();
-  await expect(service.businessDay(owner,"business","2026-02-30")).rejects.toThrow("Invalid business day");
-  await expect(service.businessDay(owner,"business","2026-12-09","foreign")).rejects.toThrow("cursor not found");
- });
+describe("web appointment operation guards", () => {
+  it("checks the exact displayed status and revision under the existing write lock", async () => {
+    const { service, appointment, history } = fixture();
+    await expect(
+      service.changeStatus(
+        owner,
+        "business",
+        "appointment",
+        "CHECKED_IN",
+        undefined,
+        "PENDING",
+        appointment.updatedAt.toISOString(),
+      ),
+    ).rejects.toThrow("Appointment changed");
+    await expect(
+      service.changeStatus(
+        owner,
+        "business",
+        "appointment",
+        "CHECKED_IN",
+        undefined,
+        "CONFIRMED",
+        "2026-12-08T10:00:00.000Z",
+      ),
+    ).rejects.toThrow("Appointment changed");
+    expect(history).toHaveLength(0);
+    await expect(
+      service.changeStatus(
+        owner,
+        "business",
+        "appointment",
+        "CHECKED_IN",
+        undefined,
+        "CONFIRMED",
+        appointment.updatedAt.toISOString(),
+      ),
+    ).resolves.toMatchObject({ status: "CHECKED_IN" });
+    expect(history).toHaveLength(1);
+  });
+  it("requires both optimistic guard fields", async () => {
+    const { service, history } = fixture();
+    await expect(
+      service.changeStatus(
+        owner,
+        "business",
+        "appointment",
+        "CHECKED_IN",
+        undefined,
+        "CONFIRMED",
+      ),
+    ).rejects.toThrow("Both expected");
+    expect(history).toHaveLength(0);
+  });
+  it("scopes day appointments to the assigned staff and exact business-local day", async () => {
+    const { service, getListWhere } = fixture();
+    await expect(
+      service.businessDay(staffUser, "business", "2026-12-09"),
+    ).resolves.toMatchObject({
+      businessId: "business",
+      day: "2026-12-09",
+      items: [],
+      nextCursor: null,
+    });
+    expect(getListWhere()).toMatchObject({
+      businessId: "business",
+      staffMemberId: "staff-member",
+      startsAt: {
+        gte: new Date("2026-12-09T00:00:00Z"),
+        lt: new Date("2026-12-10T00:00:00Z"),
+      },
+    });
+  });
+  it("rejects invalid days and missing scoped cursors", async () => {
+    const { service } = fixture();
+    await expect(
+      service.businessDay(owner, "business", "2026-02-30"),
+    ).rejects.toThrow("Invalid business day");
+    await expect(
+      service.businessDay(owner, "business", "2026-12-09", "foreign"),
+    ).rejects.toThrow("cursor not found");
+  });
 });

@@ -1,56 +1,249 @@
 "use client";
-import {useState} from "react";
-import {assistantPrompts,assistantCanAsk,createAssistantClient,allowedResultTool,businessResultCards,marketplaceObservationView,professionalResultView,professionalTimelineView,professionalSources,type AssistantKind,type AssistantResponse,type MvpApiClient} from "@beauty-platform/types";
-type Props={api:MvpApiClient;businessId:string;role:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
-const date=(v:string)=>new Date(v).toLocaleDateString("tr-TR");
-function Result({kind,response}:{kind:AssistantKind;response:AssistantResponse}){
- const tool=allowedResultTool(kind,response);
- if(!tool)return <p>Bu ekranda doğrulanabilir ayrıntılı sonuç bulunmuyor.</p>;
- if(tool==="marketplace.demand"||tool==="marketplace.capacity"){
-  const rows=marketplaceObservationView(response.result,tool);
-  return <><h5>{tool==="marketplace.demand"?"Hizmet talebi gözlemleri":"Kapasite gözlemleri"}</h5>{!rows.length&&<p>Gösterilebilir gözlem yok.</p>}{rows.map((x,i)=><p key={i}>{date(x.observedAt)} · {x.slots===undefined?"Talep sinyali":"Gözlemde boş kapasite: "+x.slots}</p>)}<p>Geçmiş gözlemlerdir; güncel uygunluk veya doğrulanmış talep değildir.</p></>;
- }
- if(tool==="professional_intelligence.context"){
-  const view=professionalResultView(response.result);
-  return <><h5>Mesleki beceri ve uzmanlık kayıtları</h5>{view.state!=="available"&&<p>Yeterli veri yok.</p>}{view.skills.map((x,i)=><p key={i}>Beceri · {x.evidenceCount} kanıt · {x.verified?"Kanıt durumu doğrulanmış":"Doğrulanmamış"}</p>)}{view.specializations.map((_,i)=><p key={i}>Uzmanlık kaydı</p>)}{view.truncated&&<p>İlk 50 kayıt değerlendirildi.</p>}<p>Resmi yeterlilik veya lisans değildir.</p></>;
- }
- if(tool==="professional_intelligence.timeline"){
-  const rows=professionalTimelineView(response.result);
-  return <><h5>Mesleki gelişim geçmişi</h5>{!rows?.length&&<p>Gösterilebilir kayıt yok.</p>}{rows?.map((x,i)=><p key={i}>Gelişim kaydı · {professionalSources[x.sourceType]} · {date(x.occurredAt)}</p>)}</>;
- }
- if(tool==="business_intelligence.insights"||tool==="business_intelligence.opportunities"||tool==="business_intelligence.recommendations"){
-  const expected=tool==="business_intelligence.insights"?"insight":tool==="business_intelligence.opportunities"?"opportunity":"recommendation";
-  const cards=businessResultCards(response.result).filter(x=>x.kind===expected);
-  return <><h5>{expected==="insight"?"İşletme analizleri":expected==="opportunity"?"Müşteri kazanım fırsatları":"Büyüme önerileri"}</h5>{!cards.length&&<p>Gösterilebilir analiz yok.</p>}{cards.map((x,i)=><p key={i}>Analiz kaydı · {date(x.observedAt)}</p>)}<p>Geçmiş veriye dayalı fırsat gözlemleridir; gelir garantisi veya otomatik kampanya değildir.</p></>;
- }
- return <p>Sonuç bu ekranda desteklenmiyor.</p>;
+import { useState } from "react";
+import {
+  assistantPrompts,
+  assistantCanAsk,
+  createAssistantClient,
+  allowedResultTool,
+  businessResultCards,
+  marketplaceObservationView,
+  professionalResultView,
+  professionalTimelineView,
+  professionalSources,
+  type AssistantKind,
+  type AssistantResponse,
+  type MvpApiClient,
+} from "@beauty-platform/types";
+type Props = {
+  api: MvpApiClient;
+  businessId: string;
+  role: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+};
+const date = (v: string) => new Date(v).toLocaleDateString("tr-TR");
+function Result({
+  kind,
+  response,
+}: {
+  kind: AssistantKind;
+  response: AssistantResponse;
+}) {
+  const tool = allowedResultTool(kind, response);
+  if (!tool)
+    return <p>Bu ekranda doğrulanabilir ayrıntılı sonuç bulunmuyor.</p>;
+  if (tool === "marketplace.demand" || tool === "marketplace.capacity") {
+    const rows = marketplaceObservationView(response.result, tool);
+    return (
+      <>
+        <h5>
+          {tool === "marketplace.demand"
+            ? "Hizmet talebi gözlemleri"
+            : "Kapasite gözlemleri"}
+        </h5>
+        {!rows.length && <p>Gösterilebilir gözlem yok.</p>}
+        {rows.map((x, i) => (
+          <p key={i}>
+            {date(x.observedAt)} ·{" "}
+            {x.slots === undefined
+              ? "Talep sinyali"
+              : "Gözlemde boş kapasite: " + x.slots}
+          </p>
+        ))}
+        <p>
+          Geçmiş gözlemlerdir; güncel uygunluk veya doğrulanmış talep değildir.
+        </p>
+      </>
+    );
+  }
+  if (tool === "professional_intelligence.context") {
+    const view = professionalResultView(response.result);
+    return (
+      <>
+        <h5>Mesleki beceri ve uzmanlık kayıtları</h5>
+        {view.state !== "available" && <p>Yeterli veri yok.</p>}
+        {view.skills.map((x, i) => (
+          <p key={i}>
+            Beceri · {x.evidenceCount} kanıt ·{" "}
+            {x.verified ? "Kanıt durumu doğrulanmış" : "Doğrulanmamış"}
+          </p>
+        ))}
+        {view.specializations.map((_, i) => (
+          <p key={i}>Uzmanlık kaydı</p>
+        ))}
+        {view.truncated && <p>İlk 50 kayıt değerlendirildi.</p>}
+        <p>Resmi yeterlilik veya lisans değildir.</p>
+      </>
+    );
+  }
+  if (tool === "professional_intelligence.timeline") {
+    const rows = professionalTimelineView(response.result);
+    return (
+      <>
+        <h5>Mesleki gelişim geçmişi</h5>
+        {!rows?.length && <p>Gösterilebilir kayıt yok.</p>}
+        {rows?.map((x, i) => (
+          <p key={i}>
+            Gelişim kaydı · {professionalSources[x.sourceType]} ·{" "}
+            {date(x.occurredAt)}
+          </p>
+        ))}
+      </>
+    );
+  }
+  if (
+    tool === "business_intelligence.insights" ||
+    tool === "business_intelligence.opportunities" ||
+    tool === "business_intelligence.recommendations"
+  ) {
+    const expected =
+      tool === "business_intelligence.insights"
+        ? "insight"
+        : tool === "business_intelligence.opportunities"
+          ? "opportunity"
+          : "recommendation";
+    const cards = businessResultCards(response.result).filter(
+      (x) => x.kind === expected,
+    );
+    return (
+      <>
+        <h5>
+          {expected === "insight"
+            ? "İşletme analizleri"
+            : expected === "opportunity"
+              ? "Müşteri kazanım fırsatları"
+              : "Büyüme önerileri"}
+        </h5>
+        {!cards.length && <p>Gösterilebilir analiz yok.</p>}
+        {cards.map((x, i) => (
+          <p key={i}>Analiz kaydı · {date(x.observedAt)}</p>
+        ))}
+        <p>
+          Geçmiş veriye dayalı fırsat gözlemleridir; gelir garantisi veya
+          otomatik kampanya değildir.
+        </p>
+      </>
+    );
+  }
+  return <p>Sonuç bu ekranda desteklenmiyor.</p>;
 }
-function Panel({api,businessId,busy,run,kind}:Props&{kind:AssistantKind}){
- const [response,setResponse]=useState<AssistantResponse|null>(null),[failed,setFailed]=useState(false),[notice,setNotice]=useState("");
- const blocked=!assistantCanAsk(response);
- async function ask(prompt:string){
-  if(failed||blocked||!assistantPrompts[kind].includes(prompt))return;
-  try{
-   const client=createAssistantClient(api,businessId);
-   const session=response??await client.start(kind);setResponse(session);
-   if(!assistantCanAsk(session))return;
-   setResponse(await client.ask(session.sessionId,prompt));setNotice("");
-  }catch(error){setFailed(true);setNotice("İstek doğrulanamadı; otomatik tekrar yapılmadı.");throw error;}
- }
- return <article><h4>{kind==="BUSINESS_GROWTH"?"İşletme AI asistanı":"Profesyonel AI asistanı"}</h4><p>Mevcut kayıtlara dayalı bilgi. Bu ekran işlem onaylamaz, rezervasyon veya kampanya başlatmaz.</p>
-  {!blocked&&!failed&&assistantPrompts[kind].map(prompt=><button type="button" key={prompt} disabled={busy} onClick={()=>void run(()=>ask(prompt))}>{prompt}</button>)}
-  {notice&&<p role="alert">{notice}</p>}
-  {response&&!failed&&<div role="status">
-   {response.pendingAction?<p>Onay gerekiyor; bu ekran onay vermez. Yeni oturum bekleyen işlemi iptal etmez.</p>:response.meta.capability==="NOT_AVAILABLE"?<p>Bu özellik şu anda kullanılamıyor.</p>:response.meta.noMatch||response.status==="NO_MATCH"?<p>Uygun sonuç bulunamadı.</p>:response.status==="NEEDS_INFORMATION"?<p>{["customerId","professionalId"].includes(response.question?.field??"")?"Hesabınıza bağlı tekil aktif profil bulunamadı. Profil bağlantınızı kontrol edin.":"Ek bilgi gerekiyor; bu ekranda desteklenen seçeneklerden birini seçin."}</p>:response.status==="COMPLETED"?<Result kind={kind} response={response}/>:<p>Oturum durumu: {response.status==="FAILED"?"Başarısız":response.status==="CANCELLED"?"İptal edildi":"Açık"}</p>}
-  </div>}
-  {(blocked||failed)&&<button type="button" disabled={busy} onClick={()=>{setResponse(null);setFailed(false);setNotice("");}}>Yeni soru başlat</button>}
- </article>;
+function Panel({
+  api,
+  businessId,
+  busy,
+  run,
+  kind,
+}: Props & { kind: AssistantKind }) {
+  const [response, setResponse] = useState<AssistantResponse | null>(null),
+    [failed, setFailed] = useState(false),
+    [notice, setNotice] = useState("");
+  const blocked = !assistantCanAsk(response);
+  async function ask(prompt: string) {
+    if (failed || blocked || !assistantPrompts[kind].includes(prompt)) return;
+    try {
+      const client = createAssistantClient(api, businessId);
+      const session = response ?? (await client.start(kind));
+      setResponse(session);
+      if (!assistantCanAsk(session)) return;
+      setResponse(await client.ask(session.sessionId, prompt));
+      setNotice("");
+    } catch (error) {
+      setFailed(true);
+      setNotice("İstek doğrulanamadı; otomatik tekrar yapılmadı.");
+      throw error;
+    }
+  }
+  return (
+    <article>
+      <h4>
+        {kind === "BUSINESS_GROWTH"
+          ? "İşletme AI asistanı"
+          : "Profesyonel AI asistanı"}
+      </h4>
+      <p>
+        Mevcut kayıtlara dayalı bilgi. Bu ekran işlem onaylamaz, rezervasyon
+        veya kampanya başlatmaz.
+      </p>
+      {!blocked &&
+        !failed &&
+        assistantPrompts[kind].map((prompt) => (
+          <button
+            type="button"
+            key={prompt}
+            disabled={busy}
+            onClick={() => void run(() => ask(prompt))}
+          >
+            {prompt}
+          </button>
+        ))}
+      {notice && <p role="alert">{notice}</p>}
+      {response && !failed && (
+        <div role="status">
+          {response.pendingAction ? (
+            <p>
+              Onay gerekiyor; bu ekran onay vermez. Yeni oturum bekleyen işlemi
+              iptal etmez.
+            </p>
+          ) : response.meta.capability === "NOT_AVAILABLE" ? (
+            <p>Bu özellik şu anda kullanılamıyor.</p>
+          ) : response.meta.noMatch || response.status === "NO_MATCH" ? (
+            <p>Uygun sonuç bulunamadı.</p>
+          ) : response.status === "NEEDS_INFORMATION" ? (
+            <p>
+              {["customerId", "professionalId"].includes(
+                response.question?.field ?? "",
+              )
+                ? "Hesabınıza bağlı tekil aktif profil bulunamadı. Profil bağlantınızı kontrol edin."
+                : "Ek bilgi gerekiyor; bu ekranda desteklenen seçeneklerden birini seçin."}
+            </p>
+          ) : response.status === "COMPLETED" ? (
+            <Result kind={kind} response={response} />
+          ) : (
+            <p>
+              Oturum durumu:{" "}
+              {response.status === "FAILED"
+                ? "Başarısız"
+                : response.status === "CANCELLED"
+                  ? "İptal edildi"
+                  : "Açık"}
+            </p>
+          )}
+        </div>
+      )}
+      {(blocked || failed) && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setResponse(null);
+            setFailed(false);
+            setNotice("");
+          }}
+        >
+          Yeni soru başlat
+        </button>
+      )}
+    </article>
+  );
 }
-export function BusinessAssistants(props:Props){
- const manager=["BUSINESS_OWNER","BUSINESS_ADMIN"].includes(props.role);
- if(!manager&&props.role!=="STAFF")return null;
- return <section aria-label="ORZELL AI asistanları"><h3>ORZELL AI asistanları</h3>
- {manager&&<Panel key={props.businessId+":business"} {...props} kind="BUSINESS_GROWTH"/>}
- <Panel key={props.businessId+":professional"} {...props} kind="PROFESSIONAL_COPILOT"/>
- </section>;
+export function BusinessAssistants(props: Props) {
+  const manager = ["BUSINESS_OWNER", "BUSINESS_ADMIN"].includes(props.role);
+  if (!manager && props.role !== "STAFF") return null;
+  return (
+    <section aria-label="ORZELL AI asistanları">
+      <h3>ORZELL AI asistanları</h3>
+      {manager && (
+        <Panel
+          key={props.businessId + ":business"}
+          {...props}
+          kind="BUSINESS_GROWTH"
+        />
+      )}
+      <Panel
+        key={props.businessId + ":professional"}
+        {...props}
+        kind="PROFESSIONAL_COPILOT"
+      />
+    </section>
+  );
 }

@@ -3,6 +3,7 @@
 Status: draft, not enabled. Candidate 1241 currently rejects resultId in SharedServiceService and prepareServiceShare. Preserve those guards until a separate publication implementation passes acceptance.
 
 ## Required publication boundary
+
 - Private passport publication is not public internet consent. MvpPhotoConsent is not sufficient either.
 - Use a separate explicit, revocable publication grant bound to the exact result, business, owner, approved media revision and public purpose.
 - Verify ownership through the completed appointment and customer identity on the server. Staff cannot grant on behalf of a customer.
@@ -11,6 +12,7 @@ Status: draft, not enabled. Candidate 1241 currently rejects resultId in SharedS
 - Preserve current trusted origin and strict query validation. No tracking identifiers or arbitrary redirects in public links.
 
 ## Acceptance cases for Work
+
 1. Private passport only, photo consent only, missing grant, revoked grant: same generic unavailable response.
 2. Wrong tenant, wrong customer, wrong service, wrong result or media revision: deny.
 3. Explicit approved publication: only approved public projection; no customer identifiers, private notes or unapproved media.

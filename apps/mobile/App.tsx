@@ -65,8 +65,7 @@ import {
 } from "./ui";
 
 const api = new MvpApiClient(
-  process.env.EXPO_PUBLIC_API_URL ??
-    "http://127.0.0.1:3001",
+  process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3001",
 );
 type Business = {
   id: string;
@@ -265,7 +264,9 @@ export default function App() {
           setPassport([]);
           setPassportCursor(null);
           setPassportReady(false);
-          const value = parsePassportPage(await api.request<unknown>("/mvp/v1/passport"));
+          const value = parsePassportPage(
+            await api.request<unknown>("/mvp/v1/passport"),
+          );
           if (current) {
             setPassport(value.items);
             setPassportCursor(value.nextCursor);
@@ -305,9 +306,11 @@ export default function App() {
     if (!passportReady || !passportCursor || loading || !user) return;
     const cursor = passportCursor;
     const epoch = passportEpoch.current;
-    const page = parsePassportPage(await api.request<unknown>(
-      "/mvp/v1/passport?after=" + encodeURIComponent(cursor),
-    ));
+    const page = parsePassportPage(
+      await api.request<unknown>(
+        "/mvp/v1/passport?after=" + encodeURIComponent(cursor),
+      ),
+    );
     if (epoch !== passportEpoch.current) return;
     const next = appendPassportPage(passport, page, cursor);
     setPassport(next.items);
@@ -815,14 +818,33 @@ export default function App() {
                     </View>
                     {user.role === "CUSTOMER" && (
                       <View style={styles.card}>
-                        <AssistantPanel authScopeKey={user.id} api={api} businessId={catalog.id}
-                          kind="CUSTOMER_BEAUTY" busy={busy} run={run}
+                        <AssistantPanel
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={catalog.id}
+                          kind="CUSTOMER_BEAUTY"
+                          busy={busy}
+                          run={run}
                           renderResult={(kind, value) => {
-                            if (kind !== "beauty_dna.context" && kind !== "prediction.next_service" &&
-                                kind !== "prediction.maintenance_window" && kind !== "customer.service_history") return null;
-                            return <CustomerAssistantResult kind={kind} result={value} now={Date.now()}
-                              serviceNames={Object.fromEntries(catalog.services.map(s => [s.id, s.name]))} />;
-                          }} />
+                            if (
+                              kind !== "beauty_dna.context" &&
+                              kind !== "prediction.next_service" &&
+                              kind !== "prediction.maintenance_window" &&
+                              kind !== "customer.service_history"
+                            )
+                              return null;
+                            return (
+                              <CustomerAssistantResult
+                                kind={kind}
+                                result={value}
+                                now={Date.now()}
+                                serviceNames={Object.fromEntries(
+                                  catalog.services.map((s) => [s.id, s.name]),
+                                )}
+                              />
+                            );
+                          }}
+                        />
                       </View>
                     )}
                     {catalog.inventoryAvailable && (
@@ -1163,7 +1185,9 @@ export default function App() {
                     </Text>
                   </View>
                 ))}
-                {passportReady && passportCursor && button("Daha eski bakım kayıtları", loadMorePassport, true)}
+                {passportReady &&
+                  passportCursor &&
+                  button("Daha eski bakım kayıtları", loadMorePassport, true)}
               </>
             )}
             {mode === "business" && screen === "workspace" && (
@@ -1312,10 +1336,29 @@ export default function App() {
                 )}
                 <Text style={styles.title}>{business.name}</Text>
                 <View style={styles.card}>
-                  <SalesTicket api={api} authScopeKey={user.id} businessId={business.id} appointmentId={null}
-                    pendingStore={pendingTickets.current} busy={busy} run={run}
-                    renderCollection={ticketId => <AppointmentCollection api={api} authScopeKey={user.id} businessId={business.id}
-                      appointmentId={ticketId} retail pendingStore={pendingCollections.current} ticketStore={pendingTickets.current} returnStore={pendingReturns.current} busy={busy} run={run} />} />
+                  <SalesTicket
+                    api={api}
+                    authScopeKey={user.id}
+                    businessId={business.id}
+                    appointmentId={null}
+                    pendingStore={pendingTickets.current}
+                    busy={busy}
+                    run={run}
+                    renderCollection={(ticketId) => (
+                      <AppointmentCollection
+                        api={api}
+                        authScopeKey={user.id}
+                        businessId={business.id}
+                        appointmentId={ticketId}
+                        retail
+                        pendingStore={pendingCollections.current}
+                        ticketStore={pendingTickets.current}
+                        returnStore={pendingReturns.current}
+                        busy={busy}
+                        run={run}
+                      />
+                    )}
+                  />
                 </View>
                 <View style={styles.card}>
                   <ProductInventory
@@ -1443,44 +1486,119 @@ export default function App() {
                       )}
                     </View>
                     <View style={styles.card}>
-                      <CashDesk authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                      <CashDesk
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
                     </View>
                     <View style={styles.card}>
-                      <DailyClose authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                      <DailyClose
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
                     </View>
                     <View style={styles.card}>
-                      <FinancialReconciliation authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                      <FinancialReconciliation
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
                     </View>
                     <View style={styles.card}>
-                      <RecoveryReview authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                      <RecoveryReview
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
                     </View>
                     <View style={styles.card}>
-                      <StaffFinance authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                      <StaffFinance
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
                     </View>
                     <View style={styles.card}>
-                      <FinancialForecast authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                      <FinancialForecast
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
                     </View>
                     <View style={styles.card}>
-                      <BusinessGrowthSummary authScopeKey={user.id} api={api}
-                        businessId={business.id} busy={busy} run={run} />
+                      <BusinessGrowthSummary
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
                     </View>
                     <View style={styles.card}>
-                      <AssistantPanel authScopeKey={user.id} api={api} businessId={business.id}
-                        kind="BUSINESS_GROWTH" busy={busy} run={run}
+                      <AssistantPanel
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        kind="BUSINESS_GROWTH"
+                        busy={busy}
+                        run={run}
                         renderResult={(kind, value) => {
-                          if (kind !== "business_intelligence.insights" && kind !== "business_intelligence.opportunities" &&
-                              kind !== "business_intelligence.recommendations" && kind !== "marketplace.demand" &&
-                              kind !== "marketplace.capacity") return null;
-                          return <BusinessAssistantResult kind={kind} result={value} categoryNames={{}} />;
-                        }} />
+                          if (
+                            kind !== "business_intelligence.insights" &&
+                            kind !== "business_intelligence.opportunities" &&
+                            kind !== "business_intelligence.recommendations" &&
+                            kind !== "marketplace.demand" &&
+                            kind !== "marketplace.capacity"
+                          )
+                            return null;
+                          return (
+                            <BusinessAssistantResult
+                              kind={kind}
+                              result={value}
+                              categoryNames={{}}
+                            />
+                          );
+                        }}
+                      />
                     </View>
                     <View style={styles.card}>
-                      <AssistantPanel authScopeKey={user.id} api={api} businessId={business.id}
-                        kind="PROFESSIONAL_COPILOT" busy={busy} run={run}
+                      <AssistantPanel
+                        authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        kind="PROFESSIONAL_COPILOT"
+                        busy={busy}
+                        run={run}
                         renderResult={(kind, value) => {
-                          if (kind !== "professional_intelligence.context" && kind !== "professional_intelligence.timeline") return null;
-                          return <ProfessionalAssistantResult kind={kind} result={value} skillNames={{}} eventNames={{}} />;
-                        }} />
+                          if (
+                            kind !== "professional_intelligence.context" &&
+                            kind !== "professional_intelligence.timeline"
+                          )
+                            return null;
+                          return (
+                            <ProfessionalAssistantResult
+                              kind={kind}
+                              result={value}
+                              skillNames={{}}
+                              eventNames={{}}
+                            />
+                          );
+                        }}
+                      />
                     </View>
                     <View style={styles.card}>
                       <BusinessDemand
@@ -1684,11 +1802,21 @@ export default function App() {
                           )}
                       </>
                     )}
-                    {mode === "business" && business?.id === selected.businessId && selected.status === "COMPLETED" && (
-                      <AppointmentCollection api={api} authScopeKey={user.id}
-                        businessId={business.id} appointmentId={selected.id}
-                        pendingStore={pendingCollections.current} ticketStore={pendingTickets.current} returnStore={pendingReturns.current} busy={busy} run={run} />
-                    )}
+                    {mode === "business" &&
+                      business?.id === selected.businessId &&
+                      selected.status === "COMPLETED" && (
+                        <AppointmentCollection
+                          api={api}
+                          authScopeKey={user.id}
+                          businessId={business.id}
+                          appointmentId={selected.id}
+                          pendingStore={pendingCollections.current}
+                          ticketStore={pendingTickets.current}
+                          returnStore={pendingReturns.current}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                     {mode === "business" && selected.status === "COMPLETED" && (
                       <AppointmentMaterials
                         key={`${selected.businessId}:${selected.id}`}
@@ -1771,19 +1899,36 @@ export default function App() {
                 </View>
                 {mode === "customer" && user.role === "CUSTOMER" && (
                   <View style={styles.card}>
-                    <DemandNotices api={api} authScopeKey={user.id} onError={report}
+                    <DemandNotices
+                      api={api}
+                      authScopeKey={user.id}
+                      onError={report}
                       onCheck={async (id) => {
-                        const value = await api.request<{id: string; status: string; items: DiscoverySearchResponse["items"]}>(
-                          "/discovery/result-demands/" + encodeURIComponent(id) + "/check", "POST",
+                        const value = await api.request<{
+                          id: string;
+                          status: string;
+                          items: DiscoverySearchResponse["items"];
+                        }>(
+                          "/discovery/result-demands/" +
+                            encodeURIComponent(id) +
+                            "/check",
+                          "POST",
                         );
-                        if (value.id !== id || !Array.isArray(value.items) || value.items.length > 10 ||
-                            !["PENDING", "OPTIONS_AVAILABLE"].includes(value.status))
+                        if (
+                          value.id !== id ||
+                          !Array.isArray(value.items) ||
+                          value.items.length > 10 ||
+                          !["PENDING", "OPTIONS_AVAILABLE"].includes(
+                            value.status,
+                          )
+                        )
                           throw new Error("Invalid demand response");
                         setCatalog(null);
                         setMatches(value.items);
                         setSearched(true);
                         setScreen("discover");
-                      }} />
+                      }}
+                    />
                   </View>
                 )}
                 {mode === "customer" && (

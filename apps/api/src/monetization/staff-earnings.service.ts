@@ -159,8 +159,11 @@ export class StaffEarningsService {
           staffId,
           appointmentId,
         );
-        if (expectedCurrency !== undefined && (appointment.currency !== expectedCurrency ||
-            (previous && previous.currency !== expectedCurrency)))
+        if (
+          expectedCurrency !== undefined &&
+          (appointment.currency !== expectedCurrency ||
+            (previous && previous.currency !== expectedCurrency))
+        )
           throw new ConflictException("Commission currency changed");
         if (previous) return previous;
         if (appointment.at > new Date())
@@ -323,8 +326,14 @@ export class StaffEarningsService {
           earningId,
         );
         const earning = await this.find(tx, businessId, staffId, earningId);
-        if (expected && (earning.currency !== expected.currency || earning.amountMinor !== expected.amountMinor))
-          throw new ConflictException("Staff payment amount or currency changed");
+        if (
+          expected &&
+          (earning.currency !== expected.currency ||
+            earning.amountMinor !== expected.amountMinor)
+        )
+          throw new ConflictException(
+            "Staff payment amount or currency changed",
+          );
         if (earning.payment) {
           if (
             earning.payment.method === input.method &&

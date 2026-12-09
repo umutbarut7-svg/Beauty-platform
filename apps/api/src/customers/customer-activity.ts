@@ -174,9 +174,15 @@ export async function customerPayments(
 }
 
 type RetailActivity = {
-  id: string; businessId: string; businessCustomerId: string; ticketId: string;
+  id: string;
+  businessId: string;
+  businessCustomerId: string;
+  ticketId: string;
   type: "SALE" | "CHARGE" | "REFUND";
-  amountMinor: string; currency: string; minorUnit: number | null; createdAt: Date;
+  amountMinor: string;
+  currency: string;
+  minorUnit: number | null;
+  createdAt: Date;
 };
 // Sale face value is not collected revenue. Refunds require the original
 // tenant-scoped retail charge and matching currency.
@@ -213,7 +219,11 @@ export async function customerRetailActivity(
       SELECT e.*, c."minorUnit" FROM events e LEFT JOIN "CurrencyDefinition" c ON c.code = e.currency
       WHERE ($3::timestamp IS NULL OR (e."createdAt", e.id) < ($3::timestamp, $4::text))
       ORDER BY e."createdAt" DESC, e.id DESC LIMIT $5`,
-    businessId, customerId, page.anchor?.at.toISOString().slice(0, -1) ?? null, page.anchor?.id ?? null, page.take,
+    businessId,
+    customerId,
+    page.anchor?.at.toISOString().slice(0, -1) ?? null,
+    page.anchor?.id ?? null,
+    page.take,
   );
-  return page.result(rows, row => row.createdAt);
+  return page.result(rows, (row) => row.createdAt);
 }

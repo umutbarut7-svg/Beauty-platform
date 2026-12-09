@@ -258,7 +258,15 @@ describe("GovernanceService boundaries", () => {
   it("records consent withdrawal as a new immutable record", async () => {
     const { db, service } = setup();
     db.consentRecord.findUnique.mockResolvedValue(null);
-    db.consentRecord.create.mockResolvedValue({ id: "c", marketId: "m1", subjectId: "u", purpose: "MARKETING", noticeVersion: "2", status: "WITHDRAWN", actorId: user.id });
+    db.consentRecord.create.mockResolvedValue({
+      id: "c",
+      marketId: "m1",
+      subjectId: "u",
+      purpose: "MARKETING",
+      noticeVersion: "2",
+      status: "WITHDRAWN",
+      actorId: user.id,
+    });
     await service.recordConsent(user, "a", {
       subjectId: "u",
       purpose: "MARKETING",
@@ -277,23 +285,42 @@ describe("GovernanceService boundaries", () => {
   });
   it("denies consent when the latest record is a withdrawal", async () => {
     const { db, service } = setup();
-    db.consentRecord.findMany.mockResolvedValue([{
-      businessId: "a", marketId: "m1", subjectId: "u", purpose: "MARKETING",
-      noticeVersion: "2", status: "WITHDRAWN", grantedAt: null,
-      withdrawnAt: new Date(), createdAt: new Date(),
-    }]);
-    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(false);
+    db.consentRecord.findMany.mockResolvedValue([
+      {
+        businessId: "a",
+        marketId: "m1",
+        subjectId: "u",
+        purpose: "MARKETING",
+        noticeVersion: "2",
+        status: "WITHDRAWN",
+        grantedAt: null,
+        withdrawnAt: new Date(),
+        createdAt: new Date(),
+      },
+    ]);
+    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(
+      false,
+    );
   });
   it("rejects consent replay belonging to another subject", async () => {
     const { db, service } = setup();
     db.consentRecord.findUnique.mockResolvedValue({
-      marketId: "m1", subjectId: "other", purpose: "MARKETING",
-      noticeVersion: "2", status: "GRANTED", actorId: user.id,
+      marketId: "m1",
+      subjectId: "other",
+      purpose: "MARKETING",
+      noticeVersion: "2",
+      status: "GRANTED",
+      actorId: user.id,
     });
-    await expect(service.recordConsent(user, "a", {
-      subjectId: "u", purpose: "MARKETING", noticeVersion: "2",
-      status: "GRANTED", idempotencyKey: "same",
-    })).rejects.toThrow("Consent idempotency conflict");
+    await expect(
+      service.recordConsent(user, "a", {
+        subjectId: "u",
+        purpose: "MARKETING",
+        noticeVersion: "2",
+        status: "GRANTED",
+        idempotencyKey: "same",
+      }),
+    ).rejects.toThrow("Consent idempotency conflict");
   });
   it("prevents invalid dispute transitions", async () => {
     const { db, service } = setup();
@@ -309,7 +336,12 @@ describe("GovernanceService boundaries", () => {
   it("makes privacy transitions replay safe", async () => {
     const { db, service } = setup();
     db.privacyRequestTransition.findUnique.mockResolvedValue({
-      requestId: "r", businessId: "a", toState: "APPROVED", reason: "ok", actorId: user.id, idempotencyKey: "same",
+      requestId: "r",
+      businessId: "a",
+      toState: "APPROVED",
+      reason: "ok",
+      actorId: user.id,
+      idempotencyKey: "same",
     });
     db.privacyRequest.findFirst.mockResolvedValue({
       id: "r",
@@ -355,7 +387,9 @@ describe("consent lifecycle across market changes", () => {
       },
       grant,
     ]);
-    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(false);
+    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(
+      false,
+    );
     expect(db.consentRecord.findMany).toHaveBeenCalledWith({
       where: { businessId: "a", subjectId: "u", purpose: "MARKETING" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -366,20 +400,31 @@ describe("consent lifecycle across market changes", () => {
   it("does not transfer a grant from another market", async () => {
     const { db, service } = setup();
     db.consentRecord.findMany.mockResolvedValue([{ ...grant, marketId: "m2" }]);
-    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(false);
+    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(
+      false,
+    );
   });
 
   it("permits a current matching grant", async () => {
     const { db, service } = setup();
     db.consentRecord.findMany.mockResolvedValue([grant]);
-    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(true);
+    expect(await service.hasCurrentConsent("a", "u", "MARKETING", "2")).toBe(
+      true,
+    );
   });
 
   it("returns an exact historical withdrawal retry without recording a new event", async () => {
     const { db, service } = setup();
-    const record = { ...input, businessId: "a", marketId: "m2", actorId: user.id };
+    const record = {
+      ...input,
+      businessId: "a",
+      marketId: "m2",
+      actorId: user.id,
+    };
     db.consentRecord.findUnique.mockResolvedValue(record);
-    await expect(service.recordConsent(user, "a", input)).resolves.toEqual(record);
+    await expect(service.recordConsent(user, "a", input)).resolves.toEqual(
+      record,
+    );
     expect(db.consentRecord.create).not.toHaveBeenCalled();
     expect(db.tenantGlobalizationProfile.findUnique).not.toHaveBeenCalled();
   });
@@ -400,7 +445,9 @@ describe("consent lifecycle across market changes", () => {
   it("rejects missing purpose or notice version before storage", async () => {
     const { db, service } = setup();
     for (const change of [{ purpose: " " }, { noticeVersion: "" }]) {
-      await expect(service.recordConsent(user, "a", { ...input, ...change })).rejects.toThrow("Invalid consent record");
+      await expect(
+        service.recordConsent(user, "a", { ...input, ...change }),
+      ).rejects.toThrow("Invalid consent record");
     }
     expect(db.$transaction).not.toHaveBeenCalled();
   });

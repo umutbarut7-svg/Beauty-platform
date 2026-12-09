@@ -34,7 +34,11 @@ export class CreateBusinessCustomerDto {
   @IsOptional() @IsBoolean() emailConsent?: boolean;
 }
 export class ConfirmedCustomerCreateDto {
-  @IsString() @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/) requestId!: string;
+  @IsString()
+  @Matches(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  )
+  requestId!: string;
   @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
   @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
   @IsOptional() @IsString() @Matches(PHONE) phone?: string;
@@ -59,13 +63,26 @@ export class UpdateBusinessCustomerDto {
 export class RevisionCustomerNameDto {
   @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
   @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
-  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) expectedUpdatedAt!: string;
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  expectedUpdatedAt!: string;
 }
 export class RevisionCustomerContactDto {
-  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) expectedUpdatedAt!: string;
-  @ValidateIf((_object, value) => value !== null) @IsString() @Matches(PHONE) phone!: string | null;
-  @ValidateIf((_object, value) => value !== null) @IsEmail() @MaxLength(254) email!: string | null;
-  @ValidateIf((_object, value) => value !== null) @IsEmail() @MaxLength(254) alternateEmail!: string | null;
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  expectedUpdatedAt!: string;
+  @ValidateIf((_object, value) => value !== null)
+  @IsString()
+  @Matches(PHONE)
+  phone!: string | null;
+  @ValidateIf((_object, value) => value !== null)
+  @IsEmail()
+  @MaxLength(254)
+  email!: string | null;
+  @ValidateIf((_object, value) => value !== null)
+  @IsEmail()
+  @MaxLength(254)
+  alternateEmail!: string | null;
 }
 export class CustomerListQueryDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(100) search?: string;
@@ -88,7 +105,11 @@ export class CreateCustomerNoteDto {
   @IsString() @MinLength(1) @MaxLength(2000) content!: string;
 }
 export class ConfirmedNoteCreateDto extends CreateCustomerNoteDto {
-  @IsString() @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/) requestId!: string;
+  @IsString()
+  @Matches(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  )
+  requestId!: string;
 }
 export class UpdateCustomerNoteDto {
   @IsString() @MinLength(1) @MaxLength(2000) content!: string;

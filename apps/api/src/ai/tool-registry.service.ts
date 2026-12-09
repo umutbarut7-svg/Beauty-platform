@@ -28,15 +28,24 @@ export class ToolRegistry {
     marketplaceLiquidity: MarketplaceLiquidityService,
     @Inject(PRISMA_SERVICE) db: PrismaService,
   ) {
-    const ownCustomerId = async (value: unknown, c: Parameters<AgentTool["execute"]>[1]) => {
+    const ownCustomerId = async (
+      value: unknown,
+      c: Parameters<AgentTool["execute"]>[1],
+    ) => {
       if (typeof value !== "string" || !value.trim())
         throw new BadRequestException("Customer context unavailable");
       const subject = await db.businessCustomer.findFirst({
-        where: { id: value, businessId: c.businessId, archivedAt: null, mergedIntoId: null,
-          userCustomer: { userId: c.user.id } },
+        where: {
+          id: value,
+          businessId: c.businessId,
+          archivedAt: null,
+          mergedIntoId: null,
+          userCustomer: { userId: c.user.id },
+        },
         select: { id: true },
       });
-      if (!subject) throw new BadRequestException("Customer context unavailable");
+      if (!subject)
+        throw new BadRequestException("Customer context unavailable");
       return subject.id;
     };
     const readOwnCustomer = async (
@@ -124,7 +133,11 @@ export class ToolRegistry {
             throw new BadRequestException("Agent session unavailable");
           if (session.agentType !== "PROFESSIONAL_COPILOT")
             return this.safeAppointment(
-              await appointments.get(c.user, c.businessId, String(i.appointmentId)),
+              await appointments.get(
+                c.user,
+                c.businessId,
+                String(i.appointmentId),
+              ),
             );
 
           if (typeof i.appointmentId !== "string" || !i.appointmentId.trim())
@@ -305,7 +318,11 @@ export class ToolRegistry {
           });
           if (!staff)
             throw new BadRequestException("Professional context unavailable");
-          return professionalIntelligence.readModel(c.user, c.businessId, staff.id);
+          return professionalIntelligence.readModel(
+            c.user,
+            c.businessId,
+            staff.id,
+          );
         },
       ),
       this.tool(
@@ -317,26 +334,44 @@ export class ToolRegistry {
           if (typeof i.professionalId !== "string" || !i.professionalId.trim())
             throw new BadRequestException("Professional context unavailable");
           const staff = await db.staff.findFirst({
-            where: { id: i.professionalId, businessId: c.businessId, userId: c.user.id, isActive: true },
+            where: {
+              id: i.professionalId,
+              businessId: c.businessId,
+              userId: c.user.id,
+              isActive: true,
+            },
             select: { id: true },
           });
           if (!staff)
             throw new BadRequestException("Professional context unavailable");
-          const events = await professionalIntelligence.timeline(c.user, c.businessId, staff.id);
-          return events.slice(0, 20).map(({ eventType, sourceType, occurredAt }: { eventType: string; sourceType: string; occurredAt: Date }) => ({
-            eventType, sourceType, occurredAt,
-          }));
+          const events = await professionalIntelligence.timeline(
+            c.user,
+            c.businessId,
+            staff.id,
+          );
+          return events
+            .slice(0, 20)
+            .map(
+              ({
+                eventType,
+                sourceType,
+                occurredAt,
+              }: {
+                eventType: string;
+                sourceType: string;
+                occurredAt: Date;
+              }) => ({
+                eventType,
+                sourceType,
+                occurredAt,
+              }),
+            );
         },
       ),
-      this.tool(
-        "beauty_dna.context",
-        "READ",
-        false,
-        ["customerId"],
-        (i, c) =>
-          readOwnCustomer(i.customerId, c, (customerId) =>
-            beautyDNA.getCustomerBeautyContext(c.user, c.businessId, customerId),
-          ),
+      this.tool("beauty_dna.context", "READ", false, ["customerId"], (i, c) =>
+        readOwnCustomer(i.customerId, c, (customerId) =>
+          beautyDNA.getCustomerBeautyContext(c.user, c.businessId, customerId),
+        ),
       ),
       this.tool(
         "customer.service_history",
@@ -360,15 +395,10 @@ export class ToolRegistry {
           return result;
         },
       ),
-      this.tool(
-        "prediction.list",
-        "READ",
-        false,
-        ["customerId"],
-        (i, c) =>
-          readOwnCustomer(i.customerId, c, (customerId) =>
-            predictions.list(c.user, c.businessId, customerId, 20),
-          ),
+      this.tool("prediction.list", "READ", false, ["customerId"], (i, c) =>
+        readOwnCustomer(i.customerId, c, (customerId) =>
+          predictions.list(c.user, c.businessId, customerId, 20),
+        ),
       ),
       this.tool(
         "prediction.next_service",
@@ -377,7 +407,12 @@ export class ToolRegistry {
         ["customerId"],
         (i, c) =>
           readOwnCustomer(i.customerId, c, (customerId) =>
-            predictions.get(c.user, c.businessId, customerId, "NEXT_LIKELY_SERVICE"),
+            predictions.get(
+              c.user,
+              c.businessId,
+              customerId,
+              "NEXT_LIKELY_SERVICE",
+            ),
           ),
       ),
       this.tool(
@@ -387,18 +422,23 @@ export class ToolRegistry {
         ["customerId"],
         (i, c) =>
           readOwnCustomer(i.customerId, c, (customerId) =>
-            predictions.get(c.user, c.businessId, customerId, "MAINTENANCE_REFRESH_NEED"),
+            predictions.get(
+              c.user,
+              c.businessId,
+              customerId,
+              "MAINTENANCE_REFRESH_NEED",
+            ),
           ),
       ),
-      this.tool(
-        "prediction.rebooking",
-        "READ",
-        false,
-        ["customerId"],
-        (i, c) =>
-          readOwnCustomer(i.customerId, c, (customerId) =>
-            predictions.get(c.user, c.businessId, customerId, "REBOOKING_LIKELIHOOD"),
+      this.tool("prediction.rebooking", "READ", false, ["customerId"], (i, c) =>
+        readOwnCustomer(i.customerId, c, (customerId) =>
+          predictions.get(
+            c.user,
+            c.businessId,
+            customerId,
+            "REBOOKING_LIKELIHOOD",
           ),
+        ),
       ),
     ];
     definitions.forEach((t) => this.tools.set(t.name, t));

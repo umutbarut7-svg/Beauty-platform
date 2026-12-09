@@ -1,65 +1,190 @@
 import type { MvpApiClient } from "../mvp-client.js";
-import { object, resourceId, type CashCommand, type CashMovementCommand } from "./financial-cash.js";
+import {
+  object,
+  resourceId,
+  type CashCommand,
+  type CashMovementCommand,
+} from "./financial-cash.js";
 type Api = Pick<MvpApiClient, "request">;
-export type RecoveryCommand = CashCommand | ({ kind: "movement" } & Omit<CashMovementCommand, "requestId">);
-const amount = (v: unknown): v is string => typeof v === "string" && /^(0|[1-9]\d{0,17})$/.test(v);
+export type RecoveryCommand =
+  CashCommand | ({ kind: "movement" } & Omit<CashMovementCommand, "requestId">);
+const amount = (v: unknown): v is string =>
+  typeof v === "string" && /^(0|[1-9]\d{0,17})$/.test(v);
 export function parseRecoveryCommand(input: unknown): RecoveryCommand {
-  const v = object(input), keys = Object.keys(v).sort().join(",");
+  const v = object(input),
+    keys = Object.keys(v).sort().join(",");
   if (v.kind === "open" && keys === "amountMinor,kind" && amount(v.amountMinor))
     return { kind: "open", amountMinor: v.amountMinor };
-  if (v.kind === "close" && keys === "countedMinor,kind,shiftId,varianceReason" && resourceId(v.shiftId) &&
-      amount(v.countedMinor) && typeof v.varianceReason === "string" && v.varianceReason === v.varianceReason.trim() && v.varianceReason.length <= 500)
-    return { kind: "close", shiftId: v.shiftId, countedMinor: v.countedMinor, varianceReason: v.varianceReason };
-  if (v.kind === "movement" && keys === "amountMinor,direction,kind,reason,shiftId" && resourceId(v.shiftId) &&
-      (v.direction === "IN" || v.direction === "OUT") && amount(v.amountMinor) && v.amountMinor !== "0" &&
-      typeof v.reason === "string" && v.reason.trim() && v.reason === v.reason.trim() && v.reason.length <= 500)
-    return { kind: "movement", shiftId: v.shiftId, direction: v.direction, amountMinor: v.amountMinor, reason: v.reason };
+  if (
+    v.kind === "close" &&
+    keys === "countedMinor,kind,shiftId,varianceReason" &&
+    resourceId(v.shiftId) &&
+    amount(v.countedMinor) &&
+    typeof v.varianceReason === "string" &&
+    v.varianceReason === v.varianceReason.trim() &&
+    v.varianceReason.length <= 500
+  )
+    return {
+      kind: "close",
+      shiftId: v.shiftId,
+      countedMinor: v.countedMinor,
+      varianceReason: v.varianceReason,
+    };
+  if (
+    v.kind === "movement" &&
+    keys === "amountMinor,direction,kind,reason,shiftId" &&
+    resourceId(v.shiftId) &&
+    (v.direction === "IN" || v.direction === "OUT") &&
+    amount(v.amountMinor) &&
+    v.amountMinor !== "0" &&
+    typeof v.reason === "string" &&
+    v.reason.trim() &&
+    v.reason === v.reason.trim() &&
+    v.reason.length <= 500
+  )
+    return {
+      kind: "movement",
+      shiftId: v.shiftId,
+      direction: v.direction,
+      amountMinor: v.amountMinor,
+      reason: v.reason,
+    };
   throw new Error("Invalid recovery command");
 }
 function path(businessId: string, actorId: string) {
-  if (!resourceId(businessId) || !resourceId(actorId)) throw new Error("Invalid recovery scope");
+  if (!resourceId(businessId) || !resourceId(actorId))
+    throw new Error("Invalid recovery scope");
   return "/businesses/" + businessId + "/financial/cash-recovery";
 }
-export function parseRecovery(input: unknown, businessId: string, actorId: string) {
+export function parseRecovery(
+  input: unknown,
+  businessId: string,
+  actorId: string,
+) {
   const r = object(input);
-  if (r.businessId !== businessId || r.actorId !== actorId || !resourceId(r.id) || !resourceId(r.requestId) ||
-      !["PREPARED", "DISPATCHED", "COMPLETED", "CANCELLED"].includes(String(r.status)) ||
-      typeof r.createdAt !== "string" || !Number.isFinite(Date.parse(r.createdAt))) throw new Error("Invalid recovery scope");
-  return { id: r.id, requestId: r.requestId, command: parseRecoveryCommand(r.command),
-    status: r.status as "PREPARED" | "DISPATCHED" | "COMPLETED" | "CANCELLED", createdAt: r.createdAt };
+  if (
+    r.businessId !== businessId ||
+    r.actorId !== actorId ||
+    !resourceId(r.id) ||
+    !resourceId(r.requestId) ||
+    !["PREPARED", "DISPATCHED", "COMPLETED", "CANCELLED"].includes(
+      String(r.status),
+    ) ||
+    typeof r.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(r.createdAt))
+  )
+    throw new Error("Invalid recovery scope");
+  return {
+    id: r.id,
+    requestId: r.requestId,
+    command: parseRecoveryCommand(r.command),
+    status: r.status as "PREPARED" | "DISPATCHED" | "COMPLETED" | "CANCELLED",
+    createdAt: r.createdAt,
+  };
 }
 export type Recovery = ReturnType<typeof parseRecovery>;
-export async function readCashRecovery(api: Api, businessId: string, actorId: string) {
-  const r = object(await api.request<unknown>(path(businessId,actorId)));
-  if (r.businessId !== businessId || r.actorId !== actorId) throw new Error("Invalid recovery scope");
-  if (!Array.isArray(r.completed) || r.completed.length > 10) throw new Error("Invalid recovery history");
-  const completed = r.completed.map(v => parseRecovery(v,businessId,actorId));
-  if (completed.some(v => v.status !== "COMPLETED") || new Set(completed.map(v => v.id)).size !== completed.length)
+export async function readCashRecovery(
+  api: Api,
+  businessId: string,
+  actorId: string,
+) {
+  const r = object(await api.request<unknown>(path(businessId, actorId)));
+  if (r.businessId !== businessId || r.actorId !== actorId)
+    throw new Error("Invalid recovery scope");
+  if (!Array.isArray(r.completed) || r.completed.length > 10)
+    throw new Error("Invalid recovery history");
+  const completed = r.completed.map((v) =>
+    parseRecovery(v, businessId, actorId),
+  );
+  if (
+    completed.some((v) => v.status !== "COMPLETED") ||
+    new Set(completed.map((v) => v.id)).size !== completed.length
+  )
     throw new Error("Invalid completed history");
-  const pending = r.operation === null ? null : parseRecovery(r.operation,businessId,actorId);
-  if (pending && ((pending.status !== "PREPARED" && pending.status !== "DISPATCHED") || completed.some(v => v.id === pending.id)))
+  const pending =
+    r.operation === null
+      ? null
+      : parseRecovery(r.operation, businessId, actorId);
+  if (
+    pending &&
+    ((pending.status !== "PREPARED" && pending.status !== "DISPATCHED") ||
+      completed.some((v) => v.id === pending.id))
+  )
     throw new Error("Invalid pending status");
-  if (typeof r.blockedByOtherDomain !== "boolean" || (pending && r.blockedByOtherDomain)) throw new Error("Invalid recovery domain");
+  if (
+    typeof r.blockedByOtherDomain !== "boolean" ||
+    (pending && r.blockedByOtherDomain)
+  )
+    throw new Error("Invalid recovery domain");
   return { pending, completed, blockedByOtherDomain: r.blockedByOtherDomain };
 }
-export async function prepareRecovery(api: Api, businessId: string, actorId: string, requestId: string, input: RecoveryCommand) {
+export async function prepareRecovery(
+  api: Api,
+  businessId: string,
+  actorId: string,
+  requestId: string,
+  input: RecoveryCommand,
+) {
   const command = parseRecoveryCommand(input);
   if (!resourceId(requestId)) throw new Error("Invalid recovery key");
-  const row = parseRecovery(await api.request<unknown>(path(businessId,actorId),"POST",{requestId,command}),businessId,actorId);
-  if (row.requestId !== requestId || JSON.stringify(row.command) !== JSON.stringify(command) || row.status === "CANCELLED")
+  const row = parseRecovery(
+    await api.request<unknown>(path(businessId, actorId), "POST", {
+      requestId,
+      command,
+    }),
+    businessId,
+    actorId,
+  );
+  if (
+    row.requestId !== requestId ||
+    JSON.stringify(row.command) !== JSON.stringify(command) ||
+    row.status === "CANCELLED"
+  )
     throw new Error("Recovery preparation mismatch");
   return row;
 }
-export async function executeRecovery(api: Api, businessId: string, actorId: string, operation: Recovery) {
+export async function executeRecovery(
+  api: Api,
+  businessId: string,
+  actorId: string,
+  operation: Recovery,
+) {
   if (!resourceId(operation.id)) throw new Error("Invalid recovery ID");
-  const row = parseRecovery(await api.request<unknown>(path(businessId,actorId) + "/" + operation.id + "/execute","POST"),businessId,actorId);
-  if (row.id !== operation.id || row.requestId !== operation.requestId ||
-      JSON.stringify(row.command) !== JSON.stringify(operation.command) || row.status !== "COMPLETED")
+  const row = parseRecovery(
+    await api.request<unknown>(
+      path(businessId, actorId) + "/" + operation.id + "/execute",
+      "POST",
+    ),
+    businessId,
+    actorId,
+  );
+  if (
+    row.id !== operation.id ||
+    row.requestId !== operation.requestId ||
+    JSON.stringify(row.command) !== JSON.stringify(operation.command) ||
+    row.status !== "COMPLETED"
+  )
     throw new Error("Recovery completion mismatch");
 }
-export async function cancelRecovery(api: Api, businessId: string, actorId: string, operation: Recovery) {
-  if (operation.status !== "PREPARED" || !resourceId(operation.id)) throw new Error("Only undispatched operations may be cancelled");
-  const row = object(await api.request<unknown>(path(businessId,actorId) + "/" + operation.id + "/cancel","POST"));
-  if (row.businessId !== businessId || row.actorId !== actorId || row.id !== operation.id || row.status !== "CANCELLED")
+export async function cancelRecovery(
+  api: Api,
+  businessId: string,
+  actorId: string,
+  operation: Recovery,
+) {
+  if (operation.status !== "PREPARED" || !resourceId(operation.id))
+    throw new Error("Only undispatched operations may be cancelled");
+  const row = object(
+    await api.request<unknown>(
+      path(businessId, actorId) + "/" + operation.id + "/cancel",
+      "POST",
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.actorId !== actorId ||
+    row.id !== operation.id ||
+    row.status !== "CANCELLED"
+  )
     throw new Error("Recovery cancellation mismatch");
 }

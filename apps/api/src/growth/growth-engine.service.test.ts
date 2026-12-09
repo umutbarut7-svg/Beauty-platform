@@ -210,26 +210,37 @@ describe("Referral reward qualification boundaries", () => {
     now: new Date("2026-12-07T12:00:00Z"),
   };
   it("rejects payment in a different currency", () => {
-    expect(engine.qualify(
-      [{ type: "PAYMENT_MINIMUM", amountMinor: "1000", currency: "TRY" }],
-      { ...facts, currency: "USD" },
-    ).qualified).toBe(false);
+    expect(
+      engine.qualify(
+        [{ type: "PAYMENT_MINIMUM", amountMinor: "1000", currency: "TRY" }],
+        { ...facts, currency: "USD" },
+      ).qualified,
+    ).toBe(false);
   });
   it("rejects payment one minor unit below threshold", () => {
-    expect(engine.qualify(
-      [{ type: "PAYMENT_MINIMUM", amountMinor: "1000", currency: "TRY" }],
-      { ...facts, paymentAmountMinor: 999n },
-    ).qualified).toBe(false);
+    expect(
+      engine.qualify(
+        [{ type: "PAYMENT_MINIMUM", amountMinor: "1000", currency: "TRY" }],
+        { ...facts, paymentAmountMinor: 999n },
+      ).qualified,
+    ).toBe(false);
   });
   it("rejects a booking that is not completed", () => {
-    expect(engine.qualify(
-      [{ type: "FIRST_BOOKING_COMPLETED" }],
-      { ...facts, firstBookingCompleted: false },
-    ).qualified).toBe(false);
+    expect(
+      engine.qualify([{ type: "FIRST_BOOKING_COMPLETED" }], {
+        ...facts,
+        firstBookingCompleted: false,
+      }).qualified,
+    ).toBe(false);
   });
   it("enforces the exact refund window boundary", () => {
     const rules = [{ type: "REFUND_WINDOW_PASSED", hours: 24 }] as const;
-    expect(engine.qualify(rules, { ...facts, now: new Date(facts.now.getTime() - 1) }).qualified).toBe(false);
+    expect(
+      engine.qualify(rules, {
+        ...facts,
+        now: new Date(facts.now.getTime() - 1),
+      }).qualified,
+    ).toBe(false);
     expect(engine.qualify(rules, facts).qualified).toBe(true);
   });
   it("does not allow reward replay or bypass from fraud review", () => {

@@ -15,10 +15,16 @@ function setup(overrides: Record<string, unknown> = {}) {
     },
     referralProgram: { findMany: vi.fn(), findFirst: vi.fn() },
     referralCode: {
-      findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
     },
     attributionTouch: {
-      upsert: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(),
+      upsert: vi.fn(),
+      updateMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
     },
     growthExperiment: { findFirst: vi.fn() },
     experimentAssignment: { findUnique: vi.fn(), create: vi.fn() },
@@ -226,26 +232,38 @@ describe("attribution touch integrity", () => {
     db.attributionTouch.findUnique.mockResolvedValue(null);
     await service.recordAttribution(user, "tenant-a", input);
     expect(db.attributionTouch.create).toHaveBeenCalledWith({
-      data: { businessId: "tenant-a", marketId: "market-1", ...input, subjectId: null },
+      data: {
+        businessId: "tenant-a",
+        marketId: "market-1",
+        ...input,
+        subjectId: null,
+      },
     });
   });
   it("returns an identical replay without creating another touch", async () => {
     const { service, db } = setup();
     const previous = { ...input, subjectId: null, id: "existing" };
     db.attributionTouch.findUnique.mockResolvedValue(previous);
-    await expect(service.recordAttribution(user, "tenant-a", input)).resolves.toEqual(previous);
+    await expect(
+      service.recordAttribution(user, "tenant-a", input),
+    ).resolves.toEqual(previous);
     expect(db.attributionTouch.create).not.toHaveBeenCalled();
   });
   it("rejects changed campaign, source, model or visitor on replay", async () => {
     const { service, db } = setup();
-    db.attributionTouch.findUnique.mockResolvedValue({ ...input, subjectId: null });
+    db.attributionTouch.findUnique.mockResolvedValue({
+      ...input,
+      subjectId: null,
+    });
     for (const change of [
       { source: "PAID" },
       { model: "FIRST_TOUCH" },
       { anonymousId: "visitor-b" },
       { utm: { utm_campaign: "other" } },
     ]) {
-      await expect(service.recordAttribution(user, "tenant-a", { ...input, ...change })).rejects.toThrow("replay mismatch");
+      await expect(
+        service.recordAttribution(user, "tenant-a", { ...input, ...change }),
+      ).rejects.toThrow("replay mismatch");
     }
     expect(db.attributionTouch.create).not.toHaveBeenCalled();
   });
@@ -253,8 +271,15 @@ describe("attribution touch integrity", () => {
     const { service, db } = setup();
     const previous = { ...input, subjectId: "subject-a" };
     db.attributionTouch.findUnique.mockResolvedValue(previous);
-    await expect(service.recordAttribution(user, "tenant-a", input)).resolves.toEqual(previous);
-    await expect(service.recordAttribution(user, "tenant-a", { ...input, subjectId: "subject-b" })).rejects.toThrow("replay mismatch");
+    await expect(
+      service.recordAttribution(user, "tenant-a", input),
+    ).resolves.toEqual(previous);
+    await expect(
+      service.recordAttribution(user, "tenant-a", {
+        ...input,
+        subjectId: "subject-b",
+      }),
+    ).rejects.toThrow("replay mismatch");
     expect(db.attributionTouch.create).not.toHaveBeenCalled();
   });
   it("rejects invalid source and unrestricted campaign metadata before storage", async () => {
@@ -266,7 +291,9 @@ describe("attribution touch integrity", () => {
       { utm: { utm_campaign: "https://example.test/path" } },
     ];
     for (const change of changes) {
-      await expect(service.recordAttribution(user, "tenant-a", { ...input, ...change })).rejects.toThrow("Invalid attribution touch");
+      await expect(
+        service.recordAttribution(user, "tenant-a", { ...input, ...change }),
+      ).rejects.toThrow("Invalid attribution touch");
     }
     expect(db.$transaction).not.toHaveBeenCalled();
   });
@@ -338,10 +365,15 @@ describe("referral redemption integrity", () => {
     for (const code of [
       { ...activeCode(), expiresAt: new Date("2020-01-01") },
       { ...activeCode(), usageCount: 1 },
-      { ...activeCode(), program: { ...activeCode().program, status: "SCHEDULED" } },
+      {
+        ...activeCode(),
+        program: { ...activeCode().program, status: "SCHEDULED" },
+      },
     ]) {
       db.referralCode.findFirst.mockResolvedValue(code);
-      await expect(service.createReferral(user, "tenant", input)).rejects.toThrow();
+      await expect(
+        service.createReferral(user, "tenant", input),
+      ).rejects.toThrow();
     }
     expect(db.referralCode.updateMany).not.toHaveBeenCalled();
     expect(db.referral.create).not.toHaveBeenCalled();
@@ -349,9 +381,19 @@ describe("referral redemption integrity", () => {
 
   it("returns the original receipt without reserving another use", async () => {
     const { service, db } = setup();
-    const receipt = { id: "referral", referredType: "USER", referredId: "customer", anonymousId: null };
-    db.referral.findUnique.mockResolvedValue({ ...receipt, referralCode: { code: "ABC123" } });
-    await expect(service.createReferral(user, "tenant", input)).resolves.toEqual(receipt);
+    const receipt = {
+      id: "referral",
+      referredType: "USER",
+      referredId: "customer",
+      anonymousId: null,
+    };
+    db.referral.findUnique.mockResolvedValue({
+      ...receipt,
+      referralCode: { code: "ABC123" },
+    });
+    await expect(
+      service.createReferral(user, "tenant", input),
+    ).resolves.toEqual(receipt);
     expect(db.referralCode.findFirst).not.toHaveBeenCalled();
     expect(db.referralCode.updateMany).not.toHaveBeenCalled();
   });
@@ -418,7 +460,10 @@ describe("referral credit reward receipt integrity", () => {
       { beneficiaryId: "other-user" },
     ]) {
       await expect(
-        service.grantReward(user, "tenant", "referral", { ...input, ...change }),
+        service.grantReward(user, "tenant", "referral", {
+          ...input,
+          ...change,
+        }),
       ).rejects.toThrow("Reward replay mismatch");
     }
     await expect(
@@ -448,7 +493,10 @@ describe("referral credit reward receipt integrity", () => {
       { amountMinor: 0n },
     ]) {
       await expect(
-        service.grantReward(user, "tenant", "referral", { ...input, ...change }),
+        service.grantReward(user, "tenant", "referral", {
+          ...input,
+          ...change,
+        }),
       ).rejects.toThrow("Invalid credit reward");
     }
     expect(db.$transaction).not.toHaveBeenCalled();
@@ -499,7 +547,14 @@ describe("booking creation cohort evidence", () => {
   it("reports disjoint observed booking outcomes, not attributed conversions", async () => {
     const { service, db, permissions } = setup();
     db.$queryRawUnsafe.mockResolvedValue([
-      { total: 10n, completed: 4n, cancelled: 2n, noShow: 1n, open: 3n, unresolved: 0n },
+      {
+        total: 10n,
+        completed: 4n,
+        cancelled: 2n,
+        noShow: 1n,
+        open: 3n,
+        unresolved: 0n,
+      },
     ]);
     const result = await service.bookingCohortSummary(user, "tenant");
     expect(result).toMatchObject({
@@ -514,7 +569,9 @@ describe("booking creation cohort evidence", () => {
       channelAttribution: "NOT_VERIFIED",
     });
     expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
-      user, "tenant", "growth:read",
+      user,
+      "tenant",
+      "growth:read",
     );
     expect(db.$queryRawUnsafe).toHaveBeenCalledWith(
       expect.stringContaining('"businessId" = $1 AND "createdAt" >= $2'),
@@ -529,7 +586,14 @@ describe("booking creation cohort evidence", () => {
   it("distinguishes an empty cohort from a measured conversion rate", async () => {
     const { service, db } = setup();
     db.$queryRawUnsafe.mockResolvedValue([
-      { total: 0n, completed: 0n, cancelled: 0n, noShow: 0n, open: 0n, unresolved: 0n },
+      {
+        total: 0n,
+        completed: 0n,
+        cancelled: 0n,
+        noShow: 0n,
+        open: 0n,
+        unresolved: 0n,
+      },
     ]);
     expect(await service.bookingCohortSummary(user, "tenant")).toMatchObject({
       total: "0",
@@ -541,7 +605,14 @@ describe("booking creation cohort evidence", () => {
   it("flags unresolved terminal booking evidence", async () => {
     const { service, db } = setup();
     db.$queryRawUnsafe.mockResolvedValue([
-      { total: 2n, completed: 1n, cancelled: 0n, noShow: 0n, open: 0n, unresolved: 1n },
+      {
+        total: 2n,
+        completed: 1n,
+        cancelled: 0n,
+        noShow: 0n,
+        open: 0n,
+        unresolved: 1n,
+      },
     ]);
     expect(await service.bookingCohortSummary(user, "tenant")).toMatchObject({
       completed: "1",
@@ -553,7 +624,14 @@ describe("booking creation cohort evidence", () => {
   it("rejects inconsistent outcome counts instead of returning misleading metrics", async () => {
     const { service, db } = setup();
     db.$queryRawUnsafe.mockResolvedValue([
-      { total: 1n, completed: 2n, cancelled: 0n, noShow: 0n, open: 0n, unresolved: 0n },
+      {
+        total: 1n,
+        completed: 2n,
+        cancelled: 0n,
+        noShow: 0n,
+        open: 0n,
+        unresolved: 0n,
+      },
     ]);
     await expect(service.bookingCohortSummary(user, "tenant")).rejects.toThrow(
       "Booking cohort counts inconsistent",
@@ -563,7 +641,9 @@ describe("booking creation cohort evidence", () => {
   it("denies access before querying a foreign tenant cohort", async () => {
     const { service, db, permissions } = setup();
     permissions.assertBusinessAccess.mockRejectedValue(new Error("Denied"));
-    await expect(service.bookingCohortSummary(user, "other")).rejects.toThrow("Denied");
+    await expect(service.bookingCohortSummary(user, "other")).rejects.toThrow(
+      "Denied",
+    );
     expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
   });
 });

@@ -27,7 +27,12 @@ const hash = (value: string) =>
 @Injectable()
 export class AbuseProtectionService {
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
-  async consume(policy: RateLimitPolicy, identifier: string, now = new Date(), db: PrismaService = this.db) {
+  async consume(
+    policy: RateLimitPolicy,
+    identifier: string,
+    now = new Date(),
+    db: PrismaService = this.db,
+  ) {
     if (!Number.isInteger(policy.limit) || policy.limit < 1)
       throw new Error("Rate limit must be a positive integer");
     if (!Number.isInteger(policy.windowMs) || policy.windowMs < 1000)
