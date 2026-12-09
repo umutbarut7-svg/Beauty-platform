@@ -431,6 +431,11 @@ export class MonetizationService {
       original.tenderMethod === "CASH"
         ? await this.lockOpenCashShift(tx, businessId, original.currency)
         : undefined;
+    if (cashShiftId) {
+      const shift = await tx.cashShift.findUniqueOrThrow({ where: { id: cashShiftId, businessId } });
+      if (shift.currency !== original.currency || input.amountMinor > await this.expectedCash(tx, shift))
+        throw new ConflictException("Cash refund exceeds expected drawer cash");
+    }
     const reversal = await tx.financialLedgerEntry.create({
       data: {
         businessId,
@@ -460,6 +465,54 @@ export class MonetizationService {
         actorId: user.id,
       },
     });
+  }
+
+  async ticketRefundEvidence(user: AuthenticatedUser, businessId: string, ticketId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "financial:read");
+    return this.db.$transaction(async (tx: PrismaService) => {
+      const ticket = await tx.appointmentTicket.findFirst({
+        where: { id: ticketId, businessId },
+        include: { lines: { orderBy: { position: "asc" }, include: { returns: { select: { quantity: true } } } } },
+      });
+      if (!ticket) throw new NotFoundException("Ticket not found");
+      const retail = ticket.appointmentId === null;
+      const saleId = ticket.appointmentId ?? ticket.id;
+      const scope = this.appointmentChargeScope(businessId, saleId, retail);
+      const [{ currency, total }, charges, paid] = await Promise.all([
+        this.collectionValue(tx, businessId, saleId, retail),
+        tx.financialLedgerEntry.findMany({
+          where: { ...scope, tenderMethod: { not: null } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 51,
+          select: { id: true, currency: true, tenderMethod: true, amountMinor: true },
+        }) as Promise<Array<Pick<FinancialLedgerEntry, "id" | "currency" | "tenderMethod" | "amountMinor">>>,
+        tx.financialLedgerEntry.groupBy({ by: ["currency"], where: scope, _sum: { amountMinor: true } }),
+      ]);
+      if (currency !== ticket.currency || charges.some(row => row.currency !== currency))
+        throw new ConflictException("Refund evidence currency mismatch");
+      // Fail closed rather than imply that a truncated list is complete.
+      if (charges.length > 50) throw new ConflictException("Refund evidence exceeds supported review limit");
+      const refunds: Array<{ originalEntryId: string; currency: string; _sum: { amountMinor: bigint | null } }> =
+        charges.length ? await tx.refundRecord.groupBy({
+          by: ["originalEntryId", "currency"],
+          where: { businessId, originalEntryId: { in: charges.map(row => row.id) } },
+          _sum: { amountMinor: true },
+        }) : [];
+      if (refunds.some(row => row.currency !== currency))
+        throw new ConflictException("Refund evidence currency mismatch");
+      const remaining = total - this.paidAppointmentMinor(paid, currency);
+      if (remaining < 0n) throw new ConflictException("Ticket collection balance requires reconciliation");
+      return {
+        businessId, ticketId, currency, unpaidMinor: remaining.toString(),
+        ticket: this.ticketReceipt(ticket),
+        charges: charges.map(row => {
+          const refunded = refunds.find(refund => refund.originalEntryId === row.id)?._sum.amountMinor ?? 0n;
+          if (row.amountMinor < 0n || refunded < 0n || refunded > row.amountMinor)
+            throw new ConflictException("Refund evidence requires reconciliation");
+          return { id: row.id, method: row.tenderMethod, collectedMinor: row.amountMinor.toString(),
+            refundedMinor: refunded.toString(), refundableMinor: (row.amountMinor - refunded).toString() };
+        }),
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async returnTicketLine(

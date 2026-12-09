@@ -1098,6 +1098,9 @@ it("links a cash refund to the current same-currency shift and the original char
     tenderMethod: "CASH",
     cashShiftId: "older-shift",
   });
+  db.cashShift = { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "current-shift", businessId: "a", currency: "TRY", openingMinor: 200n }) };
+  db.cashDrawerMovement = { groupBy: vi.fn().mockResolvedValue([]) };
+  Object.assign(ledger, { groupBy: vi.fn().mockResolvedValue([]) });
   await service.refund(user, "a", {
     originalEntryId: "charge",
     amountMinor: 125n,
@@ -1467,4 +1470,24 @@ it("reads retail ticket details only within the selected business", async () => 
   permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Forbidden"));
   await expect(service.retailTicket(user, "b", "foreign")).rejects.toThrow("Forbidden");
   expect(findFirst).toHaveBeenCalledTimes(1);
+});
+
+it("denies a cash refund above the locked drawer's expected cash before writing a reversal", async () => {
+  const { service, db } = fixture();
+  const raw = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+  raw.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "shift" }]);
+  const ledger = db.financialLedgerEntry as { findFirst: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
+  ledger.findFirst.mockResolvedValueOnce({ id: "charge", businessId: "a", currency: "TRY", amountMinor: 500n, tenderMethod: "CASH" });
+  Object.assign(ledger, { groupBy: vi.fn().mockResolvedValue([]) });
+  db.cashDrawerMovement = { groupBy: vi.fn().mockResolvedValue([]) };
+  db.cashShift = { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "shift", businessId: "a", currency: "TRY", openingMinor: 100n }) };
+  await expect(service.refund(user, "a", { originalEntryId: "charge", amountMinor: 125n, idempotencyKey: "too-much", reason: "Refund" })).rejects.toThrow("Cash refund exceeds expected drawer cash");
+  expect(ledger.create).not.toHaveBeenCalled();
+});
+it("checks ticket ownership before reading refund evidence", async () => {
+  const { service, db, permissions } = fixture();
+  db.appointmentTicket = { findFirst: vi.fn().mockResolvedValue(null) };
+  await expect(service.ticketRefundEvidence(user, "a", "foreign")).rejects.toThrow("Ticket not found");
+  expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(user, "a", "financial:read");
+  expect(db.appointmentTicket.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "foreign", businessId: "a" } }));
 });

@@ -222,6 +222,14 @@ export class MonetizationController {
       true,
     );
   }
+  @Get("tickets/:ticketId/refund-evidence") refundEvidence(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("ticketId", ResourceIdPipe) ticketId: string,
+  ) {
+    return this.service.ticketRefundEvidence(user, businessId, ticketId);
+  }
+
   @Post("tickets/:ticketId/lines/:position/returns") returnTicketLine(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
