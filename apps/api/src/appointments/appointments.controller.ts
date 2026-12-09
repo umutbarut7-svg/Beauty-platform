@@ -19,6 +19,9 @@ import {
   BusinessAppointmentDayDto,
   RescheduleDayDto,
   ConfirmedRescheduleDto,
+  ManagerBookingSearchDto,
+  ManagerBookingSlotsDto,
+  ManagerBookingCreateDto,
   CancelAppointmentDto,
   CreateAppointmentDto,
   CreateStaffTimeOffDto,
@@ -56,6 +59,18 @@ export class AppointmentsController {
     @Query() query: BusinessAppointmentDayDto,
   ) {
     return this.appointments.businessDay(user, businessId, query.day, query.after);
+  }
+  @Get("appointments/manager-customers") managerCustomers(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Query() query:ManagerBookingSearchDto){
+    return this.appointments.managerCustomers(user,businessId,query.search);
+  }
+  @Get("appointments/manager-options") managerOptions(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string){
+    return this.appointments.managerOptions(user,businessId);
+  }
+  @Get("appointments/manager-slots") managerSlots(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Query() query:ManagerBookingSlotsDto){
+    return this.appointments.managerSlots(user,businessId,query);
+  }
+  @Post("appointments/manager-confirmed") managerCreate(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Body() dto:ManagerBookingCreateDto){
+    return this.appointments.managerCreate(user,businessId,dto);
   }
   @Get("appointments/:appointmentId") get(
     @CurrentUser() user: AuthenticatedUser,

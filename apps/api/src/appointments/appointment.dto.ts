@@ -61,6 +61,28 @@ export class CreateAppointmentDto {
   @IsOptional() @IsString() @MaxLength(64) bookingTimezone?: string;
   @IsOptional() @IsString() @MaxLength(64) customerTimezone?: string;
 }
+export class ManagerBookingSearchDto {
+  @IsString() @Matches(/^.{2,100}$/) search!: string;
+}
+export class ManagerBookingSlotsDto {
+  @IsString() @Matches(ID) businessCustomerId!: string;
+  @IsString() @Matches(ID) staffMemberId!: string;
+  @IsString() @Matches(ID) locationId!: string;
+  @IsString() @Matches(ID) serviceId!: string;
+  @IsString() @Matches(DATE) @IsDateString({strict:true}) date!: string;
+}
+export class ManagerBookingCreateDto {
+  @IsString() @Matches(ID) businessCustomerId!: string;
+  @IsString() @Matches(ID) staffMemberId!: string;
+  @IsString() @Matches(ID) locationId!: string;
+  @IsString() @Matches(ID) serviceId!: string;
+  @IsString() @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/) requestId!: string;
+  @IsDateString({strict:true}) @Matches(/Z$/) startsAt!: string;
+  @IsDateString({strict:true}) @Matches(/Z$/) endsAt!: string;
+  @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;
+  @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsBoolean() @Equals(true) customerAgreed!: true;
+}
 export class UpdateAppointmentDto {
   @IsOptional() @IsIn(APPOINTMENT_STATUSES) status?: AppointmentStatus;
   @IsOptional() @IsString() @Matches(ID) locationId?: string;

@@ -1,5 +1,6 @@
 "use client";
 import {useState} from "react";
+import {ManagerBooking} from "./ManagerBooking";
 import {businessAppointments as appointments,nextAppointmentStatuses,type AppointmentStatus,type MvpApiClient} from "@beauty-platform/types";
 type Props={api:MvpApiClient;businessId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 const labels:Record<AppointmentStatus,string>={PENDING:"Bekliyor",CONFIRMED:"Onaylandı",CHECKED_IN:"Geldi",IN_PROGRESS:"Hizmet başladı",COMPLETED:"Tamamlandı",CANCELLED:"İptal",NO_SHOW:"Gelmedi"};
@@ -35,6 +36,7 @@ export function BusinessAppointments({api,businessId,timezone,busy,run}:Props){
   <label>Randevu günü<input type="date" value={day} disabled={busy} onChange={e=>{setDay(e.target.value);setPage(null);setHistory(null);setDraft(null);setReason("");setMessage("");clearMove();}}/></label>
   {btn("Günün randevularını yükle",()=>load())}
   {message&&<p role="status">{message}</p>}
+  <ManagerBooking api={api} businessId={businessId} timezone={timezone} busy={busy} run={run} onCreated={async newDay=>{clearMove();setDraft(null);setHistory(null);setDay(newDay);setPage(null);setPage(await appointments.readAppointmentDay(api,businessId,newDay,timezone));}}/>
   {page&&<>
    {!page.items.length&&<p>Bu güne ait randevu bulunamadı.</p>}
    {page.items.map(item=><article key={item.id}>

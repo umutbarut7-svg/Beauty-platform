@@ -88,3 +88,54 @@ export async function confirmReschedule(api:Api,businessId:string,item:DayAppoin
  if(r.businessId!==businessId||r.id!==item.id||r.status!==item.status||r.startsAt!==slot.startsAt||r.endsAt!==slot.endsAt||
     !instant(r.updatedAt)||Date.parse(r.updatedAt)<=Date.parse(item.updatedAt))throw new Error("Reschedule receipt mismatch");
 }
+
+export type BookingOption={staffId:string;staffName:string;serviceId:string;serviceName:string;locations:{id:string;name:string}[]};
+export type BookingSelection={businessCustomerId:string;staffMemberId:string;serviceId:string;locationId:string;date:string};
+export type BookingQuote=BookingSelection & {businessId:string;timezone:string;price:string;currency:string;slots:RescheduleSlot[]};
+export type BookingCommand={businessId:string;requestId:string;businessCustomerId:string;staffMemberId:string;serviceId:string;locationId:string;startsAt:string;endsAt:string;price:string;currency:string;customerAgreed:true};
+export async function readBookingCustomers(api:Api,businessId:string,search:string){
+ const q=search.trim();if(q.length<2||q.length>100)throw new Error("Invalid customer search");
+ const r=object(await api.request<unknown>(path(businessId)+"/manager-customers?search="+encodeURIComponent(q)));
+ if(r.businessId!==businessId||typeof r.limited!=="boolean"||!Array.isArray(r.items)||r.items.length>50)throw new Error("Customer selection mismatch");
+ const items=r.items.map(v=>{const x=object(v);if(!resourceId(x.id))throw new Error("Invalid customer ID");
+  return {id:x.id,label:[nullableName(x.firstName),nullableName(x.lastName)].filter(Boolean).join(" ")+" · "+(nullableName(x.phone)||nullableName(x.email)||nullableName(x.accountEmail)||"—")};});
+ if(new Set(items.map(x=>x.id)).size!==items.length)throw new Error("Duplicate customer");
+ return {items,limited:r.limited};
+}
+export async function readBookingOptions(api:Api,businessId:string):Promise<BookingOption[]>{
+ const r=object(await api.request<unknown>(path(businessId)+"/manager-options"));
+ if(r.businessId!==businessId||!Array.isArray(r.items)||r.items.length>200)throw new Error("Booking options mismatch");
+ const items=r.items.map(v=>{const x=object(v);
+  if(!resourceId(x.staffId)||!resourceId(x.serviceId)||!Array.isArray(x.locations)||!x.locations.length||x.locations.length>50)throw new Error("Invalid booking option");
+  const locations=x.locations.map(v=>{const l=object(v);if(!resourceId(l.id))throw new Error("Invalid location");return {id:l.id,name:name(l.name)};});
+  if(new Set(locations.map(l=>l.id)).size!==locations.length)throw new Error("Duplicate location");
+  return {staffId:x.staffId,staffName:name(x.staffName),serviceId:x.serviceId,serviceName:name(x.serviceName),locations};
+ });
+ if(new Set(items.map(x=>x.staffId+":"+x.serviceId)).size!==items.length)throw new Error("Duplicate booking option");
+ return items;
+}
+export async function readBookingQuote(api:Api,businessId:string,s:BookingSelection,timezone:string):Promise<BookingQuote>{
+ if(![s.businessCustomerId,s.staffMemberId,s.serviceId,s.locationId].every(resourceId)||!validDay(s.date))throw new Error("Invalid booking selection");
+ const query=new URLSearchParams(s);
+ const r=object(await api.request<unknown>(path(businessId)+"/manager-slots?"+query));
+ if(r.businessId!==businessId||r.timezone!==timezone||Object.entries(s).some(([k,v])=>r[k]!==v)||typeof r.price!=="string"||!/^\d{1,10}(?:\.\d{1,2})?$/.test(r.price)||!Array.isArray(r.slots)||r.slots.length>1440)throw new Error("Booking quote mismatch");
+ const local=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:timezone});
+ const slots=r.slots.map(v=>{const x=object(v);if(!instant(x.startsAt)||!instant(x.endsAt)||Date.parse(x.endsAt)<=Date.parse(x.startsAt))throw new Error("Invalid booking slot");
+  const parts=local.formatToParts(new Date(x.startsAt));if(["year","month","day"].map(p=>parts.find(x=>x.type===p)?.value).join("-")!==s.date)throw new Error("Booking day mismatch");
+  return {startsAt:x.startsAt,endsAt:x.endsAt};});
+ if(new Set(slots.map(x=>x.startsAt)).size!==slots.length)throw new Error("Duplicate booking slots");
+ return {...s,businessId,timezone,price:r.price,currency:currencyCode(r.currency),slots};
+}
+const bookingRequest=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
+export function prepareBooking(quote:BookingQuote,slot:RescheduleSlot,requestId:string,agreed:boolean):BookingCommand{
+ if(!agreed||!bookingRequest(requestId)||Date.parse(slot.startsAt)<=Date.now()||!quote.slots.some(s=>s.startsAt===slot.startsAt&&s.endsAt===slot.endsAt))throw new Error("Invalid booking confirmation");
+ const {businessId,businessCustomerId,staffMemberId,serviceId,locationId,price,currency}=quote;
+ return {businessId,businessCustomerId,staffMemberId,serviceId,locationId,price,currency,requestId,...slot,customerAgreed:true};
+}
+export async function postBooking(api:Api,businessId:string,command:BookingCommand){
+ if(command.businessId!==businessId||!bookingRequest(command.requestId)||!command.customerAgreed)throw new Error("Booking scope mismatch");
+ const {businessId:scope,...data}=command;
+ const r=object(await api.request<unknown>(path(scope)+"/manager-confirmed","POST",data));
+ if(r.businessId!==scope||r.businessCustomerId!==command.businessCustomerId||r.requestId!==command.requestId||!resourceId(r.id))throw new Error("Booking receipt mismatch");
+ return {id:r.id};
+}
