@@ -1,0 +1,58 @@
+name: ORZELL isolated retail HTTP acceptance
+
+on:
+  push:
+    branches: [work/retail-http-acceptance-20261209]
+
+permissions:
+  contents: read
+
+jobs:
+  retail:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/work/retail-http-acceptance-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public
+      STAGE32_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17-trixie
+        env:
+          POSTGRES_DB: beauty_platform_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d beauty_platform_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 10.28.1
+          run_install: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install pinned dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Prepare disposable database and client
+        run: |
+          pnpm --filter @beauty-platform/api prisma:generate
+          pnpm --filter @beauty-platform/api prisma:migrate
+          pnpm --filter @beauty-platform/types build
+      - name: Type-check integration test
+        run: pnpm --filter @beauty-platform/api exec tsc --noEmit -p tsconfig.integration.json
+      - name: Run only new retail HTTP journey
+        run: pnpm --filter @beauty-platform/api exec vitest run integration/retail-recovery-http.test.ts
+      - name: Lint new test
+        run: pnpm --filter @beauty-platform/api exec eslint integration/retail-recovery-http.test.ts
+      - name: Check new test formatting
+        run: pnpm exec prettier --check apps/api/integration/retail-recovery-http.test.ts
