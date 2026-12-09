@@ -19,6 +19,36 @@ export function assertSemanticPilotTenant(businessId?: string) {
     throw deny();
 }
 
+export function pilotCatalogDigest(
+  businessId: string,
+  serviceId: string,
+  input: string,
+) {
+  return createHash("sha256")
+    .update(JSON.stringify([businessId, serviceId, input]))
+    .digest("hex");
+}
+
+export function pilotCatalogRevision(
+  businessId: string,
+  serviceId: string,
+  input: string,
+  model: string,
+  serviceUpdatedAt: Date,
+  businessUpdatedAt: Date,
+) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        pilotCatalogDigest(businessId, serviceId, input),
+        model,
+        serviceUpdatedAt.toISOString(),
+        businessUpdatedAt.toISOString(),
+      ]),
+    )
+    .digest("hex");
+}
+
 export function reviewedPilotCatalog(
   businessId: string,
   serviceId: string,
@@ -37,9 +67,7 @@ export function reviewedPilotCatalog(
     new Set(entries).size !== entries.length
   )
     throw deny();
-  const digest = createHash("sha256")
-    .update(JSON.stringify([businessId, serviceId, input]))
-    .digest("hex");
+  const digest = pilotCatalogDigest(businessId, serviceId, input);
   if (!entries.includes(digest)) throw deny();
   return input;
 }
