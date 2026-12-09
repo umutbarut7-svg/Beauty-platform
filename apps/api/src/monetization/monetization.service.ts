@@ -926,8 +926,11 @@ export class MonetizationService {
       type: string;
       _sum: { amountMinor: bigint | null };
     };
-    const { calendar, periods, fullHistoryPossible } =
-      await this.db.$transaction(
+    const { calendar, periods, fullHistoryPossible }: {
+      calendar: ReturnType<typeof forecastCalendar>;
+      periods: Row[][];
+      fullHistoryPossible: boolean;
+    } = await this.db.$transaction(
         async (tx: PrismaService) => {
           const business = await tx.business.findUnique({
             where: { id: businessId },
@@ -1545,7 +1548,7 @@ export class MonetizationService {
               by: ["currency"],
               where,
               _sum: { amountMinor: true },
-            }),
+            }) as Promise<Array<{ currency: string; _sum: { amountMinor: bigint | null } }>>,
             tx.appointmentTicket.groupBy({
               by: ["currency", "createdById"],
               where,
@@ -2129,7 +2132,7 @@ export class MonetizationService {
     products?: TicketProductDto[],
     retail?: RetailTicketDto,
     expectedCurrency?: string,
-  ) {
+  ): Promise<{ ticket: ReturnType<MonetizationService["ticketReceipt"]> }> {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,

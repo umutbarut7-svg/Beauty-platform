@@ -22,17 +22,19 @@ export class PassportWorker implements OnModuleInit {
     const payload = job.payload as { resultId?: unknown } | null;
     if (!payload || typeof payload.resultId !== "string" || !job.actorId)
       throw new Error("InvalidPassportJob");
+    const resultId = payload.resultId;
+    const actorId = job.actorId;
     return this.db.$transaction(async (tx: PrismaService) => {
       const record = await tx.beautyJobResult.findFirst({
         where: {
-          id: payload.resultId,
+          id: resultId,
           businessId: job.businessId,
           appointment: {
             businessId: job.businessId,
             status: "COMPLETED",
-            customer: { userId: job.actorId },
+            customer: { userId: actorId },
           },
-          satisfaction: { customerUserId: job.actorId },
+          satisfaction: { customerUserId: actorId },
         },
         select: { id: true },
       });

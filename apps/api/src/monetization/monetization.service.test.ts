@@ -1486,10 +1486,11 @@ it("denies a cash refund above the locked drawer's expected cash before writing 
 });
 it("checks ticket ownership before reading refund evidence", async () => {
   const { service, db, permissions } = fixture();
-  db.appointmentTicket = { findFirst: vi.fn().mockResolvedValue(null) };
+  const findFirst = vi.fn().mockResolvedValue(null);
+  db.appointmentTicket = { findFirst };
   await expect(service.ticketRefundEvidence(user, "a", "foreign")).rejects.toThrow("Ticket not found");
   expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(user, "a", "financial:read");
-  expect(db.appointmentTicket.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "foreign", businessId: "a" } }));
+  expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "foreign", businessId: "a" } }));
 });
 
 describe("period revenue and manual tender comparison", () => {
