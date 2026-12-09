@@ -78,3 +78,66 @@ export function calculateGrantCreditBalance(
     status: overConsumedMinor > 0n ? "REVIEW_REQUIRED" : "CALCULATED",
   };
 }
+
+export function describeCreditGrant(
+  grant: CreditGrantLedgerInput & {
+    businessId: string;
+    userId: string | null;
+    sourceType: string;
+    sourceId: string;
+  },
+  rewards: ReadonlyArray<{
+    businessId: string;
+    creditGrantId: string | null;
+    referralId: string;
+    beneficiaryType: string;
+    beneficiaryId: string;
+    type: string;
+    status: string;
+    amountMinor: bigint | null;
+    currency: string | null;
+    expiresAt: Date | null;
+    reversedAt: Date | null;
+  }>,
+  asOf: Date,
+) {
+  const describe = (creditStatus: string, eligibleRemainderMinor = "0") => ({
+    creditStatus,
+    eligibleRemainderMinor,
+    // Reporting only. No redemption or checkout authorization exists here.
+    spendingEnabled: false,
+  });
+  if (grant.sourceType !== "GROWTH_REFERRAL") return describe("UNVERIFIED");
+  const reward = rewards[0];
+  if (
+    rewards.length !== 1 ||
+    !reward ||
+    reward.businessId !== grant.businessId ||
+    reward.creditGrantId !== grant.id ||
+    reward.referralId !== grant.sourceId ||
+    reward.beneficiaryType !== "USER" ||
+    reward.beneficiaryId !== grant.userId ||
+    reward.type !== "CREDIT" ||
+    reward.amountMinor !== grant.amountMinor ||
+    reward.currency !== grant.currency ||
+    (reward.expiresAt?.getTime() ?? null) !==
+      (grant.expiresAt?.getTime() ?? null)
+  )
+    return describe("REVIEW_REQUIRED");
+  if (reward.status === "REVERSED" || reward.reversedAt !== null)
+    return describe("REVOKED");
+  if (reward.status !== "GRANTED") return describe("REVIEW_REQUIRED");
+  try {
+    const balance = calculateGrantCreditBalance([grant], grant.currency, asOf);
+    if (balance.status === "REVIEW_REQUIRED" || grant.createdAt > asOf)
+      return describe("REVIEW_REQUIRED");
+    if (grant.expiresAt !== null && grant.expiresAt <= asOf)
+      return describe("EXPIRED");
+    return balance.unexpiredUnconsumedMinor > 0n
+      ? describe("RECORDED", balance.unexpiredUnconsumedMinor.toString())
+      : describe("EXHAUSTED");
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return describe("REVIEW_REQUIRED");
+  }
+}

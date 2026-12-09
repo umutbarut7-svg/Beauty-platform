@@ -27,6 +27,7 @@ import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import { forecastCalendar } from "./forecast-calendar.js";
+import { describeCreditGrant } from "./grant-credit-balance.js";
 import type {
   AppointmentTender,
   TicketProductDto,
@@ -2719,12 +2720,37 @@ export class MonetizationService {
       businessId,
       "financial:read",
     );
-    return this.db.financialCreditGrant.findMany({
-      where: { businessId },
-      include: { consumptions: true },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        const grants = await tx.financialCreditGrant.findMany({
+          where: { businessId },
+          include: { consumptions: true },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 100,
+        });
+        const rewards = await tx.growthReward.findMany({
+          where: {
+            businessId,
+            creditGrantId: { in: grants.map((grant) => grant.id) },
+          },
+        });
+        const asOf = new Date();
+        return grants.map((grant) => ({
+          ...grant,
+          amountMinor: grant.amountMinor.toString(),
+          consumptions: grant.consumptions.map((consumption) => ({
+            ...consumption,
+            amountMinor: consumption.amountMinor.toString(),
+          })),
+          ...describeCreditGrant(
+            grant,
+            rewards.filter((reward) => reward.creditGrantId === grant.id),
+            asOf,
+          ),
+        }));
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
   async processPaymentWebhook(
     provider: PaymentProvider,

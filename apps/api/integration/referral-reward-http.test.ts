@@ -210,6 +210,24 @@ it("accepts referral reward ledger integrity and replay safety through the full 
       amountMinor: 12500n,
       currency: "TRY",
     });
+    const credits = "/businesses/" + businessId + "/financial/credits";
+    await expect(foreign.request(credits)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(customer.request(credits)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(await manager.request(credits)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: reward.creditGrantId,
+          amountMinor: "12500",
+          eligibleRemainderMinor: "12500",
+          creditStatus: "RECORDED",
+          spendingEnabled: false,
+        }),
+      ]),
+    );
     const reverse = growth + "/rewards/" + reward.id + "/reverse";
     const event = {
       reason: "Synthetic reversal",
@@ -263,6 +281,22 @@ it("accepts referral reward ledger integrity and replay safety through the full 
       3,
     );
     expect(await db.growthReward.count({ where: { businessId } })).toBe(2);
+    expect(await manager.request(credits)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: reward.creditGrantId,
+          creditStatus: "REVOKED",
+          eligibleRemainderMinor: "0",
+          spendingEnabled: false,
+        }),
+        expect.objectContaining({
+          userId: otherAccount.id,
+          creditStatus: "RECORDED",
+          eligibleRemainderMinor: "12500",
+          spendingEnabled: false,
+        }),
+      ]),
+    );
   } finally {
     await app?.close();
     vi.unstubAllEnvs();
