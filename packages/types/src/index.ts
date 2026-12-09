@@ -318,3 +318,6 @@ export * from "./assistant/assistant-prompts.js";
 export * as businessGrowth from "./growth/business-growth.js";
 
 export * as serviceMatch from "./service-match.js";
+
+export {parsePassportPage,appendPassportPage} from "./passport-page.js";
+export * as customerPanel from "./customer-panel.js";

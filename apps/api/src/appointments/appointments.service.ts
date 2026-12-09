@@ -737,6 +737,18 @@ export class AppointmentsService {
     }
   }
 
+  async cancelOwnConfirmed(user:AuthenticatedUser,businessId:string,appointmentId:string,expectedStatus:"PENDING"|"CONFIRMED",expectedUpdatedAt:string){
+    if(user.role!=="CUSTOMER"||!["PENDING","CONFIRMED"].includes(expectedStatus)||!Number.isFinite(Date.parse(expectedUpdatedAt)))throw new ForbiddenException("Customer cancellation denied");
+    return this.transitionAppointment(user,businessId,appointmentId,"CANCELLED",async(appointment,tx)=>{
+      const own=await tx.customer.findUnique({where:{userId:user.id},select:{id:true}});
+      if(!own||own.id!==appointment.customerId)throw new ForbiddenException("Customer cancellation denied");
+      const settings=await tx.businessSettings.findUnique({where:{businessId}});
+      if(!settings?.cancellationEnabled)throw new ForbiddenException("Customer cancellation is disabled");
+      if(appointment.startsAt.getTime()<=Date.now()||appointment.startsAt.getTime()-Date.now()<settings.cancellationWindowMinutes*60000)throw new ConflictException("Cancellation window has closed");
+      if(await tx.appointmentTicket.findFirst({where:{businessId,appointmentId},select:{id:true}}))throw new ConflictException("Contact business to resolve linked sale");
+    },undefined,{status:expectedStatus,updatedAt:expectedUpdatedAt});
+  }
+
   async cancel(
     user: AuthenticatedUser,
     businessId: string,

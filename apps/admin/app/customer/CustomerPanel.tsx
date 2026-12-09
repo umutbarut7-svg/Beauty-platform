@@ -1,0 +1,35 @@
+"use client";
+import {useRef,useState} from "react";
+import {ApiError,MvpApiClient,customerPanel as c,parsePassportPage,appendPassportPage,type MvpResult} from "@beauty-platform/types";
+const labels={PENDING:"İşletme onayı bekleniyor",CONFIRMED:"Onaylandı",CHECKED_IN:"Giriş yapıldı",IN_PROGRESS:"Hizmet devam ediyor",COMPLETED:"Tamamlandı",CANCELLED:"İptal edildi",NO_SHOW:"Gelmedi"};
+const outcomes={SATISFIED:"Memnun kaldım",UNSATISFIED:"Memnun kalmadım",UNSURE:"Kararsızım"} as const;
+type Outcome=keyof typeof outcomes;
+export function CustomerPanel({apiBase}:{apiBase:string}){
+ const [api]=useState(()=>new MvpApiClient(apiBase)),[actor,setActor]=useState(""),[mode,setMode]=useState<"login"|"register">("login"),[email,setEmail]=useState(""),[password,setPassword]=useState("");
+ const [bookings,setBookings]=useState<Awaited<ReturnType<typeof c.readOwnBookings>>|null>(null),[passport,setPassport]=useState<ReturnType<typeof parsePassportPage>|null>(null);
+ const [selection,setSelection]=useState<c.OwnBooking|null>(null),[result,setResult]=useState<MvpResult|null>(null),[outcome,setOutcome]=useState<Outcome|"">(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
+ const lock=useRef(false);
+ function clearDetail(){setSelection(null);setResult(null);setOutcome("");}
+ function clear(){setActor("");setBookings(null);setPassport(null);clearDetail();setPassword("");}
+ async function run(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setNotice("");try{await fn();}catch(e){if(e instanceof ApiError&&e.status===401){api.clear();clear();}setNotice(e instanceof ApiError?e.message:"İşlem doğrulanamadı. Yeni işlem göndermeden önce kayıtlarınızı yenileyin.");}finally{lock.current=false;setBusy(false);}}
+ async function loadBookings(more=false){const prior=more?bookings:null;if(more&&!prior?.nextCursor)return;clearDetail();setBookings(null);const next=await c.readOwnBookings(api,actor,prior?.nextCursor??undefined);const ids=new Set(prior?.items.map(x=>x.id)??[]);if(prior&&(next.nextCursor===prior.nextCursor||next.items.some(x=>ids.has(x.id))))throw new Error("Booking list changed");setBookings({...next,items:[...(prior?.items??[]),...next.items]});}
+ async function loadPassport(more=false){const prior=more?passport:null;if(more&&!prior?.nextCursor)return;setPassport(null);const next=parsePassportPage(await api.request<unknown>("/mvp/v1/passport"+(prior?.nextCursor?"?after="+encodeURIComponent(prior.nextCursor):"")));setPassport(prior?.nextCursor?appendPassportPage(prior.items,next,prior.nextCursor):next);}
+ const btn=(text:string,fn:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(fn)}>{text}</button>;
+ return <section aria-label="Müşteri hesabı">{!actor?<form onSubmit={e=>{e.preventDefault();void run(async()=>{clear();try{const user=await api.signIn(mode,email,password);if(user.role!=="CUSTOMER"||typeof user.id!=="string"||!/^[A-Za-z0-9_-]{1,64}$/.test(user.id)){await api.logout();throw new Error("Customer account required");}setActor(user.id);}finally{setPassword("");}});}}>
+ <label>E-posta<input type="email" required autoComplete="username" value={email} disabled={busy} onChange={e=>setEmail(e.target.value)}/></label><label>Parola<input type="password" required minLength={mode==="register"?12:1} autoComplete={mode==="register"?"new-password":"current-password"} value={password} disabled={busy} onChange={e=>setPassword(e.target.value)}/></label><button disabled={busy}>{mode==="login"?"Giriş yap":"Hesap oluştur"}</button><button type="button" disabled={busy} onClick={()=>{setMode(mode==="login"?"register":"login");setPassword("");}}>{mode==="login"?"Yeni müşteri hesabı":"Mevcut hesabımla giriş"}</button></form>:<>
+ <p>Bu oturumda yalnızca kendi hizmet kayıtlarınız görüntülenir. Sayfa yenilendiğinde tekrar giriş gerekir.</p>
+ {btn("Çıkış yap",async()=>{clear();await api.logout();})}<p><a href="/discover">Yeni hizmet keşfet</a></p>
+ <h2>Randevularım</h2>{btn("Randevularımı yükle",()=>loadBookings())}
+ {bookings?.items.length===0&&<p>Randevu kaydı yok.</p>}
+ {bookings?.items.map(b=><article key={b.id}><h3>{b.serviceName} · {b.businessName}</h3><p>{new Date(b.startsAt).toLocaleString("tr-TR",{timeZone:b.timezone})} · {b.locationName??"Konum bilgisi yok"} · {b.price} {b.currency}</p><p>{labels[b.status]} · {b.timezone}</p>
+ {["PENDING","CONFIRMED"].includes(b.status)&&Date.parse(b.startsAt)>Date.now()&&btn("Randevuyu iptal et",async()=>{if(!window.confirm(b.serviceName+" randevusu iptal edilsin mi? İşletmenin iptal kuralları geçerlidir."))return;setBookings(null);clearDetail();await c.cancelOwnBooking(api,actor,b);await loadBookings();setNotice("İptal kaydı doğrulandı.");})}
+ {b.status==="COMPLETED"&&btn("Hizmet sonucunu incele",async()=>{clearDetail();const next=await c.readOwnResult(api,actor,b);setSelection(b);setResult(next);})}</article>)}
+ {bookings?.nextCursor&&btn("Daha eski randevular",()=>loadBookings(true))}
+ {selection&&<article><h3>{selection.serviceName} · Hizmet sonucu</h3>{!result?<p>Henüz sonuç kaydedilmedi.</p>:<><p>{result.summary}</p>{result.satisfaction?<p>Memnuniyet kaydedildi: {outcomes[result.satisfaction.outcome as Outcome]}</p>:<>
+ <label>Memnuniyet<select value={outcome} disabled={busy} onChange={e=>setOutcome(e.target.value as Outcome|"")}><option value="">Seçin</option>{Object.entries(outcomes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+ <button type="button" disabled={busy||!outcome} onClick={()=>void run(async()=>{if(!outcome||!window.confirm("Bu değerlendirme kaydedildikten sonra değiştirilemez. Onaylıyor musunuz?"))return;const b=selection,answer=outcome;clearDetail();const verified=await c.recordOwnSatisfaction(api,actor,b,answer,crypto.randomUUID());setSelection(b);setResult(verified);setPassport(null);setNotice("Memnuniyet kaydı doğrulandı.");})}>Değerlendirmeyi kaydet</button></>}</>}</article>}
+ <h2>Beauty Passport</h2><p>Yayımlanmış kişisel hizmet sonuçlarınız. Yeni sonuçların işlenmesi zaman alabilir.</p>{btn("Hizmet geçmişimi yükle",()=>loadPassport())}
+ {passport?.items.length===0&&<p>Henüz yayımlanmış sonuç yok.</p>}{passport?.items.map(v=><article key={v.id}><p>{new Date(v.createdAt).toLocaleDateString("tr-TR")} · {v.summary}</p>{v.satisfaction&&<p>{outcomes[v.satisfaction.outcome as Outcome]}</p>}</article>)}
+ {passport?.nextCursor&&btn("Daha eski sonuçlar",()=>loadPassport(true))}
+ </>}{busy&&<p role="status">İşleniyor…</p>}{notice&&<p role="alert">{notice}</p>}</section>;
+}

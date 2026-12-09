@@ -130,6 +130,7 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
         </span>
       </div>
       <p className="eyebrow">ORZELL · Keşfet</p>
+      {process.env.ORZELL_WEB_CUSTOMER_ENABLED==="true"&&<p><a href="/customer">Hesabım ve randevularım</a></p>}
       {process.env.ORZELL_WEB_DISCOVERY_ENABLED==="true"&&<p><a href="/discover">Diğer hizmetleri keşfet</a></p>}
       <h1>{published.service.name}</h1>
       <p>{published.business.name}</p>

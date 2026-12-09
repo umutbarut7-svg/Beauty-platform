@@ -6,6 +6,6 @@ export const metadata:Metadata={title:"ORZELL · Hizmet ve uzman keşfi",robots:
 export default function DiscoverPage(){
  const apiBase=publicApiBase(process.env.ORZELL_PUBLIC_API_ORIGIN,process.env.ORZELL_PUBLIC_API_PATH_PREFIX??"");
  return <main><div className="brand" role="img" aria-label="ORZELL"><span className="brand-emblem" aria-hidden="true"/><span className="brand-letters" aria-hidden="true">RZELL</span></div>
- <h1>Hizmet ve uzman keşfi</h1><p>İhtiyacınız olan hizmeti arayın, güncel hizmeti ve uzmanları inceleyin.</p>
+ <h1>Hizmet ve uzman keşfi</h1>{process.env.ORZELL_WEB_CUSTOMER_ENABLED==="true"&&<p><a href="/customer">Hesabım</a></p>}<p>İhtiyacınız olan hizmeti arayın, güncel hizmeti ve uzmanları inceleyin.</p>
  {process.env.ORZELL_WEB_DISCOVERY_ENABLED==="true"&&apiBase?<ServiceMatchPanel apiBase={apiBase}/>:<p>Web keşif şu anda kullanılamıyor.</p>}</main>;
 }

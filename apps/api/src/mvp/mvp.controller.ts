@@ -4,12 +4,21 @@ import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { MvpService } from "./mvp.service.js";
-import { ResultDto, SatisfactionDto } from "./mvp.dto.js";
+import { ResultDto, SatisfactionDto, OwnCancellationDto } from "./mvp.dto.js";
 @Controller("mvp/v1")
 export class MvpController {
   constructor(private readonly service: MvpService) {}
   @Get("capabilities") capabilities() {
     return this.service.capabilities();
+  }
+  @Get("customer/bookings") ownBookings(@CurrentUser() user:AuthenticatedUser,@Query("after") after?:string){
+    return this.service.ownBookings(user,after);
+  }
+  @Get("customer/businesses/:businessId/appointments/:appointmentId/result") ownResult(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("appointmentId",ResourceIdPipe) appointmentId:string){
+    return this.service.ownResult(user,businessId,appointmentId);
+  }
+  @Post("customer/businesses/:businessId/appointments/:appointmentId/cancel") ownCancel(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("appointmentId",ResourceIdPipe) appointmentId:string,@Body() dto:OwnCancellationDto){
+    return this.service.ownCancel(user,businessId,appointmentId,dto);
   }
   @Get("bookings") bookings(@CurrentUser() user: AuthenticatedUser) {
     return this.service.bookings(user);

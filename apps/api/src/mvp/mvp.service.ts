@@ -17,7 +17,7 @@ import { AppointmentsService } from "../appointments/appointments.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
-import type { ResultDto, SatisfactionDto } from "./mvp.dto.js";
+import type { ResultDto, SatisfactionDto, OwnCancellationDto } from "./mvp.dto.js";
 import { VisualService } from "./visual.service.js";
 import { VerificationService } from "./verification.service.js";
 import { RedisWakeupService } from "../infrastructure/redis-wakeup.service.js";
@@ -117,6 +117,34 @@ export class MvpService {
     });
     if (!business) throw new NotFoundException("Public business not found");
     return { ...business, inventoryAvailable: inventoryEnabled() };
+  }
+  async ownBookings(user:AuthenticatedUser,after?:string){
+    this.enabled();
+    if(user.role!=="CUSTOMER")throw new ForbiddenException("Customer account required");
+    if(after!==undefined&&(typeof after!=="string"||!/^[A-Za-z0-9_-]{1,64}$/.test(after)))throw new BadRequestException("Invalid booking cursor");
+    const scope={customer:{userId:user.id}};
+    const anchor=after?await this.db.appointment.findFirst({where:{...scope,id:after},select:{id:true,startsAt:true}}):null;
+    if(after&&!anchor)throw new NotFoundException("Booking cursor not found");
+    const rows=await this.db.appointment.findMany({
+      where:{...scope,...(anchor?{OR:[{startsAt:{lt:anchor.startsAt}},{startsAt:anchor.startsAt,id:{lt:anchor.id}}]}:{})},
+      select:{id:true,businessId:true,status:true,startsAt:true,endsAt:true,updatedAt:true,price:true,currency:true,business:{select:{name:true,timezone:true}},service:{select:{name:true}},location:{select:{name:true}}},
+      orderBy:[{startsAt:"desc"},{id:"desc"}],take:51});
+    const items=rows.slice(0,50);
+    return {actorId:user.id,items,nextCursor:rows.length>50?items.at(-1)!.id:null};
+  }
+  async ownResult(user:AuthenticatedUser,businessId:string,appointmentId:string){
+    this.enabled();
+    if(user.role!=="CUSTOMER")throw new ForbiddenException("Customer account required");
+    const appointment=await this.db.appointment.findFirst({where:{businessId,id:appointmentId,customer:{userId:user.id}},select:{status:true}});
+    if(!appointment)throw new NotFoundException("Appointment not found");
+    const result=appointment.status==="COMPLETED"?await this.db.beautyJobResult.findFirst({where:{businessId,appointmentId,appointment:{customer:{userId:user.id},status:"COMPLETED"}},select:resultSelect}):null;
+    return {actorId:user.id,businessId,appointmentId,result};
+  }
+  async ownCancel(user:AuthenticatedUser,businessId:string,appointmentId:string,dto:OwnCancellationDto){
+    this.enabled();
+    if(user.role!=="CUSTOMER")throw new ForbiddenException("Customer account required");
+    const updated=await this.appointments.cancelOwnConfirmed(user,businessId,appointmentId,dto.expectedStatus,dto.expectedUpdatedAt);
+    return {actorId:user.id,businessId,appointmentId,status:updated.status};
   }
   async bookings(user: AuthenticatedUser) {
     this.enabled();
