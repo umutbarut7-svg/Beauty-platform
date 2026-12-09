@@ -7,7 +7,11 @@ export class AIObservabilityQueryService {
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
   list(
     businessId: string,
-    filter: { status?: AIRunStatus; agentType?: AgentType; limit?: number } = {},
+    filter: {
+      status?: AIRunStatus;
+      agentType?: AgentType;
+      limit?: number;
+    } = {},
   ) {
     return this.db.aIRun.findMany({
       where: {
