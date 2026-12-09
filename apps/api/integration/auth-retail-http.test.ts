@@ -423,8 +423,12 @@ it("authenticates real JWT sessions and protects the full retail HTTP journey", 
     expect(await db.refundRecord.count({ where: { businessId } })).toBe(1);
     expect(await db.inventoryMovement.count({ where: { businessId } })).toBe(2);
     expect(await db.cashShift.count({ where: { businessId } })).toBe(1);
-    await db.businessMember.deleteMany({ where: { businessId, userId: owner.id } });
-    await expect(financialCash.readCashDesk(api, businessId)).rejects.toMatchObject({ status: 403 });
+    await db.businessMember.deleteMany({
+      where: { businessId, userId: owner.id },
+    });
+    await expect(
+      financialCash.readCashDesk(api, businessId),
+    ).rejects.toMatchObject({ status: 403 });
     await api.logout();
     await foreign.logout();
   } finally {
