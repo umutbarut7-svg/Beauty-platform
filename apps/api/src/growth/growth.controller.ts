@@ -86,32 +86,34 @@ export class GrowthController {
     );
   }
   @Post("businesses/:businessId/growth/referrals/:referralId/rewards")
-  reward(
+  async reward(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("referralId", ResourceIdPipe) referralId: string,
     @Body() dto: GrantRewardDto,
   ) {
-    return this.service.grantReward(user, businessId, referralId, {
+    const reward = await this.service.grantReward(user, businessId, referralId, {
       ...dto,
       amountMinor: BigInt(dto.amountMinor),
       expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
     });
+    return { ...reward, amountMinor: reward.amountMinor?.toString() ?? null };
   }
   @Post("businesses/:businessId/growth/rewards/:rewardId/reverse")
-  reverseReward(
+  async reverseReward(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("rewardId", ResourceIdPipe) rewardId: string,
     @Body() dto: ReverseRewardDto,
   ) {
-    return this.service.reverseReward(
+    const reward = await this.service.reverseReward(
       user,
       businessId,
       rewardId,
       dto.reason,
       dto.idempotencyKey,
     );
+    return { ...reward, amountMinor: reward.amountMinor?.toString() ?? null };
   }
   @Post("businesses/:businessId/growth/experiments/:experimentId/assignment")
   assignment(

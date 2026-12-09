@@ -1,4 +1,4 @@
-name: ORZELL campaign and referral HTTP acceptance
+name: ORZELL referral reward HTTP acceptance
 
 on:
   push:
@@ -51,7 +51,7 @@ jobs:
       - name: Normalize new test and record exact patch
         run: |
           set -euo pipefail
-          file=apps/api/integration/campaign-referral-http.test.ts
+          file=apps/api/integration/referral-reward-http.test.ts
           pnpm exec prettier --write "$file"
           pnpm exec prettier --check "$file"
           git diff --check
@@ -59,13 +59,13 @@ jobs:
           echo FORMAT_PATCH_END
       - name: Type-check integration test
         run: pnpm --filter @beauty-platform/api exec tsc --noEmit -p tsconfig.integration.json
-      - name: Run campaign and referral HTTP journey
-        run: pnpm --filter @beauty-platform/api exec vitest run integration/campaign-referral-http.test.ts
+      - name: Run referral reward HTTP journey
+        run: pnpm --filter @beauty-platform/api exec vitest run integration/referral-reward-http.test.ts
       - name: Lint new test
-        run: pnpm --filter @beauty-platform/api exec eslint integration/campaign-referral-http.test.ts
+        run: pnpm --filter @beauty-platform/api exec eslint integration/referral-reward-http.test.ts
       - name: Check new test formatting
         run: |
-          file=apps/api/integration/campaign-referral-http.test.ts
+          file=apps/api/integration/referral-reward-http.test.ts
           if ! pnpm exec prettier --check "$file"; then
             pnpm exec prettier --write "$file"
             pnpm exec prettier --check "$file"
