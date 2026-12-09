@@ -172,3 +172,48 @@ export async function customerPayments(
   );
   return page.result(rows, (row) => row.createdAt);
 }
+
+type RetailActivity = {
+  id: string; businessId: string; businessCustomerId: string; ticketId: string;
+  type: "SALE" | "CHARGE" | "REFUND";
+  amountMinor: string; currency: string; minorUnit: number | null; createdAt: Date;
+};
+// Sale face value is not collected revenue. Refunds require the original
+// tenant-scoped retail charge and matching currency.
+export async function customerRetailActivity(
+  db: Pick<PrismaService, "$queryRawUnsafe">,
+  businessId: string,
+  customerId: string,
+  page: CustomerActivityPage,
+) {
+  const rows: RetailActivity[] = await db.$queryRawUnsafe(
+    `WITH tickets AS (
+        SELECT id, "businessId", "businessCustomerId", currency, "createdAt"
+        FROM "AppointmentTicket"
+        WHERE "businessId" = $1 AND "businessCustomerId" = $2 AND "appointmentId" IS NULL
+      ), charges AS (
+        SELECT charge.id, charge."businessId", t."businessCustomerId", t.id AS "ticketId",
+               charge."amountMinor", charge.currency, charge."createdAt"
+        FROM tickets t JOIN "FinancialLedgerEntry" charge ON charge."businessId" = t."businessId"
+          AND charge."sourceType" = 'RETAIL_TICKET' AND charge."sourceId" = t.id
+          AND charge.type = 'CHARGE' AND charge.currency = t.currency
+      ), events AS (
+        SELECT 'sale-' || t.id AS id, t."businessId", t."businessCustomerId", t.id AS "ticketId",
+               'SALE'::text AS type, COALESCE(SUM(line."unitAmountMinor"::numeric * line.quantity), 0)::text AS "amountMinor",
+               t.currency, t."createdAt"
+        FROM tickets t JOIN "AppointmentTicketLine" line ON line."ticketId" = t.id AND line.kind = 'PRODUCT'
+        GROUP BY t.id, t."businessId", t."businessCustomerId", t.currency, t."createdAt"
+        UNION ALL
+        SELECT c.id, c."businessId", c."businessCustomerId", c."ticketId", 'CHARGE', c."amountMinor"::text, c.currency, c."createdAt" FROM charges c
+        UNION ALL
+        SELECT r.id, r."businessId", c."businessCustomerId", c."ticketId", 'REFUND', r."amountMinor"::text, r.currency, r."createdAt"
+        FROM charges c JOIN "FinancialLedgerEntry" r ON r."businessId" = c."businessId" AND r.type = 'REFUND'
+          AND r."sourceType" = 'REFUND' AND r."sourceId" = c.id AND r."reversalOfId" = c.id AND r.currency = c.currency
+      )
+      SELECT e.*, c."minorUnit" FROM events e LEFT JOIN "CurrencyDefinition" c ON c.code = e.currency
+      WHERE ($3::timestamp IS NULL OR (e."createdAt", e.id) < ($3::timestamp, $4::text))
+      ORDER BY e."createdAt" DESC, e.id DESC LIMIT $5`,
+    businessId, customerId, page.anchor?.at.toISOString().slice(0, -1) ?? null, page.anchor?.id ?? null, page.take,
+  );
+  return page.result(rows, row => row.createdAt);
+}

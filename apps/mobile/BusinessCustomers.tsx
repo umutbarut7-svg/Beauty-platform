@@ -35,6 +35,7 @@ const sections: Array<[CustomerActivitySection, string, string]> = [
     "Tahsilatlar ve iadeler",
     "Randevuya bağlı tahsilat veya iade kaydı bulunamadı.",
   ],
+  ["retail", "Perakende satışlar", "Müşteriye bağlı perakende kayıt bulunamadı."],
   ["operations", "İşlem geçmişi", "Randevu durum değişikliği bulunamadı."],
 ];
 
@@ -54,6 +55,8 @@ const status = (value: string) =>
   statusLabels[value] ?? "Durum bilgisi alınamadı";
 
 function activityLabel(item: CustomerActivityItem) {
+  if ("ticketId" in item)
+    return `Perakende · ${date(item.createdAt)} · ${item.type === "SALE" ? "Adisyon brüt değeri (tahsilat değil)" : item.type === "CHARGE" ? "Tahsilat" : "İade"} · ${customerPaymentAmount(item)}`;
   if ("appointment" in item)
     return `${item.appointment.service.name} · ${date(item.changedAt)} · ${item.fromStatus ? `${status(item.fromStatus)} → ` : ""}${status(item.toStatus)}`;
   if ("appointmentId" in item)
@@ -82,6 +85,7 @@ function CustomerCard({
   button,
   back,
   activityAvailable,
+  retailAvailable,
 }: {
   api: MvpApiClient;
   businessId: string;
@@ -89,6 +93,7 @@ function CustomerCard({
   button: ActionButton;
   back: () => void;
   activityAvailable: boolean;
+  retailAvailable: boolean;
 }) {
   const { customer, summary } = detail;
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
@@ -194,7 +199,7 @@ function CustomerCard({
         <LegacyHistory items={detail.recentAppointments ?? []} />
       )}
       {activityAvailable &&
-        sections.map(([section, label]) => (
+        sections.filter(([section]) => section !== "retail" || retailAvailable).map(([section, label]) => (
           <View key={section}>
             {button(label, () => load(section), activity?.section !== section)}
           </View>
@@ -209,7 +214,7 @@ function CustomerCard({
           )}
           {activity.items.map((item) => (
             <View key={item.id}>
-              {button(
+              {"ticketId" in item ? <Text>{activityLabel(item)}</Text> : button(
                 activityLabel(item),
                 async () => {
                   const appointmentId =
@@ -302,6 +307,7 @@ export function BusinessCustomers({
         businessId={businessId}
         detail={detail}
         activityAvailable={activityAvailable}
+        retailAvailable={result?.activityVersion === 2}
         button={button}
         back={() => setDetail(null)}
       />

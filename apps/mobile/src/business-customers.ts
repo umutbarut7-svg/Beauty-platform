@@ -22,7 +22,7 @@ type CustomerPage = {
 
 export const hasCustomerActivity = (
   result: Pick<CustomerPage, "activityVersion">,
-) => result.activityVersion === 1;
+) => result.activityVersion === 1 || result.activityVersion === 2;
 
 export type CustomerDetail = {
   customer: BusinessCustomer;
@@ -89,7 +89,7 @@ export function businessBookingEmail(
 }
 
 export type CustomerActivitySection =
-  "appointments" | "services" | "payments" | "operations";
+  "appointments" | "services" | "payments" | "retail" | "operations";
 
 export type CustomerAppointment = MvpBooking & {
   businessCustomerId: string;
@@ -127,8 +127,13 @@ type CustomerOperation = {
   toStatus: string;
 };
 
+export type CustomerRetailActivity = {
+  id: string; businessId: string; businessCustomerId: string; ticketId: string;
+  type: "SALE" | "CHARGE" | "REFUND"; amountMinor: string; currency: string;
+  minorUnit: number | null; createdAt: string;
+};
 export type CustomerActivityItem =
-  CustomerAppointment | CustomerPayment | CustomerOperation;
+  CustomerAppointment | CustomerPayment | CustomerOperation | CustomerRetailActivity;
 type ActivityPage = {
   items: CustomerActivityItem[];
   nextCursor: string | null;
@@ -161,6 +166,12 @@ export async function readCustomerActivity(
   if (
     page.items.some((row) => {
       if (row.businessId !== businessId) return true;
+      if (section === "retail")
+        return !("ticketId" in row && belongsTo(row, businessId, customerId) &&
+          /^[A-Za-z0-9_-]{1,64}$/.test(row.ticketId) && ["SALE", "CHARGE", "REFUND"].includes(row.type) &&
+          typeof row.amountMinor === "string" && /^\d{1,40}$/.test(row.amountMinor) &&
+          /^[A-Z]{3}$/.test(row.currency) && Number.isFinite(Date.parse(row.createdAt)));
+      if ("ticketId" in row) return true;
       if (section === "operations")
         return !(
           "appointment" in row &&
@@ -193,7 +204,7 @@ export function customerPaymentAmount({
   amountMinor,
   currency,
   minorUnit,
-}: CustomerPayment) {
+}: Pick<CustomerPayment, "amountMinor" | "currency" | "minorUnit">) {
   if (!/^\d+$/.test(amountMinor) || !/^[A-Z]{3}$/.test(currency))
     return "Tutar alınamadı";
   if (

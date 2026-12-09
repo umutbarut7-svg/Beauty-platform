@@ -89,6 +89,7 @@ export const CUSTOMER_ACTIVITY_SECTIONS = [
   "appointments",
   "services",
   "payments",
+  "retail",
   "operations",
 ] as const;
 

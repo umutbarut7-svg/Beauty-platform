@@ -28,6 +28,7 @@ import {
   customerAppointmentSelect,
   customerOperationSelect,
   customerPayments,
+  customerRetailActivity,
   type CustomerAppointment,
   type CustomerOperation,
 } from "./customer-activity.js";
@@ -148,7 +149,7 @@ export class CustomersService {
     ]);
     return {
       items: items.map((item: Prisma.BusinessCustomerGetPayload<{ include: { tags: { include: { tag: true } }; userCustomer: { select: { user: { select: { email: true } } } } } }>) => this.withAccountEmail(item)),
-      activityVersion: 1,
+      activityVersion: 2,
       page: query.page,
       limit: query.limit,
       total,
@@ -433,7 +434,7 @@ export class CustomersService {
       businessId,
       "customer:read",
     );
-    if (query.section === "payments")
+    if (query.section === "payments" || query.section === "retail")
       await this.permissions.assertBusinessAccess(
         user,
         businessId,
@@ -455,6 +456,8 @@ export class CustomersService {
     const appointment = { businessId, businessCustomerId: customerId };
     if (query.section === "payments")
       return customerPayments(this.prisma, businessId, customerId, page);
+    if (query.section === "retail")
+      return customerRetailActivity(this.prisma, businessId, customerId, page);
     if (query.section === "operations") {
       const rows: CustomerOperation[] =
         await this.prisma.appointmentStatusHistory.findMany({
