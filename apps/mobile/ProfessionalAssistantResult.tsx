@@ -3,21 +3,8 @@ import { AppText as Text } from "./ui";
 import { professionalResultView } from "./professional-assistant-results";
 
 type Props={kind:"professional_intelligence.context"|"professional_intelligence.timeline";result:unknown;skillNames:Readonly<Record<string,string>>;eventNames:Readonly<Record<string,string>>};
-const sources={DECLARED:"Beyan edilen",OBSERVED:"Gözlemlenen",DERIVED:"Verilerden türetilen",INFERRED:"Çıkarım",VERIFIED:"Kanıt durumu doğrulanmış"} as const;
-type Source=keyof typeof sources;
-export function professionalTimelineView(input:unknown){
-  if(!Array.isArray(input))return null;
-  const items:{eventType:string;sourceType:Source;occurredAt:string}[]=[];
-  for(const value of input.slice(0,20)){
-    if(!value || typeof value!=="object" || Array.isArray(value))continue;
-    const r=value as Record<string,unknown>;
-    if(typeof r.eventType!=="string" || !/^[A-Za-z0-9_ -]{1,80}$/.test(r.eventType) ||
-      typeof r.sourceType!=="string" || !Object.prototype.hasOwnProperty.call(sources,r.sourceType) ||
-      typeof r.occurredAt!=="string" || !Number.isFinite(Date.parse(r.occurredAt)))continue;
-    items.push({eventType:r.eventType,sourceType:r.sourceType as Source,occurredAt:r.occurredAt});
-  }
-  return items;
-}
+import { professionalTimelineView, professionalSources as sources } from "@beauty-platform/types";
+export { professionalTimelineView };
 function label(map:Readonly<Record<string,string>>,key:string,fallback:string){
   return Object.prototype.hasOwnProperty.call(map,key) && typeof map[key]==="string" && map[key].trim()?map[key]:fallback;
 }

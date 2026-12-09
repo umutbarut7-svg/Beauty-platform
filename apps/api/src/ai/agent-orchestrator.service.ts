@@ -32,6 +32,7 @@ import { AIKillSwitchService } from "./ai-kill-switch.service.js";
 import { AIRateLimitService } from "./ai-rate-limit.service.js";
 import { projectConfirmedResult } from "./confirmed-result-projection.js";
 import { redactAI } from "./ai-redaction.js";
+import { bindAssistantSelfContext } from "./assistant-self-context.js";
 @Injectable()
 export class AgentOrchestrator {
   constructor(
@@ -166,7 +167,7 @@ export class AgentOrchestrator {
       source: message.source,
       contentLength: message.content.length,
     });
-    const plan = this.planner.plan(message, session.agentType);
+    const plan = await bindAssistantSelfContext(this.db,identity,session.agentType,message,this.planner.plan(message, session.agentType));
     await this.traces.event(identity.businessId, run.id, "AI_PLAN_CREATED", {
       intent: plan.intent,
       toolName: plan.toolName,

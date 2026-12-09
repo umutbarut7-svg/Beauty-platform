@@ -5,22 +5,8 @@ import { businessResultCards } from "./assistant-result-cards";
 type Kind="business_intelligence.insights"|"business_intelligence.opportunities"|"business_intelligence.recommendations"|"marketplace.demand"|"marketplace.capacity";
 type Props={kind:Kind;result:unknown;categoryNames:Readonly<Record<string,string>>};
 const headings={ "business_intelligence.insights":"İşletme analizleri","business_intelligence.opportunities":"Müşteri kazanım fırsatları","business_intelligence.recommendations":"Büyüme önerileri","marketplace.demand":"Hizmet talebi gözlemleri","marketplace.capacity":"Kapasite gözlemleri"} as const;
-export function marketplaceObservationView(input:unknown,kind:"marketplace.demand"|"marketplace.capacity"){
-  if(!Array.isArray(input))return [];
-  const rows:{observedAt:string;slots?:number}[]=[];
-  for(const item of input.slice(0,20)){
-    if(!item || typeof item!=="object" || Array.isArray(item))continue;
-    const r=item as Record<string,unknown>;
-    if(typeof r.observedAt!=="string" || !Number.isFinite(Date.parse(r.observedAt)))continue;
-    if(kind==="marketplace.capacity"){
-      if(typeof r.availableSlots!=="number" || !Number.isSafeInteger(r.availableSlots) || r.availableSlots<0)continue;
-      rows.push({observedAt:r.observedAt,slots:r.availableSlots});
-    }else if(typeof r.signalType==="string" && /^[A-Za-z0-9_ -]{1,80}$/.test(r.signalType)){
-      rows.push({observedAt:r.observedAt});
-    }
-  }
-  return rows;
-}
+import { marketplaceObservationView } from "@beauty-platform/types";
+export { marketplaceObservationView };
 // Parent supplies actual tool identity and authorized business-scoped response.
 // Observations are historical, not live booking availability or verified conversions.
 export function BusinessAssistantResult({kind,result,categoryNames}:Props){

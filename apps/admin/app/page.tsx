@@ -7,6 +7,7 @@ import {BusinessCrm} from "./BusinessCrm";
 import {BusinessInventory} from "./BusinessInventory";
 import {BusinessAppointments} from "./BusinessAppointments";
 import {BusinessSchedule} from "./BusinessSchedule";
+import {BusinessAssistants} from "./BusinessAssistants";
 function configuredApi(){
  const url=process.env.NEXT_PUBLIC_API_URL??(process.env.NODE_ENV==="development"?"http://localhost:3001":null);
  if(!url)return null;
@@ -44,6 +45,7 @@ export default function HomePage(){
     <div className="finance-grid" key={JSON.stringify([user.id,selected.id,"operations"])}>
       <BusinessAppointments api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
       <BusinessSchedule api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
+      <BusinessAssistants api={api} businessId={selected.id} role={user.role} busy={busy} run={run}/>
       <BusinessCrm api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
       <BusinessInventory api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
     </div>

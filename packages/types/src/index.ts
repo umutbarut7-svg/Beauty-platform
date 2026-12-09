@@ -296,3 +296,21 @@ export * as salesTicket from "./finance/sales-ticket.js";
 export * as salesRecovery from "./finance/sales-recovery.js";
 
 export * as ticketReturn from "./finance/ticket-return.js";
+
+export * from "./assistant/assistant-client.js";
+
+export * from "./assistant/assistant-result-routing.js";
+
+export * from "./assistant/assistant-result-cards.js";
+
+export * from "./assistant/professional-assistant-results.js";
+
+export * from "./assistant/beauty-assistant-results.js";
+
+export * from "./assistant/assistant-care-suggestions.js";
+
+export * from "./assistant/assistant-service-history.js";
+
+export * from "./assistant/observation-views.js";
+
+export * from "./assistant/assistant-prompts.js";
