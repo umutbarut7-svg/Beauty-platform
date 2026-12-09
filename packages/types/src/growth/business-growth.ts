@@ -37,3 +37,29 @@ export async function readShareCandidates(api:Pick<MvpApiClient,"request">,busin
  const seen=new Set<string>();
  return raw.map(v=>{const r=object(v);if(r.businessId!==businessId||!resourceId(r.id)||seen.has(r.id)||typeof r.name!=="string"||!r.name.trim()||r.name.length>500||typeof r.isActive!=="boolean"||typeof r.isBookable!=="boolean")throw new Error("Invalid service scope");seen.add(r.id);return {id:r.id,name:r.name,available:r.isActive&&r.isBookable};}).filter(r=>r.available);
 }
+
+export const demandWindows=["ROLLING_7_DAYS","ROLLING_30_DAYS","ROLLING_90_DAYS"] as const;
+export type DemandWindow=typeof demandWindows[number];
+export const demandStates={ZERO:"Kayıtlı değer sıfır",NO_DATA:"Veri yok",INSUFFICIENT_DATA:"Yeterli veri yok",AVAILABLE:"Veri mevcut",NO_MATCH:"Eşleşme yok",STALE_DATA:"Veri güncel değil",INVALID_SCOPE:"Kapsam geçersiz"} as const;
+export const demandNames={SEARCH:"Arama",DISCOVERY_IMPRESSION:"Keşfet gösterimi",PROFILE_VIEW:"Profil görüntüleme",SERVICE_VIEW:"Hizmet görüntüleme",MATCH_REQUEST:"Eşleşme isteği",BOOKING_INTENT:"Randevu niyeti",BOOKING_ATTEMPT:"Randevu girişimi",COMPLETED_BOOKING:"Tamamlanan randevu",UNFULFILLED_DEMAND:"Karşılanamayan talep",NO_MATCH:"Eşleşme yok",AVAILABILITY_MISS:"Müsaitlik bulunamadı",REPEAT_DEMAND:"Tekrarlanan talep",PREDICTED_DEMAND:"Talep tahmini"} as const;
+export const demandSources={OBSERVED:"Gözlem",DERIVED:"Türetilmiş veri",PREDICTED:"Tahmin"} as const;
+const own=<T extends object>(o:T,k:unknown):k is keyof T=>typeof k==="string"&&Object.prototype.hasOwnProperty.call(o,k);
+const date=(v:unknown):v is string=>typeof v==="string"&&v.length<=40&&Number.isFinite(Date.parse(v));
+export function parseDemandDashboard(raw:unknown,businessId:string,window:DemandWindow){
+ const r=object(raw);
+ if(!resourceId(businessId)||r.businessId!==businessId||r.window!==window||!demandWindows.includes(window)||!own(demandStates,r.status)||!Array.isArray(r.signals)||r.signals.length>20)throw new Error("Demand scope mismatch");
+ let snapshot:null|{periodStart:string;periodEnd:string;observedAt:string}=null;
+ if(r.snapshot!==null){
+  const x=object(r.snapshot);
+  if(x.window!==window||!date(x.periodStart)||!date(x.periodEnd)||!date(x.observedAt)||Date.parse(x.periodStart)>=Date.parse(x.periodEnd))throw new Error("Invalid demand snapshot");
+  snapshot={periodStart:x.periodStart,periodEnd:x.periodEnd,observedAt:x.observedAt};
+ }else if(r.status!=="NO_DATA")throw new Error("Missing demand snapshot");
+ const seen=new Set<string>();
+ const signals=r.signals.map(v=>{const s=object(v);if(!resourceId(s.id)||seen.has(s.id)||s.timeWindow!==window||!own(demandNames,s.signalType)||!own(demandSources,s.source)||!own(demandStates,s.dataState)||typeof s.value!=="string"||!/^\d{1,12}(?:\.\d{1,4})?$/.test(s.value)||!date(s.observedAt))throw new Error("Invalid demand observation");seen.add(s.id);return {id:s.id,signalType:s.signalType,source:s.source,dataState:s.dataState,value:s.value,observedAt:s.observedAt};});
+ return {businessId,window,status:r.status,snapshot,signals};
+}
+export type DemandDashboard=ReturnType<typeof parseDemandDashboard>;
+export async function readDemandDashboard(api:Pick<MvpApiClient,"request">,businessId:string,window:DemandWindow){
+ if(!resourceId(businessId)||!demandWindows.includes(window))throw new Error("Invalid demand scope");
+ return parseDemandDashboard(await api.request<unknown>("/businesses/"+businessId+"/marketplace/demand/dashboard?window="+window),businessId,window);
+}
