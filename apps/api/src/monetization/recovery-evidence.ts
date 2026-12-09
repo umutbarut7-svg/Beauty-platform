@@ -45,9 +45,19 @@ export async function recoveryEvidence(tx:PrismaService,row:EvidenceRow):Promise
   const t=await tx.appointmentTicket.findFirst({where:{businessId,...(c.appointmentId?{appointmentId:c.appointmentId}:{retailRequestId:key})},include:{lines:true}});
   if(!t)return missing;
   const products=t.lines.filter(l=>l.kind==="PRODUCT");
-  return proof(t,row,t.createdById===actorId&&t.currency==="TRY"&&t.appointmentId===c.appointmentId&&
-    (c.appointmentId!==null||t.businessCustomerId===c.businessCustomerId)&&products.length===c.products.length&&
-    c.products.every(p=>products.some(l=>l.referenceId===p.productId&&l.quantity===p.quantity&&l.unitAmountMinor===BigInt(p.expectedUnitAmountMinor))));
+  if(t.createdById!==actorId||t.currency!=="TRY"||t.appointmentId!==c.appointmentId||
+    (c.appointmentId===null&&t.businessCustomerId!==c.businessCustomerId)||products.length!==c.products.length||
+    !c.products.every(p=>products.some(l=>l.referenceId===p.productId&&l.quantity===p.quantity&&l.unitAmountMinor===BigInt(p.expectedUnitAmountMinor))))return mismatch;
+  // A product ticket must have every original linked OUT movement, not merely
+  // a matching ticket total. Later returns do not invalidate this proof.
+  for(const p of c.products){
+   const op=await tx.inventoryOperation.findFirst({where:{businessId,keyHash:hash([c.appointmentId?"appointment-ticket-product":"retail-ticket-product",c.appointmentId??key,p.productId])},include:{movement:true}});
+   const movement=op?.movement;
+   if(!op||op.actorId!==actorId||op.type!=="MOVEMENT"||op.requestHash!==hash([p.productId,p.quantity])||
+      op.createdAt<row.createdAt||!movement||movement.businessId!==businessId||movement.productId!==p.productId||
+      movement.direction!=="OUT"||!movement.quantity.eq(p.quantity)||movement.reason!==(c.appointmentId?"APPOINTMENT_TICKET_PRODUCT":"RETAIL_TICKET_PRODUCT"))return mismatch;
+  }
+  return proof(t,row,true);
  }
  if(c.kind==="return"){
   const r=await tx.ticketLineReturn.findFirst({where:{businessId,requestId:key},include:{ticket:{select:{currency:true,appointmentId:true}},line:{select:{kind:true,referenceId:true,unitAmountMinor:true}},refunds:true}});

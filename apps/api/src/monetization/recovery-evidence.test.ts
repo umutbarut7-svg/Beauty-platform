@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {describe,expect,it,vi} from "vitest";
 import {recoveryEvidence} from "./recovery-evidence.js";
 const at=new Date("2026-12-09T10:00:00Z"),createdAt=new Date("2026-12-09T11:00:00Z");
@@ -32,4 +33,29 @@ describe("positive recovery evidence",()=>{
   await expect(recoveryEvidence(db as never,row)).resolves.toMatchObject({status:"MISMATCH"});
   await expect(recoveryEvidence(db as never,row)).resolves.toMatchObject({status:"RECORDED",resultId:"earning"});
  });
+});
+
+it("requires the original outbound inventory evidence for a product ticket",async()=>{
+ const db={...fixture(),appointmentTicket:{findFirst:vi.fn()},inventoryOperation:{findFirst:vi.fn()}};
+ const command={kind:"ticket",appointmentId:null,businessCustomerId:null,products:[{productId:"p",quantity:2,expectedRevision:3,expectedUnitAmountMinor:"125"}]};
+ db.appointmentTicket.findFirst.mockResolvedValue({id:"ticket",createdAt,createdById:"actor",currency:"TRY",appointmentId:null,businessCustomerId:null,lines:[{kind:"PRODUCT",referenceId:"p",quantity:2,unitAmountMinor:125n}]});
+ const hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
+ const op={actorId:"actor",type:"MOVEMENT",createdAt,requestHash:hash(["p",2]),movement:{businessId:"a",productId:"p",direction:"OUT",quantity:{eq:(n:number)=>n===2},reason:"RETAIL_TICKET_PRODUCT"}};
+ db.inventoryOperation.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(op);
+ await expect(recoveryEvidence(db as never,{...base,command})).resolves.toMatchObject({status:"MISMATCH"});
+ await expect(recoveryEvidence(db as never,{...base,command})).resolves.toMatchObject({status:"RECORDED",resultId:"ticket"});
+ expect(db.inventoryOperation.findFirst).toHaveBeenCalledWith({where:{businessId:"a",keyHash:hash(["retail-ticket-product","sales-op","p"])},include:{movement:true}});
+});
+it("requires exact return allocation, reversal and stock evidence before positive completion",async()=>{
+ const db={...fixture(),ticketLineReturn:{findFirst:vi.fn()},inventoryOperation:{findFirst:vi.fn()}};
+ const command={kind:"return",ticketId:"ticket",position:1,quantity:1,restock:true,reason:"İade",waivedMinor:"100",allocations:[{originalEntryId:"charge",amountMinor:"150"}]};
+ const hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
+ const requestHash=hash(["ticket",1,1,true,"İade",[["charge","150"]]]);
+ const refund={businessId:"a",actorId:"actor",originalEntryId:"charge",ledgerEntryId:"reversal",currency:"TRY",amountMinor:150n,reason:"İade",idempotencyKey:"ticket-return:return-id:charge"};
+ db.ticketLineReturn.findFirst.mockResolvedValue({id:"return-id",createdAt,actorId:"actor",ticketId:"ticket",position:1,quantity:1,restocked:true,reason:"İade",waivedMinor:100n,requestHash,ticket:{currency:"TRY",appointmentId:null},line:{kind:"PRODUCT",referenceId:"p",unitAmountMinor:250n},refunds:[refund]});
+ const original={tenderMethod:"POS"},reversal={type:"REFUND",reversalOfId:"charge",sourceType:"REFUND",sourceId:"charge",currency:"TRY",actorId:"actor",tenderMethod:"POS",idempotencyKey:"ledger:"+refund.idempotencyKey,amountMinor:150n};
+ db.financialLedgerEntry.findFirst.mockResolvedValueOnce(original).mockResolvedValueOnce(reversal).mockResolvedValueOnce(original).mockResolvedValueOnce(reversal);
+ db.inventoryOperation.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({actorId:"actor",type:"MOVEMENT",requestHash,movement:{businessId:"a",productId:"p",direction:"IN",quantity:{eq:(n:number)=>n===1},reason:"TICKET_RETURN"}});
+ await expect(recoveryEvidence(db as never,{...base,command})).resolves.toMatchObject({status:"MISMATCH"});
+ await expect(recoveryEvidence(db as never,{...base,command})).resolves.toMatchObject({status:"RECORDED",resultId:"return-id"});
 });
