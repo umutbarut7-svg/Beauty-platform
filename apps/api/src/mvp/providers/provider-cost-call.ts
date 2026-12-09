@@ -33,6 +33,10 @@ export async function runCostedProviderCall(
     if (quantity(usage.total_tokens) !== input + output)
       throw new ServiceUnavailableException("AI_PROVIDER_USAGE_UNVERIFIED");
     await budget.settle(hold.provider, hold.id, input, output);
+    // Persist the actual spend first, but never present a result outside the
+    // admitted token ceilings. No second provider request follows an overage.
+    if(input>context.maxInputTokens||output>context.maxOutputTokens)
+      throw new ServiceUnavailableException("AI_PROVIDER_USAGE_BOUND_EXCEEDED");
     return response;
   } catch (error) {
     // Settlement may have committed before a response failure. A failed

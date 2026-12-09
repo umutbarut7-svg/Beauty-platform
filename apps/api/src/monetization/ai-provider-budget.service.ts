@@ -75,7 +75,7 @@ export class AIProviderBudgetService {
       // A single provider-wide lock prevents concurrent oversubscription across
       // customer and business callers. No currency conversion or floating point.
       const invalid = await tx.aIProviderCall.findFirst({
-        where: { provider: input.provider, NOT: { currency: budget.currency } },
+        where: { provider: input.provider, OR:[{NOT:{currency:budget.currency}},{state:"UNKNOWN"}] },
         select: { id: true },
       });
       if (invalid) throw deny();
@@ -115,7 +115,17 @@ export class AIProviderBudgetService {
       await this.lock(tx, provider);
       if (to === "DISPATCHED") {
         const budget = await tx.aIProviderBudget.findUnique({ where: { provider } });
-        if (!budget?.enabled) throw deny();
+        if (!budget?.enabled||!valid(budget.limitMicroMinor)) throw deny();
+        const row=await tx.aIProviderCall.findFirst({where:{id,provider,state:"RESERVED"}});
+        if(!row||row.currency!==budget.currency||!valid(row.estimatedMicroMinor))throw deny();
+        const invalid=await tx.aIProviderCall.findFirst({where:{provider,OR:[{NOT:{currency:budget.currency}},{state:"UNKNOWN"}]},select:{id:true}});
+        if(invalid)throw deny();
+        const [settled,reserved]=await Promise.all([
+          tx.aIProviderCall.aggregate({where:{provider,state:"SETTLED"},_sum:{actualMicroMinor:true}}),
+          tx.aIProviderCall.aggregate({where:{provider,state:{in:["RESERVED","DISPATCHED","UNKNOWN"]}},_sum:{estimatedMicroMinor:true}}),
+        ]);
+        const actual=settled._sum.actualMicroMinor??0n,held=reserved._sum.estimatedMicroMinor??0n;
+        if(!valid(actual)||!valid(held)||held<row.estimatedMicroMinor||actual+held>budget.limitMicroMinor)throw deny();
       }
       const result = await tx.aIProviderCall.updateMany({
         where: { id, provider, state: from }, data: { state: to },
@@ -146,6 +156,21 @@ export class AIProviderBudgetService {
       const actual = inputTokens * row.inputPerMillionMinor +
         outputTokens * row.outputPerMillionMinor;
       if (!valid(actual)) throw deny();
+      // The provider call is the canonical spend record. A tenant reporting
+      // receipt is its atomic projection, not a second charge. Public customer
+      // calls have no fabricated tenant. Reserve-time price snapshot is used.
+      if(row.businessId){
+        const eventId="provider-"+row.id;
+        await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))::text",JSON.stringify(["ai-cost-receipt",row.businessId,eventId]));
+        const prior=await tx.aICostReceipt.findUnique({where:{businessId_eventId:{businessId:row.businessId,eventId}}});
+        if(prior)throw new ConflictException("AI_PROVIDER_RECEIPT_ALREADY_EXISTS");
+        await tx.aICostReceipt.create({data:{
+          businessId:row.businessId,eventId,configurationId:row.configurationId,currency:row.currency,
+          inputTokens,outputTokens,toolExecutions:0n,occurredAt:row.createdAt,
+          inputPerMillionMinor:row.inputPerMillionMinor,outputPerMillionMinor:row.outputPerMillionMinor,
+          toolExecutionMinor:0n,costMicroMinor:actual,
+        }});
+      }
       await tx.aIProviderCall.update({
         where: { id }, data: { state: "SETTLED", inputTokens, outputTokens, actualMicroMinor: actual },
       });

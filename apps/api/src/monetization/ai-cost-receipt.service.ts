@@ -34,6 +34,7 @@ export class AICostReceiptService {
       !businessId ||
       !input.eventId ||
       input.eventId.length > 128 ||
+      input.eventId.startsWith("provider-") ||
       !input.configurationId ||
       !Number.isFinite(input.occurredAt.getTime()) ||
       ![input.inputTokens, input.outputTokens, input.toolExecutions].every(
@@ -47,7 +48,7 @@ export class AICostReceiptService {
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         JSON.stringify(["ai-cost-receipt", businessId, input.eventId]),
       );
-      const existing = await tx.aiCostReceipt.findUnique({
+      const existing = await tx.aICostReceipt.findUnique({
         where: {
           businessId_eventId: { businessId, eventId: input.eventId },
         },
@@ -69,7 +70,7 @@ export class AICostReceiptService {
       });
       if (!profile)
         throw new ConflictException("AI cost tenant market unavailable");
-      const rate = await tx.aiCostConfiguration.findFirst({
+      const rate = await tx.aICostConfiguration.findFirst({
         where: {
           id: input.configurationId,
           marketId: profile.marketId,
@@ -98,7 +99,7 @@ export class AICostReceiptService {
         input.toolExecutions * BigInt(rate.toolExecutionMinor) * SCALE;
       if (costMicroMinor > MAX_BIGINT)
         throw new ConflictException("AI cost exceeds storage range");
-      return tx.aiCostReceipt.create({
+      return tx.aICostReceipt.create({
         data: {
           businessId,
           eventId: input.eventId,

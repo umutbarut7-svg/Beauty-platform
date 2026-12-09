@@ -120,7 +120,7 @@ export class SemanticService implements OnModuleInit {
       .join("\n")
       .slice(0, 4000);
     await this.guard.consume(user.id, input, "MVP_SEMANTIC");
-    const result = await this.ai.embed(input);
+    const result = await this.ai.embedForActor(input,{actorId:user.id,businessId:job.businessId,event:{kind:"catalog",id:job.id}});
     await this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
@@ -169,10 +169,10 @@ export class SemanticService implements OnModuleInit {
       });
     });
   }
-  async search(user: AuthenticatedUser, query: string) {
+  async search(user: AuthenticatedUser, query: string, businessId?:string) {
     const model = this.enabled();
     await this.guard.consume(user.id, query, "MVP_SEMANTIC");
-    const { vector } = await this.ai.embed(query);
+    const { vector } = await this.ai.embedForActor(query,{actorId:user.id,...(businessId?{businessId}:{})});
     return this.nearest(vector, model);
   }
   async businessSearch(
@@ -185,7 +185,7 @@ export class SemanticService implements OnModuleInit {
       businessId,
       "service:update",
     );
-    return this.search(user, query);
+    return this.search(user, query,businessId);
   }
   async nearest(vector: number[], model: string) {
     const embedding = JSON.stringify(validateEmbedding(vector));

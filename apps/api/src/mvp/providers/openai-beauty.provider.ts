@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { AIProviderBudgetService } from "../../monetization/ai-provider-budget.service.js";
 import { runCostedProviderCall, type ProviderCostContext } from "./provider-cost-call.js";
+import {providerCostContext,type ProviderActor} from "./provider-cost-context.js";
 import { MetricsService } from "../../infrastructure/metrics.service.js";
 import {
   aiConfigured,
@@ -168,6 +169,20 @@ export class OpenAiBeautyProvider {
       this.metrics.dependencyFailure();
       throw new ServiceUnavailableException("AI_PROVIDER_UNAVAILABLE");
     }
+  }
+  // Application paths must use these scoped wrappers. The low-level methods
+  // remain available for injected test contracts, never live transport.
+  async embedForActor(text:string,actor:ProviderActor){
+    if(!this.canRequest()||!this.budget)throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
+    const context=providerCostContext("embeddings",embeddingModel(),actor);
+    // Conservative UTF-8 byte ceiling for the text-only pilot; no live claim.
+    if(BigInt(Buffer.byteLength(text,"utf8"))>context.maxInputTokens)
+      throw new ServiceUnavailableException("AI_INPUT_BUDGET_EXCEEDED");
+    return this.embed(text,context);
+  }
+  async analyzeForActor(input:{jpeg:Buffer;intent:string;target:string;answers:string[]},actor:ProviderActor){
+    if(!this.canRequest()||!this.budget||!visionConfigured())throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
+    return this.analyze(input,providerCostContext("responses",process.env.OPENAI_VISION_MODEL!,actor));
   }
   async embed(text: string, context?: ProviderCostContext) {
     if (!text.trim() || text.length > 4000)

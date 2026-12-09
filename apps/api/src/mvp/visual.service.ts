@@ -462,12 +462,12 @@ export class VisualService {
         photo.bytes,
         photo.mime,
       );
-      const result = await this.ai.analyze({
+      const result = await this.ai.analyzeForActor({
         jpeg,
         intent: session.intent,
         target: session.target,
         answers: [...previous, ...answers],
-      });
+      },{actorId:user.id,event:{kind:"visual",id:createHash("sha256").update(JSON.stringify([id,session.attempts+1])).digest("hex")}});
       this.guard.assertOutput(result.plan);
       await this.db.$transaction(async (tx: PrismaService) => {
         await this.lock(tx, user.id);

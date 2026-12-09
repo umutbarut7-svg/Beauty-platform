@@ -20,7 +20,7 @@ function fixture() {
   };
   const tx = {
     $queryRawUnsafe: vi.fn(),
-    aiCostReceipt: {
+    aICostReceipt: {
       findUnique: vi.fn().mockResolvedValue(null),
       create: vi
         .fn()
@@ -29,7 +29,7 @@ function fixture() {
     tenantGlobalizationProfile: {
       findUnique: vi.fn().mockResolvedValue({ marketId: "market-a" }),
     },
-    aiCostConfiguration: { findFirst: vi.fn().mockResolvedValue(rate) },
+    aICostConfiguration: { findFirst: vi.fn().mockResolvedValue(rate) },
   };
   const db = {
     $transaction: vi.fn(async (fn: (value: typeof tx) => unknown) => fn(tx)),
@@ -45,7 +45,7 @@ describe("AICostReceiptService", () => {
       currency: "TRY",
       configurationId: "rate-1",
     });
-    expect(tx.aiCostConfiguration.findFirst).toHaveBeenCalledWith(
+    expect(tx.aICostConfiguration.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           marketId: "market-a",
@@ -64,30 +64,30 @@ describe("AICostReceiptService", () => {
   it("returns original receipt without a second write or price lookup", async () => {
     const { service, tx } = fixture();
     const first = await service.record("a", input);
-    tx.aiCostReceipt.findUnique.mockResolvedValueOnce(first);
+    tx.aICostReceipt.findUnique.mockResolvedValueOnce(first);
     expect(await service.record("a", input)).toEqual(first);
-    expect(tx.aiCostReceipt.create).toHaveBeenCalledTimes(1);
-    expect(tx.aiCostConfiguration.findFirst).toHaveBeenCalledTimes(1);
+    expect(tx.aICostReceipt.create).toHaveBeenCalledTimes(1);
+    expect(tx.aICostConfiguration.findFirst).toHaveBeenCalledTimes(1);
   });
   it("rejects conflicting replay", async () => {
     const { service, tx } = fixture();
     const first = await service.record("a", input);
-    tx.aiCostReceipt.findUnique.mockResolvedValueOnce(first);
+    tx.aICostReceipt.findUnique.mockResolvedValueOnce(first);
     await expect(
       service.record("a", { ...input, inputTokens: 2n }),
     ).rejects.toThrow("replay mismatch");
-    expect(tx.aiCostReceipt.create).toHaveBeenCalledTimes(1);
+    expect(tx.aICostReceipt.create).toHaveBeenCalledTimes(1);
   });
   it("rejects unavailable tenant-scoped pricing before writing", async () => {
     const { service, tx } = fixture();
-    tx.aiCostConfiguration.findFirst.mockResolvedValueOnce(null);
+    tx.aICostConfiguration.findFirst.mockResolvedValueOnce(null);
     await expect(service.record("b", input)).rejects.toThrow(
       "configuration unavailable",
     );
-    expect(tx.aiCostReceipt.findUnique).toHaveBeenCalledWith({
+    expect(tx.aICostReceipt.findUnique).toHaveBeenCalledWith({
       where: { businessId_eventId: { businessId: "b", eventId: input.eventId } },
     });
-    expect(tx.aiCostReceipt.create).not.toHaveBeenCalled();
+    expect(tx.aICostReceipt.create).not.toHaveBeenCalled();
   });
   it("rejects negative usage and integer storage overflow", async () => {
     const { service, tx, db } = fixture();
@@ -101,6 +101,6 @@ describe("AICostReceiptService", () => {
         inputTokens: 9_223_372_036_854_775_807n,
       }),
     ).rejects.toThrow("storage range");
-    expect(tx.aiCostReceipt.create).not.toHaveBeenCalled();
+    expect(tx.aICostReceipt.create).not.toHaveBeenCalled();
   });
 });

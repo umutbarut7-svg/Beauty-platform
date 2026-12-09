@@ -8,7 +8,8 @@ function fixture() {
   const budget = { provider: "OPENAI", currency: "USD", limitMicroMinor: 100n, enabled: true };
   const row = { id: "call", provider: "OPENAI", state: "DISPATCHED",
     estimatedMicroMinor: 30n, inputPerMillionMinor: 2n, outputPerMillionMinor: 2n,
-    inputTokens: null as bigint | null, outputTokens: null as bigint | null };
+    inputTokens: null as bigint | null, outputTokens: null as bigint | null,
+    businessId:null as string|null,configurationId:"rate",currency:"USD",createdAt:new Date("2026-12-09T10:00:00Z") };
   const db = {
     $queryRawUnsafe: vi.fn(async () => []),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
@@ -20,6 +21,7 @@ function fixture() {
       create: vi.fn(async () => ({ id: "call", provider: "OPENAI" })),
       update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })),
     },
+    aICostReceipt:{findUnique:vi.fn(async()=>null),create:vi.fn()},
     tenantGlobalizationProfile: { findUnique: vi.fn(async () => null) },
     aICostConfiguration: { findFirst: vi.fn(async () => ({
       id: "rate", inputPerMillionMinor: 2n, outputPerMillionMinor: 2n,
@@ -64,6 +66,25 @@ describe("durable provider spend admission (unit doubles)", () => {
       where: { id: "call" }, data: { state: "SETTLED", inputTokens: 20n, outputTokens: 5n, actualMicroMinor: 50n },
     });
     expect(db.aIProviderBudget.update).toHaveBeenCalledTimes(1);
+  });
+  it("projects tenant usage into one reporting receipt using reservation prices",async()=>{
+    const {service,db,row}=fixture();row.businessId="tenant";
+    await service.settle("OPENAI","call",3n,2n);
+    expect(db.aICostReceipt.create).toHaveBeenCalledWith({data:expect.objectContaining({businessId:"tenant",eventId:"provider-call",configurationId:"rate",currency:"USD",costMicroMinor:10n,toolExecutions:0n,occurredAt:row.createdAt})});
+    expect(db.aICostReceipt.create).toHaveBeenCalledTimes(1);
+    row.state="SETTLED";row.inputTokens=3n;row.outputTokens=2n;
+    await service.settle("OPENAI","call",3n,2n);
+    expect(db.aICostReceipt.create).toHaveBeenCalledTimes(1);
+  });
+  it("rechecks held cost against current budget before dispatch",async()=>{
+    const {service,db,row,budget}=fixture();row.state="RESERVED";
+    db.aIProviderCall.aggregate.mockResolvedValue({ _sum:{actualMicroMinor:0n,estimatedMicroMinor:30n}});
+    budget.limitMicroMinor=29n;
+    await expect(service.dispatch("OPENAI","call")).rejects.toThrow("AI_COST_ADMISSION_REQUIRED");
+    expect(db.aIProviderCall.updateMany).not.toHaveBeenCalled();
+    budget.limitMicroMinor=30n;
+    await expect(service.dispatch("OPENAI","call")).resolves.toBeUndefined();
+    expect(db.aIProviderCall.updateMany).toHaveBeenCalledTimes(1);
   });
   it("settles once and rejects altered usage replay", async () => {
     const { service, db, row } = fixture();

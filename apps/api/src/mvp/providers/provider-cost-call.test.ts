@@ -44,6 +44,12 @@ describe("costed provider boundary", () => {
     expect(budget.settle).not.toHaveBeenCalled();
     expect(budget.cancelBeforeDispatch).not.toHaveBeenCalled();
   });
+  it("settles out-of-bound actual usage before withholding the result",async()=>{
+    const {budget}=fixture();
+    await expect(runCostedProviderCall(budget,context,async()=>({model:"fixture",usage:{input_tokens:101,output_tokens:1,total_tokens:102}}),"responses")).rejects.toThrow("AI_PROVIDER_USAGE_BOUND_EXCEEDED");
+    expect(budget.settle).toHaveBeenCalledWith("OPENAI","hold",101n,1n);
+    expect(budget.cancelBeforeDispatch).not.toHaveBeenCalled();
+  });
   it("settles embedding usage without inventing output tokens", async () => {
     const { budget } = fixture();
     await runCostedProviderCall(budget, context, async () => ({ model: "fixture", usage: { prompt_tokens: 9, total_tokens: 9 } }), "embeddings");
