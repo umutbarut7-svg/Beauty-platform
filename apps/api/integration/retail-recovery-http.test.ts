@@ -184,7 +184,9 @@ it("connects the shared client to retail recovery, stock, split collection and c
     if (!shift) throw new Error("Missing opening shift");
 
     const catalogue = await salesTicket.readSaleProducts(api, businessId);
-    const quote = catalogue.products.find((row) => row.productId === product.id);
+    const quote = catalogue.products.find(
+      (row) => row.productId === product.id,
+    );
     if (!quote) throw new Error("Missing product quote");
     const draft = {
       requestId: randomUUID(),
@@ -253,7 +255,9 @@ it("connects the shared client to retail recovery, stock, split collection and c
       scope,
       ticket.id,
     );
-    const original = evidence.charges.find((charge) => charge.method === "CASH");
+    const original = evidence.charges.find(
+      (charge) => charge.method === "CASH",
+    );
     if (!original) throw new Error("Missing cash refund evidence");
     const returnKey = randomUUID();
     const command = {
@@ -322,16 +326,12 @@ it("connects the shared client to retail recovery, stock, split collection and c
       countedClosingMinor: "11000",
       closingVarianceMinor: "0",
     });
-    expect(
-      await db.appointmentTicket.count({ where: { businessId } }),
-    ).toBe(1);
-    expect(
-      await db.financialLedgerEntry.count({ where: { businessId } }),
-    ).toBe(3);
+    expect(await db.appointmentTicket.count({ where: { businessId } })).toBe(1);
+    expect(await db.financialLedgerEntry.count({ where: { businessId } })).toBe(
+      3,
+    );
     expect(await db.refundRecord.count({ where: { businessId } })).toBe(1);
-    expect(
-      await db.inventoryMovement.count({ where: { businessId } }),
-    ).toBe(2);
+    expect(await db.inventoryMovement.count({ where: { businessId } })).toBe(2);
     expect(await db.cashShift.count({ where: { businessId } })).toBe(1);
   } finally {
     vi.unstubAllEnvs();
