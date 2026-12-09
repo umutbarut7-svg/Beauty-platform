@@ -31,3 +31,24 @@ describe("sales recovery client",()=>{
   expect(request).toHaveBeenCalledTimes(1);
  });
 });
+
+it("preserves staff payment identity and exact amount across journal dispatch",async()=>{
+ const {submitStaffRecovery}=await import("./sales-recovery");
+ const payment={kind:"payment" as const,earningId:"earning",amountMinor:"250",method:"CASH" as const,reference:"REF-1"};
+ const command={kind:"staff-payment",staffId:"staff",earningId:"earning",amountMinor:"250",method:"CASH",reference:"REF-1"};
+ const prepared={...row,command};
+ const request=vi.fn().mockResolvedValueOnce(journal).mockResolvedValueOnce(prepared).mockResolvedValueOnce({...prepared,status:"COMPLETED",resultId:"foreign"});
+ await expect(submitStaffRecovery({request},"a","actor","staff","request",payment)).rejects.toThrow("result mismatch");
+ expect(request).toHaveBeenCalledTimes(3);
+});
+it("checks exact staff payment result and reuses provided bonus key",async()=>{
+ const {submitStaffRecovery}=await import("./sales-recovery");
+ const payment={kind:"payment" as const,earningId:"earning",amountMinor:"250",method:"CASH" as const,reference:"REF-1"};
+ const staffCommand={kind:"staff-payment",staffId:"staff",earningId:"earning",amountMinor:"250",method:"CASH",reference:"REF-1"};
+ const prepared={...row,command:staffCommand};
+ const request=vi.fn().mockResolvedValueOnce(journal).mockResolvedValueOnce(prepared).mockResolvedValueOnce({...prepared,status:"COMPLETED",resultId:"earning"});
+ await expect(submitStaffRecovery({request},"a","actor","staff","request",payment)).resolves.toMatchObject({resultId:"earning"});
+ expect(request.mock.calls[1]).toEqual(["/businesses/a/financial/sales-recovery","POST",{requestId:"request",command:staffCommand}]);
+ await expect(submitStaffRecovery({request},"a","actor","staff","different",{kind:"bonus",amountMinor:"100",reason:"Prim",requestId:"original"})).rejects.toThrow("key mismatch");
+ expect(request).toHaveBeenCalledTimes(3);
+});

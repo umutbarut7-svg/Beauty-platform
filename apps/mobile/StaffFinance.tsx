@@ -3,13 +3,15 @@ import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
-import { readStaffReport, readEarnings, writeStaffCommand, type StaffReport, type StaffCommand, type Earning } from "./staff-finance";
-type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; pendingStore: Map<string, StaffCommand>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+import { submitStaffRecovery } from "./sales-recovery";
+import { SalesRecoveryGate, useSalesRecoveryAccess } from "./SalesRecoveryGate";
+import { readStaffReport, readEarnings, type StaffReport, type StaffCommand, type Earning } from "./staff-finance";
+type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 const money = (v: string, currency: string) => currency === "TRY" ? formatMinorUnits(v, currency) : v + " " + currency + " (alt birim)";
 const newKey = () => "staff-" + Date.now() + "-" + Math.random().toString(36).slice(2);
 export function StaffFinance(props: Props) {
   if (!props.authScopeKey.trim()) return null;
-  return <Report key={JSON.stringify([props.authScopeKey, props.businessId])} {...props} />;
+  return <SalesRecoveryGate {...props}><Report key={JSON.stringify([props.authScopeKey, props.businessId])} {...props} /></SalesRecoveryGate>;
 }
 function Report(props: Props) {
   const { api, businessId, busy, run } = props;
@@ -63,11 +65,13 @@ function Report(props: Props) {
     <Text>Tahmini komisyon, kayıtlı hakediş ve gerçek ödeme ayrı kayıtlardır.</Text>
   </View>;
 }
-function Details({ api, authScopeKey, businessId, pendingStore, busy, run, staffId, staffName, active, canManage, onChanged }: Props & { staffId: string; staffName: string; active: boolean; canManage: boolean; onChanged: () => void }) {
+function Details({ api, authScopeKey, businessId, busy, run, staffId, staffName, active, canManage, onChanged }: Props & { staffId: string; staffName: string; active: boolean; canManage: boolean; onChanged: () => void }) {
   const scopeKey = JSON.stringify([authScopeKey, businessId, staffId]);
+  const recovery = useSalesRecoveryAccess();
+  const writable = canManage && recovery?.writable === true;
   const [history, setHistory] = useState<Awaited<ReturnType<typeof readEarnings>> | null>(null);
   const [draft, setDraft] = useState<StaffCommand | null>(null);
-  const [uncertain, setUncertain] = useState<StaffCommand | null>(() => pendingStore.get(scopeKey) ?? null);
+  const [uncertain, setUncertain] = useState<StaffCommand | null>(null);
   const [amount, setAmount] = useState("");
   const [rate, setRate] = useState("");
   const [reason, setReason] = useState("");
@@ -78,9 +82,9 @@ function Details({ api, authScopeKey, businessId, pendingStore, busy, run, staff
   const epoch = useRef(0), locked = useRef(false);
   useEffect(() => {
     setHistory(null); setDraft(null); setPayment(null); setReference(""); setAmount(""); setRate(""); setReason(""); setMessage("");
-    setUncertain(pendingStore.get(scopeKey) ?? null);
+    setUncertain(null);
     return () => { epoch.current++; locked.current = false; };
-  }, [api, scopeKey, pendingStore]);
+  }, [api, scopeKey]);
   async function load(more = false) {
     if (locked.current || (more && !history?.nextCursor)) return;
     locked.current = true; const current = ++epoch.current;
@@ -95,7 +99,7 @@ function Details({ api, authScopeKey, businessId, pendingStore, busy, run, staff
     } finally { if (current === epoch.current) locked.current = false; }
   }
   function prepare(kind: "rate" | "bonus" | "payment") {
-    if (!canManage || locked.current || pendingStore.has(scopeKey)) return;
+    if (!writable || locked.current) return;
     try {
       if (kind === "payment") {
         if (!payment || payment.currency !== "TRY" || payment.payment || !reference.trim() || reference.trim().length > 128) throw new Error("Ödeme referansını kontrol edin.");
@@ -115,14 +119,12 @@ function Details({ api, authScopeKey, businessId, pendingStore, busy, run, staff
     } catch (error) { setMessage(error instanceof Error ? error.message : "Geçersiz işlem."); }
   }
   async function confirm(command: StaffCommand) {
-    if (locked.current || !canManage) return;
-    const existing = pendingStore.get(scopeKey);
-    if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
+    if (locked.current || !writable) return;
+    const requestId = "requestId" in command ? command.requestId : newKey();
     locked.current = true; const current = ++epoch.current;
-    pendingStore.set(scopeKey, command); setUncertain(command); setDraft(null); setHistory(null); setPayment(null); setMessage("");
+    setUncertain(command); setDraft(null); setHistory(null); setPayment(null); setMessage("");
     try {
-      await writeStaffCommand(api, businessId, staffId, authScopeKey, command);
-      pendingStore.delete(scopeKey);
+      await submitStaffRecovery(api,businessId,authScopeKey,staffId,requestId,command);
       if (current === epoch.current) {
         setUncertain(null); setAmount(""); setRate(""); setReason(""); setReference(""); setMessage("Personel kaydı doğrulandı."); onChanged();
         const page = await readEarnings(api, businessId, staffId);
@@ -130,7 +132,8 @@ function Details({ api, authScopeKey, businessId, pendingStore, busy, run, staff
       }
     } catch (error) {
       if (current === epoch.current) {
-        setMessage(pendingStore.has(scopeKey) ? "Sonuç belirsiz. Yeni ödeme veya hakediş oluşturmayın; aynı kaydı doğrulayın." : "Kayıt alındı; geçmişi yeniden yükleyin.");
+        recovery?.invalidate();
+        setMessage("Sunucudaki kurtarma kayıtlarını kontrol edin; fiziksel ödemeyi tekrar yapmayın.");
         throw error;
       }
     } finally { if (current === epoch.current) locked.current = false; }
@@ -151,10 +154,10 @@ function Details({ api, authScopeKey, businessId, pendingStore, busy, run, staff
       {history.items.map(e => <View key={e.id} style={{ gap: 4 }}>
         <Text>{e.reason} · {money(e.amountMinor, e.currency)} · {new Date(e.createdAt).toLocaleString("tr-TR")}</Text>
         <Text>{e.payment ? "Ödendi · " + (e.payment.method === "CASH" ? "Nakit" : "Havale") + " · " + e.payment.reference : "Ödenmedi"}</Text>
-        {canManage && !draft && !uncertain && !e.payment && e.currency === "TRY" && link("Ödeme kaydı hazırla", () => { setPayment(e); setReference(""); })}
+        {writable && !draft && !uncertain && !e.payment && e.currency === "TRY" && link("Ödeme kaydı hazırla", () => { setPayment(e); setReference(""); })}
       </View>)}
       {history.nextCursor && link("Daha eski hakedişler", () => void run(() => load(true)))}
-      {canManage && !draft && !uncertain && <>
+      {writable && !draft && !uncertain && <>
         {history.candidates.map(c => <View key={c.id}>
           <Text>{c.label} · {new Date(c.completedAt).toLocaleString("tr-TR")}</Text>
           {link("Komisyon hakedişi hazırla", () => { setPayment(null); setDraft({ kind: "commission", appointmentId: c.id }); })}
@@ -173,7 +176,7 @@ function Details({ api, authScopeKey, businessId, pendingStore, busy, run, staff
         </>}
       </>}
     </>}
-    {draft && <>
+    {writable && draft && <>
       <Text>{describe(draft)}</Text>
       <Text>{draft.kind === "payment" ? "Yalnızca gerçekten yapılmış ödemeyi kaydedin. Bankaya talimat gönderilmez." : "Bu işlem kesinleşmiş finans kaydı veya ileriye dönük oran oluşturur."}</Text>
       {link("Onayla ve kaydet", () => void run(() => confirm(draft)))}
@@ -181,7 +184,7 @@ function Details({ api, authScopeKey, businessId, pendingStore, busy, run, staff
     </>}
     {uncertain && <>
       <Text>Sonucu belirsiz kayıt: {describe(uncertain)}</Text>
-      {canManage && link("Aynı kaydı doğrula", () => void run(() => confirm(uncertain)))}
+      <Text>Yeni işlem anahtarı üretmeden önce yukarıdaki kurtarma kayıtlarını kontrol edin.</Text>
     </>}
   </View>;
 }

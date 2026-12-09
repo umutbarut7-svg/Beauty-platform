@@ -44,7 +44,6 @@ import { CashDesk } from "./CashDesk";
 import { DailyClose } from "./DailyClose";
 import { FinancialReconciliation } from "./FinancialReconciliation";
 import { StaffFinance } from "./StaffFinance";
-import type { StaffCommand } from "./staff-finance";
 import { AppointmentCollection } from "./AppointmentCollection";
 import type { PendingReturn } from "./TicketReturn";
 import { SalesTicket } from "./SalesTicket";
@@ -180,7 +179,6 @@ export default function App() {
   // Holds uncertain writes across screen changes within this signed-in session.
   const pendingCollections = useRef(new Map<string, CollectionCommand>());
   const pendingReturns = useRef(new Map<string, PendingReturn>());
-  const pendingStaff = useRef(new Map<string, StaffCommand>());
   const pendingTickets = useRef(new Map<string, TicketDraft>());
   const reset = () => {
     setMode("customer");
@@ -1453,7 +1451,7 @@ export default function App() {
                       <FinancialReconciliation authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
                     </View>
                     <View style={styles.card}>
-                      <StaffFinance authScopeKey={user.id} api={api} businessId={business.id} pendingStore={pendingStaff.current} busy={busy} run={run} />
+                      <StaffFinance authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
                     </View>
                     <View style={styles.card}>
                       <FinancialForecast authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />

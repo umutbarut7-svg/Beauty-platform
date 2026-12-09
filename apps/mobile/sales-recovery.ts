@@ -3,8 +3,14 @@ import {object,resourceId} from "./financial-cash";
 import {METHODS,type CollectionCommand} from "./appointment-collection";
 import {parseSaleTicket,validateSelections,type TicketDraft,type ProductSelection} from "./sales-ticket";
 import type {ReturnCommand} from "./ticket-return";
+import type {StaffCommand} from "./staff-finance";
 type Api=Pick<MvpApiClient,"request">;
-export type SalesCommand=
+export type StaffRecoveryCommand=
+ | {kind:"staff-commission";staffId:string;appointmentId:string}
+ | {kind:"staff-rate";staffId:string;basisPoints:number;reason:string}
+ | {kind:"staff-bonus";staffId:string;amountMinor:string;reason:string}
+ | {kind:"staff-payment";staffId:string;earningId:string;amountMinor:string;method:"CASH"|"BANK_TRANSFER";reference:string};
+export type SalesCommand=StaffRecoveryCommand
  | {kind:"collection";saleId:string;retail:boolean;method:CollectionCommand["method"];amountMinor:string}
  | {kind:"ticket";appointmentId:string|null;businessCustomerId:string|null;products:ProductSelection[]}
  | {kind:"return";ticketId:string;position:number;quantity:number;restock:boolean;reason:string;waivedMinor:string;allocations:ReturnCommand["allocations"]};
@@ -13,6 +19,16 @@ const int=(v:unknown,min:number,max:number):v is number=>typeof v==="number"&&Nu
 const keys=(v:Record<string,unknown>,s:string)=>Object.keys(v).sort().join(",")===s;
 export function parseSalesCommand(input:unknown):SalesCommand{
  const v=object(input);
+ const reason=(value:unknown):value is string=>typeof value==="string"&&!!value.trim()&&value===value.trim()&&value.length<=500;
+ if(v.kind==="staff-commission"&&keys(v,"appointmentId,kind,staffId")&&resourceId(v.staffId)&&resourceId(v.appointmentId))
+   return {kind:v.kind,staffId:v.staffId,appointmentId:v.appointmentId};
+ if(v.kind==="staff-rate"&&keys(v,"basisPoints,kind,reason,staffId")&&resourceId(v.staffId)&&int(v.basisPoints,0,10000)&&reason(v.reason))
+   return {kind:v.kind,staffId:v.staffId,basisPoints:v.basisPoints,reason:v.reason};
+ if(v.kind==="staff-bonus"&&keys(v,"amountMinor,kind,reason,staffId")&&resourceId(v.staffId)&&amount(v.amountMinor)&&reason(v.reason))
+   return {kind:v.kind,staffId:v.staffId,amountMinor:v.amountMinor,reason:v.reason};
+ if(v.kind==="staff-payment"&&keys(v,"amountMinor,earningId,kind,method,reference,staffId")&&resourceId(v.staffId)&&resourceId(v.earningId)&&amount(v.amountMinor)&&
+    (v.method==="CASH"||v.method==="BANK_TRANSFER")&&typeof v.reference==="string"&&!!v.reference.trim()&&v.reference===v.reference.trim().toUpperCase()&&v.reference.length<=128)
+   return {kind:v.kind,staffId:v.staffId,earningId:v.earningId,amountMinor:v.amountMinor,method:v.method,reference:v.reference};
  if(v.kind==="collection"&&keys(v,"amountMinor,kind,method,retail,saleId")&&resourceId(v.saleId)&&typeof v.retail==="boolean"&&
     METHODS.some(m=>m===v.method)&&amount(v.amountMinor))
    return {kind:"collection",saleId:v.saleId,retail:v.retail,method:v.method as CollectionCommand["method"],amountMinor:v.amountMinor};
@@ -86,4 +102,15 @@ export async function createRecoveredTicket(api:Api,businessId:string,actorId:st
  if(ticket.id!==operation.resultId||(!appointmentId&&(raw.retailRequestId!=="sales-"+operation.id||(raw.businessCustomerId??null)!==(draft.businessCustomerId??null)))||
     products.length!==draft.products.length||draft.products.some(p=>!products.some(l=>l.referenceId===p.productId&&l.quantity===p.quantity&&l.unitAmountMinor===p.expectedUnitAmountMinor)))throw new Error("Recovered ticket receipt mismatch");
  return ticket;
+}
+
+export async function submitStaffRecovery(api:Api,businessId:string,actorId:string,staffId:string,requestId:string,command:StaffCommand){
+ const input:StaffRecoveryCommand=command.kind==="commission"?{kind:"staff-commission",staffId,appointmentId:command.appointmentId}:
+   command.kind==="rate"?{kind:"staff-rate",staffId,basisPoints:command.basisPoints,reason:command.reason}:
+   command.kind==="bonus"?{kind:"staff-bonus",staffId,amountMinor:command.amountMinor,reason:command.reason}:
+   {kind:"staff-payment",staffId,earningId:command.earningId,amountMinor:command.amountMinor,method:command.method,reference:command.reference};
+ if("requestId" in command && command.requestId!==requestId)throw new Error("Staff request key mismatch");
+ const result=await submitSalesRecovery(api,businessId,actorId,requestId,input);
+ if(command.kind==="payment"&&result.resultId!==command.earningId)throw new Error("Staff payment result mismatch");
+ return result;
 }

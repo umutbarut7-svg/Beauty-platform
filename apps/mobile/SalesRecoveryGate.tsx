@@ -16,6 +16,10 @@ const money=(v:string)=>formatMinorUnits(v,"TRY");
 function describe(c:SalesCommand){
  if(c.kind==="collection")return "Tahsilat · "+(c.method==="CASH"?"Nakit":c.method==="POS"?"POS":"Havale")+" · "+money(c.amountMinor)+" · "+c.saleId;
  if(c.kind==="ticket")return (c.appointmentId?"Randevu adisyonu · "+c.appointmentId:"Perakende adisyonu")+" · "+c.products.length+" ürün satırı · "+money(c.products.reduce((n,p)=>n+BigInt(p.expectedUnitAmountMinor)*BigInt(p.quantity),0n).toString())+" ürün bedeli";
+ if(c.kind==="staff-commission")return "Personel komisyon hakedişi · "+c.staffId+" · Randevu "+c.appointmentId;
+ if(c.kind==="staff-rate")return "Personel komisyon oranı · "+c.staffId+" · %"+(c.basisPoints/100).toFixed(2)+" · "+c.reason;
+ if(c.kind==="staff-bonus")return "Personel primi · "+c.staffId+" · "+money(c.amountMinor)+" · "+c.reason;
+ if(c.kind==="staff-payment")return "Personel ödemesi · "+c.staffId+" · "+money(c.amountMinor)+" · "+(c.method==="CASH"?"Nakit":"Havale")+" · "+c.reference+" · Hakediş "+c.earningId;
  return "İade · "+c.ticketId+" / satır "+c.position+" · "+c.quantity+" adet · Para iadesi "+money(c.allocations.reduce((n,p)=>n+BigInt(p.amountMinor),0n).toString())+" · Ödenmemiş iptal "+money(c.waivedMinor)+" · Stok geri girişi "+(c.restock?"Evet":"Hayır")+" · "+c.reason;
 }
 function Gate({api,authScopeKey,businessId,busy,run,children}:Props){
@@ -35,15 +39,15 @@ function Gate({api,authScopeKey,businessId,busy,run,children}:Props){
    if(pending&&action==="cancel")await cancelSalesRecovery(api,businessId,authScopeKey,pending);
    const next=await readSalesRecovery(api,businessId,authScopeKey);
    if(current===epoch.current){setJournal(next);if(action!=="load")setMessage(action==="resume"?"İşlem tamamlandı.":"Gönderilmemiş işlem iptal edildi.");}
-  }catch(error){if(current===epoch.current){setMessage("Kurtarma durumu doğrulanamadı. Yeni satış işlemleri kapalı.");throw error;}}
+  }catch(error){if(current===epoch.current){setMessage("Kurtarma durumu doğrulanamadı. Yeni finansal yazma işlemleri kapalı.");throw error;}}
   finally{if(current===epoch.current)locked.current=false;}
  }
  const link=(label:string,action:()=>void)=><Pressable accessibilityRole="button" disabled={busy} onPress={action} style={{paddingVertical:8}}><Text style={{color:palette.lavender}}>{label}</Text></Pressable>;
  return <View style={{gap:8}}>
-  <Text style={{fontWeight:"600"}}>Satış işlemi güvenliği</Text>
+  <Text style={{fontWeight:"600"}}>Finansal işlem güvenliği</Text>
   {link("Bekleyen ve tamamlanan işlemleri kontrol et",()=>void run(()=>act("load")))}
   {message?<Text accessibilityRole="alert">{message}</Text>:null}
-  {!journal&&<Text>Geçmiş kayıtları görüntüleyebilirsiniz. Yeni satış, tahsilat ve iade kaydı için önce kurtarma durumunu doğrulayın.</Text>}
+  {!journal&&<Text>Geçmiş kayıtları görüntüleyebilirsiniz. Yeni satış, tahsilat, iade ve personel kaydı için önce kurtarma durumunu doğrulayın.</Text>}
   {journal?.blockedByOtherDomain&&<Text>Bekleyen kasa işlemini kasa yönetiminden çözün.</Text>}
   {journal?.pending&&<>
     <Text>Bekleyen işlem: {describe(journal.pending.command)}</Text>
