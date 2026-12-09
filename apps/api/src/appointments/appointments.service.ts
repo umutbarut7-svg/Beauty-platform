@@ -206,7 +206,7 @@ export class AppointmentsService {
       const customer=await this.prisma.customer.findUnique({where:{id:customerId},select:{id:true}});
       if(!customer)throw new NotFoundException("Customer not found");
     }
-    if (!managerBooking && customerId !== actor.customer?.id) {
+    if (!managerBooking && customerId && customerId !== actor.customer?.id) {
       const existing = await this.prisma.appointment.findFirst({
         where: { businessId, customerId },
         select: { id: true },

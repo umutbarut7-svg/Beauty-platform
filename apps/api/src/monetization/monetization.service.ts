@@ -2239,6 +2239,7 @@ export class MonetizationService {
                 currency: true,
                 price: true,
                 serviceId: true,
+                businessCustomerId: true,
                 service: { select: { name: true } },
               },
             });
@@ -2346,7 +2347,7 @@ export class MonetizationService {
             businessId,
             appointmentId,
             retailRequestId: retail?.requestId,
-            businessCustomerId: retail?.businessCustomerId,
+            businessCustomerId: retail ? retail.businessCustomerId : appointment?.businessCustomerId,
             currency,
             createdById: user.id,
             lines: {
