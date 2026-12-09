@@ -6,6 +6,8 @@ import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { MonetizationService } from "./monetization.service.js";
+import { StaffEarningsService } from "./staff-earnings.service.js";
+import { StaffPerformanceService } from "./staff-performance.service.js";
 const id = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const amount = (v: unknown): v is string => typeof v === "string" && /^[1-9]\d{0,17}$/.test(v);
 const nonnegative = (v: unknown): v is string => v === "0" || amount(v);
@@ -15,12 +17,27 @@ const obj = (v: unknown): Record<string, unknown> => {
   return v as Record<string, unknown>;
 };
 const keys = (v: Record<string, unknown>, expected: string) => Object.keys(v).sort().join(",") === expected;
-export type SalesCommand =
+export type StaffRecoveryCommand =
+  | { kind: "staff-commission"; staffId: string; appointmentId: string }
+  | { kind: "staff-rate"; staffId: string; basisPoints: number; reason: string }
+  | { kind: "staff-bonus"; staffId: string; amountMinor: string; reason: string }
+  | { kind: "staff-payment"; staffId: string; earningId: string; amountMinor: string; method: "CASH" | "BANK_TRANSFER"; reference: string };
+export type SalesCommand = StaffRecoveryCommand
   | { kind: "collection"; saleId: string; retail: boolean; method: "CASH" | "POS" | "BANK_TRANSFER"; amountMinor: string }
   | { kind: "ticket"; appointmentId: string | null; businessCustomerId: string | null; products: { productId: string; quantity: number; expectedRevision: number; expectedUnitAmountMinor: string }[] }
   | { kind: "return"; ticketId: string; position: number; quantity: number; restock: boolean; reason: string; waivedMinor: string; allocations: { originalEntryId: string; amountMinor: string }[] };
 export function parseSalesCommand(input: unknown): SalesCommand {
   const v = obj(input);
+  const reason = (value: unknown): value is string => typeof value === "string" && !!value.trim() && value === value.trim() && value.length <= 500;
+  if (v.kind === "staff-commission" && keys(v,"appointmentId,kind,staffId") && id(v.staffId) && id(v.appointmentId))
+    return {kind:v.kind,staffId:v.staffId,appointmentId:v.appointmentId};
+  if (v.kind === "staff-rate" && keys(v,"basisPoints,kind,reason,staffId") && id(v.staffId) && integer(v.basisPoints,0,10000) && reason(v.reason))
+    return {kind:v.kind,staffId:v.staffId,basisPoints:v.basisPoints,reason:v.reason};
+  if (v.kind === "staff-bonus" && keys(v,"amountMinor,kind,reason,staffId") && id(v.staffId) && amount(v.amountMinor) && reason(v.reason))
+    return {kind:v.kind,staffId:v.staffId,amountMinor:v.amountMinor,reason:v.reason};
+  if (v.kind === "staff-payment" && keys(v,"amountMinor,earningId,kind,method,reference,staffId") && id(v.staffId) && id(v.earningId) && amount(v.amountMinor) &&
+      (v.method === "CASH" || v.method === "BANK_TRANSFER") && typeof v.reference === "string" && !!v.reference.trim() && v.reference === v.reference.trim().toUpperCase() && v.reference.length <= 128)
+    return {kind:v.kind,staffId:v.staffId,earningId:v.earningId,amountMinor:v.amountMinor,method:v.method,reference:v.reference};
   if (v.kind === "collection" && keys(v,"amountMinor,kind,method,retail,saleId") && id(v.saleId) && typeof v.retail === "boolean" &&
       (v.method === "CASH" || v.method === "POS" || v.method === "BANK_TRANSFER") && amount(v.amountMinor))
     return { kind: "collection",saleId:v.saleId,retail:v.retail,method:v.method,amountMinor:v.amountMinor };
@@ -59,7 +76,7 @@ function receipt(row: Row) {
 }
 @Injectable()
 export class SalesRecoveryService {
-  constructor(@Inject(PRISMA_SERVICE) private readonly db:PrismaService,private readonly permissions:PermissionsService,private readonly finance:MonetizationService){}
+  constructor(@Inject(PRISMA_SERVICE) private readonly db:PrismaService,private readonly permissions:PermissionsService,private readonly finance:MonetizationService,private readonly earnings:StaffEarningsService,private readonly performance:StaffPerformanceService){}
   private scope(user:AuthenticatedUser,businessId:string){return {businessId,actorId:user.id};}
   private async authorize(user:AuthenticatedUser,businessId:string,command?:SalesCommand){
     await this.permissions.assertBusinessAccess(user,businessId,"financial:manage");
@@ -111,6 +128,18 @@ export class SalesRecoveryService {
         throw new NotFoundException("Ticket not found");
       if(command.kind==="ticket"&&command.businessCustomerId&&!await tx.businessCustomer.findFirst({where:{id:command.businessCustomerId,businessId,archivedAt:null},select:{id:true}}))
         throw new NotFoundException("Business customer not found");
+      if ("staffId" in command) {
+        const staff = await tx.staff.findFirst({where:{id:command.staffId,businessId,...(command.kind==="staff-rate"||command.kind==="staff-bonus"?{isActive:true}:{})},select:{id:true}});
+        if(!staff)throw new NotFoundException("Staff member not found");
+        if(command.kind==="staff-commission"&&!await tx.appointment.findFirst({where:{id:command.appointmentId,businessId,staffId:command.staffId,status:"COMPLETED",currency:"TRY"},select:{id:true}}))
+          throw new NotFoundException("Completed staff appointment not found");
+        if(command.kind==="staff-payment"){
+          const rows:Array<{id:string}>=await tx.$queryRawUnsafe(
+            'SELECT id FROM "StaffEarning" WHERE "businessId"=$1 AND "staffId"=$2 AND id=$3 AND currency=$4 AND "amountMinor"=$5',
+            businessId,command.staffId,command.earningId,"TRY",BigInt(command.amountMinor));
+          if(!rows.length)throw new NotFoundException("Matching staff earning not found");
+        }
+      }
       return receipt(await tx.cashRecoveryOperation.create({data:{...scope,domain:"SALES",requestId,command}}));
     },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
   }
@@ -142,10 +171,25 @@ export class SalesRecoveryService {
          products.length!==command.products.length||command.products.some(p=>!products.some(l=>l.referenceId===p.productId&&l.quantity===p.quantity&&l.unitAmountMinor===p.expectedUnitAmountMinor)))
         throw new ConflictException("Ticket receipt mismatch");
       resultId=ticket.id;
-    }else{
+    }else if(command.kind==="return"){
       const r=await this.finance.returnTicketLine(user,businessId,command.ticketId,command.position,{requestId:key,quantity:command.quantity,restock:command.restock,reason:command.reason,allocations:command.allocations},{currency:"TRY",waivedMinor:command.waivedMinor});
       if(r.businessId!==businessId||r.ticketId!==command.ticketId||r.position!==command.position||r.quantity!==command.quantity||r.restocked!==command.restock||r.waivedMinor!==command.waivedMinor)
         throw new ConflictException("Return receipt mismatch");
+      resultId=r.id;
+    }else if(command.kind==="staff-rate"){
+      const r=await this.performance.recordRate(user,businessId,command.staffId,{basisPoints:command.basisPoints,reason:command.reason,requestId:key});
+      if(r.businessId!==businessId||r.staffId!==command.staffId||r.actorId!==user.id||r.requestId!==key||r.basisPoints!==command.basisPoints||r.reason!==command.reason)
+        throw new ConflictException("Staff rate receipt mismatch");
+      resultId=r.id;
+    }else{
+      const r=command.kind==="staff-commission"?await this.earnings.commission(user,businessId,command.staffId,command.appointmentId,"TRY"):
+        command.kind==="staff-bonus"?await this.earnings.bonus(user,businessId,command.staffId,{amountMinor:command.amountMinor,currency:"TRY",reason:command.reason,requestId:key}):
+        await this.earnings.payment(user,businessId,command.staffId,command.earningId,{method:command.method,reference:command.reference},{currency:"TRY",amountMinor:command.amountMinor});
+      if(r.businessId!==businessId||r.staffId!==command.staffId||r.currency!=="TRY"||
+          (command.kind==="staff-commission"&&r.appointmentId!==command.appointmentId)||
+          (command.kind==="staff-bonus"&&(r.appointmentId!==null||r.actorId!==user.id||r.amountMinor!==command.amountMinor||r.reason!==command.reason))||
+          (command.kind==="staff-payment"&&(r.id!==command.earningId||r.amountMinor!==command.amountMinor||r.payment?.actorId!==user.id||r.payment.method!==command.method||r.payment.reference!==command.reference)))
+        throw new ConflictException("Staff earning receipt mismatch");
       resultId=r.id;
     }
     if(!id(resultId))throw new ConflictException("Recovery receipt ID invalid");

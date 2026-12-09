@@ -131,6 +131,7 @@ export class StaffEarningsService {
     businessId: string,
     staffId: string,
     appointmentId: string,
+    expectedCurrency?: string,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -158,6 +159,9 @@ export class StaffEarningsService {
           staffId,
           appointmentId,
         );
+        if (expectedCurrency !== undefined && (appointment.currency !== expectedCurrency ||
+            (previous && previous.currency !== expectedCurrency)))
+          throw new ConflictException("Commission currency changed");
         if (previous) return previous;
         if (appointment.at > new Date())
           throw new ConflictException(
@@ -296,6 +300,7 @@ export class StaffEarningsService {
     staffId: string,
     earningId: string,
     input: { method: Payment["method"]; reference: string },
+    expected?: { currency: string; amountMinor: string },
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -318,6 +323,8 @@ export class StaffEarningsService {
           earningId,
         );
         const earning = await this.find(tx, businessId, staffId, earningId);
+        if (expected && (earning.currency !== expected.currency || earning.amountMinor !== expected.amountMinor))
+          throw new ConflictException("Staff payment amount or currency changed");
         if (earning.payment) {
           if (
             earning.payment.method === input.method &&

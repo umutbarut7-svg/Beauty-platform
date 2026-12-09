@@ -8,7 +8,9 @@ function fixture(){
   const db={cashRecoveryOperation:journal,business:{findUnique:vi.fn().mockResolvedValue({currency:"TRY"})},appointmentTicket:{findFirst:vi.fn().mockResolvedValue({id:"sale"})},$queryRawUnsafe:vi.fn(),$transaction:async(fn:(tx:unknown)=>unknown)=>fn(db)};
   const permissions={assertBusinessAccess:vi.fn().mockResolvedValue(undefined)};
   const finance={collectAppointment:vi.fn(),createAppointmentTicket:vi.fn(),createRetailTicket:vi.fn(),returnTicketLine:vi.fn()};
-  return {journal,db,finance,permissions,service:new SalesRecoveryService(db as never,permissions as never,finance as never)};
+  const earnings={commission:vi.fn(),bonus:vi.fn(),payment:vi.fn()};
+  const performance={recordRate:vi.fn()};
+  return {journal,db,finance,permissions,earnings,performance,service:new SalesRecoveryService(db as never,permissions as never,finance as never,earnings as never,performance as never)};
 }
 describe("sales recovery",()=>{
   it("rejects arbitrary routes, duplicate allocations and unquoted products",()=>{
@@ -69,4 +71,44 @@ it("pins the original return allocation, quantity, restock and unpaid waiver bef
  finance.returnTicketLine.mockResolvedValue({id:"return-id",businessId:"a",ticketId:"ticket",position:1,quantity:1,restocked:true,waivedMinor:"100"});
  await expect(service.execute(user,"a","operation")).resolves.toMatchObject({resultId:"return-id"});
  expect(finance.returnTicketLine).toHaveBeenCalledExactlyOnceWith(user,"a","ticket",1,{requestId:"sales-operation",quantity:1,restock:true,reason:"İade",allocations:command.allocations},{currency:"TRY",waivedMinor:"100"});
+});
+
+describe("staff recovery",()=>{
+  it("rejects malformed staff commands and unnormalized payment reference",()=>{
+    for(const c of [{kind:"staff-payment",staffId:"staff",earningId:"e",method:"POS",reference:"REF",amountMinor:"100"},{kind:"staff-payment",staffId:"staff",earningId:"e",method:"CASH",reference:" ref ",amountMinor:"100"},{kind:"staff-rate",staffId:"staff",basisPoints:10001,reason:"test"},{kind:"staff-bonus",staffId:"staff",amountMinor:"0",reason:"test"}])
+      expect(()=>parseSalesCommand(c)).toThrow();
+  });
+  it("reuses the same staff payment identity and expected amount after failure",async()=>{
+    const {service,journal,earnings}=fixture();
+    const command={kind:"staff-payment",staffId:"staff",earningId:"earning",method:"CASH",reference:"REF-1",amountMinor:"250"};
+    const staffRow={...row,command};
+    journal.findFirst.mockResolvedValueOnce(staffRow).mockResolvedValueOnce({...staffRow,status:"DISPATCHED"}).mockResolvedValueOnce({...staffRow,status:"COMPLETED",resultId:"earning"});
+    earnings.payment.mockRejectedValueOnce(new Error("lost response")).mockResolvedValueOnce({id:"earning",businessId:"a",staffId:"staff",currency:"TRY",amountMinor:"250",payment:{actorId:"actor",method:"CASH",reference:"REF-1"}});
+    await expect(service.execute(user,"a","operation")).rejects.toThrow("lost response");
+    await expect(service.execute(user,"a","operation")).resolves.toMatchObject({resultId:"earning"});
+    expect(earnings.payment.mock.calls).toEqual(Array(2).fill([user,"a","staff","earning",{method:"CASH",reference:"REF-1"},{currency:"TRY",amountMinor:"250"}]));
+  });
+  it("pins the original bonus key and rejects a foreign receipt",async()=>{
+    const {service,journal,earnings}=fixture();
+    journal.findFirst.mockResolvedValue({...row,command:{kind:"staff-bonus",staffId:"staff",amountMinor:"250",reason:"Prim"}});
+    earnings.bonus.mockResolvedValue({id:"e",businessId:"b",staffId:"staff",currency:"TRY",amountMinor:"250",reason:"Prim",actorId:"actor",appointmentId:null});
+    await expect(service.execute(user,"a","operation")).rejects.toThrow("receipt mismatch");
+    expect(earnings.bonus).toHaveBeenCalledExactlyOnceWith(user,"a","staff",{amountMinor:"250",currency:"TRY",reason:"Prim",requestId:"sales-operation"});
+    expect(journal.updateMany).toHaveBeenCalledTimes(1);
+  });
+  it("records the same rate request and validates the returned rate",async()=>{
+    const {service,journal,performance}=fixture();
+    const staffRow={...row,command:{kind:"staff-rate",staffId:"staff",basisPoints:1500,reason:"Yeni oran"}};
+    journal.findFirst.mockResolvedValueOnce(staffRow).mockResolvedValueOnce({...staffRow,status:"COMPLETED",resultId:"rate"});
+    performance.recordRate.mockResolvedValue({id:"rate",businessId:"a",staffId:"staff",actorId:"actor",requestId:"sales-operation",basisPoints:1500,reason:"Yeni oran"});
+    await expect(service.execute(user,"a","operation")).resolves.toMatchObject({resultId:"rate"});
+  });
+  it("preserves the appointment identity for commission recovery",async()=>{
+    const {service,journal,earnings}=fixture();
+    const staffRow={...row,command:{kind:"staff-commission",staffId:"staff",appointmentId:"appt"}};
+    journal.findFirst.mockResolvedValueOnce(staffRow).mockResolvedValueOnce({...staffRow,status:"COMPLETED",resultId:"earning"});
+    earnings.commission.mockResolvedValue({id:"earning",businessId:"a",staffId:"staff",currency:"TRY",appointmentId:"appt"});
+    await expect(service.execute(user,"a","operation")).resolves.toMatchObject({resultId:"earning"});
+    expect(earnings.commission).toHaveBeenCalledExactlyOnceWith(user,"a","staff","appt","TRY");
+  });
 });
