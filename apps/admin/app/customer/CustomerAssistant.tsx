@@ -7,7 +7,7 @@ import {
   type AssistantResponse,
   type MvpApiClient,
   type PublishedShareService,
-  customerPanel,
+  type customerPanel,
 } from "@beauty-platform/types";
 type Props = {
   api: MvpApiClient;

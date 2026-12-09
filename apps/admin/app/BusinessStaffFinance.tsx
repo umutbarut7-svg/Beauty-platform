@@ -2,7 +2,7 @@
 import { useState } from "react";
 import {
   staffFinance as s,
-  salesRecovery as r,
+  type salesRecovery as r,
   formatMinorUnits,
   type MvpApiClient,
 } from "@beauty-platform/types";

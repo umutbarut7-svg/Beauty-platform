@@ -30,7 +30,10 @@ export default async function ReferralPage({
         signal: AbortSignal.timeout(5000),
       });
       if (r.ok) item = g.parsePreview(await r.json(), code);
-    } catch {}
+    } catch {
+      // An unavailable or invalid preview must not expose referral details.
+      item = null;
+    }
   return (
     <main>
       <h1>ORZELL referans bağlantısı</h1>
