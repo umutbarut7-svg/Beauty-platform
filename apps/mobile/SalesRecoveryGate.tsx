@@ -13,7 +13,6 @@ import {
   readSalesRecovery,
   resumeSalesRecovery,
   cancelSalesRecovery,
-  type SalesRecovery,
   type SalesCommand,
 } from "./sales-recovery";
 type Access = { scope: string; writable: boolean; invalidate: () => void };
