@@ -1,3 +1,4 @@
+import { hasAsciiControlCharacters } from "../control-characters.js";
 import { socialTouchSummary } from "./social-growth-summary.js";
 export type GrowthSummary = {
   since: string;
@@ -29,7 +30,7 @@ export function parseGrowthSummary(input: unknown): GrowthSummary | null {
     if (
       typeof row.source !== "string" ||
       row.source.length > 128 ||
-      /[\x00-\x1f\x7f]/.test(row.source)
+      hasAsciiControlCharacters(row.source)
     )
       return null;
     sources.push({ source: row.source, touches: row.touches });
@@ -42,7 +43,7 @@ export function parseGrowthSummary(input: unknown): GrowthSummary | null {
     if (
       typeof row.source !== "string" ||
       row.source.length > 128 ||
-      /[\x00-\x1f\x7f]/.test(row.source) ||
+      hasAsciiControlCharacters(row.source) ||
       seen.has(row.source) ||
       typeof row.subjects !== "string" ||
       !/^(0|[1-9][0-9]{0,18})$/.test(row.subjects)

@@ -1,3 +1,4 @@
+import { hasAsciiControlCharacters } from "./control-characters.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import { object, resourceId } from "./finance/financial-cash.js";
 import { readMatchPublication, type ServiceMatch } from "./service-match.js";
@@ -7,7 +8,7 @@ const label = (v: unknown, max: number): v is string =>
   typeof v === "string" &&
   !!v.trim() &&
   v.length <= max &&
-  !/[\x00-\x1f\x7f]/.test(v);
+  !hasAsciiControlCharacters(v);
 const date = (v: unknown): v is string =>
   typeof v === "string" && Number.isFinite(Date.parse(v));
 export function prepareDemand(

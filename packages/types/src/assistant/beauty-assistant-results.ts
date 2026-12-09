@@ -1,3 +1,4 @@
+import { hasAsciiControlCharacters } from "../control-characters.js";
 export type BeautyPreferenceCard = {
   category: string;
   traitType: string;
@@ -34,7 +35,7 @@ export function beautyContextView(value: unknown): BeautyContextView {
       typeof row.value !== "string" ||
       !row.value.trim() ||
       row.value.length > 160 ||
-      /[\u0000-\u001f\u007f]/.test(row.value) ||
+      hasAsciiControlCharacters(row.value) ||
       (row.certainty !== "POSSIBLE" && row.certainty !== "SUPPORTED") ||
       typeof row.confidence !== "number" ||
       !Number.isFinite(row.confidence) ||

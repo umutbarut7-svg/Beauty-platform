@@ -1,3 +1,4 @@
+import { hasAsciiControlCharacters } from "./control-characters.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import { object, resourceId } from "./finance/financial-cash.js";
 import {
@@ -19,7 +20,7 @@ export function serviceMatchRequest(input: ServiceMatchInput, cursor?: string) {
     service.length < 2 ||
     service.length > 120 ||
     city.length > 100 ||
-    /[\x00-\x1f\x7f]/.test(service + city) ||
+    hasAsciiControlCharacters(service + city) ||
     typeof input.verifiedOnly !== "boolean" ||
     (cursor !== undefined && (!cursor || cursor.length > 500))
   )

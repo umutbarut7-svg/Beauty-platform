@@ -1,3 +1,4 @@
+import { hasAsciiControlCharacters } from "../control-characters.js";
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId } from "../finance/financial-cash.js";
 import { parsePublishedShareService } from "../published-share-service.js";
@@ -26,7 +27,7 @@ const label = (v: unknown): v is string =>
   typeof v === "string" &&
   !!v.trim() &&
   v.length <= 500 &&
-  !/[\x00-\x1f\x7f]/.test(v);
+  !hasAsciiControlCharacters(v);
 export function parseChoices(raw: unknown, actorId: string): BusinessChoice[] {
   const r = object(raw);
   if (
