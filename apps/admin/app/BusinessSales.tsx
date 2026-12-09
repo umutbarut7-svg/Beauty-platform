@@ -1,0 +1,117 @@
+"use client";
+import {useState} from "react";
+import {businessAppointments as a,appointmentCollection as col,salesTicket as t,salesRecovery as r,financialCash as c,formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
+type Props={api:MvpApiClient;businessId:string;actorId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
+const methodNames:Record<col.Method,string>={CASH:"Nakit",POS:"POS",BANK_TRANSFER:"Havale"};
+const money=(n:string,z="TRY")=>z==="TRY"?formatMinorUnits(n,z):n+" "+z+" (alt birim)";
+const describe=(v:r.SalesCommand)=>{
+ if(v.kind==="collection")return "Tahsilat · "+methodNames[v.method]+" · "+money(v.amountMinor)+" · "+v.saleId;
+ if(v.kind==="ticket")return (v.appointmentId?"Randevu "+v.appointmentId:"Perakende") +" · "+v.products.length+" ürün · "+money(v.products.reduce((sum,p)=>sum+BigInt(p.quantity)*BigInt(p.expectedUnitAmountMinor),0n).toString())+" ürün bedeli · Müşteri "+(v.businessCustomerId??"—");
+ if(v.kind==="return")return "İade · "+v.ticketId+" · Satır "+v.position+" · "+v.quantity+" adet · "+money(v.allocations.reduce((n,p)=>n+BigInt(p.amountMinor),0n).toString())+" · İptal "+money(v.waivedMinor)+" · Stok "+(v.restock?"Evet":"Hayır")+" · "+v.reason;
+ if(v.kind==="staff-rate")return "Komisyon oranı · "+v.staffId+" · %"+(v.basisPoints/100).toFixed(2)+" · "+v.reason;
+ if(v.kind==="staff-commission")return "Komisyon · "+v.staffId+" · "+v.appointmentId;
+ if(v.kind==="staff-bonus")return "Prim · "+v.staffId+" · "+money(v.amountMinor)+" · "+v.reason;
+ return "Personel ödemesi · "+v.staffId+" · "+v.earningId+" · "+money(v.amountMinor)+" · "+methodNames[v.method]+" · "+v.reference;
+};
+export function BusinessSales({api,businessId,actorId,timezone,busy,run}:Props){
+ const [journal,setJournal]=useState<Awaited<ReturnType<typeof r.readSalesRecovery>>|null>(null),[notice,setNotice]=useState("");
+ const [day,setDay]=useState(""),[appointments,setAppointments]=useState<Awaited<ReturnType<typeof a.readAppointmentDay>>|null>(null);
+ const [retail,setRetail]=useState<Awaited<ReturnType<typeof t.readRetailTickets>>|null>(null);
+ const [scope,setScope]=useState<col.CollectionScope|null>(null),[data,setData]=useState<col.CollectionSnapshot|null>(null);
+ const [mode,setMode]=useState<"appointment"|"retail"|"new-retail">("appointment");
+ const [products,setProducts]=useState<Awaited<ReturnType<typeof t.readSaleProducts>>|null>(null),[counts,setCounts]=useState<Record<string,string>>({});
+ const [search,setSearch]=useState(""),[customers,setCustomers]=useState<Awaited<ReturnType<typeof t.searchSaleCustomers>>|null>(null),[customer,setCustomer]=useState<t.SaleCustomer|null>(null);
+ const [amount,setAmount]=useState(""),[method,setMethod]=useState<col.Method>("CASH");
+ const [draft,setDraft]=useState<{requestId:string;command:r.SalesCommand}|null>(null);
+ const writable=!!journal&&!journal.pending&&!journal.blockedByOtherDomain;
+ const btn=(label:string,fn:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(fn)}>{label}</button>;
+ function clearSale(){setScope(null);setData(null);setProducts(null);setCounts({});setDraft(null);setAmount("");setCustomers(null);setCustomer(null);setSearch("");}
+ async function reloadJournal(){setJournal(null);setDraft(null);setData(null);setProducts(null);setCounts({});setNotice("Sunucu kurtarma kaydı doğrulanana kadar yazma kapalı.");setJournal(await r.readSalesRecovery(api,businessId,actorId));setNotice("");}
+ async function loadAppointments(more=false){
+  const old=more?appointments:null;if(more&&!old?.nextCursor)return;
+  clearSale();setAppointments(null);const next=await a.readAppointmentDay(api,businessId,day,timezone,old?.nextCursor??undefined);
+  const seen=new Set(old?.items.map(x=>x.id)??[]);setAppointments({items:[...(old?.items??[]),...next.items.filter(x=>!seen.has(x.id))],nextCursor:next.nextCursor});
+ }
+ async function loadRetail(more=false){
+  const old=more?retail:null;if(more&&!old?.nextCursor)return;
+  clearSale();setRetail(null);const next=await t.readRetailTickets(api,businessId,old?.nextCursor??undefined);
+  const seen=new Set(old?.items.map(x=>x.id)??[]);setRetail({items:[...(old?.items??[]),...next.items.filter(x=>!seen.has(x.id))],nextCursor:next.nextCursor});
+ }
+ async function selectSale(next:col.CollectionScope){clearSale();setScope(next);setData(await col.readAppointmentCollection(api,next));}
+ async function loadProducts(more=false){
+  const old=more?products:null;if(more&&!old?.nextCursor)return;
+  setProducts(null);setDraft(null);if(!more)setCounts({});
+  const next=await t.readSaleProducts(api,businessId,old?.nextCursor??undefined);
+  const seen=new Set(old?.products.map(p=>p.productId)??[]);setProducts({products:[...(old?.products??[]),...next.products.filter(p=>!seen.has(p.productId))],nextCursor:next.nextCursor});
+ }
+ function prepareTicket(){
+  if(!writable||draft||!products)return;
+  try{
+   const appointmentId=scope&&!scope.retail?scope.appointmentId:null;
+   if(!appointmentId&&mode!=="new-retail")throw new Error("Satış seçin.");
+   const selected=products.products.filter(p=>counts[p.productId]?.trim()).map(p=>t.selectProduct(p,counts[p.productId]!.trim()));
+   t.validateSelections(selected,!appointmentId);
+   const command=r.parseSalesCommand({kind:"ticket",appointmentId,businessCustomerId:appointmentId?null:customer?.id??null,products:selected});
+   setDraft({requestId:crypto.randomUUID(),command});setNotice("");
+  }catch(error){setNotice(error instanceof Error?error.message:"Ürün seçimi geçersiz.");}
+ }
+ function prepareCollection(){
+  if(!writable||draft||!scope||!data||data.currency!=="TRY")return;
+  try{const value=c.tryMinor(amount,true);if(BigInt(value)>BigInt(data.remainingMinor))throw new Error("Tutar kalan tahsilatı aşamaz.");
+   setDraft({requestId:crypto.randomUUID(),command:r.parseSalesCommand({kind:"collection",saleId:scope.retail?scope.ticketId:scope.appointmentId,retail:!!scope.retail,method,amountMinor:value})});setNotice("");
+  }catch(error){setNotice(error instanceof Error?error.message:"Tahsilat tutarı geçersiz.");}
+ }
+ async function mutate(fn:()=>Promise<r.SalesRecovery|void>,success:string){
+  const previous=scope;setJournal(null);setDraft(null);setData(null);setProducts(null);setCounts({});setAmount("");
+  setNotice("Sonuç belirsizse yeni finansal işlem oluşturmayın. Fiziksel ödemeyi tekrarlamayın; sunucu kayıtlarını yenileyin.");
+  const receipt=await fn();
+  let target=previous;
+  if(receipt?.command.kind==="ticket"&&receipt.resultId){target=receipt.command.appointmentId?{businessId,appointmentId:receipt.command.appointmentId}:{businessId,ticketId:receipt.resultId,retail:true};setMode(target.retail?"retail":"appointment");}
+  if(receipt?.command.kind==="collection"){target=receipt.command.retail?{businessId,ticketId:receipt.command.saleId,retail:true}:{businessId,appointmentId:receipt.command.saleId};setMode(target.retail?"retail":"appointment");}
+  const next=await r.readSalesRecovery(api,businessId,actorId);setJournal(next);
+  if(target){setScope(target);setData(await col.readAppointmentCollection(api,target));}
+  setNotice(success);
+ }
+ const ticketForm=writable&&!draft&&(mode==="new-retail"||(scope&&!scope.retail&&data?.currency==="TRY"&&!data.ticket));
+ return <section aria-label="Adisyon ve tahsilat"><h3>Adisyon ve tahsilat</h3><p>Gerçekleşmiş tahsilat kaydıdır. Bankaya veya POS cihazına ödeme talimatı gönderilmez.</p>
+  {btn("Bekleyen ve tamamlanan satış işlemlerini kontrol et",reloadJournal)}
+  {notice&&<p role="status">{notice}</p>}{!journal&&<p>Sunucu kurtarma kaydı doğrulanmadan yazma kapalı.</p>}
+  {journal?.blockedByOtherDomain&&<p>Bekleyen kasa işlemini önce kasa yönetiminden çözün.</p>}
+  {journal?.pending&&<article><h4>Bekleyen finansal işlem</h4><p>{describe(journal.pending.command)}</p><p>{journal.pending.status==="DISPATCHED"?"İşlem gönderilmiş olabilir; fiziksel hareketi tekrar yapmayın.":"Henüz gönderilmemiş hazırlık."}</p>
+   {btn("Aynı sunucu kaydıyla doğrula / tamamla",async()=>{const op=journal.pending!;if(window.confirm(describe(op.command)+" · Yalnızca mevcut kayıt işlenecek. Onaylıyor musunuz?"))await mutate(()=>r.resumeSalesRecovery(api,businessId,actorId,op),"İşlem makbuzu doğrulandı.");})}
+   {journal.pending.status==="PREPARED"&&btn("Gönderilmemiş hazırlığı iptal et",async()=>{const op=journal.pending!;if(window.confirm("Yalnızca hazırlık iptal edilir. Fiziksel hareket geri alınmaz. Onaylıyor musunuz?"))await mutate(()=>r.cancelSalesRecovery(api,businessId,actorId,op),"Hazırlık iptal edildi.");})}
+  </article>}
+  {!!journal?.completed.length&&<><h4>Son tamamlanan kayıtlarınız</h4>{journal.completed.map(op=><p key={op.id}>{describe(op.command)} · Kayıt: {op.resultId}</p>)}</>}
+  <label>Satış türü<select disabled={busy||!!draft} value={mode} onChange={e=>{clearSale();setMode(e.target.value as typeof mode);}}><option value="appointment">Randevu adisyonu</option><option value="retail">Mevcut perakende satış</option><option value="new-retail">Yeni perakende satış</option></select></label>
+  {mode==="appointment"&&<><label>Randevu günü<input type="date" disabled={busy||!!draft} value={day} onChange={e=>{clearSale();setAppointments(null);setDay(e.target.value);}}/></label>
+   {btn("Tamamlanan randevuları yükle",()=>loadAppointments())}
+   {appointments?.items.filter(x=>x.status==="COMPLETED").map(x=><p key={x.id}>{x.customerName??"Müşteri"} · {x.serviceName} · {new Intl.DateTimeFormat("tr-TR",{timeZone:timezone,timeStyle:"short"}).format(new Date(x.startsAt))} · {x.price} {x.currency} {btn("Adisyonu aç",()=>selectSale({businessId,appointmentId:x.id}))}</p>)}
+   {appointments?.nextCursor&&btn("Diğer randevuları yükle",()=>loadAppointments(true))}
+  </>}
+  {mode==="retail"&&<>{btn("Perakende satış geçmişini yükle",()=>loadRetail())}{retail?.items.map(x=><p key={x.id}>{x.id} · {new Date(x.createdAt).toLocaleString("tr-TR",{timeZone:timezone})} · {x.ticket?x.ticket.lines.length+" satır":"Diğer para birimi"} {btn("Satışı aç",()=>selectSale({businessId,ticketId:x.id,retail:true}))}</p>)}{retail?.nextCursor&&btn("Daha eski satışlar",()=>loadRetail(true))}</>}
+  {scope&&btn("Seçili adisyonu ve tahsilatı yenile",async()=>{setData(null);setDraft(null);setData(await col.readAppointmentCollection(api,scope));})}
+  {data&&<><h4>Seçili adisyon</h4><p>Kalan tahsilat: {money(data.remainingMinor,data.currency)}</p>
+   {data.ticket?data.ticket.lines.map(l=><p key={l.position}>{l.label} · {l.quantity} × {money(l.unitAmountMinor,data.currency)}{l.returnedQuantity?" · İade edilen "+l.returnedQuantity:""}</p>):<p>Henüz adisyon yok.</p>}
+   <h4>Son tahsilatlar (iade hariç)</h4>{data.items.map(x=><p key={x.id}>{x.method?methodNames[x.method]:"Bilinmiyor"} · {money(x.amountMinor,data.currency)}</p>)}
+   {writable&&!draft&&data.currency==="TRY"&&BigInt(data.remainingMinor)>0n&&<><label>Ödeme yöntemi<select disabled={busy} value={method} onChange={e=>setMethod(e.target.value as col.Method)}>{col.METHODS.map(m=><option key={m} value={m}>{methodNames[m]}</option>)}</select></label>
+    <label>Tahsil edilen tutar (TL)<input inputMode="decimal" maxLength={20} disabled={busy} value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+    <button type="button" disabled={busy||!amount.trim()} onClick={prepareCollection}>Tahsilatı hazırla</button></>}
+  </>}
+  {ticketForm&&<article><h4>Hizmet ve ürün adisyonu</h4><p>Onaylanan ürünler stoktan düşülür. Adisyon tahsilat veya fatura değildir.</p>
+   {mode==="new-retail"&&<><p>Müşteri: {customer?.label??"Anonim satış"}</p><label>CRM müşteri arama<input maxLength={100} disabled={busy} value={search} onChange={e=>{setSearch(e.target.value);setCustomers(null);setCustomer(null);}}/></label>
+    {btn("Müşteriyi ara",async()=>{setCustomers(null);setCustomer(null);setCustomers(await t.searchSaleCustomers(api,businessId,search));})}
+    {customers?.items.map(x=><button type="button" key={x.id} disabled={busy} aria-pressed={customer?.id===x.id} onClick={()=>setCustomer(x)}>{x.label}</button>)}
+    {customers?.nextPage&&btn("Daha fazla müşteri",async()=>{const old=customers;const next=await t.searchSaleCustomers(api,businessId,search,old.nextPage!);setCustomers({items:[...old.items,...next.items.filter(x=>!old.items.some(y=>y.id===x.id))],nextPage:next.nextPage});})}
+    {customer&&<button type="button" disabled={busy} onClick={()=>setCustomer(null)}>Anonim satış</button>}</>}
+   {btn("Satılabilir ürünleri yükle",()=>loadProducts())}
+   {products?.products.map(p=><label key={p.productId}>{p.label} · {money(p.unitAmountMinor)} · Stok {p.stock.toString()}<input inputMode="numeric" maxLength={4} disabled={busy} value={counts[p.productId]??""} onChange={e=>setCounts({...counts,[p.productId]:e.target.value})}/></label>)}
+   {products?.nextCursor&&btn("Daha fazla ürün",()=>loadProducts(true))}
+   {products&&<button type="button" disabled={busy} onClick={prepareTicket}>Adisyonu hazırla</button>}
+  </article>}
+  {draft&&writable&&<article><p>{describe(draft.command)}</p>{draft.command.kind==="ticket"&&draft.command.products.map(p=><p key={p.productId}>{products?.products.find(x=>x.productId===p.productId)?.label??p.productId} · {p.quantity} × {money(p.expectedUnitAmountMinor)}</p>)}
+   <p>{draft.command.kind==="collection"?"Tutarın gerçekten tahsil edildiğini doğrulayın.":"Stoktan düşülecek ürünleri kontrol edin."}</p>
+   {btn("Onayla ve kaydet",async()=>{const d=draft;if(window.confirm(describe(d.command)+" · Onaylıyor musunuz?"))await mutate(()=>r.submitSalesRecovery(api,businessId,actorId,d.requestId,d.command),"Finansal işlem makbuzu doğrulandı.");})}
+   <button type="button" disabled={busy} onClick={()=>setDraft(null)}>Vazgeç</button>
+  </article>}
+ </section>;
+}

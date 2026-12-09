@@ -1,11 +1,12 @@
 "use client";
 import {useState} from "react";
 import {BusinessCashDesk} from "./BusinessCashDesk";
+import {BusinessSales} from "./BusinessSales";
 import {dailyClose,financialReconciliation,financialForecast,staffFinance,tenderLinks,recoveryReview,formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
-type Props={api:MvpApiClient;businessId:string;actorId:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
+type Props={api:MvpApiClient;businessId:string;actorId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 const money=(v:string|null|undefined,currency:string)=>v==null?"—":currency==="TRY"?formatMinorUnits(v,currency):v+" "+currency+" (alt birim)";
 const tenderName=(v:string|null)=>v==="CASH"?"Nakit":v==="POS"?"POS":v==="BANK_TRANSFER"?"Havale":"Bilinmiyor";
-export function BusinessFinance({api,businessId,actorId,busy,run}:Props){
+export function BusinessFinance({api,businessId,actorId,timezone,busy,run}:Props){
  const [summary,setSummary]=useState<financialReconciliation.RevenueSummary|null>(null);
  const [day,setDay]=useState(""),[daily,setDaily]=useState<dailyClose.DailyReport|null>(null);
  const [horizon,setHorizon]=useState<financialForecast.ForecastHorizon>(30),[forecast,setForecast]=useState<financialForecast.Forecast|null>(null);
@@ -38,6 +39,7 @@ export function BusinessFinance({api,businessId,actorId,busy,run}:Props){
    </>}
   </section>
   <BusinessCashDesk api={api} businessId={businessId} actorId={actorId} busy={busy} run={run}/>
+  <BusinessSales api={api} businessId={businessId} actorId={actorId} timezone={timezone} busy={busy} run={run}/>
   <section><h3>Gün sonu</h3><label>İşletme günü<input type="date" value={day} disabled={busy} onChange={e=>{setDay(e.target.value);setDaily(null);}}/></label>
    {btn("Gün sonunu yükle",async()=>{setDaily(null);setDaily(await dailyClose.readDailyClose(api,businessId,day||undefined));})}
    {daily&&<><p>{daily.day} · {daily.timezone}</p>{!daily.totals.length&&<p>Bu gün finans kaydı yok.</p>}

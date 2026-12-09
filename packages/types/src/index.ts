@@ -288,3 +288,11 @@ export { parseProductRows } from "./product-import.js";
 export * as businessSchedule from "./business-schedule.js";
 
 export * as cashRecovery from "./finance/cash-recovery.js";
+
+export * as appointmentCollection from "./finance/appointment-collection.js";
+
+export * as salesTicket from "./finance/sales-ticket.js";
+
+export * as salesRecovery from "./finance/sales-recovery.js";
+
+export * as ticketReturn from "./finance/ticket-return.js";
