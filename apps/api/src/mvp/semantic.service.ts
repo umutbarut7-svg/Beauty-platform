@@ -72,6 +72,7 @@ export class SemanticService implements OnModuleInit {
       "service:update",
     );
     assertSemanticPilotTenant(businessId);
+    await this.guard.assertEnabled("MVP_SEMANTIC", businessId);
     const service = await this.catalogService(businessId, serviceId);
     if (!service) throw new NotFoundException("PUBLIC_SERVICE_UNAVAILABLE");
     const input = reviewedPilotCatalog(
@@ -174,7 +175,7 @@ export class SemanticService implements OnModuleInit {
       source.business.updatedAt,
     );
     if (existing.length) return;
-    await this.guard.consume(user.id, input, "MVP_SEMANTIC");
+    await this.guard.consume(user.id, input, "MVP_SEMANTIC", job.businessId);
     const result = await this.ai.embedForActor(input, {
       actorId: user.id,
       businessId: job.businessId,
@@ -231,7 +232,7 @@ export class SemanticService implements OnModuleInit {
   async search(user: AuthenticatedUser, query: string, businessId?: string) {
     const model = this.enabled();
     const input = reviewedPilotQuery(query, businessId);
-    await this.guard.consume(user.id, input, "MVP_SEMANTIC");
+    await this.guard.consume(user.id, input, "MVP_SEMANTIC", businessId);
     const { vector } = await this.ai.embedForActor(input, {
       actorId: user.id,
       ...(businessId ? { businessId } : {}),
@@ -252,6 +253,7 @@ export class SemanticService implements OnModuleInit {
         return { configured: false, terms: [] };
       this.enabled();
       assertSemanticPilotTenant(businessId);
+      await this.guard.assertEnabled("MVP_SEMANTIC", businessId);
       return { configured: true, terms: [...SEMANTIC_PILOT_TERMS] };
     } catch {
       return { configured: false, terms: [] };
