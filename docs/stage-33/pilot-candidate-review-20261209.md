@@ -47,3 +47,22 @@ an execution guard, not independent proof of authorization.
 
 No workflow was dispatched, no main or production change is included in this
 branch, and no paid provider call is authorized by this document.
+
+## Additional review — OpenAI safety boundary
+
+The candidate's OpenAiBeautyProvider intentionally requires an injected test
+transport and rejects real calls (including legacy direct embed/analyze).
+Visual consent/upload capability is also closed. The legacy adapter and HTTP
+journey workflows cannot prove live acceptance on this revision. This proposal
+removes OIDC and secret retrieval from both; the adapter workflow can only
+prove negative offline admission with a synthetic placeholder, then explicitly
+fails its live gate. The journey fails immediately. Neither should be dispatched
+as a live test. Do not inject real fetch into a test environment or bypass
+budget admission. The separate S3-only and loopback container workflows remain
+independent, subject to review and cost approval.
+
+Before restoring live AI gates: reviewed bounded request/usage contract per
+model (including image token accounting), authorized price and spending limits,
+durable reservation/dispatch/settlement through the actual adapter, no retry
+after ambiguous outcome, actor/tenant policy and verified privacy controls.
+Then pin the newly reviewed application revision and test synthetic data only.
