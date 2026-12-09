@@ -6,7 +6,7 @@ const aliases: Readonly<Record<string, SocialChannel>> = Object.freeze({
 export function socialChannel(source:unknown):SocialChannel {
   if (typeof source !== "string" || source.length>64) return "OTHER";
   const key=source.trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(aliases,key) ? aliases[key] : "OTHER";
+  return Object.prototype.hasOwnProperty.call(aliases,key) ? (aliases[key] ?? "OTHER") : "OTHER";
 }
 export function socialTouchSummary(input:unknown):{channel:SocialChannel;touches:number}[]|null {
   if (!Array.isArray(input) || input.length>50) return null;
