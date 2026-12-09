@@ -36,7 +36,7 @@ export function validateReturn(evidence: RefundEvidence, command: ReturnCommand)
   return { refundMinor: refund.toString(), waivedMinor: waived.toString() };
 }
 export async function readRefundEvidence(api: Pick<MvpApiClient, "request">, scope: CollectionScope, ticketId: string) {
-  if (!resourceId(scope.businessId) || !resourceId(ticketId)) throw new Error("Invalid refund scope");
+  if (!resourceId(scope.businessId) || !resourceId(ticketId) || (scope.retail ? ticketId !== scope.ticketId : !resourceId(scope.appointmentId))) throw new Error("Invalid refund scope");
   return parseRefundEvidence(await api.request<unknown>("/businesses/" + scope.businessId + "/financial/tickets/" + ticketId + "/refund-evidence"), scope, ticketId);
 }
 export async function writeTicketReturn(api: Pick<MvpApiClient, "request">, businessId: string, ticketId: string, command: ReturnCommand, expectedWaivedMinor: string) {
