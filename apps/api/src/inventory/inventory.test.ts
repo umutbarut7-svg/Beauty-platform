@@ -115,15 +115,15 @@ it("guarded manual movement replays its receipt and rejects a stale new operatio
  const receipts=new Map<string,{requestHash:string;response:unknown}>();
  const createMovement=vi.fn(async()=>({id:"m"}));
  const tx={
-  catalogProduct:{findFirst:vi.fn(async()=>({id:"p",unit:"ML",revision,stockQuantity:stock})),updateMany:vi.fn(async({data}:any)=>{stock=data.stockQuantity;revision++;return {count:1};})},
+  catalogProduct:{findFirst:vi.fn(async()=>({id:"p",unit:"ML",revision,stockQuantity:stock})),updateMany:vi.fn(async({data}:{data:{stockQuantity:Prisma.Decimal}})=>{stock=data.stockQuantity;revision++;return {count:1};})},
   inventoryMovement:{create:createMovement},
   inventoryOperation:{
-   findUnique:vi.fn(async({where}:any)=>receipts.get(where.businessId_keyHash.keyHash)),
-   create:vi.fn(async({data}:any)=>{receipts.set(data.keyHash,{requestHash:data.requestHash,response:{}});return {id:data.keyHash};}),
-   update:vi.fn(async({where,data}:any)=>{receipts.get(where.id)!.response=data.response;}),
+   findUnique:vi.fn(async({where}:{where:{businessId_keyHash:{keyHash:string}}})=>receipts.get(where.businessId_keyHash.keyHash)),
+   create:vi.fn(async({data}:{data:{keyHash:string;requestHash:string}})=>{receipts.set(data.keyHash,{requestHash:data.requestHash,response:{}});return {id:data.keyHash};}),
+   update:vi.fn(async({where,data}:{where:{id:string};data:{response:unknown}})=>{receipts.get(where.id)!.response=data.response;}),
   },
  };
- const db={$transaction:async(fn:any)=>{const old=new Map(receipts);try{return await fn(tx);}catch(e){receipts.clear();for(const [k,v] of old)receipts.set(k,v);throw e;}}};
+ const db={$transaction:async<T>(fn:(value:typeof tx)=>Promise<T>)=>{const old=new Map(receipts);try{return await fn(tx);}catch(e){receipts.clear();for(const [k,v] of old)receipts.set(k,v);throw e;}}};
  const service=new InventoryService(db as never,{assertBusinessAccess:vi.fn()} as never);
  const command={expectedRevision:2,idempotencyKey:"web-stock:p:2",direction:"OUT" as const,quantity:"0.125",reason:"Use"};
  const first=await service.move(user,"a","p",command);

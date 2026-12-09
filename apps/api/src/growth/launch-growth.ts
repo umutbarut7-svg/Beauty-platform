@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/consistent-type-imports */
 import {Body,Controller,ForbiddenException,Get,Header,Inject,Injectable,NotFoundException,Param,Post} from "@nestjs/common";
 import {Equals} from "class-validator";
 import {Throttle} from "@nestjs/throttler";

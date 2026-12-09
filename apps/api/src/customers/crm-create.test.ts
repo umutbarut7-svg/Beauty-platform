@@ -5,11 +5,11 @@ const user={id:"owner",email:"owner@example.test",role:"BUSINESS_OWNER" as const
 const key="12345678-1234-4123-8123-123456789abc";
 describe("durable CRM creation",()=>{
  it("replays only exact actor, scope and request; never recreates a note",async()=>{
-  const receipts=new Map<string,any>();
+  const receipts=new Map<string,{businessId:string;key:string;actorId:string;operation:string;requestHash:string;resultId:string}>();
   const note=vi.fn(async()=>({id:"n"}));
-  const tx={crmCreateReceipt:{findUnique:vi.fn(async({where}:any)=>receipts.get(JSON.stringify(where.businessId_key))),create:vi.fn(async({data}:any)=>{receipts.set(JSON.stringify({businessId:data.businessId,key:data.key}),data);})},businessCustomer:{findFirst:vi.fn(async({where}:any)=>where.businessId==="a"&&where.id==="c"?{id:"c"}:null)},customerNote:{create:note}};
+  const tx={crmCreateReceipt:{findUnique:vi.fn(async({where}:{where:{businessId_key:{businessId:string;key:string}}})=>receipts.get(JSON.stringify(where.businessId_key))),create:vi.fn(async({data}:{data:{businessId:string;key:string;actorId:string;operation:string;requestHash:string;resultId:string}})=>{receipts.set(JSON.stringify({businessId:data.businessId,key:data.key}),data);})},businessCustomer:{findFirst:vi.fn(async({where}:{where:{businessId:string;id:string}})=>where.businessId==="a"&&where.id==="c"?{id:"c"}:null)},customerNote:{create:note}};
   const access=vi.fn();
-  const service=new CustomersService({$transaction:async(fn:any)=>fn(tx)} as never,{assertBusinessAccess:access} as never);
+  const service=new CustomersService({$transaction:async<T>(fn:(value:typeof tx)=>Promise<T>)=>fn(tx)} as never,{assertBusinessAccess:access} as never);
   const dto={requestId:key,content:"Note"};
   const result=await service.addConfirmedNote(user,"a","c",dto);
   expect(result).toEqual({businessId:"a",requestId:key,operation:"NOTE",resultId:"n"});

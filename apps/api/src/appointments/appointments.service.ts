@@ -868,8 +868,8 @@ export class AppointmentsService {
     const scope={businessId,OR:[{staffId},...(memberId?[{businessMemberId:memberId}]:[])]};
     const business=await db.business.findUnique({where:{id:businessId},select:{timezone:true}});
     if(!business)throw new NotFoundException("Business not found");
-    const hours:Prisma.StaffWorkingHourGetPayload<{}>[]=await db.staffWorkingHour.findMany({where:scope,orderBy:{id:"asc"},take:71});
-    const off:Prisma.StaffTimeOffGetPayload<{}>[]=await db.staffTimeOff.findMany({where:{...scope,endsAt:{gt:new Date()}},orderBy:{id:"asc"},take:201});
+    const hours:Prisma.StaffWorkingHourGetPayload<Record<string, never>>[]=await db.staffWorkingHour.findMany({where:scope,orderBy:{id:"asc"},take:71});
+    const off:Prisma.StaffTimeOffGetPayload<Record<string, never>>[]=await db.staffTimeOff.findMany({where:{...scope,endsAt:{gt:new Date()}},orderBy:{id:"asc"},take:201});
     if(hours.length>70||off.length>200)throw new ConflictException("Schedule exceeds current review limit");
     const legacyHours=hours.some(h=>h.staffId!==staffId);
     const revision=createHash("sha256").update(JSON.stringify([businessId,staffId,memberId,business.timezone,hours,off])).digest("hex");

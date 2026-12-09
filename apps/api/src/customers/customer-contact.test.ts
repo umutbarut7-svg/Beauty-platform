@@ -7,10 +7,10 @@ const dto={phone:"+90 555 111 22 33",email:"NEW@EXAMPLE.TEST",alternateEmail:nul
 function fixture(){
  const row={id:"c",businessId:"a",phone:"+905550000000",email:"old@example.test",alternateEmail:"alt@example.test",marketingConsent:false,smsConsent:false,emailConsent:false,userCustomerId:"linked",archivedAt:null,mergedIntoId:null,updatedAt:new Date(expectedUpdatedAt)};
  const tx={businessCustomer:{
-  findFirst:vi.fn(async({where}:any)=>where.id===row.id&&where.businessId===row.businessId&&where.updatedAt.getTime()===row.updatedAt.getTime()?row:null),
-  updateManyAndReturn:vi.fn(async({where,data}:any)=>{if(where.businessId!==row.businessId||where.updatedAt.getTime()!==row.updatedAt.getTime()||row.marketingConsent||row.smsConsent||row.emailConsent)return [];Object.assign(row,data);return [row];}),
+  findFirst:vi.fn(async({where}:{where:{id:string;businessId:string;updatedAt:Date}})=>where.id===row.id&&where.businessId===row.businessId&&where.updatedAt.getTime()===row.updatedAt.getTime()?row:null),
+  updateManyAndReturn:vi.fn(async({where,data}:{where:{businessId:string;updatedAt:Date};data:Partial<typeof row>})=>{if(where.businessId!==row.businessId||where.updatedAt.getTime()!==row.updatedAt.getTime()||row.marketingConsent||row.smsConsent||row.emailConsent)return [];Object.assign(row,data);return [row];}),
  }};
- const access=vi.fn(),service=new CustomersService({$transaction:async(fn:any)=>fn(tx)} as never,{assertBusinessAccess:access} as never);
+ const access=vi.fn(),service=new CustomersService({$transaction:async<T>(fn:(value:typeof tx)=>Promise<T>)=>fn(tx)} as never,{assertBusinessAccess:access} as never);
  return {row,tx,service,access};
 }
 describe("tenant CRM contact edit",()=>{
