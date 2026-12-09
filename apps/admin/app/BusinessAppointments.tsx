@@ -10,10 +10,13 @@ export function BusinessAppointments({api,businessId,timezone,busy,run}:Props){
  const [history,setHistory]=useState<{id:string;items:Awaited<ReturnType<typeof appointments.readAppointmentHistory>>}|null>(null);
  const [draft,setDraft]=useState<{item:appointments.DayAppointment;target:AppointmentStatus}|null>(null);
  const [reason,setReason]=useState(""),[message,setMessage]=useState("");
+ const [moving,setMoving]=useState<appointments.DayAppointment|null>(null),[moveDay,setMoveDay]=useState("");
+ const [slots,setSlots]=useState<appointments.RescheduleSlot[]|null>(null),[slot,setSlot]=useState<appointments.RescheduleSlot|null>(null),[agreed,setAgreed]=useState(false);
+ function clearMove(){setMoving(null);setMoveDay("");setSlots(null);setSlot(null);setAgreed(false);}
  const btn=(label:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{label}</button>;
  async function load(more=false){
   if(more&&!page?.nextCursor)return;
-  const prior=more?page:null;setPage(null);setHistory(null);setDraft(null);setReason("");setMessage("");
+  const prior=more?page:null;setPage(null);setHistory(null);setDraft(null);setReason("");setMessage("");clearMove();
   const next=await appointments.readAppointmentDay(api,businessId,day,timezone,prior?.nextCursor??undefined);
   const seen=new Set(prior?.items.map(v=>v.id)??[]);
   setPage({items:[...(prior?.items??[]),...next.items.filter(v=>!seen.has(v.id))],nextCursor:next.nextCursor});
@@ -29,7 +32,7 @@ export function BusinessAppointments({api,businessId,timezone,busy,run}:Props){
  return <section aria-label="Randevu yönetimi">
   <h3>Randevu ve hizmet operasyonları</h3>
   <p>İşletme yerel günü · {timezone}. Yalnızca yetkili randevular gösterilir.</p>
-  <label>Randevu günü<input type="date" value={day} disabled={busy} onChange={e=>{setDay(e.target.value);setPage(null);setHistory(null);setDraft(null);setReason("");setMessage("");}}/></label>
+  <label>Randevu günü<input type="date" value={day} disabled={busy} onChange={e=>{setDay(e.target.value);setPage(null);setHistory(null);setDraft(null);setReason("");setMessage("");clearMove();}}/></label>
   {btn("Günün randevularını yükle",()=>load())}
   {message&&<p role="status">{message}</p>}
   {page&&<>
@@ -41,10 +44,27 @@ export function BusinessAppointments({api,businessId,timezone,busy,run}:Props){
     <p>Randevu bedeli: {item.price} {item.currency}</p>
     {btn("Durum geçmişi",async()=>{setHistory(null);setHistory({id:item.id,items:await appointments.readAppointmentHistory(api,businessId,item.id)});})}
     {history?.id===item.id&&<>{!history.items.length&&<p>Geçmiş kaydı yok.</p>}{history.items.map(h=><p key={h.id}>{h.fromStatus?labels[h.fromStatus]+" → ":""}{labels[h.toStatus]} · {local(h.changedAt,timezone)}{h.reason?" · "+h.reason:""}</p>)}</>}
-    {!draft&&nextAppointmentStatuses(item.status).map(target=><button key={target} type="button" disabled={busy} onClick={()=>{setDraft({item,target});setReason("");}}>{labels[target]} olarak işaretle</button>)}
+    {!draft&&!moving&&(item.status==="PENDING"||item.status==="CONFIRMED")&&<button type="button" disabled={busy} onClick={()=>{clearMove();setMoving(item);setMoveDay(day);}}>Randevuyu yeniden planla</button>}
+    {!draft&&!moving&&nextAppointmentStatuses(item.status).map(target=><button key={target} type="button" disabled={busy} onClick={()=>{setDraft({item,target});setReason("");}}>{labels[target]} olarak işaretle</button>)}
    </article>)}
-   {page.nextCursor&&!draft&&btn("Diğer randevuları yükle",()=>load(true))}
+   {page.nextCursor&&!draft&&!moving&&btn("Diğer randevuları yükle",()=>load(true))}
   </>}
+  {moving&&<article><h4>Randevuyu yeniden planla</h4>
+   <p>{moving.customerName??"Müşteri"} · {moving.serviceName} · {moving.staffName??"Uzman"} · Mevcut: {local(moving.startsAt,timezone)}</p>
+   <p>Hizmet, uzman, süre ve fiyat korunur. Yeni saat müşteriyle mutabık kalınmalıdır. Bu işlem otomatik bildirim göndermez. Bekleyen bildirim veya adisyon varsa işlem reddedilir.</p>
+   <label>Yeni gün<input type="date" disabled={busy} value={moveDay} onChange={e=>{setMoveDay(e.target.value);setSlots(null);setSlot(null);setAgreed(false);}}/></label>
+   {btn("Uygun saatleri göster",async()=>{setSlots(null);setSlot(null);setAgreed(false);setSlots(await appointments.readRescheduleSlots(api,businessId,moving,moveDay,timezone));})}
+   {slots&&<>{!slots.length&&<p>Uygun saat bulunamadı.</p>}{slots.map(s=><button type="button" key={s.startsAt} disabled={busy} aria-pressed={slot?.startsAt===s.startsAt} onClick={()=>{setSlot(s);setAgreed(false);}}>{local(s.startsAt,timezone)} – {local(s.endsAt,timezone)}</button>)}</>}
+   {slot&&<><label><input type="checkbox" disabled={busy} checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>Müşterinin yeni saati kabul ettiğini doğruluyorum.</label>
+    <button type="button" disabled={busy||!agreed} onClick={()=>void run(async()=>{
+     const item=moving,chosen=slot,newDay=moveDay;
+     if(!window.confirm(local(item.startsAt,timezone)+" → "+local(chosen.startsAt,timezone)+" olarak değiştirilsin mi?"))return;
+     clearMove();setPage(null);setHistory(null);setMessage("İşlem sonucu doğrulanana kadar eski ve yeni günün kayıtlarını kontrol edin.");
+     await appointments.confirmReschedule(api,businessId,item,chosen,agreed);setDay(newDay);
+     setPage(await appointments.readAppointmentDay(api,businessId,newDay,timezone));setMessage("Randevu yeniden planlandı.");
+    })}>Yeni saati onayla</button></>}
+   <button type="button" disabled={busy} onClick={clearMove}>Vazgeç</button>
+  </article>}
   {draft&&<article>
    <h4>Durum değişikliğini onayla</h4>
    <p>{draft.item.serviceName} · {local(draft.item.startsAt,timezone)} · {labels[draft.item.status]} → {labels[draft.target]}</p>

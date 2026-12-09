@@ -17,6 +17,8 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   AvailabilityQueryDto,
   BusinessAppointmentDayDto,
+  RescheduleDayDto,
+  ConfirmedRescheduleDto,
   CancelAppointmentDto,
   CreateAppointmentDto,
   CreateStaffTimeOffDto,
@@ -76,6 +78,22 @@ export class AppointmentsController {
     @Body() dto: UpdateAppointmentDto,
   ) {
     return this.appointments.update(user, businessId, appointmentId, dto);
+  }
+  @Get("appointments/:appointmentId/reschedule-slots") rescheduleSlots(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Query() query: RescheduleDayDto,
+  ) {
+    return this.appointments.rescheduleSlots(user,businessId,appointmentId,query.day);
+  }
+  @Patch("appointments/:appointmentId/reschedule/confirmed") rescheduleConfirmed(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: ConfirmedRescheduleDto,
+  ) {
+    return this.appointments.rescheduleConfirmed(user,businessId,appointmentId,dto);
   }
   @Post("appointments/:appointmentId/cancel") cancel(
     @CurrentUser() user: AuthenticatedUser,

@@ -19,6 +19,7 @@ import {
 } from "../customers/customers.service.js";
 import type {
   CancelAppointmentDto,
+  ConfirmedRescheduleDto,
   CreateAppointmentDto,
   CreateStaffTimeOffDto,
   ReplaceStaffWorkingHoursDto,
@@ -592,6 +593,66 @@ export class AppointmentsService {
       throw error;
     }
   }
+  private async rescheduleContext(user:AuthenticatedUser,businessId:string,appointmentId:string,db:PrismaService){
+    await this.permissions.assertBusinessAccess(user,businessId,"appointment:manage",db);
+    const row=await db.appointment.findFirst({where:{businessId,id:appointmentId},include:{ticket:{select:{id:true}}}});
+    if(!row)throw new NotFoundException("Appointment not found");
+    if((row.status!=="PENDING"&&row.status!=="CONFIRMED")||!row.staffId||!row.locationId||row.ticket||
+       row.startsAt.getTime()<=Date.now())
+      throw new ConflictException("Appointment cannot be moved with this workflow");
+    const outstanding=await db.notification.count({where:{businessId,appointmentId,status:{in:["PENDING","SCHEDULED","PROCESSING"]}}});
+    if(outstanding)throw new ConflictException("Outstanding appointment notifications require review");
+    const business=await db.business.findUnique({where:{id:businessId},select:{timezone:true}});
+    if(!business)throw new NotFoundException("Business not found");
+    return {row,timezone:business.timezone,staffId:row.staffId,locationId:row.locationId};
+  }
+
+  async rescheduleSlots(user:AuthenticatedUser,businessId:string,appointmentId:string,day:string){
+    const {row,timezone,staffId,locationId}=await this.rescheduleContext(user,businessId,appointmentId,this.prisma);
+    const slots=await this.availability.calculate({businessId,staffMemberId:staffId,locationId,serviceId:row.serviceId,date:day,excludeAppointmentId:appointmentId});
+    const duration=row.endsAt.getTime()-row.startsAt.getTime();
+    return {businessId,appointmentId,day,timezone,expectedUpdatedAt:row.updatedAt.toISOString(),expectedStatus:row.status,
+      slots:slots.filter(s=>s.staffId===staffId&&Date.parse(s.startsAt)>Date.now()&&Date.parse(s.startsAt)!==row.startsAt.getTime()&&Date.parse(s.endsAt)-Date.parse(s.startsAt)===duration)
+        .map(s=>({startsAt:s.startsAt,endsAt:s.endsAt}))};
+  }
+
+  async rescheduleConfirmed(user:AuthenticatedUser,businessId:string,appointmentId:string,dto:ConfirmedRescheduleDto){
+    if(dto.customerAgreed!==true||!["PENDING","CONFIRMED"].includes(dto.expectedStatus))
+      throw new BadRequestException("Customer agreement is required");
+    const start=DateTime.fromISO(dto.startsAt,{setZone:true}),end=DateTime.fromISO(dto.endsAt,{setZone:true});
+    if(!start.isValid||!end.isValid||start.toMillis()<=Date.now()||end.toMillis()<=start.toMillis())
+      throw new BadRequestException("Invalid reschedule time");
+    try {
+      return await this.prisma.$transaction(async(tx:PrismaService)=>{
+        await tx.$queryRawUnsafe(APPOINTMENT_LOCK_SQL,`${businessId}:appointment:${appointmentId}`);
+        const {row,timezone,staffId,locationId}=await this.rescheduleContext(user,businessId,appointmentId,tx);
+        await tx.$queryRawUnsafe(APPOINTMENT_LOCK_SQL,`${businessId}:${staffId}`);
+        if(row.updatedAt.toISOString()!==dto.expectedUpdatedAt||row.status!==dto.expectedStatus)
+          throw new ConflictException("Appointment changed; reload before confirming");
+        if(start.toMillis()===row.startsAt.getTime()||end.toMillis()-start.toMillis()!==row.endsAt.getTime()-row.startsAt.getTime())
+          throw new ConflictException("Appointment duration or time mismatch");
+        const slots=await this.availability.calculate({businessId,staffMemberId:staffId,locationId,serviceId:row.serviceId,
+          date:start.setZone(timezone).toFormat("yyyy-MM-dd"),excludeAppointmentId:appointmentId},tx);
+        if(!slots.some(s=>s.staffId===staffId&&Date.parse(s.startsAt)===start.toMillis()&&Date.parse(s.endsAt)===end.toMillis()))
+          throw new ConflictException("Requested reschedule slot is unavailable");
+        const [updated]=await tx.appointment.updateManyAndReturn({
+          where:{id:appointmentId,businessId,status:dto.expectedStatus,updatedAt:row.updatedAt},
+          data:{startsAt:start.toJSDate(),endsAt:end.toJSDate(),updatedAt:new Date(Math.max(Date.now(),row.updatedAt.getTime()+1))},
+          select:{id:true,businessId:true,status:true,startsAt:true,endsAt:true,updatedAt:true},
+        });
+        if(!updated)throw new ConflictException("Appointment changed; reload before confirming");
+        await tx.auditLog.create({data:{businessId,actorId:user.id,actorType:"USER",action:"APPOINTMENT_RESCHEDULE_CONFIRMED",
+          resourceType:"Appointment",resourceId:appointmentId,result:"SUCCEEDED",
+          metadata:{previousStartsAt:row.startsAt.toISOString(),previousEndsAt:row.endsAt.toISOString(),startsAt:updated.startsAt.toISOString(),
+            endsAt:updated.endsAt.toISOString(),customerAgreementDeclared:true}}});
+        return updated;
+      },{isolationLevel:"Serializable",maxWait:5000,timeout:10000});
+    }catch(error){
+      if(this.isOverlapError(error))throw new ConflictException("Appointment was updated concurrently");
+      throw error;
+    }
+  }
+
   async cancel(
     user: AuthenticatedUser,
     businessId: string,

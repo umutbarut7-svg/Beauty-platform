@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsObject,
   IsString,
+  Equals,
   Matches,
   MaxLength,
   ValidateNested,
@@ -71,6 +72,16 @@ export class UpdateAppointmentDto {
   startsAt?: string;
   @IsOptional() @IsString() @MaxLength(1000) customerNote?: string;
   @IsOptional() @IsString() @MaxLength(1000) internalNote?: string;
+}
+export class RescheduleDayDto {
+  @IsString() @Matches(DATE) @IsDateString({ strict: true }) day!: string;
+}
+export class ConfirmedRescheduleDto {
+  @IsDateString({ strict: true }) @Matches(/Z$/) startsAt!: string;
+  @IsDateString({ strict: true }) @Matches(/Z$/) endsAt!: string;
+  @IsDateString({ strict: true }) @Matches(/Z$/) expectedUpdatedAt!: string;
+  @IsIn(["PENDING","CONFIRMED"]) expectedStatus!: "PENDING" | "CONFIRMED";
+  @IsBoolean() @Equals(true) customerAgreed!: true;
 }
 export class CancelAppointmentDto {
   @IsOptional() @IsString() @MaxLength(500) reason?: string;

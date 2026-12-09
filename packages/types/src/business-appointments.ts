@@ -61,3 +61,30 @@ export async function changeAppointmentStatus(api:Api,businessId:string,item:Day
  const r=object(await api.request<unknown>(path(businessId)+"/"+item.id+"/status","PATCH",{status:target,expectedStatus:item.status,expectedUpdatedAt:item.updatedAt,...(reason?{reason}:{})}));
  if(r.businessId!==businessId||r.id!==item.id||r.status!==target||!instant(r.updatedAt))throw new Error("Appointment status receipt mismatch");
 }
+
+export type RescheduleSlot={startsAt:string;endsAt:string};
+export async function readRescheduleSlots(api:Api,businessId:string,item:DayAppointment,day:string,timezone:string){
+ if(item.businessId!==businessId||!resourceId(item.id)||!validDay(day)||!["PENDING","CONFIRMED"].includes(item.status))throw new Error("Invalid reschedule scope");
+ const r=object(await api.request<unknown>(path(businessId)+"/"+item.id+"/reschedule-slots?day="+day));
+ if(r.businessId!==businessId||r.appointmentId!==item.id||r.day!==day||r.timezone!==timezone||r.expectedStatus!==item.status||r.expectedUpdatedAt!==item.updatedAt||
+   !Array.isArray(r.slots)||r.slots.length>1440)throw new Error("Reschedule options stale or mismatched");
+ const local=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:timezone});
+ const slots=r.slots.map(v=>{
+  const s=object(v);
+  if(!instant(s.startsAt)||!instant(s.endsAt)||Date.parse(s.endsAt)-Date.parse(s.startsAt)!==Date.parse(item.endsAt)-Date.parse(item.startsAt)||s.startsAt===item.startsAt)throw new Error("Invalid reschedule slot");
+  const parts=local.formatToParts(new Date(s.startsAt));
+  if(["year","month","day"].map(p=>parts.find(x=>x.type===p)?.value).join("-")!==day)throw new Error("Reschedule day mismatch");
+  return {startsAt:s.startsAt,endsAt:s.endsAt};
+ });
+ if(new Set(slots.map(s=>s.startsAt)).size!==slots.length)throw new Error("Duplicate reschedule slots");
+ return slots;
+}
+export async function confirmReschedule(api:Api,businessId:string,item:DayAppointment,slot:RescheduleSlot,customerAgreed:boolean){
+ if(item.businessId!==businessId||!resourceId(item.id)||!instant(item.updatedAt)||!["PENDING","CONFIRMED"].includes(item.status)||
+    !customerAgreed||!instant(slot.startsAt)||!instant(slot.endsAt)||slot.startsAt===item.startsAt||Date.parse(slot.startsAt)<=Date.now()||
+    Date.parse(slot.endsAt)-Date.parse(slot.startsAt)!==Date.parse(item.endsAt)-Date.parse(item.startsAt))throw new Error("Invalid reschedule confirmation");
+ const r=object(await api.request<unknown>(path(businessId)+"/"+item.id+"/reschedule/confirmed","PATCH",{
+  startsAt:slot.startsAt,endsAt:slot.endsAt,expectedStatus:item.status,expectedUpdatedAt:item.updatedAt,customerAgreed:true}));
+ if(r.businessId!==businessId||r.id!==item.id||r.status!==item.status||r.startsAt!==slot.startsAt||r.endsAt!==slot.endsAt||
+    !instant(r.updatedAt)||Date.parse(r.updatedAt)<=Date.parse(item.updatedAt))throw new Error("Reschedule receipt mismatch");
+}
