@@ -162,3 +162,13 @@ export class UpdateStaffTimeOffDto {
   type?: "BREAK" | "TIME_OFF" | "BLOCKED" | "OTHER";
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
+
+export class ScheduleRevisionDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/) expectedRevision!: string;
+}
+export class ConfirmedStaffHoursDto extends ReplaceStaffWorkingHoursDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/) expectedRevision!: string;
+}
+export class ConfirmedStaffTimeOffDto extends CreateStaffTimeOffDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/) expectedRevision!: string;
+}

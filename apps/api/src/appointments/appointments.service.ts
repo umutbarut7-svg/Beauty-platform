@@ -22,6 +22,8 @@ import {
 import type {
   CancelAppointmentDto,
   ConfirmedRescheduleDto,
+  ConfirmedStaffHoursDto,
+  ConfirmedStaffTimeOffDto,
   ManagerBookingSlotsDto,
   ManagerBookingCreateDto,
   CreateAppointmentDto,
@@ -35,6 +37,7 @@ import { CategoryEngineService } from "../categories/category-engine.service.js"
 import { GlobalizationService } from "../globalization/globalization.service.js";
 import {
   canTransitionAppointment,
+  BLOCKING_APPOINTMENT_STATUSES,
   type AppointmentStatus,
   timestampForStatus,
 } from "./status-transitions.js";
@@ -823,6 +826,110 @@ export class AppointmentsService {
         changedById: true,
         reason: true,
       },
+    });
+  }
+
+  async scheduleOptions(user:AuthenticatedUser,businessId:string){
+    await this.permissions.assertBusinessAccess(user,businessId,"staff_schedule:manage");
+    const items=await this.prisma.staff.findMany({where:{businessId,isActive:true},orderBy:[{displayName:"asc"},{id:"asc"}],take:201,select:{id:true,displayName:true}});
+    if(items.length>200)throw new ConflictException("Staff selection exceeds current limit");
+    return {businessId,items};
+  }
+
+  private async scheduleState(user:AuthenticatedUser,businessId:string,staffId:string,db:PrismaService){
+    await this.permissions.assertBusinessAccess(user,businessId,"staff_schedule:manage",db);
+    const staff=await db.staff.findFirst({where:{businessId,id:staffId,isActive:true},select:{id:true,userId:true}});
+    if(!staff)throw new NotFoundException("Active staff not found");
+    const member=staff.userId?await db.businessMember.findUnique({where:{userId_businessId:{userId:staff.userId,businessId}},select:{id:true}}):null;
+    const memberId:string|null=member?.id??null;
+    const scope={businessId,OR:[{staffId},...(memberId?[{businessMemberId:memberId}]:[])]};
+    const business=await db.business.findUnique({where:{id:businessId},select:{timezone:true}});
+    if(!business)throw new NotFoundException("Business not found");
+    const hours:Prisma.StaffWorkingHourGetPayload<{}>[]=await db.staffWorkingHour.findMany({where:scope,orderBy:{id:"asc"},take:71});
+    const off:Prisma.StaffTimeOffGetPayload<{}>[]=await db.staffTimeOff.findMany({where:{...scope,endsAt:{gt:new Date()}},orderBy:{id:"asc"},take:201});
+    if(hours.length>70||off.length>200)throw new ConflictException("Schedule exceeds current review limit");
+    const legacyHours=hours.some(h=>h.staffId!==staffId);
+    const revision=createHash("sha256").update(JSON.stringify([businessId,staffId,memberId,business.timezone,hours,off])).digest("hex");
+    return {scope,memberId,snapshot:{businessId,staffId,timezone:business.timezone as string,revision,legacyHours,
+      hours:hours.map(h=>({id:h.id,dayOfWeek:h.dayOfWeek,startTime:h.startTime,endTime:h.endTime,isActive:h.isActive,legacy:h.staffId!==staffId})),
+      timeOff:off.map(o=>({id:o.id,startsAt:o.startsAt.toISOString(),endsAt:o.endsAt.toISOString(),reason:o.reason,type:o.type,legacy:o.staffId!==staffId}))}};
+  }
+  async confirmedSchedule(user:AuthenticatedUser,businessId:string,staffId:string){
+    return (await this.scheduleState(user,businessId,staffId,this.prisma)).snapshot;
+  }
+  private async scheduleWrite<T>(user:AuthenticatedUser,businessId:string,staffId:string,expectedRevision:string,write:(tx:PrismaService,state:Awaited<ReturnType<AppointmentsService["scheduleState"]>>)=>Promise<T>){
+    try{
+      return await this.prisma.$transaction(async(tx:PrismaService)=>{
+        await tx.$queryRawUnsafe(APPOINTMENT_LOCK_SQL,`${businessId}:${staffId}`);
+        const state=await this.scheduleState(user,businessId,staffId,tx);
+        if(state.memberId)await tx.$queryRawUnsafe(APPOINTMENT_LOCK_SQL,`${businessId}:time-off:${state.memberId}`);
+        await tx.$queryRawUnsafe(APPOINTMENT_LOCK_SQL,`${businessId}:time-off:${staffId}`);
+        if(state.snapshot.revision!==expectedRevision)throw new ConflictException("Schedule changed; reload before confirming");
+        await write(tx,state);
+        return (await this.scheduleState(user,businessId,staffId,tx)).snapshot;
+      },{isolationLevel:"Serializable",maxWait:5000,timeout:10000});
+    }catch(error){if(this.isOverlapError(error))throw new ConflictException("Schedule changed concurrently");throw error;}
+  }
+  private async scheduleAppointments(tx:PrismaService,businessId:string,staffId:string,memberId:string|null){
+    const rows:Array<{startsAt:Date;endsAt:Date;service:{bufferBeforeMinutes:number;bufferAfterMinutes:number}}>=await tx.appointment.findMany({
+      where:{businessId,OR:[{staffId},...(memberId?[{staffMemberId:memberId}]:[])],status:{in:BLOCKING_APPOINTMENT_STATUSES}},
+      select:{startsAt:true,endsAt:true,service:{select:{bufferBeforeMinutes:true,bufferAfterMinutes:true}}},take:1001});
+    if(rows.length>1000)throw new ConflictException("Too many active appointments to review");
+    return rows.map(r=>({start:r.startsAt.getTime()-r.service.bufferBeforeMinutes*60000,end:r.endsAt.getTime()+r.service.bufferAfterMinutes*60000})).filter(r=>r.end>Date.now());
+  }
+  private async scheduleAudit(tx:PrismaService,user:AuthenticatedUser,businessId:string,staffId:string,action:string){
+    await tx.auditLog.create({data:{businessId,actorId:user.id,actorType:"USER",action,resourceType:"Staff",resourceId:staffId,result:"SUCCEEDED"}});
+  }
+  async confirmedHours(user:AuthenticatedUser,businessId:string,staffId:string,dto:ConfirmedStaffHoursDto){
+    const days=["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY","SATURDAY","SUNDAY"];
+    const hours=dto.hours.map(h=>({dayOfWeek:h.dayOfWeek,startTime:h.startTime,endTime:h.endTime,isActive:h.isActive??true}));
+    for(const h of hours){
+      if(!days.includes(h.dayOfWeek)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.startTime)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.endTime)||h.startTime>=h.endTime)
+        throw new BadRequestException("Invalid working hours");
+      if(hours.some(o=>o!==h&&o.dayOfWeek===h.dayOfWeek&&o.startTime<h.endTime&&o.endTime>h.startTime))throw new BadRequestException("Working hours overlap");
+    }
+    return this.scheduleWrite(user,businessId,staffId,dto.expectedRevision,async(tx,state)=>{
+      if(state.snapshot.legacyHours)throw new ConflictException("Legacy member hours require migration before editing");
+      const appointments=await this.scheduleAppointments(tx,businessId,staffId,state.memberId);
+      for(const a of appointments){
+        const start=DateTime.fromMillis(a.start,{zone:state.snapshot.timezone}),end=DateTime.fromMillis(a.end,{zone:state.snapshot.timezone});
+        if(!start.isValid||!end.isValid||start.toISODate()!==end.toISODate()||
+          !hours.some(h=>{
+            if(!h.isActive||h.dayOfWeek!==days[start.weekday-1])return false;
+            const from=DateTime.fromISO(start.toISODate()+"T"+h.startTime,{zone:state.snapshot.timezone});
+            const to=DateTime.fromISO(start.toISODate()+"T"+h.endTime,{zone:state.snapshot.timezone});
+            return from.isValid&&to.isValid&&from.toMillis()<=a.start&&to.toMillis()>=a.end;
+          }))throw new ConflictException("Working hours would conflict with an active appointment");
+      }
+      await tx.staffWorkingHour.deleteMany({where:{businessId,staffId}});
+      if(hours.length)await tx.staffWorkingHour.createMany({data:hours.map(h=>({...h,businessId,staffId,businessMemberId:null}))});
+      await this.scheduleAudit(tx,user,businessId,staffId,"STAFF_HOURS_CONFIRMED");
+    });
+  }
+  async confirmedTimeOff(user:AuthenticatedUser,businessId:string,staffId:string,dto:ConfirmedStaffTimeOffDto,id?:string){
+    const startsAt=new Date(dto.startsAt),endsAt=new Date(dto.endsAt);
+    if(!Number.isFinite(startsAt.getTime())||!Number.isFinite(endsAt.getTime())||startsAt.getTime()<=Date.now()||startsAt>=endsAt)
+      throw new BadRequestException("Invalid future time off");
+    return this.scheduleWrite(user,businessId,staffId,dto.expectedRevision,async(tx,state)=>{
+      if(id&&!state.snapshot.timeOff.some(o=>o.id===id&&!o.legacy&&Date.parse(o.startsAt)>Date.now()))throw new ConflictException("Time off is unavailable for editing");
+      if(state.snapshot.timeOff.some(o=>o.id!==id&&Date.parse(o.startsAt)<endsAt.getTime()&&Date.parse(o.endsAt)>startsAt.getTime()))
+        throw new ConflictException("Time off overlaps another interval");
+      const appointments=await this.scheduleAppointments(tx,businessId,staffId,state.memberId);
+      if(appointments.some(a=>a.start<endsAt.getTime()&&a.end>startsAt.getTime()))throw new ConflictException("Time off overlaps an active appointment");
+      const data={startsAt,endsAt,type:dto.type??"TIME_OFF",reason:dto.reason?.trim()||null};
+      if(id){
+        const updated=await tx.staffTimeOff.updateMany({where:{businessId,staffId,id},data});
+        if(updated.count!==1)throw new ConflictException("Time off changed");
+      }else await tx.staffTimeOff.create({data:{...data,businessId,staffId,businessMemberId:null,createdByUserId:user.id}});
+      await this.scheduleAudit(tx,user,businessId,staffId,id?"STAFF_TIME_OFF_UPDATED":"STAFF_TIME_OFF_CREATED");
+    });
+  }
+  async confirmedRemoveTimeOff(user:AuthenticatedUser,businessId:string,staffId:string,id:string,revision:string){
+    return this.scheduleWrite(user,businessId,staffId,revision,async(tx,state)=>{
+      if(!state.snapshot.timeOff.some(o=>o.id===id&&!o.legacy&&Date.parse(o.startsAt)>Date.now()))throw new ConflictException("Time off is unavailable for removal");
+      const removed=await tx.staffTimeOff.deleteMany({where:{businessId,staffId,id}});
+      if(removed.count!==1)throw new ConflictException("Time off changed");
+      await this.scheduleAudit(tx,user,businessId,staffId,"STAFF_TIME_OFF_REMOVED");
     });
   }
 
