@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
         with:
           version: 10.28.1
@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "868844b47a629ec6b79477751335a715718f13a7"
+          test "$(git rev-parse HEAD~2)" = "868844b47a629ec6b79477751335a715718f13a7"
           pnpm install --frozen-lockfile --ignore-scripts
           cat > /tmp/orzell-format-files <<'ORZELL_FILES'
           apps/admin/app/BusinessAppointments.tsx
@@ -330,7 +330,12 @@ jobs:
           packages/types/src/service-match.test.ts
           packages/types/src/service-match.ts
           ORZELL_FILES
-          xargs -d '\n' pnpm exec prettier --write < /tmp/orzell-format-files
+          stable=false
+          for pass in 1 2 3 4; do
+            xargs -d '\n' pnpm exec prettier --write < /tmp/orzell-format-files
+            if xargs -d '\n' pnpm exec prettier --check < /tmp/orzell-format-files; then stable=true; break; fi
+          done
+          test "$stable" = true
           git diff --name-only | LC_ALL=C sort > /tmp/orzell-changed-files
           LC_ALL=C sort /tmp/orzell-format-files > /tmp/orzell-expected-files
           diff -u /tmp/orzell-expected-files /tmp/orzell-changed-files
