@@ -163,7 +163,12 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
     globalization,
   );
   const cash = new CashRecoveryService(prisma, permissions, finance);
-  const earnings = new StaffEarningsService(prisma, permissions, engine, finance);
+  const earnings = new StaffEarningsService(
+    prisma,
+    permissions,
+    engine,
+    finance,
+  );
   const performance = new StaffPerformanceService(prisma, permissions, engine);
   const sales = new SalesRecoveryService(
     prisma,
@@ -189,9 +194,16 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       { provide: AuthService, useValue: new AuthService(prisma, jwt) },
       {
         provide: AppointmentsService,
-        useValue: new AppointmentsService(prisma, permissions, new AvailabilityService(prisma)),
+        useValue: new AppointmentsService(
+          prisma,
+          permissions,
+          new AvailabilityService(prisma),
+        ),
       },
-      { provide: CustomersService, useValue: new CustomersService(prisma, permissions) },
+      {
+        provide: CustomersService,
+        useValue: new CustomersService(prisma, permissions),
+      },
       { provide: StaffEarningsService, useValue: earnings },
       { provide: StaffPerformanceService, useValue: performance },
       { provide: MonetizationService, useValue: finance },
@@ -237,7 +249,11 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
         email: "crm-" + key + "@example.test",
       },
     );
-    const customer = await businessCustomers.postCrmCreate(api, businessId, crm);
+    const customer = await businessCustomers.postCrmCreate(
+      api,
+      businessId,
+      crm,
+    );
     expect(await businessCustomers.postCrmCreate(api, businessId, crm)).toEqual(
       customer,
     );
@@ -250,24 +266,43 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       randomUUID(),
       "Synthetic salon note",
     );
-    const receipt = await businessCustomers.postCrmCreate(api, businessId, note);
-    expect(await businessCustomers.postCrmCreate(api, businessId, note)).toEqual(
-      receipt,
+    const receipt = await businessCustomers.postCrmCreate(
+      api,
+      businessId,
+      note,
     );
-    expect(await businessCustomers.readCustomerNotes(api, businessId, customer.id)).toEqual([
-      expect.objectContaining({ id: receipt.id, content: "Synthetic salon note" }),
+    expect(
+      await businessCustomers.postCrmCreate(api, businessId, note),
+    ).toEqual(receipt);
+    expect(
+      await businessCustomers.readCustomerNotes(api, businessId, customer.id),
+    ).toEqual([
+      expect.objectContaining({
+        id: receipt.id,
+        content: "Synthetic salon note",
+      }),
     ]);
     const detail = await businessCustomers.readBusinessCustomer(
       api,
       businessId,
       customer.id,
     );
-    expect(detail.customer).toMatchObject({ firstName: "CI", lastName: "Offline" });
-    const listed = await businessCustomers.listBusinessCustomers(api, businessId, "Offline", 1);
+    expect(detail.customer).toMatchObject({
+      firstName: "CI",
+      lastName: "Offline",
+    });
+    const listed = await businessCustomers.listBusinessCustomers(
+      api,
+      businessId,
+      "Offline",
+      1,
+    );
     expect(listed.items.map((row) => row.id)).toContain(customer.id);
-    const profile = await db.businessCustomer.findUniqueOrThrow({ where: { id: customer.id } });
+    const profile = await db.businessCustomer.findUniqueOrThrow({
+      where: { id: customer.id },
+    });
     expect(profile).toMatchObject({
-      customerId: null,
+      userCustomerId: null,
       marketingConsent: false,
       smsConsent: false,
       emailConsent: false,
@@ -279,34 +314,71 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       businessCustomers.readBusinessCustomer(foreign, foreignId, customer.id),
     ).rejects.toMatchObject({ status: 404 });
 
-    const customers = await businessAppointments.readBookingCustomers(api, businessId, "Offline");
-    expect(customers.items).toContainEqual(expect.objectContaining({
-      id: customer.id,
-      accountKind: "CRM_ONLY",
-    }));
-    const options = await businessAppointments.readBookingOptions(api, businessId);
-    expect(options).toContainEqual(expect.objectContaining({
-      staffId: staff.id,
-      serviceId: service.id,
-      locations: expect.arrayContaining([expect.objectContaining({ id: location.id })]),
-    }));
-    const quote = await businessAppointments.readBookingQuote(api, businessId, {
-      accountKind: "CRM_ONLY",
-      businessCustomerId: customer.id,
-      staffMemberId: staff.id,
-      serviceId: service.id,
-      locationId: location.id,
-      date: day,
-    }, "UTC");
+    const customers = await businessAppointments.readBookingCustomers(
+      api,
+      businessId,
+      "Offline",
+    );
+    expect(customers.items).toContainEqual(
+      expect.objectContaining({
+        id: customer.id,
+        accountKind: "CRM_ONLY",
+      }),
+    );
+    const options = await businessAppointments.readBookingOptions(
+      api,
+      businessId,
+    );
+    expect(options).toContainEqual(
+      expect.objectContaining({
+        staffId: staff.id,
+        serviceId: service.id,
+        locations: expect.arrayContaining([
+          expect.objectContaining({ id: location.id }),
+        ]),
+      }),
+    );
+    const quote = await businessAppointments.readBookingQuote(
+      api,
+      businessId,
+      {
+        accountKind: "CRM_ONLY",
+        businessCustomerId: customer.id,
+        staffMemberId: staff.id,
+        serviceId: service.id,
+        locationId: location.id,
+        date: day,
+      },
+      "UTC",
+    );
     expect(quote).toMatchObject({ price: "100.00", currency: "TRY" });
     const slot = quote.slots[0];
     if (!slot) throw new Error("Missing booking slot");
-    expect(() => businessAppointments.prepareBooking(quote, slot, randomUUID(), false)).toThrow();
-    const booking = businessAppointments.prepareBooking(quote, slot, randomUUID(), true);
-    const appointment = await businessAppointments.postBooking(api, businessId, booking);
-    expect(await businessAppointments.postBooking(api, businessId, booking)).toEqual(appointment);
-    const row = await db.appointment.findUniqueOrThrow({ where: { id: appointment.id } });
-    expect(row).toMatchObject({ businessCustomerId: customer.id, customerId: null, staffId: staff.id });
+    expect(() =>
+      businessAppointments.prepareBooking(quote, slot, randomUUID(), false),
+    ).toThrow();
+    const booking = businessAppointments.prepareBooking(
+      quote,
+      slot,
+      randomUUID(),
+      true,
+    );
+    const appointment = await businessAppointments.postBooking(
+      api,
+      businessId,
+      booking,
+    );
+    expect(
+      await businessAppointments.postBooking(api, businessId, booking),
+    ).toEqual(appointment);
+    const row = await db.appointment.findUniqueOrThrow({
+      where: { id: appointment.id },
+    });
+    expect(row).toMatchObject({
+      businessCustomerId: customer.id,
+      customerId: null,
+      staffId: staff.id,
+    });
     const rateKey = randomUUID();
     const rate = {
       kind: "staff-rate" as const,
@@ -314,46 +386,177 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       basisPoints: 2000,
       reason: "CI service commission",
     };
-    const rateReceipt = await salesRecovery.submitSalesRecovery(api, businessId, owner.id, rateKey, rate);
-    expect(await salesRecovery.submitSalesRecovery(api, businessId, owner.id, rateKey, rate)).toEqual(rateReceipt);
+    const rateReceipt = await salesRecovery.submitSalesRecovery(
+      api,
+      businessId,
+      owner.id,
+      rateKey,
+      rate,
+    );
+    expect(
+      await salesRecovery.submitSalesRecovery(
+        api,
+        businessId,
+        owner.id,
+        rateKey,
+        rate,
+      ),
+    ).toEqual(rateReceipt);
 
-    for (const status of ["CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED"] as const) {
-      const page = await businessAppointments.readAppointmentDay(api, businessId, day, "UTC");
+    for (const status of [
+      "CONFIRMED",
+      "CHECKED_IN",
+      "IN_PROGRESS",
+      "COMPLETED",
+    ] as const) {
+      const page = await businessAppointments.readAppointmentDay(
+        api,
+        businessId,
+        day,
+        "UTC",
+      );
       const current = page.items.find((item) => item.id === appointment.id);
       if (!current) throw new Error("Missing appointment in business calendar");
-      await businessAppointments.changeAppointmentStatus(api, businessId, current, status, "");
+      await businessAppointments.changeAppointmentStatus(
+        api,
+        businessId,
+        current,
+        status,
+        "",
+      );
     }
-    const history = await businessAppointments.readAppointmentHistory(api, businessId, appointment.id);
+    const history = await businessAppointments.readAppointmentHistory(
+      api,
+      businessId,
+      appointment.id,
+    );
     expect(history.map((entry) => entry.toStatus)).toEqual([
-      "PENDING", "CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED",
+      "PENDING",
+      "CONFIRMED",
+      "CHECKED_IN",
+      "IN_PROGRESS",
+      "COMPLETED",
     ]);
-    const appointmentDetail = await businessCustomers.readCustomerAppointment(api, businessId, customer.id, appointment.id);
-    expect(appointmentDetail).toMatchObject({ status: "COMPLETED", businessCustomerId: customer.id });
-    const activity = await businessCustomers.readCustomerActivity(api, businessId, customer.id, "appointments");
+    const appointmentDetail = await businessCustomers.readCustomerAppointment(
+      api,
+      businessId,
+      customer.id,
+      appointment.id,
+    );
+    expect(appointmentDetail).toMatchObject({
+      status: "COMPLETED",
+      businessCustomerId: customer.id,
+    });
+    const activity = await businessCustomers.readCustomerActivity(
+      api,
+      businessId,
+      customer.id,
+      "appointments",
+    );
     expect(activity.items.map((item) => item.id)).toContain(appointment.id);
 
-    const open = await cashRecovery.prepareRecovery(api, businessId, owner.id, randomUUID(), { kind: "open", amountMinor: "10000" });
+    const open = await cashRecovery.prepareRecovery(
+      api,
+      businessId,
+      owner.id,
+      randomUUID(),
+      { kind: "open", amountMinor: "10000" },
+    );
     await cashRecovery.executeRecovery(api, businessId, owner.id, open);
     const shift = (await financialCash.readCashDesk(api, businessId)).current;
     if (!shift) throw new Error("Missing cash shift");
-    const ticket = await salesRecovery.createRecoveredTicket(api, businessId, owner.id, appointment.id, { requestId: randomUUID(), products: [] });
-    expect(ticket.lines).toEqual([expect.objectContaining({ kind: "SERVICE", unitAmountMinor: "10000" })]);
-    const payment = { kind: "collection" as const, saleId: appointment.id, retail: false, method: "CASH" as const, amountMinor: "10000" };
+    const ticket = await salesRecovery.createRecoveredTicket(
+      api,
+      businessId,
+      owner.id,
+      appointment.id,
+      { requestId: randomUUID(), products: [] },
+    );
+    expect(ticket.lines).toEqual([
+      expect.objectContaining({ kind: "SERVICE", unitAmountMinor: "10000" }),
+    ]);
+    const payment = {
+      kind: "collection" as const,
+      saleId: appointment.id,
+      retail: false,
+      method: "CASH" as const,
+      amountMinor: "10000",
+    };
     const paymentKey = randomUUID();
-    const charged = await salesRecovery.submitSalesRecovery(api, businessId, owner.id, paymentKey, payment);
-    expect(await salesRecovery.submitSalesRecovery(api, businessId, owner.id, paymentKey, payment)).toEqual(charged);
-    expect(await appointmentCollection.readAppointmentCollection(api, { businessId, appointmentId: appointment.id })).toMatchObject({ remainingMinor: "0", currency: "TRY" });
-    const payments = await businessCustomers.readCustomerActivity(api, businessId, customer.id, "payments");
-    expect(payments.items).toEqual([expect.objectContaining({ appointmentId: appointment.id, amountMinor: "10000", currency: "TRY", type: "CHARGE" })]);
+    const charged = await salesRecovery.submitSalesRecovery(
+      api,
+      businessId,
+      owner.id,
+      paymentKey,
+      payment,
+    );
+    expect(
+      await salesRecovery.submitSalesRecovery(
+        api,
+        businessId,
+        owner.id,
+        paymentKey,
+        payment,
+      ),
+    ).toEqual(charged);
+    expect(
+      await appointmentCollection.readAppointmentCollection(api, {
+        businessId,
+        appointmentId: appointment.id,
+      }),
+    ).toMatchObject({ remainingMinor: "0", currency: "TRY" });
+    const payments = await businessCustomers.readCustomerActivity(
+      api,
+      businessId,
+      customer.id,
+      "payments",
+    );
+    expect(payments.items).toEqual([
+      expect.objectContaining({
+        appointmentId: appointment.id,
+        amountMinor: "10000",
+        currency: "TRY",
+        type: "CHARGE",
+      }),
+    ]);
 
     const commissionKey = randomUUID();
-    const commission = { kind: "staff-commission" as const, staffId: staff.id, appointmentId: appointment.id };
-    const posted = await salesRecovery.submitSalesRecovery(api, businessId, owner.id, commissionKey, commission);
-    expect(await salesRecovery.submitSalesRecovery(api, businessId, owner.id, commissionKey, commission)).toEqual(posted);
-    const earningsPage = await staffFinance.readEarnings(api, businessId, staff.id);
-    const earning = earningsPage.items.find((item) => item.id === posted.resultId);
+    const commission = {
+      kind: "staff-commission" as const,
+      staffId: staff.id,
+      appointmentId: appointment.id,
+    };
+    const posted = await salesRecovery.submitSalesRecovery(
+      api,
+      businessId,
+      owner.id,
+      commissionKey,
+      commission,
+    );
+    expect(
+      await salesRecovery.submitSalesRecovery(
+        api,
+        businessId,
+        owner.id,
+        commissionKey,
+        commission,
+      ),
+    ).toEqual(posted);
+    const earningsPage = await staffFinance.readEarnings(
+      api,
+      businessId,
+      staff.id,
+    );
+    const earning = earningsPage.items.find(
+      (item) => item.id === posted.resultId,
+    );
     if (!earning) throw new Error("Missing posted commission");
-    expect(earning).toMatchObject({ amountMinor: "2000", currency: "TRY", appointmentId: appointment.id, payment: null });
+    expect(earning).toMatchObject({
+      amountMinor: "2000",
+      currency: "TRY",
+      appointmentId: appointment.id,
+      payment: null,
+    });
     const staffPayment = {
       kind: "staff-payment" as const,
       staffId: staff.id,
@@ -363,19 +566,70 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       reference: "CI-" + key.toUpperCase(),
     };
     const staffPaymentKey = randomUUID();
-    const paid = await salesRecovery.submitSalesRecovery(api, businessId, owner.id, staffPaymentKey, staffPayment);
-    expect(await salesRecovery.submitSalesRecovery(api, businessId, owner.id, staffPaymentKey, staffPayment)).toEqual(paid);
+    const paid = await salesRecovery.submitSalesRecovery(
+      api,
+      businessId,
+      owner.id,
+      staffPaymentKey,
+      staffPayment,
+    );
+    expect(
+      await salesRecovery.submitSalesRecovery(
+        api,
+        businessId,
+        owner.id,
+        staffPaymentKey,
+        staffPayment,
+      ),
+    ).toEqual(paid);
     const paidPage = await staffFinance.readEarnings(api, businessId, staff.id);
-    expect(paidPage.items).toEqual([expect.objectContaining({ id: earning.id, payment: expect.objectContaining({ method: "CASH", reference: staffPayment.reference }) })]);
+    expect(paidPage.items).toEqual([
+      expect.objectContaining({
+        id: earning.id,
+        payment: expect.objectContaining({
+          method: "CASH",
+          reference: staffPayment.reference,
+        }),
+      }),
+    ]);
     const report = await staffFinance.readStaffReport(api, businessId);
     const staffRow = report.rows.find((item) => item.staffId === staff.id);
-    expect(staffRow).toMatchObject({ currentRate: 2000, posted: [expect.objectContaining({ currency: "TRY", accruedMinor: "2000", paidMinor: "2000", unpaidMinor: "0" })] });
-    await expect(staffFinance.readEarnings(foreign, businessId, staff.id)).rejects.toMatchObject({ status: 403 });
+    expect(staffRow).toMatchObject({
+      currentRate: 2000,
+      posted: [
+        expect.objectContaining({
+          currency: "TRY",
+          accruedMinor: "2000",
+          paidMinor: "2000",
+          unpaidMinor: "0",
+        }),
+      ],
+    });
+    await expect(
+      staffFinance.readEarnings(foreign, businessId, staff.id),
+    ).rejects.toMatchObject({ status: 403 });
     const desk = await financialCash.readCashDesk(api, businessId);
     expect(desk.current?.expectedClosingMinor).toBe("18000");
-    const close = await cashRecovery.prepareRecovery(api, businessId, owner.id, randomUUID(), { kind: "close", shiftId: shift.id, countedMinor: "18000", varianceReason: "" });
+    const close = await cashRecovery.prepareRecovery(
+      api,
+      businessId,
+      owner.id,
+      randomUUID(),
+      {
+        kind: "close",
+        shiftId: shift.id,
+        countedMinor: "18000",
+        varianceReason: "",
+      },
+    );
     await cashRecovery.executeRecovery(api, businessId, owner.id, close);
-    expect((await financialCash.readCashDesk(api, businessId)).lastClosed).toMatchObject({ expectedClosingMinor: "18000", countedClosingMinor: "18000", closingVarianceMinor: "0" });
+    expect(
+      (await financialCash.readCashDesk(api, businessId)).lastClosed,
+    ).toMatchObject({
+      expectedClosingMinor: "18000",
+      countedClosingMinor: "18000",
+      closingVarianceMinor: "0",
+    });
     await api.logout();
     await foreign.logout();
   } finally {
