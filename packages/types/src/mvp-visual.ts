@@ -60,3 +60,19 @@ export interface MvpVerificationRequest {
   status: string;
   reviewNote: string | null;
 }
+
+export const SEMANTIC_PILOT_TERMS = [
+  "saç kesimi",
+  "saç boyama",
+  "saç bakımı",
+  "fön",
+  "ombre",
+  "balayage",
+  "saç kaynak",
+  "renklendirme",
+] as const;
+export type SemanticPilotTerm = (typeof SEMANTIC_PILOT_TERMS)[number];
+export interface SemanticPilotCapability {
+  configured: boolean;
+  terms: SemanticPilotTerm[];
+}

@@ -7,6 +7,10 @@ import {
 } from "@nestjs/common";
 import type { OnModuleInit } from "@nestjs/common";
 import { createHash } from "node:crypto";
+import {
+  SEMANTIC_PILOT_TERMS,
+  type SemanticPilotCapability,
+} from "@beauty-platform/types";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -201,6 +205,25 @@ export class SemanticService implements OnModuleInit {
       ...(businessId ? { businessId } : {}),
     });
     return this.nearest(vector, model);
+  }
+  async pilotCapability(
+    user: AuthenticatedUser,
+    businessId: string,
+  ): Promise<SemanticPilotCapability> {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "service:update",
+    );
+    try {
+      if (process.env.NODE_ENV !== "production")
+        return { configured: false, terms: [] };
+      this.enabled();
+      assertSemanticPilotTenant(businessId);
+      return { configured: true, terms: [...SEMANTIC_PILOT_TERMS] };
+    } catch {
+      return { configured: false, terms: [] };
+    }
   }
   async businessSearch(
     user: AuthenticatedUser,

@@ -140,6 +140,14 @@ export class VisualController {
   ) {
     return this.semantic.enqueue(user, b, s, dto.idempotencyKey);
   }
+  @Get("businesses/:businessId/ai-match/pilot")
+  @Header("Cache-Control", "no-store")
+  semanticPilot(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+  ) {
+    return this.semantic.pilotCapability(user, b);
+  }
   @Post("businesses/:businessId/ai-match") businessMatch(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
