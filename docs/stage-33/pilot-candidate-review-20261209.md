@@ -66,3 +66,23 @@ model (including image token accounting), authorized price and spending limits,
 durable reservation/dispatch/settlement through the actual adapter, no retry
 after ambiguous outcome, actor/tenant policy and verified privacy controls.
 Then pin the newly reviewed application revision and test synthetic data only.
+
+## Integrated review candidate — 9 December 2026
+
+PR #303 combines application `b84544e5d6ba807bf75b0994f953a1f643ee5b39` (CI #695 PASS), the provider
+harness (#295, CI #696 PASS), and iOS simulator harness (#296, CI #676 PASS).
+The application tree under apps/ and packages/ is unchanged from #302.
+The lockfile, mobile source, storage adapter/config and preview infrastructure
+are unchanged from the earlier reviewed #293 application. The four proposed
+runtime gates (single synthetic embedding, private S3, loopback containers and
+offline iOS simulator) now pin the same exact application commit, with matching
+script revision checks where applicable. This is pin alignment, not runtime
+acceptance; the negative-only legacy gates remain on their original historical
+reference and must not be used for live acceptance.
+
+No actual provider call, cost authorization, customer data processing, native
+runner dispatch, production deployment or restore authorization is implied.
+The direct synthetic embedding harness proves only adapter and ledger scope,
+not the authenticated application search journey. AWS role trust and job-wide
+OIDC review, actual provider/statement evidence, restore hold, web and physical
+iPhone journeys and controlled salon pilot remain outstanding. Android last.

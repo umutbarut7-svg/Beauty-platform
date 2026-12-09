@@ -15,7 +15,7 @@ const { MetricsService } = require("./dist/infrastructure/metrics.service.js");
 
 const database =
   "postgresql://postgres:postgres@127.0.0.1:5432/beauty_platform_live_ci?schema=public";
-const revision = "c6b857acab7f9f614fdc8e93ab241b00b95ff926";
+const revision = "b84544e5d6ba807bf75b0994f953a1f643ee5b39";
 
 async function main() {
   assert.equal(process.env.STAGE33_EMBEDDING_ACCEPTANCE, "confirmed");

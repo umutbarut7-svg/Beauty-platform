@@ -35,12 +35,12 @@ jobs:
       - name: Check out exact reviewed application
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: e56e838ba6014c205d801a0b9913284f3b78eaf0
+          ref: b84544e5d6ba807bf75b0994f953a1f643ee5b39
           path: application
           persist-credentials: false
       - name: Verify application revision
         working-directory: application
-        run: test "$(git rev-parse HEAD)" = e56e838ba6014c205d801a0b9913284f3b78eaf0
+        run: test "$(git rev-parse HEAD)" = b84544e5d6ba807bf75b0994f953a1f643ee5b39
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
         with:
           version: 10.28.1
