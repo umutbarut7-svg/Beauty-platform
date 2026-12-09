@@ -178,6 +178,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     growthRiskAssessment: any;
     growthCampaign: any;
     growthCampaignReference: any;
+    growthCampaignBooking: any;
     growthChallenge: any;
     challengeProgress: any;
     challengeProgressEvent: any;

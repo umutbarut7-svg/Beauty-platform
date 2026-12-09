@@ -321,3 +321,5 @@ export * as serviceMatch from "./service-match.js";
 
 export {parsePassportPage,appendPassportPage} from "./passport-page.js";
 export * as customerPanel from "./customer-panel.js";
+
+export * as campaignLinks from "./growth/campaign-link.js";

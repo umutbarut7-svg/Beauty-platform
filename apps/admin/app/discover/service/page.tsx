@@ -4,7 +4,7 @@ import { cache } from "react";
 import {
   sharedBookingEnabled,
   createOrzellShareLink,
-  parseOrzellShareLink,
+  campaignLinks,
 } from "@beauty-platform/types";
 import { SharedBooking } from "./SharedBooking";
 import { publicApiBase, resolvePublishedService } from "./published-service";
@@ -26,12 +26,14 @@ function encodeQuery(params: Awaited<PageProps["searchParams"]>) {
 
 const loadService = cache(async (query: string) => {
   const origin = process.env.ORZELL_PUBLIC_ORIGIN;
-  const target = origin
-    ? parseOrzellShareLink(
+  const parsed = origin
+    ? campaignLinks.parseCampaignLink(
         `${origin.replace(/\/$/, "")}/discover/service?${query}`,
         origin,
       )
     : null;
+  const target=parsed?.target??null;
+  const campaign=process.env.ORZELL_CAMPAIGN_LINKS_ENABLED==="true"?parsed?.token??null:null;
   const published =
     target && !target.resultId
       ? await resolvePublishedService(
@@ -41,7 +43,7 @@ const loadService = cache(async (query: string) => {
           process.env.ORZELL_PUBLIC_API_PATH_PREFIX ?? "",
         )
       : null;
-  return { origin, target, published };
+  return { origin, target, published,campaign };
 });
 
 export async function generateMetadata({
@@ -66,6 +68,8 @@ export async function generateMetadata({
   };
   return {
     ...defaults,
+    alternates:{canonical:createOrzellShareLink(origin,target)},
+    referrer:"no-referrer",
     title,
     description,
     openGraph: {
@@ -82,7 +86,7 @@ export async function generateMetadata({
 }
 
 export default async function SharedServicePage({ searchParams }: PageProps) {
-  const { origin, target, published } = await loadService(
+  const { origin, target, published,campaign } = await loadService(
     encodeQuery(await searchParams),
   );
   if (!origin)
@@ -138,7 +142,7 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
         {published.service.price} {published.service.currency} ·{" "}
         {published.service.durationMinutes} dakika
       </p>
-      <ServiceQr url={createOrzellShareLink(origin, target)} />
+      <ServiceQr url={campaign?campaignLinks.campaignShareLink(origin,target,campaign):createOrzellShareLink(origin,target)} />
       {published.professionals.length > 0 && (
         <section aria-label="Hizmeti sunan uzmanlar">
           <h2>Uzmanlar</h2>
@@ -159,6 +163,7 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
           apiBase={apiBase}
           target={target}
           published={published}
+          campaignReference={campaign}
         />
       ) : (
         <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>

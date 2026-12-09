@@ -4,12 +4,13 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { GlobalizationModule } from "../globalization/globalization.module.js";
 import { MonetizationModule } from "../monetization/monetization.module.js";
 import { CampaignReferenceService } from "./campaign-reference.service.js";
+import { CampaignLinksController } from "./campaign-links.controller.js";
 import { GrowthController } from "./growth.controller.js";
 import { GrowthEngine } from "./growth-engine.service.js";
 import { GrowthService } from "./growth.service.js";
 @Module({
   imports: [AuthModule, GlobalizationModule, MonetizationModule],
-  controllers: [GrowthController],
+  controllers: [GrowthController,CampaignLinksController],
   providers: [GrowthEngine, GrowthService, CampaignReferenceService, ResourceIdPipe],
   exports: [GrowthEngine, GrowthService, CampaignReferenceService],
 })

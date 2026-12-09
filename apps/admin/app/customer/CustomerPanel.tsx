@@ -1,6 +1,6 @@
 "use client";
 import {useRef,useState} from "react";
-import {ApiError,MvpApiClient,customerPanel as c,parsePassportPage,appendPassportPage,type MvpResult} from "@beauty-platform/types";
+import {ApiError,MvpApiClient,campaignLinks,customerPanel as c,parsePassportPage,appendPassportPage,type MvpResult} from "@beauty-platform/types";
 const labels={PENDING:"İşletme onayı bekleniyor",CONFIRMED:"Onaylandı",CHECKED_IN:"Giriş yapıldı",IN_PROGRESS:"Hizmet devam ediyor",COMPLETED:"Tamamlandı",CANCELLED:"İptal edildi",NO_SHOW:"Gelmedi"};
 const outcomes={SATISFIED:"Memnun kaldım",UNSATISFIED:"Memnun kalmadım",UNSURE:"Kararsızım"} as const;
 type Outcome=keyof typeof outcomes;
@@ -23,6 +23,7 @@ export function CustomerPanel({apiBase}:{apiBase:string}){
  {bookings?.items.length===0&&<p>Randevu kaydı yok.</p>}
  {bookings?.items.map(b=><article key={b.id}><h3>{b.serviceName} · {b.businessName}</h3><p>{new Date(b.startsAt).toLocaleString("tr-TR",{timeZone:b.timezone})} · {b.locationName??"Konum bilgisi yok"} · {b.price} {b.currency}</p><p>{labels[b.status]} · {b.timezone}</p>
  {["PENDING","CONFIRMED"].includes(b.status)&&Date.parse(b.startsAt)>Date.now()&&btn("Randevuyu iptal et",async()=>{if(!window.confirm(b.serviceName+" randevusu iptal edilsin mi? İşletmenin iptal kuralları geçerlidir."))return;setBookings(null);clearDetail();await c.cancelOwnBooking(api,actor,b);await loadBookings();setNotice("İptal kaydı doğrulandı.");})}
+ {btn("Kampanya ölçüm iznini kaldır",async()=>{if(!window.confirm("Bu randevuya ait isteğe bağlı kampanya ölçüm bağlantısı varsa kaldırılsın mı? Randevu değişmez."))return;await campaignLinks.withdrawCampaignMeasurement(api,b.businessId,b.id,actor);setNotice("Kampanya ölçüm bağlantısı kaldırıldı veya mevcut değildi.");})}
  {b.status==="COMPLETED"&&btn("Hizmet sonucunu incele",async()=>{clearDetail();const next=await c.readOwnResult(api,actor,b);setSelection(b);setResult(next);})}</article>)}
  {bookings?.nextCursor&&btn("Daha eski randevular",()=>loadBookings(true))}
  {selection&&<article><h3>{selection.serviceName} · Hizmet sonucu</h3>{!result?<p>Henüz sonuç kaydedilmedi.</p>:<><p>{result.summary}</p>{result.satisfaction?<p>Memnuniyet kaydedildi: {outcomes[result.satisfaction.outcome as Outcome]}</p>:<>

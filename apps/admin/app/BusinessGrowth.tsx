@@ -1,5 +1,6 @@
 "use client";
 import {useState} from "react";
+import {CampaignLinksPanel} from "./CampaignLinksPanel";
 import {businessGrowth as g,type MvpApiClient} from "@beauty-platform/types";
 type Props={api:MvpApiClient;businessId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 export function BusinessGrowth({api,businessId,timezone,busy,run}:Props){
@@ -37,6 +38,7 @@ export function BusinessGrowth({api,businessId,timezone,busy,run}:Props){
  {!demand.signals.length&&<p>Kayıtlı sinyal yok; talebin sıfır olduğu sonucuna varılamaz.</p>}
  {demand.signals.map(s=><p key={s.id}>{g.demandNames[s.signalType]} · {s.value} · {g.demandSources[s.source]} · {g.demandStates[s.dataState]} · {date(s.observedAt)}</p>)}
  <p>Tahminler gerçekleşmiş randevu, müşteri veya gelir değildir.</p></>}
+ <CampaignLinksPanel api={api} businessId={businessId} busy={busy} run={run}/>
  <h4>Hizmet paylaşım bağlantısı</h4><p>Yalnızca yayında olduğu sunucudan doğrulanmış hizmetler paylaşılabilir. Müşteri verisi veya sonuç fotoğrafı içermez.</p>
  {!origin?<p>Güvenilir paylaşım adresi yapılandırılmadı.</p>:<>
  {btn("Hizmetleri yükle",async()=>{clearShare();setServiceId("");setServices(null);setServices(await g.readShareCandidates(api,businessId));})}

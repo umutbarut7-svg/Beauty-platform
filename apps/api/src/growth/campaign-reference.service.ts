@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException, ForbiddenException } from "@nestjs/common";
 import { createHash, randomBytes } from "node:crypto";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -32,6 +32,19 @@ const publicService = {
   business: { isPublic: true, status: "ACTIVE" },
   category: { isActive: true },
 };
+
+export const CAMPAIGN_CONSENT_VERSION="CAMPAIGN_MEASUREMENT_V1";
+export async function resolveCampaignReference(db:PrismaService,token:string,businessId:string,serviceId:string){
+ const reference=await db.growthCampaignReference.findFirst({
+  where:{tokenHash:campaignReferenceHash(token),businessId,serviceId,revokedAt:null,expiresAt:{gt:new Date()},campaign:{...activeCampaign(new Date()),categoryId:null},service:publicService},
+  select:{businessId:true,serviceId:true,campaignId:true},
+ });
+ if(!reference)throw new NotFoundException("Campaign target unavailable");
+ return {businessId:reference.businessId as string,serviceId:reference.serviceId as string,campaignId:reference.campaignId as string,attributionStatus:"NOT_VERIFIED" as const};
+}
+export function campaignLinksEnabled(){
+ if(process.env.ORZELL_CAMPAIGN_LINKS_ENABLED!=="true")throw new NotFoundException("Campaign links unavailable");
+}
 
 // Internal only: resolution is read-only and does not grant consent, identify
 // a visitor, create an appointment, or record a conversion or revenue.
@@ -92,24 +105,38 @@ export class CampaignReferenceService {
     return { token, expiresAt: expiresAt.toISOString() };
   }
 
-  async resolve(token: string, businessId: string, serviceId: string) {
-    const now = new Date();
-    const reference = await this.db.growthCampaignReference.findFirst({
-      where: {
-        tokenHash: campaignReferenceHash(token),
-        businessId,
-        serviceId,
-        revokedAt: null,
-        expiresAt: { gt: now },
-        campaign: { ...activeCampaign(now), categoryId: null },
-        service: publicService,
-      },
-      select: { businessId: true, serviceId: true, campaignId: true },
-    });
-    if (!reference) throw new NotFoundException("Campaign target unavailable");
-    return { ...reference, attributionStatus: "NOT_VERIFIED" as const };
+  async resolve(token:string,businessId:string,serviceId:string){
+    return resolveCampaignReference(this.db,token,businessId,serviceId);
   }
-
+  async options(user:AuthenticatedUser,businessId:string){
+    campaignLinksEnabled();
+    await this.permissions.assertBusinessAccess(user,businessId,"growth:manage");
+    const rows:Array<{id:string;name:string;endsAt:Date|null}>=await this.db.growthCampaign.findMany({where:{businessId,...activeCampaign(new Date()),categoryId:null},select:{id:true,name:true,endsAt:true},orderBy:{id:"asc"},take:101});
+    if(rows.length>100)throw new BadRequestException("Campaign list limit");
+    return {businessId,items:rows};
+  }
+  async summary(user:AuthenticatedUser,businessId:string){
+    campaignLinksEnabled();
+    await this.permissions.assertBusinessAccess(user,businessId,"growth:read");
+    const until=new Date(),since=new Date(until.getTime()-30*86400000);
+    const where={businessId,createdAt:{gte:since,lt:until}};
+    const [linked,completed]=await Promise.all([
+      this.db.growthCampaignBooking.count({where}),
+      this.db.growthCampaignBooking.count({where:{...where,appointment:{status:"COMPLETED"}}}),
+    ]);
+    if(!Number.isSafeInteger(linked)||!Number.isSafeInteger(completed)||completed>linked)throw new BadRequestException("Campaign counts changed; reload");
+    return {businessId,since,until,linked,completed,metric:"CONSENTED_BOOKING_LINKS",attributionStatus:"NOT_VERIFIED"};
+  }
+  async withdraw(user:AuthenticatedUser,businessId:string,appointmentId:string){
+    if(user.role!=="CUSTOMER")throw new ForbiddenException("Customer account required");
+    // Withdrawal remains possible even when campaign issuance is disabled.
+    await this.db.$transaction(async(tx:PrismaService)=>{
+      const own=await tx.appointment.findFirst({where:{businessId,id:appointmentId,customer:{userId:user.id}},select:{id:true}});
+      if(!own)throw new NotFoundException("Appointment not found");
+      await tx.growthCampaignBooking.deleteMany({where:{businessId,appointmentId,appointment:{customer:{userId:user.id}}}});
+    },{isolationLevel:"Serializable"});
+    return {actorId:user.id,businessId,appointmentId,removed:true};
+  }
   async revoke(user: AuthenticatedUser, businessId: string, token: string) {
     await this.permissions.assertBusinessAccess(user, businessId, "growth:manage");
     const result = await this.db.growthCampaignReference.updateMany({

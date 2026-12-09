@@ -1404,6 +1404,7 @@ model Appointment {
   statusHistory         AppointmentStatusHistory[]
   notifications         Notification[]
 
+  campaignBooking       GrowthCampaignBooking?
   beautyJobResult       BeautyJobResult?
   ticket                AppointmentTicket?
   staffEarning StaffEarning?
@@ -3706,6 +3707,7 @@ model GrowthCampaign {
   business           Business             @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
   references         GrowthCampaignReference[]
+  attributedBookings GrowthCampaignBooking[]
 
   @@unique([businessId, id])
 
@@ -4796,4 +4798,17 @@ model CrmCreateReceipt {
   business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@id([businessId, key])
+}
+
+// Optional, consented first-party link association; never a paid conversion.
+model GrowthCampaignBooking {
+  appointmentId String @id
+  businessId String
+  campaignId String
+  consentVersion String
+  createdAt DateTime @default(now())
+  appointment Appointment @relation(fields:[businessId,appointmentId],references:[businessId,id],onDelete:Cascade)
+  campaign GrowthCampaign @relation(fields:[businessId,campaignId],references:[businessId,id],onDelete:Restrict)
+  @@unique([businessId,appointmentId])
+  @@index([businessId,campaignId,createdAt])
 }

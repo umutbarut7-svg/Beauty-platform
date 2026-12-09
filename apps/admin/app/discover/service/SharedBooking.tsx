@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import {
   ApiError,
   MvpApiClient,
+  campaignLinks,
   type OrzellShareTarget,
   type PublishedShareService,
 } from "@beauty-platform/types";
@@ -17,13 +18,16 @@ export function SharedBooking({
   apiBase,
   target,
   published,
+  campaignReference=null,
 }: {
   apiBase: string;
   target: OrzellShareTarget;
   published: PublishedShareService;
+  campaignReference?:string|null;
 }) {
   const [api] = useState(() => new MvpApiClient(apiBase));
   const [signedIn, setSignedIn] = useState(false);
+  const [measure,setMeasure]=useState(false);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -40,6 +44,7 @@ export function SharedBooking({
   const [startsAt, setStartsAt] = useState("");
   const [receipts, setReceipts] = useState<SharedBookingReceipt[]>([]);
   function clearQuote() {
+    setMeasure(false);
     setQuote(null);
     setStartsAt("");
   }
@@ -275,11 +280,13 @@ export function SharedBooking({
                     {quote.published.service.currency} ·{" "}
                     {selectedStaff.durationMinutes} dakika
                   </p>
+                  {campaignReference&&<label><input type="checkbox" checked={measure} disabled={busy} onChange={e=>setMeasure(e.target.checked)}/>Bu randevunun kampanya bağlantısıyla ilişkilendirilerek ölçülmesine izin veriyorum (isteğe bağlı). Reklam izni veya ödül değildir. Hesabımdan kaldırabilirim.</label>}
                   <button
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
                         const input = {
+                          ...campaignLinks.campaignBookingFields(campaignReference,measure),
                           idempotencyKey: globalThis.crypto.randomUUID(),
                           businessId: target.businessId,
                           serviceId: target.serviceId,
@@ -317,6 +324,7 @@ export function SharedBooking({
                         )
                           throw new Error("Unverified receipt");
                         setReceipts([receipt]);
+                        setMeasure(false);
                         setMessage(
                           "Randevu talebiniz alındı. İşletme onayı bekleniyor.",
                         );
