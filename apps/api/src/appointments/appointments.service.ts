@@ -120,11 +120,11 @@ export class AppointmentsService {
         {phone:{startsWith:term}},{userCustomer:{user:{email:{startsWith:term,mode:"insensitive"}}}}]},
       orderBy:[{lastName:"asc"},{firstName:"asc"},{id:"asc"}],take:51,
       select:{id:true,firstName:true,lastName:true,phone:true,email:true,userCustomer:{select:{user:{select:{email:true}}}}}});
-    return {businessId,limited:rows.length>50,items:rows.slice(0,50).map(({userCustomer,...row})=>({...row,accountEmail:userCustomer?.user.email??null}))};
+    return {businessId,limited:rows.length>50,items:rows.slice(0,50).map(({userCustomer,...row}: Prisma.BusinessCustomerGetPayload<{select:{id:true,firstName:true,lastName:true,phone:true,email:true,userCustomer:{select:{user:{select:{email:true}}}}}}>)=>({...row,accountEmail:userCustomer?.user.email??null}))};
   }
   async managerOptions(user:AuthenticatedUser,businessId:string){
     await this.permissions.assertBusinessAccess(user,businessId,"appointment:manage");
-    const rows=await this.prisma.staffProfileService.findMany({where:{businessId,isActive:true,service:{isActive:true,isBookable:true},staff:{isActive:true,acceptsBookings:true}},
+    const rows: Prisma.StaffProfileServiceGetPayload<{select:{staffId:true,serviceId:true,service:{select:{name:true}},staff:{select:{displayName:true,locations:{select:{locationId:true,location:{select:{name:true}}}}}}}}>[] =await this.prisma.staffProfileService.findMany({where:{businessId,isActive:true,service:{isActive:true,isBookable:true},staff:{isActive:true,acceptsBookings:true}},
       orderBy:[{staffId:"asc"},{serviceId:"asc"}],take:201,
       select:{staffId:true,serviceId:true,service:{select:{name:true}},staff:{select:{displayName:true,
         locations:{where:{businessId,location:{isActive:true}},orderBy:{locationId:"asc"},take:51,select:{locationId:true,location:{select:{name:true}}}}}}}});

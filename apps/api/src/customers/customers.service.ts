@@ -58,7 +58,7 @@ export class CustomersService {
     const requestHash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
     for (let attempt=0; attempt<3; attempt++) {
       try {
-        return await this.prisma.$transaction(async tx => {
+        return await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
           await this.permissions.assertBusinessAccess(user,businessId,"customer:manage",tx);
           const prior=await tx.crmCreateReceipt.findUnique({where:{businessId_key:{businessId,key}}});
           if(prior){
@@ -446,7 +446,7 @@ export class CustomersService {
       throw new BadRequestException("Invalid contact");
     const data={phone,email,alternateEmail};
     try {
-      return await this.prisma.$transaction(async tx=>{
+      return await this.prisma.$transaction(async (tx: Prisma.TransactionClient)=>{
         await this.permissions.assertBusinessAccess(user,businessId,"customer:manage",tx);
         const current=await tx.businessCustomer.findFirst({
           where:{id:customerId,businessId,updatedAt:expected,archivedAt:null,mergedIntoId:null},

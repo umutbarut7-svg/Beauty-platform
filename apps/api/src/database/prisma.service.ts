@@ -19,6 +19,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     b2BQuoteRequest: PrismaPackage.PrismaClient["b2BQuoteRequest"];
     catalogProduct: PrismaPackage.PrismaClient["catalogProduct"];
     inventoryOperation: PrismaPackage.PrismaClient["inventoryOperation"];
+    crmCreateReceipt: PrismaPackage.PrismaClient["crmCreateReceipt"];
     inventoryMovement: PrismaPackage.PrismaClient["inventoryMovement"];
     refreshSession: any;
     businessMember: any;
