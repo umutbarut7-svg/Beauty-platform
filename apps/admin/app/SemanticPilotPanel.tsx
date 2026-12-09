@@ -16,8 +16,9 @@ type Props = {
 };
 
 export function SemanticPilotPanel({ api, businessId, busy, run }: Props) {
-  const [capability, setCapability] =
-    useState<SemanticPilotCapability | null>(null);
+  const [capability, setCapability] = useState<SemanticPilotCapability | null>(
+    null,
+  );
   const [result, setResult] = useState<SemanticMatches | null>(null);
   const [notice, setNotice] = useState("");
   const [blocked, setBlocked] = useState(false);
@@ -32,9 +33,9 @@ export function SemanticPilotPanel({ api, businessId, busy, run }: Props) {
     setCapability(null);
     setNotice("");
     try {
-      setCapability(
-        await api.request<SemanticPilotCapability>(path + "/pilot"),
-      );
+      const endpoint = path + "/pilot";
+      const status = await api.request<SemanticPilotCapability>(endpoint);
+      setCapability(status);
     } catch (error) {
       setNotice("Pilot ayarları doğrulanamadı.");
       throw error;
