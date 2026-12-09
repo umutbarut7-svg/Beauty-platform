@@ -2,6 +2,7 @@
 import {useState} from "react";
 import {BusinessCashDesk} from "./BusinessCashDesk";
 import {BusinessSales} from "./BusinessSales";
+import {SignedTenderComparison} from "./SignedTenderComparison";
 import {dailyClose,financialReconciliation,financialForecast,tenderLinks,recoveryReview,formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
 type Props={api:MvpApiClient;businessId:string;actorId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 const money=(v:string|null|undefined,currency:string)=>v==null?"—":currency==="TRY"?formatMinorUnits(v,currency):v+" "+currency+" (alt birim)";
@@ -55,6 +56,7 @@ export function BusinessFinance({api,businessId,actorId,timezone,busy,run}:Props
    <label>İşlem günü<input type="date" value={statementDay} disabled={busy} onChange={e=>{setStatementDay(e.target.value);setLinks(null);}}/></label><label>Yöntem<select value={method} disabled={busy} onChange={e=>{setMethod(e.target.value==="POS"?"POS":"BANK_TRANSFER");setLinks(null);}}><option value="POS">POS</option><option value="BANK_TRANSFER">Havale</option></select></label>
    {btn("İşlem kayıtlarını yükle",()=>loadLinks())}{links&&<>{!links.items.length&&<p>Kayıt bulunamadı.</p>}{links.items.map(e=><p key={e.id}>{e.type==="CHARGE"?"Tahsilat":"İade"} · {money(e.amountMinor,"TRY")} · {e.id} · {e.linkStatus==="MANUALLY_LINKED"?"Manuel bağlantı":e.linkStatus==="REVIEW_REQUIRED"?"İnceleme gerekli":"Bağlantı yok"}</p>)}{links.nextCursor&&btn("Daha eski işlemler",()=>loadLinks(true))}</>}
   </section>
+  <SignedTenderComparison api={api} businessId={businessId} busy={busy} run={run}/>
   <section><h3>Bekleyen finansal işlemler</h3><p>Yönetici incelemesi; finans ve üye yönetimi yetkileri gerektirir. Gönderilmiş olabilecek bir işlem iptal edilemez. Yalnızca kesin iç kayıt kanıtı varsa kurtarma tamamlanabilir.</p>
    {reviewNotice&&<p role="status">{reviewNotice}</p>}
    {btn("Bekleyen işlemleri yükle",()=>loadReview())}
