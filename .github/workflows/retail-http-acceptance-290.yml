@@ -1,4 +1,4 @@
-name: ORZELL Stage33 accumulated change quality checks
+name: ORZELL ledger forecast HTTP acceptance
 
 on:
   push:
@@ -8,10 +8,27 @@ permissions:
   contents: read
 
 jobs:
-  quality:
+  retail:
     if: github.event_name == 'push' && github.ref == 'refs/heads/work/retail-http-acceptance-20261209'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public
+      STAGE32_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17-trixie
+        env:
+          POSTGRES_DB: beauty_platform_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d beauty_platform_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -26,24 +43,33 @@ jobs:
           cache: pnpm
       - name: Install pinned dependencies
         run: pnpm install --frozen-lockfile
-      - name: Prepare generated client and types
+      - name: Prepare disposable database and client
         run: |
           pnpm --filter @beauty-platform/api prisma:generate
+          pnpm --filter @beauty-platform/api prisma:migrate
           pnpm --filter @beauty-platform/types build
-      - name: Verify formatting for all accumulated changed API paths
-        shell: bash
+      - name: Normalize new test and record exact patch
         run: |
           set -euo pipefail
-          pnpm exec prettier --write apps/api/integration/assistant-passport-http.test.ts apps/api/integration/auth-retail-http.test.ts apps/api/integration/crm-booking-staff-http.test.ts apps/api/integration/retail-recovery-http.test.ts apps/api/src/ai/ai-evaluation.service.ts apps/api/src/ai/ai-guards.test.ts apps/api/src/ai/ai-kill-switch.service.ts apps/api/src/ai/ai-observability-query.service.ts apps/api/src/ai/ai-observability.service.test.ts apps/api/src/ai/ai-trace.service.ts apps/api/src/app.module.ts apps/api/src/businesses/businesses.controller.ts apps/api/src/database/prisma.service.ts apps/api/src/infrastructure/health.controller.ts apps/api/src/infrastructure/health.e2e.test.ts apps/api/src/infrastructure/request-context.test.ts apps/api/src/infrastructure/request-context.ts apps/api/src/infrastructure/safe-exception.filter.test.ts apps/api/src/infrastructure/safe-exception.filter.ts
-          pnpm exec prettier --check apps/api/integration/assistant-passport-http.test.ts apps/api/integration/auth-retail-http.test.ts apps/api/integration/crm-booking-staff-http.test.ts apps/api/integration/retail-recovery-http.test.ts apps/api/src/ai/ai-evaluation.service.ts apps/api/src/ai/ai-guards.test.ts apps/api/src/ai/ai-kill-switch.service.ts apps/api/src/ai/ai-observability-query.service.ts apps/api/src/ai/ai-observability.service.test.ts apps/api/src/ai/ai-trace.service.ts apps/api/src/app.module.ts apps/api/src/businesses/businesses.controller.ts apps/api/src/database/prisma.service.ts apps/api/src/infrastructure/health.controller.ts apps/api/src/infrastructure/health.e2e.test.ts apps/api/src/infrastructure/request-context.test.ts apps/api/src/infrastructure/request-context.ts apps/api/src/infrastructure/safe-exception.filter.test.ts apps/api/src/infrastructure/safe-exception.filter.ts
+          file=apps/api/integration/ledger-forecast-http.test.ts
+          pnpm exec prettier --write "$file"
+          pnpm exec prettier --check "$file"
           git diff --check
-          git diff -- apps/api/integration/assistant-passport-http.test.ts apps/api/integration/auth-retail-http.test.ts apps/api/integration/crm-booking-staff-http.test.ts apps/api/integration/retail-recovery-http.test.ts apps/api/src/ai/ai-evaluation.service.ts apps/api/src/ai/ai-guards.test.ts apps/api/src/ai/ai-kill-switch.service.ts apps/api/src/ai/ai-observability-query.service.ts apps/api/src/ai/ai-observability.service.test.ts apps/api/src/ai/ai-trace.service.ts apps/api/src/app.module.ts apps/api/src/businesses/businesses.controller.ts apps/api/src/database/prisma.service.ts apps/api/src/infrastructure/health.controller.ts apps/api/src/infrastructure/health.e2e.test.ts apps/api/src/infrastructure/request-context.test.ts apps/api/src/infrastructure/request-context.ts apps/api/src/infrastructure/safe-exception.filter.test.ts apps/api/src/infrastructure/safe-exception.filter.ts
+          git diff -- "$file"
           echo FORMAT_PATCH_END
-      - name: Lint accumulated changed API paths
-        run: pnpm --filter @beauty-platform/api exec eslint integration/assistant-passport-http.test.ts integration/auth-retail-http.test.ts integration/crm-booking-staff-http.test.ts integration/retail-recovery-http.test.ts src/ai/ai-evaluation.service.ts src/ai/ai-guards.test.ts src/ai/ai-kill-switch.service.ts src/ai/ai-observability-query.service.ts src/ai/ai-observability.service.test.ts src/ai/ai-trace.service.ts src/app.module.ts src/businesses/businesses.controller.ts src/database/prisma.service.ts src/infrastructure/health.controller.ts src/infrastructure/health.e2e.test.ts src/infrastructure/request-context.test.ts src/infrastructure/request-context.ts src/infrastructure/safe-exception.filter.test.ts src/infrastructure/safe-exception.filter.ts
-      - name: Check integration types
+      - name: Type-check integration test
         run: pnpm --filter @beauty-platform/api exec tsc --noEmit -p tsconfig.integration.json
-      - name: Check API types
-        run: pnpm --filter @beauty-platform/api typecheck
-      - name: Require committed formatting
-        run: git diff --exit-code
+      - name: Run ledger forecast HTTP journey
+        run: pnpm --filter @beauty-platform/api exec vitest run integration/ledger-forecast-http.test.ts
+      - name: Lint new test
+        run: pnpm --filter @beauty-platform/api exec eslint integration/ledger-forecast-http.test.ts
+      - name: Check new test formatting
+        run: |
+          file=apps/api/integration/ledger-forecast-http.test.ts
+          if ! pnpm exec prettier --check "$file"; then
+            pnpm exec prettier --write "$file"
+            pnpm exec prettier --check "$file"
+            git diff -- "$file"
+            echo FORMAT_PATCH_END
+            exit 1
+          fi
