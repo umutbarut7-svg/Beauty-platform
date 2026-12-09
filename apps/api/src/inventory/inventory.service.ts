@@ -252,11 +252,14 @@ export class InventoryService {
     dto: StockMovementDto,
   ) {
     await this.access(user, businessId, true);
+    if (dto.expectedRevision !== undefined && (!Number.isInteger(dto.expectedRevision) || dto.expectedRevision < 0 || dto.expectedRevision > 2147483646))
+      throw new BadRequestException("Invalid stock revision");
     const payload = {
       productId,
       direction: dto.direction,
       quantity: new Prisma.Decimal(dto.quantity).toString(),
       reason: dto.reason.trim(),
+      ...(dto.expectedRevision === undefined ? {} : { expectedRevision: dto.expectedRevision }),
     };
     if (!payload.reason)
       throw new BadRequestException("Movement reason is required");
@@ -271,6 +274,8 @@ export class InventoryService {
           where: { id: productId, businessId },
         });
         if (!product) throw new NotFoundException("Product not found");
+        if (dto.expectedRevision !== undefined && product.revision !== dto.expectedRevision)
+          throw new ConflictException("Stock revision changed; reload before confirming a new movement");
         const quantity = this.quantity(payload.quantity, product.unit);
         if (!quantity.gt(0))
           throw new BadRequestException("Movement quantity must be positive");
@@ -306,8 +311,11 @@ export class InventoryService {
           productId,
           quantityAfter: after.toString(),
           unit: product.unit,
+          ...(dto.expectedRevision === undefined ? {} : { businessId, direction: payload.direction,
+            quantity: payload.quantity, reason: payload.reason, expectedRevision: dto.expectedRevision }),
         };
       },
+      (tx) => this.permissions.assertBusinessAccess(user, businessId, "inventory:manage", tx),
     );
   }
 

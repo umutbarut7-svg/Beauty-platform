@@ -20,12 +20,13 @@ function page<T extends {id:string}>(input:unknown,after:string|undefined,parse:
     (r.nextCursor!==null&&(items.length!==50||items.at(-1)?.id!==r.nextCursor)))throw new Error("Invalid inventory cursor");
  return {items,nextCursor:r.nextCursor};
 }
-export function parseProduct(input:unknown,businessId:string):CatalogProduct{
+export type ScopedProduct=CatalogProduct & {businessId:string};
+export function parseProduct(input:unknown,businessId:string):ScopedProduct{
  const p=object(input);
  if(p.businessId!==businessId||!resourceId(p.id)||!(p.unit==="UNIT"||p.unit==="ML"||p.unit==="G")||
     typeof p.isActive!=="boolean"||typeof p.isPublic!=="boolean"||typeof p.revision!=="number"||!Number.isSafeInteger(p.revision)||p.revision<0)
    throw new Error("Inventory scope mismatch");
- return {id:p.id,sku:text(p.sku,64),name:text(p.name,120),brand:optional(p.brand,120),description:optional(p.description,2000),
+ return {businessId,id:p.id,sku:text(p.sku,64),name:text(p.name,120),brand:optional(p.brand,120),description:optional(p.description,2000),
     price:decimal(p.price),currency:currencyCode(p.currency),unit:p.unit,stockQuantity:decimal(p.stockQuantity),lowStockThreshold:decimal(p.lowStockThreshold),
     isActive:p.isActive,isPublic:p.isPublic,revision:p.revision};
 }
@@ -57,4 +58,30 @@ export async function editProduct(api:Api,businessId:string,product:CatalogProdu
  const r=object(await api.request<unknown>(path+"/"+product.id,"PATCH",{expectedRevision:product.revision,name,price,lowStockThreshold,isPublic:draft.isPublic,isActive:draft.isActive}));
  if(r.id!==product.id)throw new Error("Product edit receipt mismatch");
  return {id:product.id};
+}
+
+export type StockDraft={direction:"IN"|"OUT";quantity:string;reason:string};
+export type ConfirmedStockMovement={businessId:string;productId:string;unit:CatalogProduct["unit"];expectedRevision:number;idempotencyKey:string;direction:"IN"|"OUT";quantity:string;reason:string;expectedAfter:string};
+const scale=(v:string)=>{const [whole,frac=""]=v.split(".");return BigInt(whole!)*1000n+BigInt(frac.padEnd(3,"0"));};
+const unscale=(v:bigint)=>(v/1000n).toString()+"."+(v%1000n).toString().padStart(3,"0");
+export function prepareStockMovement(businessId:string,product:ScopedProduct,draft:StockDraft):ConfirmedStockMovement{
+ base(businessId);
+ const quantity=draft.quantity.trim().replace(",", "."),reason=draft.reason.trim();
+ if(product.businessId!==businessId||!resourceId(product.id)||!Number.isInteger(product.revision)||product.revision<0||product.revision>2147483646||
+    (draft.direction!=="IN"&&draft.direction!=="OUT")||!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(quantity)||scale(quantity)<=0n||
+    (product.unit==="UNIT"&&scale(quantity)%1000n!==0n)||!reason||reason.length>200)throw new Error("Invalid stock movement");
+ const current=scale(decimal(product.stockQuantity)),after=current+(draft.direction==="IN"?scale(quantity):-scale(quantity));
+ if(after<0n||after>999999999999999n)throw new Error("Stock quantity out of bounds");
+ return {businessId,productId:product.id,unit:product.unit,expectedRevision:product.revision,
+  idempotencyKey:"web-stock:"+product.id+":"+product.revision,direction:draft.direction,quantity,reason,expectedAfter:unscale(after)};
+}
+export async function postStockMovement(api:Api,businessId:string,command:ConfirmedStockMovement){
+ if(command.businessId!==businessId||!resourceId(command.productId)||command.idempotencyKey!=="web-stock:"+command.productId+":"+command.expectedRevision)
+  throw new Error("Stock movement scope mismatch");
+ const {productId,expectedRevision,idempotencyKey,direction,quantity,reason}=command;
+ const r=object(await api.request<unknown>(base(businessId)+"/"+productId+"/movements","POST",{expectedRevision,idempotencyKey,direction,quantity,reason}));
+ if(r.businessId!==businessId||r.productId!==productId||!resourceId(r.movementId)||r.expectedRevision!==expectedRevision||r.unit!==command.unit||
+    r.direction!==direction||r.reason!==reason||scale(decimal(r.quantity))!==scale(quantity)||scale(decimal(r.quantityAfter))!==scale(command.expectedAfter))
+  throw new Error("Stock movement receipt mismatch");
+ return {id:r.movementId,quantityAfter:decimal(r.quantityAfter)};
 }

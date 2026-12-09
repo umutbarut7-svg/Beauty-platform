@@ -55,6 +55,7 @@ export class UpdateProductDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
 export class StockMovementDto {
+  @IsOptional() @IsInt() @Min(0) @Max(2147483646) expectedRevision?: number;
   @IsString() @Matches(/^[A-Za-z0-9._:-]{8,128}$/) idempotencyKey!: string;
   @IsIn(["IN", "OUT"]) direction!: "IN" | "OUT";
   @IsString() @Matches(QUANTITY) quantity!: string;

@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from "vitest";
-import {parseProduct,readMovements,readProducts,editProduct} from "./business-inventory.js";
+import {parseProduct,readMovements,readProducts,editProduct,prepareStockMovement,postStockMovement} from "./business-inventory.js";
 import {readCustomerNotes,reviseCustomerNote} from "./business-customers.js";
 const product={id:"p",businessId:"a",sku:"SKU",name:"Şampuan",brand:null,description:null,price:"125.50",currency:"TRY",unit:"ML",stockQuantity:"1.125",lowStockThreshold:"2",isActive:true,isPublic:false,revision:2};
 const movement={id:"m",businessId:"a",productId:"p",direction:"OUT",quantity:"0.125",quantityAfter:"1.125",reason:"Hizmet",createdAt:"2026-12-09T10:00:00Z"};
@@ -50,5 +50,27 @@ describe("confirmed scoped edits",()=>{
   await expect(reviseCustomerNote({request},"a","c",note,"New")).rejects.toThrow("receipt");
   await expect(reviseCustomerNote({request},"a","c",{...note,updatedAt:null},"New")).rejects.toThrow();
   expect(request).toHaveBeenCalledTimes(2);
+ });
+});
+
+describe("confirmed stock movements",()=>{
+ it("uses exact stock arithmetic and a stable revision key",()=>{
+  const p=parseProduct(product,"a");
+  const d={direction:"OUT" as const,quantity:"0,125",reason:" Use "};
+  const command=prepareStockMovement("a",p,d);
+  expect(command).toMatchObject({expectedAfter:"1.000",expectedRevision:2,idempotencyKey:"web-stock:p:2"});
+  expect(prepareStockMovement("a",p,d)).toEqual(command);
+  expect(()=>prepareStockMovement("b",p,d)).toThrow();
+  expect(()=>prepareStockMovement("a",p,{...d,quantity:"2"})).toThrow();
+  expect(()=>prepareStockMovement("a",parseProduct({...product,unit:"UNIT"},"a"),d)).toThrow();
+ });
+ it("validates receipt scope and exact post-movement balance",async()=>{
+  const command=prepareStockMovement("a",parseProduct(product,"a"),{direction:"OUT",quantity:"0.125",reason:"Use"});
+  const receipt={businessId:"a",productId:"p",movementId:"m",expectedRevision:2,direction:"OUT",quantity:"0.125",reason:"Use",quantityAfter:"1",unit:"ML"};
+  const request=vi.fn().mockResolvedValueOnce(receipt).mockResolvedValueOnce({...receipt,quantityAfter:"0.9"});
+  await expect(postStockMovement({request},"a",command)).resolves.toEqual({id:"m",quantityAfter:"1"});
+  expect(request).toHaveBeenCalledWith("/businesses/a/products/p/movements","POST",{expectedRevision:2,idempotencyKey:"web-stock:p:2",direction:"OUT",quantity:"0.125",reason:"Use"});
+  await expect(postStockMovement({request},"a",command)).rejects.toThrow("receipt");
+  await expect(postStockMovement({request},"b",command)).rejects.toThrow("scope");
  });
 });
