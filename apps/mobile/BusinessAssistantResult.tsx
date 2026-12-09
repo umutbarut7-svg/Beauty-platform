@@ -64,11 +64,15 @@ export function BusinessAssistantResult({
       <Text>{headings[kind]}</Text>
       {!cards.length && <Text>Gösterilebilir analiz kaydı bulunamadı.</Text>}
       {cards.map((card, index) => {
+        const categoryName = Object.prototype.hasOwnProperty.call(
+          categoryNames,
+          card.category,
+        )
+          ? categoryNames[card.category]
+          : undefined;
         const label =
-          Object.prototype.hasOwnProperty.call(categoryNames, card.category) &&
-          typeof categoryNames[card.category] === "string" &&
-          categoryNames[card.category].trim()
-            ? categoryNames[card.category]
+          typeof categoryName === "string" && categoryName.trim()
+            ? categoryName
             : "Analiz kaydı";
         return (
           <Text key={index}>
