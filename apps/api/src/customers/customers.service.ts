@@ -6,7 +6,8 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { createHash } from "node:crypto";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -14,6 +15,8 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { normalizeSlug } from "../businesses/slug.js";
 import type {
   CreateBusinessCustomerDto,
+  ConfirmedCustomerCreateDto,
+  ConfirmedNoteCreateDto,
   CreateCustomerNoteDto,
   CustomerListQueryDto,
   CustomerHistoryPageQueryDto,
@@ -42,6 +45,62 @@ export class CustomersService {
     @Inject(PRISMA_SERVICE) private readonly prisma: PrismaService,
     private readonly permissions: PermissionsService,
   ) {}
+
+  private async confirmedCreate(
+    user: AuthenticatedUser, businessId: string, key: string,
+    operation: "CUSTOMER" | "NOTE", payload: unknown,
+    create: (tx: Prisma.TransactionClient) => Promise<string>,
+  ) {
+    await this.permissions.assertBusinessAccess(user,businessId,"customer:manage");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(key))
+      throw new BadRequestException("Invalid CRM request ID");
+    const requestHash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    for (let attempt=0; attempt<3; attempt++) {
+      try {
+        return await this.prisma.$transaction(async tx => {
+          await this.permissions.assertBusinessAccess(user,businessId,"customer:manage",tx);
+          const prior=await tx.crmCreateReceipt.findUnique({where:{businessId_key:{businessId,key}}});
+          if(prior){
+            if(prior.actorId!==user.id||prior.operation!==operation||prior.requestHash!==requestHash)
+              throw new ConflictException("CRM request ID reused with different input");
+            return {businessId,requestId:key,operation,resultId:prior.resultId};
+          }
+          const resultId=await create(tx);
+          await tx.crmCreateReceipt.create({data:{businessId,key,actorId:user.id,operation,requestHash,resultId}});
+          return {businessId,requestId:key,operation,resultId};
+        },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+      } catch(error) {
+        if(error instanceof Prisma.PrismaClientKnownRequestError && ["P2002","P2034"].includes(error.code)){
+          if(attempt<2)continue;
+          throw new ConflictException("CRM record already exists or changed; reload before a new request");
+        }
+        throw error;
+      }
+    }
+    throw new ConflictException("CRM request not completed");
+  }
+
+  async createConfirmed(user:AuthenticatedUser,businessId:string,dto:ConfirmedCustomerCreateDto){
+    const firstName=dto.firstName.trim(),lastName=dto.lastName.trim();
+    const phone=dto.phone?normalizePhone(dto.phone):null,email=dto.email?normalizeEmail(dto.email):null;
+    if(!firstName||!lastName||(!phone&&!email))throw new BadRequestException("Name and at least one contact are required");
+    const data={firstName,lastName,phone,email};
+    return this.confirmedCreate(user,businessId,dto.requestId,"CUSTOMER",data,async tx=>{
+      const row=await tx.businessCustomer.create({data:{businessId,...data,marketingConsent:false,smsConsent:false,emailConsent:false},select:{id:true}});
+      return row.id;
+    });
+  }
+
+  async addConfirmedNote(user:AuthenticatedUser,businessId:string,customerId:string,dto:ConfirmedNoteCreateDto){
+    const content=dto.content.trim();
+    if(!content)throw new BadRequestException("Note content is required");
+    return this.confirmedCreate(user,businessId,dto.requestId,"NOTE",{customerId,content},async tx=>{
+      const customer=await tx.businessCustomer.findFirst({where:{businessId,id:customerId,archivedAt:null,mergedIntoId:null},select:{id:true}});
+      if(!customer)throw new NotFoundException("Active customer not found");
+      const note=await tx.customerNote.create({data:{businessId,customerId,authorUserId:user.id,content},select:{id:true}});
+      return note.id;
+    });
+  }
 
   async create(
     user: AuthenticatedUser,

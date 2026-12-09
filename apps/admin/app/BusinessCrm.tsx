@@ -26,8 +26,10 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
  const [notice,setNotice]=useState("");
  const [nameEdit,setNameEdit]=useState<crm.CustomerNameEdit|null>(null),[nameNotice,setNameNotice]=useState("");
  const [appointment,setAppointment]=useState<crm.CustomerAppointment|null>(null);
+ const [newCustomer,setNewCustomer]=useState<crm.NewCustomerDraft|null>(null),[newNote,setNewNote]=useState<string|null>(null);
+ const [pendingCreate,setPendingCreate]=useState<crm.CrmCreateCommand|null>(null),[createNotice,setCreateNotice]=useState("");
  const btn=(title:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{title}</button>;
- function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);setEdit(null);setNotice("");setNameEdit(null);}
+ function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);setEdit(null);setNotice("");setNameEdit(null);setNewNote(null);}
  async function load(query:string,n=1){
   clearDetail();setPage(null);setApplied(query);
   setPage(await crm.listBusinessCustomers(api,businessId,query,n));
@@ -42,11 +44,34 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
   const seen=new Set(prior?.items.map(v=>v.id)??[]);
   setActivity({section,items:[...(prior?.items??[]),...result.items.filter(v=>!seen.has(v.id))],nextCursor:result.nextCursor});
  }
+ async function submitCreate(command:crm.CrmCreateCommand){
+  setPendingCreate(command);setNewCustomer(null);setNewNote(null);setNotes(null);setEdit(null);
+  setCreateNotice("İşlem sonucu doğrulanana kadar aynı istek dışında yeniden kayıt oluşturmayın.");
+  const receipt=await crm.postCrmCreate(api,businessId,command);
+  setPendingCreate(null);setCreateNotice("Kayıt oluşturuldu.");
+  if(command.operation==="CUSTOMER"){await load("");setSearch("");await open(receipt.id);}
+  else {await open(command.customerId);setNotes(await crm.readCustomerNotes(api,businessId,command.customerId));}
+ }
  return <section aria-label="Müşteri yönetimi">
   <h3>Müşteriler ve 360° müşteri kartı</h3>
   <p>Yalnızca seçilen işletmeye ait kayıtlar. Finans ve işlem geçmişi sunucudaki ek yetkilere tabidir.</p>
   <label>Ad, soyad, telefon veya e-posta<input maxLength={100} value={search} disabled={busy} onChange={e=>{setSearch(e.target.value);setPage(null);clearDetail();}}/></label>
   {nameNotice&&<p role="status">{nameNotice}</p>}
+  {createNotice&&<p role="status">{createNotice}</p>}
+  {pendingCreate&&<article><p>Sonucu doğrulanmamış {pendingCreate.operation==="CUSTOMER"?"müşteri":"not"} kaydı. Aynı işlem kimliğiyle tekrar kontrol edilebilir.</p>
+   {btn("Aynı istekle sonucu doğrula",()=>submitCreate(pendingCreate))}
+   <button type="button" disabled={busy} onClick={()=>{if(window.confirm("Kayıt tamamlanmış olabilir. Yeni kayıt oluşturmadan önce mevcut kayıtları kontrol edeceğinizi onaylıyor musunuz?")){setPendingCreate(null);setCreateNotice("Mevcut müşteri ve not kayıtlarını kontrol edin.");}}}>Bekleyen işlem ekranını kapat</button>
+  </article>}
+  {!newCustomer&&!pendingCreate&&<button type="button" disabled={busy} onClick={()=>{clearDetail();setNewCustomer({firstName:"",lastName:"",phone:"",email:""});}}>Yeni müşteri oluştur</button>}
+  {newCustomer&&!pendingCreate&&<article><h4>Yeni müşteri</h4>
+   <label>Ad<input maxLength={100} disabled={busy} value={newCustomer.firstName} onChange={e=>setNewCustomer({...newCustomer,firstName:e.target.value})}/></label>
+   <label>Soyad<input maxLength={100} disabled={busy} value={newCustomer.lastName} onChange={e=>setNewCustomer({...newCustomer,lastName:e.target.value})}/></label>
+   <label>Telefon<input type="tel" maxLength={26} disabled={busy} value={newCustomer.phone} onChange={e=>setNewCustomer({...newCustomer,phone:e.target.value})}/></label>
+   <label>E-posta<input type="email" maxLength={254} disabled={busy} value={newCustomer.email} onChange={e=>setNewCustomer({...newCustomer,email:e.target.value})}/></label>
+   <p>Telefon veya e-posta gerekir. Pazarlama izinleri açılmaz; yeni platform hesabı oluşturulmaz.</p>
+   <button type="button" disabled={busy} onClick={()=>setNewCustomer(null)}>Vazgeç</button>
+   {btn("Müşteri kaydını onayla",async()=>{const command=crm.prepareCustomerCreate(businessId,crypto.randomUUID(),newCustomer);if(window.confirm("Yeni işletme müşteri kaydı oluşturulsun mu?"))await submitCreate(command);})}
+  </article>}
   {btn("Müşterileri listele",()=>load(search.trim()))}
   {page&&!detail&&<>
    {!page.items.length&&<p>Müşteri bulunamadı.</p>}
@@ -81,6 +106,11 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
    {detail.summary.completedValuesByCurrency?.map(v=><p key={v.currency}>Tamamlanan randevu değeri (tahsilat değil): {v.completedAppointmentValue??"—"} {v.currency}</p>)}
    {btn("Müşteri notlarını yükle",async()=>{setNotes(null);setEdit(null);setNotice("");setNotes(await crm.readCustomerNotes(api,businessId,detail.customer.id));})}
    {notice&&<p role="status">{notice}</p>}
+   {newNote===null&&!pendingCreate&&<button type="button" disabled={busy} onClick={()=>{setEdit(null);setNewNote("");}}>Müşteri notu ekle</button>}
+   {newNote!==null&&!pendingCreate&&<article><label>Yeni müşteri notu<textarea maxLength={2000} disabled={busy} value={newNote} onChange={e=>setNewNote(e.target.value)}/></label>
+    <button type="button" disabled={busy} onClick={()=>setNewNote(null)}>Vazgeç</button>
+    <button type="button" disabled={busy||!newNote.trim()} onClick={()=>void run(async()=>{const command=crm.prepareNoteCreate(businessId,detail.customer.id,crypto.randomUUID(),newNote);if(window.confirm("Seçilen müşteri kartına not eklensin mi?"))await submitCreate(command);})}>Notu onayla ve ekle</button>
+   </article>}
    {notes&&<>{!notes.length&&<p>Not bulunamadı.</p>}{notes.map(n=><article key={n.id}><p>{n.content}</p><small>{time(n.createdAt,timezone)}</small>
     {n.updatedAt&&<button type="button" disabled={busy} onClick={()=>{setNotice("");setEdit({id:n.id,draft:n.content});}}>Notu düzenle</button>}
     {edit?.id===n.id&&<><label>Yeni not<textarea maxLength={2000} disabled={busy} value={edit.draft} onChange={e=>setEdit({id:n.id,draft:e.target.value})}/></label>

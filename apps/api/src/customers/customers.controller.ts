@@ -14,6 +14,8 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   CreateBusinessCustomerDto,
+  ConfirmedCustomerCreateDto,
+  ConfirmedNoteCreateDto,
   CreateCustomerNoteDto,
   CustomerListQueryDto,
   CustomerHistoryPageQueryDto,
@@ -37,6 +39,14 @@ export class CustomersController {
     @Body() dto: CreateBusinessCustomerDto,
   ) {
     return this.customers.create(user, businessId, dto);
+  }
+  @Post("confirmed")
+  createConfirmed(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: ConfirmedCustomerCreateDto,
+  ) {
+    return this.customers.createConfirmed(user, businessId, dto);
   }
   @Get() list(
     @CurrentUser() user: AuthenticatedUser,
@@ -132,6 +142,14 @@ export class CustomersController {
     @Body() dto: CreateCustomerNoteDto,
   ) {
     return this.customers.addNote(user, businessId, customerId, dto);
+  }
+  @Post(":customerId/notes/confirmed") addConfirmedNote(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Body() dto: ConfirmedNoteCreateDto,
+  ) {
+    return this.customers.addConfirmedNote(user, businessId, customerId, dto);
   }
   @Patch(":customerId/notes/:noteId") updateNote(
     @CurrentUser() user: AuthenticatedUser,

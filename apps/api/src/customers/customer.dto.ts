@@ -32,6 +32,13 @@ export class CreateBusinessCustomerDto {
   @IsOptional() @IsBoolean() smsConsent?: boolean;
   @IsOptional() @IsBoolean() emailConsent?: boolean;
 }
+export class ConfirmedCustomerCreateDto {
+  @IsString() @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/) requestId!: string;
+  @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
+  @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
+  @IsOptional() @IsString() @Matches(PHONE) phone?: string;
+  @IsOptional() @IsEmail() @MaxLength(254) email?: string;
+}
 export class UpdateBusinessCustomerDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(100) firstName?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(100) lastName?: string;
@@ -72,6 +79,9 @@ export class CustomerHistoryPageQueryDto {
 }
 export class CreateCustomerNoteDto {
   @IsString() @MinLength(1) @MaxLength(2000) content!: string;
+}
+export class ConfirmedNoteCreateDto extends CreateCustomerNoteDto {
+  @IsString() @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/) requestId!: string;
 }
 export class UpdateCustomerNoteDto {
   @IsString() @MinLength(1) @MaxLength(2000) content!: string;

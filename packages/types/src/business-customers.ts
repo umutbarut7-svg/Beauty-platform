@@ -299,3 +299,29 @@ export async function reviseCustomerName(api:Pick<MvpApiClient,"request">,busine
     typeof r.updatedAt!=="string"||!Number.isFinite(Date.parse(r.updatedAt))||Date.parse(r.updatedAt)<=Date.parse(revision))throw new Error("Customer name receipt mismatch");
  return {id:customer.id};
 }
+
+export type NewCustomerDraft={firstName:string;lastName:string;phone:string;email:string};
+export type CrmCreateCommand=
+ | {businessId:string;requestId:string;operation:"CUSTOMER";data:{firstName:string;lastName:string;phone?:string;email?:string}}
+ | {businessId:string;requestId:string;operation:"NOTE";customerId:string;data:{content:string}};
+const crmRequestId=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
+export function prepareCustomerCreate(businessId:string,requestId:string,draft:NewCustomerDraft):CrmCreateCommand{
+ const firstName=draft.firstName.trim(),lastName=draft.lastName.trim(),phone=draft.phone.trim(),email=draft.email.trim();
+ if(!resourceId(businessId)||!crmRequestId(requestId)||!firstName||!lastName||firstName.length>100||lastName.length>100||
+    (!phone&&!email)||(phone&&!/^\+?[0-9][0-9 ()-]{5,24}$/.test(phone))||
+    (email&&(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))))throw new Error("Invalid customer input");
+ return {businessId,requestId,operation:"CUSTOMER",data:{firstName,lastName,...(phone?{phone}:{}),...(email?{email}:{})}};
+}
+export function prepareNoteCreate(businessId:string,customerId:string,requestId:string,draft:string):CrmCreateCommand{
+ const content=draft.trim();
+ if(!resourceId(businessId)||!resourceId(customerId)||!crmRequestId(requestId)||!content||content.length>2000)throw new Error("Invalid customer note");
+ return {businessId,customerId,requestId,operation:"NOTE",data:{content}};
+}
+export async function postCrmCreate(api:Pick<MvpApiClient,"request">,businessId:string,command:CrmCreateCommand){
+ if(command.businessId!==businessId||!resourceId(businessId)||!crmRequestId(command.requestId))throw new Error("CRM create scope mismatch");
+ const path=command.operation==="CUSTOMER"?"/businesses/"+businessId+"/customers/confirmed":
+   customerPath(businessId,command.customerId)+"/notes/confirmed";
+ const r=object(await api.request<unknown>(path,"POST",{...command.data,requestId:command.requestId}));
+ if(r.businessId!==businessId||r.requestId!==command.requestId||r.operation!==command.operation||!resourceId(r.resultId))throw new Error("CRM create receipt mismatch");
+ return {id:r.resultId};
+}

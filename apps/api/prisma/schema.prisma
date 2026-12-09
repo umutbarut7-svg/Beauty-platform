@@ -505,6 +505,7 @@ model Business {
   catalogProducts                  CatalogProduct[]
   inventoryMovements               InventoryMovement[]
   inventoryOperations              InventoryOperation[]
+  crmCreateReceipts                 CrmCreateReceipt[]
 }
 
 enum BackgroundJobStatus {
@@ -4782,4 +4783,17 @@ model ExternalTenderLink {
 
   @@unique([businessId, requestId])
   @@index([businessId, day, method, currency, status])
+}
+
+model CrmCreateReceipt {
+  businessId  String
+  key         String
+  actorId     String
+  operation   String
+  requestHash String
+  resultId    String
+  createdAt   DateTime @default(now())
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, key])
 }
