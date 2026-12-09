@@ -32,3 +32,24 @@ export async function cancelPreparedReview(api:Api,businessId:string,item:Review
  const r=object(await api.request<unknown>(path(businessId)+"/"+item.id+"/cancel-prepared","POST",{reason}));
  if(r.businessId!==businessId||r.id!==item.id||r.status!=="CANCELLED"||r.reason!==reason)throw new Error("Invalid cancellation receipt");
 }
+
+export function parseReviewEvidence(input:unknown,businessId:string,operationId:string){
+ const r=object(input);
+ if(r.businessId!==businessId||r.id!==operationId||r.source!=="INTERNAL_RECORDS_ONLY"||
+    !["RECORDED","NOT_FOUND","MISMATCH","UNSUPPORTED"].includes(String(r.status))||
+    (r.status==="RECORDED"?!resourceId(r.resultId):r.resultId!==null))
+   throw new Error("Invalid recovery evidence");
+ return {id:operationId,status:r.status as "RECORDED"|"NOT_FOUND"|"MISMATCH"|"UNSUPPORTED",resultId:r.resultId as string|null};
+}
+export type ReviewEvidence=ReturnType<typeof parseReviewEvidence>;
+export async function inspectRecoveryEvidence(api:Api,businessId:string,item:ReviewItem){
+ if(item.status!=="DISPATCHED"||!resourceId(item.id))throw new Error("Only dispatched operations can be inspected");
+ return parseReviewEvidence(await api.request<unknown>(path(businessId)+"/"+item.id+"/evidence"),businessId,item.id);
+}
+export async function resolveRecordedReview(api:Api,businessId:string,item:ReviewItem,evidence:ReviewEvidence){
+ if(item.status!=="DISPATCHED"||!resourceId(item.id)||evidence.id!==item.id||
+    evidence.status!=="RECORDED"||!resourceId(evidence.resultId))throw new Error("Exact positive evidence required");
+ const r=object(await api.request<unknown>(path(businessId)+"/"+item.id+"/resolve-recorded","POST",{resultId:evidence.resultId}));
+ if(r.businessId!==businessId||r.id!==item.id||r.status!=="COMPLETED"||r.resultId!==evidence.resultId||r.source!=="INTERNAL_RECORDS_ONLY")
+   throw new Error("Invalid recovery completion receipt");
+}
