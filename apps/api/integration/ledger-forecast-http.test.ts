@@ -92,17 +92,19 @@ it("projects isolated historical ledger receipts through the full authenticated 
     [newcomer.id, 5, "TRY", "CHARGE", 900000n],
   ] as const;
   await db.financialLedgerEntry.createMany({
-    data: entries.map(([businessId, day, currency, type, amountMinor], index) => ({
-      businessId,
-      currency,
-      type,
-      amountMinor,
-      createdAt: date(day),
-      sourceType: "CI_FORECAST",
-      sourceId: key + "-" + index,
-      idempotencyKey: key + "-" + index,
-      reason: "Synthetic historical ledger evidence",
-    })),
+    data: entries.map(
+      ([businessId, day, currency, type, amountMinor], index) => ({
+        businessId,
+        currency,
+        type,
+        amountMinor,
+        createdAt: date(day),
+        sourceType: "CI_FORECAST",
+        sourceId: key + "-" + index,
+        idempotencyKey: key + "-" + index,
+        reason: "Synthetic historical ledger evidence",
+      }),
+    ),
   });
 
   vi.stubEnv("NODE_ENV", "test");
@@ -142,7 +144,9 @@ it("projects isolated historical ledger receipts through the full authenticated 
     ).rejects.toMatchObject({ status: 403 });
     await expect(
       manager.request(
-        "/businesses/" + business.id + "/financial/ledger-forecast?horizonDays=0",
+        "/businesses/" +
+          business.id +
+          "/financial/ledger-forecast?horizonDays=0",
       ),
     ).rejects.toMatchObject({ status: 400 });
 
@@ -182,7 +186,9 @@ it("projects isolated historical ledger receipts through the full authenticated 
       ]);
     }
     const raw = await manager.request(
-      "/businesses/" + business.id + "/financial/ledger-forecast?horizonDays=30",
+      "/businesses/" +
+        business.id +
+        "/financial/ledger-forecast?horizonDays=30",
     );
     expect(raw).toMatchObject({
       coverage: "NOT_VERIFIED",
@@ -198,7 +204,9 @@ it("projects isolated historical ledger receipts through the full authenticated 
     expect(insufficient.fullHistoryPossible).toBe(false);
     expect(insufficient.forecasts).toEqual([]);
     expect(
-      await db.financialLedgerEntry.count({ where: { businessId: business.id } }),
+      await db.financialLedgerEntry.count({
+        where: { businessId: business.id },
+      }),
     ).toBe(count);
     await manager.logout();
     await foreign.logout();

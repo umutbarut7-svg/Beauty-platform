@@ -1,0 +1,259 @@
+import { randomUUID } from "node:crypto";
+import { ValidationPipe } from "@nestjs/common";
+import {
+  FastifyAdapter,
+  type NestFastifyApplication,
+} from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
+import { PrismaClient } from "@prisma/client";
+import {
+  businessGrowth,
+  customerDemand,
+  MvpApiClient,
+  serviceMatch,
+} from "@beauty-platform/types";
+import { hash } from "bcryptjs";
+import { afterAll, expect, it, vi } from "vitest";
+import { AppModule } from "../src/app.module.js";
+
+const databaseUrl = process.env.STAGE32_TEST_DATABASE_URL;
+if (
+  databaseUrl !==
+    "postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public" ||
+  process.env.DATABASE_URL !== databaseUrl
+) {
+  throw new Error("Discovery acceptance requires disposable CI PostgreSQL");
+}
+const db = new PrismaClient({ datasourceUrl: databaseUrl });
+afterAll(() => db.$disconnect());
+
+it("connects published service discovery, consented demand and observed growth metrics through the full API", async () => {
+  const key = randomUUID();
+  const password = randomUUID();
+  const passwordHash = await hash(password, 12);
+  const owner = await db.user.create({
+    data: {
+      email: "growth-owner-" + key + "@example.test",
+      role: "BUSINESS_OWNER",
+      passwordHash,
+    },
+  });
+  const outsider = await db.user.create({
+    data: {
+      email: "growth-other-" + key + "@example.test",
+      role: "BUSINESS_OWNER",
+      passwordHash,
+    },
+  });
+  const city = "city-" + key;
+  const serviceName = "care-" + key;
+  const business = await db.business.create({
+    data: {
+      name: "Synthetic growth salon",
+      slug: "growth-" + key,
+      city,
+      isPublic: false,
+      isVerified: true,
+    },
+  });
+  const other = await db.business.create({
+    data: {
+      name: "Synthetic unverified salon",
+      slug: "growth-other-" + key,
+      city,
+      isPublic: true,
+      isVerified: false,
+    },
+  });
+  await db.businessMember.createMany({
+    data: [
+      { businessId: business.id, userId: owner.id, role: "BUSINESS_OWNER" },
+      { businessId: other.id, userId: outsider.id, role: "BUSINESS_OWNER" },
+    ],
+  });
+  const catalogue = async (businessId: string) => {
+    const category = await db.serviceCategory.create({
+      data: { businessId, name: "CI care", slug: "ci-care" },
+    });
+    return db.service.create({
+      data: {
+        businessId,
+        categoryId: category.id,
+        name: serviceName,
+        slug: "ci-service",
+        durationMinutes: 30,
+        price: "100",
+        currency: "TRY",
+      },
+    });
+  };
+  const service = await catalogue(business.id);
+  const otherService = await catalogue(other.id);
+  const staff = await db.staff.create({
+    data: {
+      businessId: business.id,
+      firstName: "CI",
+      lastName: "Professional",
+      displayName: "CI Professional",
+    },
+  });
+  const location = await db.location.create({
+    data: { businessId: business.id, name: "CI salon", address: "CI only", city },
+  });
+  await db.staffLocation.create({
+    data: { businessId: business.id, staffId: staff.id, locationId: location.id },
+  });
+  await db.staffProfileService.create({
+    data: { businessId: business.id, staffId: staff.id, serviceId: service.id },
+  });
+  const recurring = await db.businessCustomer.create({
+    data: { businessId: business.id, firstName: "Repeat", lastName: "CI" },
+  });
+  const first = await db.businessCustomer.create({
+    data: { businessId: business.id, firstName: "First", lastName: "CI" },
+  });
+  const foreignCustomer = await db.businessCustomer.create({
+    data: { businessId: other.id, firstName: "Foreign", lastName: "CI" },
+  });
+  const now = Date.now();
+  const ago = (days: number) => new Date(now - days * 86400000);
+  await db.appointment.createMany({
+    data: [
+      { businessId: business.id, businessCustomerId: recurring.id, serviceId: service.id, days: 45 },
+      { businessId: business.id, businessCustomerId: recurring.id, serviceId: service.id, days: 12 },
+      { businessId: business.id, businessCustomerId: first.id, serviceId: service.id, days: 5 },
+      { businessId: other.id, businessCustomerId: foreignCustomer.id, serviceId: otherService.id, days: 5 },
+    ].map(({ days, ...scope }) => ({
+      ...scope,
+      startsAt: ago(days + 0.1),
+      endsAt: ago(days),
+      createdAt: ago(days + 1),
+      completedAt: ago(days),
+      status: "COMPLETED" as const,
+      price: "100",
+      currency: "TRY",
+    })),
+  });
+  await db.attributionTouch.createMany({
+    data: [
+      { businessId: business.id, source: "instagram", subjectId: recurring.id },
+      { businessId: business.id, source: "instagram", subjectId: recurring.id },
+      { businessId: business.id, source: "facebook", subjectId: first.id },
+      { businessId: other.id, source: "instagram", subjectId: foreignCustomer.id },
+    ].map((row, index) => ({
+      ...row,
+      marketId: "CI",
+      touchId: key + "-" + index,
+      model: "LAST_TOUCH",
+      occurredAt: ago(2),
+    })),
+  });
+
+  vi.stubEnv("NODE_ENV", "test");
+  vi.stubEnv("JWT_ACCESS_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_REFRESH_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_ACCESS_TTL", "15m");
+  vi.stubEnv("JWT_REFRESH_TTL", "30d");
+  vi.stubEnv("MVP_REDIS_ENABLED", "false");
+  vi.stubEnv("AI_MAX_ESTIMATED_COST_MICROS", "0");
+  vi.stubEnv("ORZELL_EVERYWHERE_ENABLED", "true");
+  vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "false");
+  let app: NestFastifyApplication | undefined;
+  try {
+    const module = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = module.createNestApplication<NestFastifyApplication>(
+      new FastifyAdapter(),
+    );
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.listen(0, "127.0.0.1");
+    const base = await app.getUrl();
+    const manager = new MvpApiClient(base);
+    const foreign = new MvpApiClient(base);
+    const customer = new MvpApiClient(base);
+    const stranger = new MvpApiClient(base);
+    const anonymous = new MvpApiClient(base);
+    await manager.signIn("login", owner.email, password);
+    await foreign.signIn("login", outsider.email, password);
+    const account = await customer.signIn("register", "growth-customer-" + key + "@example.test", password);
+    await stranger.signIn("register", "growth-stranger-" + key + "@example.test", password);
+
+    const input = { service: serviceName, city, verifiedOnly: true };
+    expect(await serviceMatch.readServiceMatches(anonymous, input)).toEqual({
+      items: [],
+      nextCursor: null,
+      noMatch: true,
+    });
+    await expect(
+      anonymous.request("/discovery/shared-service?" + new URLSearchParams({ businessId: business.id, serviceId: service.id })),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(customerDemand.createDemand(customer, serviceName, city, false, true)).rejects.toThrow();
+    await expect(customerDemand.readDemands(anonymous)).rejects.toMatchObject({ status: 401 });
+    await expect(customerDemand.createDemand(manager, serviceName, city, true, true)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      customer.request("/discovery/result-demands", "POST", { service: serviceName, city, consent: false }),
+    ).rejects.toMatchObject({ status: 400 });
+    const demand = await customerDemand.createDemand(customer, serviceName, city, true, true);
+    expect(await customerDemand.createDemand(customer, serviceName, city, true, true)).toBe(demand);
+    expect(await customerDemand.readDemands(stranger)).toEqual([]);
+    expect(await customerDemand.checkDemand(customer, demand)).toEqual([]);
+    await expect(customerDemand.checkDemand(stranger, demand)).rejects.toMatchObject({ status: 404 });
+
+    await db.business.update({ where: { id: business.id }, data: { isPublic: true } });
+    const matched = await serviceMatch.readServiceMatches(anonymous, input);
+    expect(matched.noMatch).toBe(false);
+    expect(matched.items).toEqual([
+      expect.objectContaining({
+        businessId: business.id,
+        verified: true,
+        services: [expect.objectContaining({ id: service.id, currency: "TRY" })],
+      }),
+    ]);
+    const match = matched.items[0];
+    if (!match) throw new Error("Missing published match");
+    const publication = await serviceMatch.readMatchPublication(anonymous, match, service.id);
+    expect(publication.professionals).toEqual([expect.objectContaining({ id: staff.id })]);
+    expect(publication.locations).toEqual([expect.objectContaining({ id: location.id })]);
+    expect(serviceMatch.matchBookingPath(publication, staff.id)).toContain("professionalId=" + staff.id);
+    expect(() => serviceMatch.matchBookingPath(publication, other.id)).toThrow();
+    expect(await customerDemand.checkDemand(customer, demand)).toEqual([expect.objectContaining({ businessId: business.id })]);
+    expect(await customerDemand.checkDemand(customer, demand)).toHaveLength(1);
+    const signals = await db.marketplaceDemandSignal.findMany({
+      where: { sourceEntityType: "CUSTOMER_RESULT_DEMAND", sourceEntityId: demand },
+    });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ businessId: business.id, evidence: {}, signalType: "UNFULFILLED_DEMAND" });
+    expect(await customerDemand.readDemands(customer)).toEqual([expect.objectContaining({ id: demand, status: "OPTIONS_FOUND" })]);
+    await customerDemand.stopDemand(customer, demand);
+    expect(await customerDemand.createDemand(customer, serviceName, city, true, true)).toBe(demand);
+    expect(await db.customerResultDemand.findUniqueOrThrow({ where: { id: demand } })).toMatchObject({ ownerId: account.id, autoCheckAt: null });
+    await expect(customerDemand.stopDemand(stranger, demand, true)).rejects.toMatchObject({ status: 404 });
+    await customerDemand.stopDemand(customer, demand, true);
+    expect(await customerDemand.readDemands(customer)).toEqual([]);
+    expect(await db.marketplaceDemandSignal.count({ where: { sourceEntityType: "CUSTOMER_RESULT_DEMAND", sourceEntityId: demand } })).toBe(0);
+
+    const dashboard = await businessGrowth.readGrowthDashboard(manager, business.id);
+    expect(dashboard.bookings).toMatchObject({ bookings: "2", customers: "2", firstObservedCustomers: "1" });
+    expect(dashboard.retention).toMatchObject({ cohort: 1, returned: 1, notReturnedInWindow: 0 });
+    expect(dashboard.cohort).toMatchObject({ total: "2", completed: "2", unresolved: "0" });
+    expect(dashboard.attribution.sources).toEqual([{ source: "instagram", touches: 2 }, { source: "facebook", touches: 1 }]);
+    expect(dashboard.attribution.identifiedSubjectsBySource).toEqual(expect.arrayContaining([{ source: "instagram", subjects: "1" }, { source: "facebook", subjects: "1" }]));
+    await expect(businessGrowth.readGrowthDashboard(foreign, business.id)).rejects.toMatchObject({ status: 403 });
+    await expect(businessGrowth.readGrowthDashboard(customer, business.id)).rejects.toMatchObject({ status: 403 });
+    const otherDashboard = await businessGrowth.readGrowthDashboard(foreign, other.id);
+    expect(otherDashboard.bookings).toMatchObject({ bookings: "1", customers: "1" });
+    await db.business.update({ where: { id: business.id }, data: { isPublic: false } });
+    expect((await serviceMatch.readServiceMatches(anonymous, input)).noMatch).toBe(true);
+    await expect(serviceMatch.readMatchPublication(anonymous, match, service.id)).rejects.toMatchObject({ status: 404 });
+  } finally {
+    await app?.close();
+    vi.unstubAllEnvs();
+  }
+}, 60000);

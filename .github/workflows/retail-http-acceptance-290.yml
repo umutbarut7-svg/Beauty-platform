@@ -1,4 +1,4 @@
-name: ORZELL ledger forecast HTTP acceptance
+name: ORZELL discovery and growth HTTP acceptance
 
 on:
   push:
@@ -51,7 +51,7 @@ jobs:
       - name: Normalize new test and record exact patch
         run: |
           set -euo pipefail
-          file=apps/api/integration/ledger-forecast-http.test.ts
+          file=apps/api/integration/discovery-growth-http.test.ts
           pnpm exec prettier --write "$file"
           pnpm exec prettier --check "$file"
           git diff --check
@@ -59,13 +59,13 @@ jobs:
           echo FORMAT_PATCH_END
       - name: Type-check integration test
         run: pnpm --filter @beauty-platform/api exec tsc --noEmit -p tsconfig.integration.json
-      - name: Run ledger forecast HTTP journey
-        run: pnpm --filter @beauty-platform/api exec vitest run integration/ledger-forecast-http.test.ts
+      - name: Run discovery and growth HTTP journey
+        run: pnpm --filter @beauty-platform/api exec vitest run integration/discovery-growth-http.test.ts
       - name: Lint new test
-        run: pnpm --filter @beauty-platform/api exec eslint integration/ledger-forecast-http.test.ts
+        run: pnpm --filter @beauty-platform/api exec eslint integration/discovery-growth-http.test.ts
       - name: Check new test formatting
         run: |
-          file=apps/api/integration/ledger-forecast-http.test.ts
+          file=apps/api/integration/discovery-growth-http.test.ts
           if ! pnpm exec prettier --check "$file"; then
             pnpm exec prettier --write "$file"
             pnpm exec prettier --check "$file"
