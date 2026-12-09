@@ -14,6 +14,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
   const [data,setData] = useState<CashSnapshot | null>(null);
   const [history,setHistory] = useState<Awaited<ReturnType<typeof readCashMovements>> | null>(null);
   const [recovery,setRecovery] = useState<Recovery | null>(null);
+  const [completed,setCompleted] = useState<Recovery[]>([]);
   const [checked,setChecked] = useState(false);
   const [draft,setDraft] = useState<{requestId:string;command:RecoveryCommand} | null>(null);
   const [amount,setAmount] = useState(""), [reason,setReason] = useState("");
@@ -22,7 +23,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
   const [message,setMessage] = useState("");
   const epoch = useRef(0), locked = useRef(false);
   useEffect(() => {
-    setChecked(false); setData(null); setRecovery(null); setDraft(null); setHistory(null); setMessage("");
+    setChecked(false); setData(null); setRecovery(null); setCompleted([]); setDraft(null); setHistory(null); setMessage("");
     return () => { epoch.current++; locked.current=false; };
   }, [api]);
   async function reload(current: number) {
@@ -31,15 +32,15 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
     setData(snapshot);
     // Read-only operators can see the cash desk but cannot inspect or resume
     // another operator's pending mutation. A failed journal read blocks writes.
-    const pending = await readCashRecovery(api,businessId,authScopeKey);
+    const journal = await readCashRecovery(api,businessId,authScopeKey);
     if (current !== epoch.current) return;
-    setRecovery(pending); setChecked(true);
+    setRecovery(journal.pending); setCompleted(journal.completed); setChecked(true);
     setAmount(""); setReason(""); setMoveAmount(""); setMoveReason("");
   }
   async function refresh() {
     if (locked.current) return;
     locked.current=true; const current=++epoch.current;
-    setChecked(false); setDraft(null); setRecovery(null); setHistory(null); setData(null); setMessage("");
+    setChecked(false); setDraft(null); setRecovery(null); setCompleted([]); setHistory(null); setData(null); setMessage("");
     try { await reload(current); }
     catch(error) { if(current===epoch.current){setMessage("Kurtarma durumu doğrulanamadı. Yazma işlemleri kapalı.");throw error;} }
     finally { if(current===epoch.current) locked.current=false; }
@@ -131,6 +132,11 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       <Text>{recovery.status==="DISPATCHED"?"İşlem daha önce gönderilmiş olabilir. Fiziksel işlemi tekrar yapmayın.":"İşlem kaydı hazırlandı, henüz gönderilmedi."}</Text>
       {link("Aynı işlemi doğrula / tamamla",()=>void run(()=>act("resume")))}
       {recovery.status==="PREPARED"&&link("Gönderilmemiş kaydı iptal et",()=>void run(()=>act("cancel")))}
+    </>}
+    {checked && completed.length > 0 && <>
+      <Text style={{fontWeight:"600"}}>Son tamamlanan kurtarma kayıtlarınız</Text>
+      <Text>Bağlantı kesildiyse önce bu kayıtları kontrol edin. Tamamlanmış işlemi yeniden yapmayın.</Text>
+      {completed.map(row => <Text key={row.id}>{describe(row.command)} · Tamamlandı · İstek: {row.requestId}</Text>)}
     </>}
     <Text>Beklenen nakit sunucu kayıtlarından hesaplanır; fiziksel sayım yerine geçmez.</Text>
   </View>;

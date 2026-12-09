@@ -32,10 +32,14 @@ export type Recovery = ReturnType<typeof parseRecovery>;
 export async function readCashRecovery(api: Api, businessId: string, actorId: string) {
   const r = object(await api.request<unknown>(path(businessId,actorId)));
   if (r.businessId !== businessId || r.actorId !== actorId) throw new Error("Invalid recovery scope");
-  if (r.operation === null) return null;
-  const row = parseRecovery(r.operation,businessId,actorId);
-  if (row.status !== "PREPARED" && row.status !== "DISPATCHED") throw new Error("Invalid pending status");
-  return row;
+  if (!Array.isArray(r.completed) || r.completed.length > 10) throw new Error("Invalid recovery history");
+  const completed = r.completed.map(v => parseRecovery(v,businessId,actorId));
+  if (completed.some(v => v.status !== "COMPLETED") || new Set(completed.map(v => v.id)).size !== completed.length)
+    throw new Error("Invalid completed history");
+  const pending = r.operation === null ? null : parseRecovery(r.operation,businessId,actorId);
+  if (pending && ((pending.status !== "PREPARED" && pending.status !== "DISPATCHED") || completed.some(v => v.id === pending.id)))
+    throw new Error("Invalid pending status");
+  return { pending, completed };
 }
 export async function prepareRecovery(api: Api, businessId: string, actorId: string, requestId: string, input: RecoveryCommand) {
   const command = parseRecoveryCommand(input);

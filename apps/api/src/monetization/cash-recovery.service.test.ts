@@ -3,7 +3,7 @@ import { CashRecoveryService, parseCashRecoveryCommand } from "./cash-recovery.s
 const user = { id: "actor", email: "actor@example.test", role: "BUSINESS_OWNER" as const };
 const row = { id: "operation", actorId: user.id, businessId: "a", requestId: "request", command: { kind: "open", amountMinor: "100" }, status: "PREPARED", createdAt: new Date() };
 function fixture() {
-  const journal = { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), create: vi.fn().mockResolvedValue(row) };
+  const journal = { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), create: vi.fn().mockResolvedValue(row) };
   const db = { cashRecoveryOperation: journal, business: { findUnique: vi.fn().mockResolvedValue({ currency: "TRY" }) },
     cashShift: { findFirst: vi.fn().mockResolvedValue(null) }, $queryRawUnsafe: vi.fn(), $transaction: async (fn: (tx: unknown) => unknown) => fn(db) };
   const permissions = { assertBusinessAccess: vi.fn().mockResolvedValue(undefined) };
@@ -32,6 +32,14 @@ describe("durable cash recovery", () => {
     await service.pending(user,"a");
     expect(journal.findFirst).toHaveBeenCalledWith({ where: { businessId: "a",actorId: user.id,status: { in: ["PREPARED","DISPATCHED"] } } });
     await expect(service.execute(user,"b","operation")).rejects.toThrow("not found");
+    expect(cash.openCashShift).not.toHaveBeenCalled();
+  });
+  it("returns completed recovery history without reexecuting a financial operation", async () => {
+    const { service,journal,cash } = fixture();
+    journal.findFirst.mockResolvedValue(null);
+    journal.findMany.mockResolvedValue([{ ...row,status: "COMPLETED" }]);
+    await expect(service.pending(user,"a")).resolves.toMatchObject({ operation: null, completed: [{ id: "operation",status: "COMPLETED" }] });
+    expect(journal.findMany).toHaveBeenCalledExactlyOnceWith({ where: { businessId: "a",actorId: user.id,status: "COMPLETED" },orderBy:[{updatedAt:"desc"},{id:"desc"}],take:10 });
     expect(cash.openCashShift).not.toHaveBeenCalled();
   });
   it("retains a dispatched hold on failure and reuses the exact opening key", async () => {

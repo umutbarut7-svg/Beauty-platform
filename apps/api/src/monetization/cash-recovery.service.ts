@@ -39,8 +39,16 @@ export class CashRecoveryService {
   private scope(user: AuthenticatedUser, businessId: string) { return { businessId, actorId: user.id }; }
   async pending(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(user, businessId, "financial:manage");
-    const row = await this.db.cashRecoveryOperation.findFirst({ where: { ...this.scope(user,businessId), status: { in: pending } } });
-    return { businessId, actorId: user.id, operation: row ? receipt(row) : null };
+    return this.db.$transaction(async (tx: PrismaService) => {
+      const scope = this.scope(user,businessId);
+      const [row, completed] = await Promise.all([
+        tx.cashRecoveryOperation.findFirst({ where: { ...scope, status: { in: pending } } }),
+        tx.cashRecoveryOperation.findMany({ where: { ...scope, status: "COMPLETED" },
+          orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 10 }),
+      ]);
+      return { businessId, actorId: user.id, operation: row ? receipt(row) : null,
+        completed: completed.map(receipt) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
   async prepare(user: AuthenticatedUser, businessId: string, requestId: string, input: unknown) {
     await this.permissions.assertBusinessAccess(user, businessId, "financial:manage");
