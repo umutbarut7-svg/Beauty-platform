@@ -24,8 +24,7 @@ async function main() {
       process.env.NODE_ENV = mode;
       const provider = new OpenAiBeautyProvider(new MetricsService());
       assert.equal(provider.canRequest(), false);
-      const denied = (error) =>
-        error?.message === "AI_COST_ADMISSION_REQUIRED";
+      const denied = (error) => error?.message === "AI_COST_ADMISSION_REQUIRED";
       const image = {
         jpeg: Buffer.from("synthetic"),
         intent: "synthetic",
