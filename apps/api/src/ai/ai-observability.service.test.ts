@@ -8,8 +8,8 @@ describe("AI observability", () => {
     const create = vi.fn().mockResolvedValue({ id: "run" });
     const event = vi.fn();
     const service = new AITraceService({
-      aiRun: { create },
-      aiTraceEvent: { create: event },
+      aIRun: { create },
+      aITraceEvent: { create: event },
     } as never);
     await service.start({
       businessId: "b",
@@ -31,7 +31,7 @@ describe("AI observability", () => {
   it("generates deterministic evaluation scores", async () => {
     const create = vi.fn(({ data }: any) => data);
     const service = new AIEvaluationService({
-      aiEvaluation: { create },
+      aIEvaluation: { create },
     } as never);
     const result = await service.evaluate({
       businessId: "b",
@@ -55,7 +55,7 @@ describe("AI observability", () => {
   it("scopes internal observability queries to one tenant and bounded pages", async () => {
     const findMany = vi.fn();
     await new AIObservabilityQueryService({
-      aiRun: { findMany },
+      aIRun: { findMany },
     } as never).list("tenant-a", { limit: 999 });
     expect(findMany.mock.calls[0]![0].where.businessId).toBe("tenant-a");
     expect(findMany.mock.calls[0]![0].take).toBe(100);

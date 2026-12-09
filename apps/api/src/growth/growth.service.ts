@@ -588,7 +588,20 @@ export class GrowthService {
       businessId,
       "growth:manage",
     );
+    if (
+      ![reason, idempotencyKey].every(
+        (value) =>
+          typeof value === "string" &&
+          value.trim().length > 0 &&
+          value.length <= 128,
+      )
+    )
+      throw new BadRequestException("Invalid reward reversal");
     const result = await this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["growth-reversal-event", businessId, idempotencyKey]),
+      );
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
         `growth-reversal:${businessId}:${rewardId}`,
@@ -605,7 +618,18 @@ export class GrowthService {
         where: { id: rewardId, businessId },
       });
       if (!reward) throw new NotFoundException("Reward not found");
-      if (replay) return reward;
+      if (replay) {
+        if (
+          replay.sourceType !== "GROWTH_REWARD_REVERSAL" ||
+          replay.sourceId !== reward.id ||
+          replay.reason !== reason ||
+          replay.type !== "REVERSAL" ||
+          replay.reversalOfId !== reward.ledgerEntryId ||
+          reward.status !== "REVERSED"
+        )
+          throw new ConflictException("Reward reversal replay mismatch");
+        return { reward, created: false };
+      }
       if (
         reward.status !== "GRANTED" ||
         !reward.ledgerEntryId ||
@@ -638,11 +662,13 @@ export class GrowthService {
         where: { id: reward.referralId },
         data: { state: "REVERSED" },
       });
-      return tx.growthReward.update({
+      const updated = await tx.growthReward.update({
         where: { id: reward.id },
         data: { status: "REVERSED", reversedAt: new Date() },
       });
+      return { reward: updated, created: true };
     });
+    if (!result.created) return result.reward;
     await this.audit.record({
       businessId,
       actorId: user.id,
@@ -654,7 +680,7 @@ export class GrowthService {
       result: "SUCCEEDED",
       metadata: { reason },
     });
-    return result;
+    return result.reward;
   }
   async assignExperiment(
     user: AuthenticatedUser,

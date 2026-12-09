@@ -23,7 +23,7 @@ describe("health HTTP probes", () => {
     await app.getHttpAdapter().getInstance().ready();
     expect(
       (await app.inject({ method: "GET", url: "/health" })).json(),
-    ).toEqual({ status: "ok" });
+    ).toEqual({ service: "api", status: "ok" });
     expect(
       (await app.inject({ method: "GET", url: "/health/ready" })).json(),
     ).toEqual({ status: "ready" });

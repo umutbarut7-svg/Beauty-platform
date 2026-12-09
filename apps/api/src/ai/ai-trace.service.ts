@@ -1,8 +1,14 @@
 import { Inject, Injectable } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
+import type { AgentType } from "./agent.types.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { redactAI } from "./ai-redaction.js";
-import type { AIEventType, AIFailureCategory } from "./ai-safety.types.js";
+import type {
+  AIEventType,
+  AIFailureCategory,
+  AIRiskSeverity,
+} from "./ai-safety.types.js";
 @Injectable()
 export class AITraceService {
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
@@ -14,10 +20,10 @@ export class AITraceService {
     businessId: string;
     sessionId: string;
     userId?: string;
-    agentType: string;
+    agentType: AgentType;
     goal?: string;
   }) {
-    const run = await this.db.aiRun.create({
+    const run = await this.db.aIRun.create({
       data: {
         ...input,
         status: "RUNNING",
@@ -37,13 +43,16 @@ export class AITraceService {
     type: AIEventType,
     payload?: unknown,
   ) {
-    return this.db.aiTraceEvent.create({
+    return this.db.aITraceEvent.create({
       data: {
         businessId,
         runId,
         type,
         version: 1,
-        payload: payload === undefined ? undefined : redactAI(payload),
+        payload:
+          payload === undefined
+            ? undefined
+            : (redactAI(payload) as Prisma.InputJsonValue),
       },
     });
   }
@@ -67,7 +76,7 @@ export class AITraceService {
     toolCalls?: number;
     errorCategory?: AIFailureCategory;
   }) {
-    const run = await this.db.aiRun.update({
+    const run = await this.db.aIRun.update({
       where: { id: input.runId },
       data: {
         status: input.status,
@@ -94,14 +103,14 @@ export class AITraceService {
     businessId: string;
     runId: string;
     category: string;
-    severity: string;
+    severity: AIRiskSeverity;
     blocked: boolean;
     evidence?: unknown;
   }) {
-    return this.db.aiSafetyIncident.create({
+    return this.db.aISafetyIncident.create({
       data: {
         ...input,
-        evidence: redactAI(input.evidence),
+        evidence: redactAI(input.evidence) as Prisma.InputJsonValue,
         expiresAt: this.expiry(),
       },
     });

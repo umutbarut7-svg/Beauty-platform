@@ -1,0 +1,217 @@
+import { randomUUID } from "node:crypto";
+import { ValidationPipe } from "@nestjs/common";
+import {
+  FastifyAdapter,
+  type NestFastifyApplication,
+} from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
+import { PrismaClient } from "@prisma/client";
+import { financialForecast, MvpApiClient } from "@beauty-platform/types";
+import { hash } from "bcryptjs";
+import { DateTime } from "luxon";
+import { afterAll, expect, it, vi } from "vitest";
+import { AppModule } from "../src/app.module.js";
+
+const databaseUrl = process.env.STAGE32_TEST_DATABASE_URL;
+if (
+  databaseUrl !==
+    "postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public" ||
+  process.env.DATABASE_URL !== databaseUrl
+) {
+  throw new Error("Forecast acceptance requires disposable CI PostgreSQL");
+}
+const db = new PrismaClient({ datasourceUrl: databaseUrl });
+afterAll(() => db.$disconnect());
+
+it("projects isolated historical ledger receipts through the full authenticated API", async () => {
+  const key = randomUUID();
+  const password = randomUUID();
+  const passwordHash = await hash(password, 12);
+  const owner = await db.user.create({
+    data: {
+      email: "forecast-owner-" + key + "@example.test",
+      role: "BUSINESS_OWNER",
+      passwordHash,
+    },
+  });
+  const outsider = await db.user.create({
+    data: {
+      email: "forecast-other-" + key + "@example.test",
+      role: "BUSINESS_OWNER",
+      passwordHash,
+    },
+  });
+  const timezone = "Europe/Istanbul";
+  const today = DateTime.now().setZone(timezone).startOf("day");
+  const date = (daysAgo: number) =>
+    today.minus({ days: daysAgo }).plus({ hours: 12 }).toJSDate();
+  const business = await db.business.create({
+    data: {
+      name: "Synthetic forecast salon",
+      slug: "forecast-" + key,
+      timezone,
+      createdAt: date(90),
+    },
+  });
+  const other = await db.business.create({
+    data: {
+      name: "Synthetic other salon",
+      slug: "forecast-other-" + key,
+      timezone,
+      createdAt: date(90),
+    },
+  });
+  const newcomer = await db.business.create({
+    data: {
+      name: "Synthetic new salon",
+      slug: "forecast-new-" + key,
+      timezone,
+      createdAt: date(10),
+    },
+  });
+  await db.businessMember.createMany({
+    data: [
+      { businessId: business.id, userId: owner.id, role: "BUSINESS_OWNER" },
+      { businessId: newcomer.id, userId: owner.id, role: "BUSINESS_OWNER" },
+      { businessId: other.id, userId: outsider.id, role: "BUSINESS_OWNER" },
+    ],
+  });
+  const entries = [
+    [business.id, 45, "TRY", "CHARGE", 30000n],
+    [business.id, 15, "TRY", "CHARGE", 30000n],
+    [business.id, 15, "TRY", "REFUND", 6000n],
+    [business.id, 45, "TRY", "COMMISSION", 2000n],
+    [business.id, 15, "TRY", "PLATFORM_FEE", 1000n],
+    [business.id, 45, "USD", "CHARGE", 6000n],
+    [business.id, 15, "USD", "CHARGE", 6000n],
+    [business.id, 15, "EUR", "CHARGE", 9000n],
+    [business.id, 61, "TRY", "CHARGE", 900000n],
+    [business.id, 0, "TRY", "CHARGE", 900000n],
+    [other.id, 45, "TRY", "CHARGE", 900000n],
+    [other.id, 15, "TRY", "CHARGE", 900000n],
+    [newcomer.id, 5, "TRY", "CHARGE", 900000n],
+  ] as const;
+  await db.financialLedgerEntry.createMany({
+    data: entries.map(
+      ([businessId, day, currency, type, amountMinor], index) => ({
+        businessId,
+        currency,
+        type,
+        amountMinor,
+        createdAt: date(day),
+        sourceType: "CI_FORECAST",
+        sourceId: key + "-" + index,
+        idempotencyKey: key + "-" + index,
+        reason: "Synthetic historical ledger evidence",
+      }),
+    ),
+  });
+
+  vi.stubEnv("NODE_ENV", "test");
+  vi.stubEnv("JWT_ACCESS_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_REFRESH_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_ACCESS_TTL", "15m");
+  vi.stubEnv("JWT_REFRESH_TTL", "30d");
+  vi.stubEnv("MVP_REDIS_ENABLED", "false");
+  vi.stubEnv("AI_MAX_ESTIMATED_COST_MICROS", "0");
+  let app: NestFastifyApplication | undefined;
+  try {
+    const module = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = module.createNestApplication<NestFastifyApplication>(
+      new FastifyAdapter(),
+    );
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.listen(0, "127.0.0.1");
+    const base = await app.getUrl();
+    const manager = new MvpApiClient(base);
+    const foreign = new MvpApiClient(base);
+    const anonymous = new MvpApiClient(base);
+    await manager.signIn("login", owner.email, password);
+    await foreign.signIn("login", outsider.email, password);
+    await expect(
+      financialForecast.readForecast(anonymous, business.id, 30),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      financialForecast.readForecast(foreign, business.id, 30),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      manager.request(
+        "/businesses/" +
+          business.id +
+          "/financial/ledger-forecast?horizonDays=0",
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const count = await db.financialLedgerEntry.count({
+      where: { businessId: business.id },
+    });
+    for (const horizon of financialForecast.FORECAST_HORIZONS) {
+      const forecast = await financialForecast.readForecast(
+        manager,
+        business.id,
+        horizon,
+      );
+      expect(forecast.horizonDays).toBe(horizon);
+      expect(forecast.fullHistoryPossible).toBe(true);
+      expect(forecast.historyStart).toBe(
+        today.minus({ days: 60 }).toJSDate().toISOString(),
+      );
+      expect(forecast.historyEndExclusive).toBe(today.toJSDate().toISOString());
+      expect(forecast.forecasts).toEqual([
+        { currency: "EUR", status: "INSUFFICIENT_DATA" },
+        {
+          currency: "TRY",
+          status: "AVAILABLE",
+          grossRevenueMinor: String(horizon * 1000),
+          refundsMinor: String(horizon * 100),
+          feesMinor: String(horizon * 50),
+          netRevenueMinor: String(horizon * 850),
+        },
+        {
+          currency: "USD",
+          status: "AVAILABLE",
+          grossRevenueMinor: String(horizon * 200),
+          refundsMinor: "0",
+          feesMinor: "0",
+          netRevenueMinor: String(horizon * 200),
+        },
+      ]);
+    }
+    const raw = await manager.request(
+      "/businesses/" +
+        business.id +
+        "/financial/ledger-forecast?horizonDays=30",
+    );
+    expect(raw).toMatchObject({
+      coverage: "NOT_VERIFIED",
+      method: "HISTORICAL_DAILY_AVERAGE_LOCAL",
+      timezone,
+      historyDays: 60,
+    });
+    const insufficient = await financialForecast.readForecast(
+      manager,
+      newcomer.id,
+      30,
+    );
+    expect(insufficient.fullHistoryPossible).toBe(false);
+    expect(insufficient.forecasts).toEqual([]);
+    expect(
+      await db.financialLedgerEntry.count({
+        where: { businessId: business.id },
+      }),
+    ).toBe(count);
+    await manager.logout();
+    await foreign.logout();
+  } finally {
+    await app?.close();
+    vi.unstubAllEnvs();
+  }
+}, 60000);

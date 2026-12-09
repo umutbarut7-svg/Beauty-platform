@@ -1,4 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
+import type { AIRunStatus, AgentType } from "@prisma/client";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 @Injectable()
@@ -6,9 +7,13 @@ export class AIObservabilityQueryService {
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
   list(
     businessId: string,
-    filter: { status?: string; agentType?: string; limit?: number } = {},
+    filter: {
+      status?: AIRunStatus;
+      agentType?: AgentType;
+      limit?: number;
+    } = {},
   ) {
-    return this.db.aiRun.findMany({
+    return this.db.aIRun.findMany({
       where: {
         businessId,
         ...(filter.status ? { status: filter.status } : {}),

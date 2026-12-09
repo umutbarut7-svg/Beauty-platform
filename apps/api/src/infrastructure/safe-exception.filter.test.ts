@@ -40,6 +40,31 @@ describe("SafeExceptionFilter", () => {
     expect(JSON.stringify(response)).not.toContain("secret");
     expect(response).not.toHaveProperty("stack");
   });
+  it("returns a sanitized JSON error through a raw Node response", async () => {
+    const raw = {
+      statusCode: 200,
+      headersSent: false,
+      writableEnded: false,
+      setHeader: vi.fn(),
+      end: vi.fn(),
+    };
+    const rawHost = {
+      switchToHttp: () => ({ getResponse: () => raw }),
+    } as never;
+    await new SafeExceptionFilter(security as never).catch(
+      new Error("private internal failure"),
+      rawHost,
+    );
+    expect(raw.statusCode).toBe(500);
+    expect(raw.setHeader).toHaveBeenCalledWith(
+      "content-type",
+      "application/json; charset=utf-8",
+    );
+    expect(JSON.parse(raw.end.mock.calls[0]?.[0] as string)).toEqual({
+      code: "INTERNAL_ERROR",
+      message: "Internal server error",
+    });
+  });
   it("records authentication, authorization, and rate-limit failures", async () => {
     for (const exception of [
       new UnauthorizedException(),

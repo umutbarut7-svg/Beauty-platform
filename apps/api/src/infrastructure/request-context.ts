@@ -33,9 +33,9 @@ interface RequestLike {
   url?: string;
   requestId?: string;
 }
-interface ResponseLike {
-  header(name: string, value: string): void;
-}
+type ResponseLike =
+  | { header(name: string, value: string): void }
+  | { setHeader(name: string, value: string): void };
 
 @Injectable()
 export class RequestContextMiddleware implements NestMiddleware {
@@ -45,7 +45,8 @@ export class RequestContextMiddleware implements NestMiddleware {
     const requestId =
       candidate && validRequestId.test(candidate) ? candidate : randomUUID();
     req.requestId = requestId;
-    res.header("x-request-id", requestId);
+    if ("setHeader" in res) res.setHeader("x-request-id", requestId);
+    else res.header("x-request-id", requestId);
     storage.run(
       {
         requestId,
