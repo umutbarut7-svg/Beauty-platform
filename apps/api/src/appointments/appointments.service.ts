@@ -72,6 +72,26 @@ export class AppointmentsService {
       take: 200,
     });
   }
+  async businessDay(user: AuthenticatedUser, businessId: string, day: string, after?: string) {
+    await this.permissions.assertBusinessAccess(user,businessId,"appointment:read");
+    const scope = await this.actorScope(user,businessId);
+    const business = await this.prisma.business.findUnique({where:{id:businessId},select:{timezone:true}});
+    if(!business)throw new NotFoundException("Business not found");
+    const start = DateTime.fromISO(day,{zone:business.timezone}).startOf("day");
+    if(!start.isValid||start.toISODate()!==day)throw new BadRequestException("Invalid business day");
+    const where={businessId,...scope,startsAt:{gte:start.toJSDate(),lt:start.plus({days:1}).toJSDate()}};
+    const anchor=after?await this.prisma.appointment.findFirst({where:{...where,id:after},select:{id:true,startsAt:true}}):null;
+    if(after&&!anchor)throw new NotFoundException("Appointment cursor not found");
+    const rows=await this.prisma.appointment.findMany({
+      where:{...where,...(anchor?{OR:[{startsAt:{gt:anchor.startsAt}},{startsAt:anchor.startsAt,id:{gt:anchor.id}}]}:{})},
+      orderBy:[{startsAt:"asc"},{id:"asc"}],take:51,
+      select:{id:true,businessId:true,businessCustomerId:true,status:true,startsAt:true,endsAt:true,updatedAt:true,price:true,currency:true,
+        service:{select:{name:true}},location:{select:{name:true}},staff:{select:{displayName:true}},
+        businessCustomer:{select:{firstName:true,lastName:true}},
+      },
+    });
+    return {businessId,day,timezone:business.timezone,items:rows.slice(0,50),nextCursor:rows.length>50?rows[49]!.id:null};
+  }
   async get(
     user: AuthenticatedUser,
     businessId: string,
@@ -614,7 +634,13 @@ export class AppointmentsService {
     appointmentId: string,
     status: AppointmentStatus,
     reason?: string,
+    expectedStatus?: AppointmentStatus,
+    expectedUpdatedAt?: string,
   ) {
+    if ((expectedStatus === undefined) !== (expectedUpdatedAt === undefined))
+      throw new BadRequestException("Both expected appointment fields are required");
+    if (expectedUpdatedAt !== undefined && !Number.isFinite(Date.parse(expectedUpdatedAt)))
+      throw new BadRequestException("Invalid appointment revision");
     const actor = await this.actor(user, businessId);
     return this.transitionAppointment(
       user,
@@ -632,6 +658,7 @@ export class AppointmentsService {
           throw new ForbiddenException("Appointment status management denied");
       },
       reason,
+      expectedStatus === undefined ? undefined : {status:expectedStatus,updatedAt:expectedUpdatedAt!},
     );
   }
 
@@ -646,6 +673,8 @@ export class AppointmentsService {
       orderBy: [{ changedAt: "asc" }, { id: "asc" }],
       select: {
         id: true,
+        businessId: true,
+        appointmentId: true,
         fromStatus: true,
         toStatus: true,
         changedAt: true,
@@ -869,6 +898,7 @@ export class AppointmentsService {
       tx: PrismaService,
     ) => void | Promise<void>,
     reason?: string,
+    expected?: {status:AppointmentStatus;updatedAt:string},
   ) {
     try {
       return await this.prisma.$transaction(
@@ -883,6 +913,8 @@ export class AppointmentsService {
           if (!current) throw new NotFoundException("Appointment not found");
           await authorize(current, tx);
           const fromStatus = current.status as AppointmentStatus;
+          if (expected && (fromStatus !== expected.status || current.updatedAt?.toISOString() !== expected.updatedAt))
+            throw new ConflictException("Appointment changed; refresh before confirming");
           if (!canTransitionAppointment(fromStatus, toStatus))
             throw new ConflictException(
               `Invalid appointment transition: ${fromStatus} -> ${toStatus}`,

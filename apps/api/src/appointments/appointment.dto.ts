@@ -75,8 +75,14 @@ export class UpdateAppointmentDto {
 export class CancelAppointmentDto {
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
+export class BusinessAppointmentDayDto {
+  @IsString() @Matches(DATE) @IsDateString({ strict: true }) day!: string;
+  @IsOptional() @IsString() @Matches(ID) after?: string;
+}
 export class UpdateAppointmentStatusDto {
   @IsIn(APPOINTMENT_STATUSES) status!: AppointmentStatus;
+  @IsOptional() @IsIn(APPOINTMENT_STATUSES) expectedStatus?: AppointmentStatus;
+  @IsOptional() @IsDateString({ strict: true }) @Matches(/Z$/) expectedUpdatedAt?: string;
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
 

@@ -40,6 +40,28 @@ export const APPOINTMENT_STATUSES = [
 
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
+const TRANSITIONS: Record<AppointmentStatus, readonly AppointmentStatus[]> = {
+  PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
+  CONFIRMED: ["CHECKED_IN", "CANCELLED", "NO_SHOW"],
+  CHECKED_IN: ["IN_PROGRESS", "CANCELLED"],
+  IN_PROGRESS: ["COMPLETED"],
+  COMPLETED: [],
+  CANCELLED: [],
+  NO_SHOW: [],
+};
+
+export function canTransitionAppointment(
+  from: AppointmentStatus,
+  to: AppointmentStatus,
+): boolean {
+  return TRANSITIONS[from].includes(to);
+}
+
+export function nextAppointmentStatuses(from: AppointmentStatus): readonly AppointmentStatus[] {
+  return TRANSITIONS[from];
+}
+
+
 export const NOTIFICATION_CHANNELS = [
   "IN_APP",
   "EMAIL",

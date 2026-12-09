@@ -44,6 +44,7 @@ function fixture(
     startsAt: new Date(Date.now() + 86400000),
     endsAt: new Date(Date.now() + 90000000),
     status: "CONFIRMED",
+    updatedAt: new Date("2026-12-09T10:00:00Z"),
   };
   const prisma: any = {
     businessMember: {
@@ -684,4 +685,30 @@ describe("AppointmentsService", () => {
     );
     expect(prisma.staffTimeOff.deleteMany).toHaveBeenCalledWith({ where });
   });
+});
+
+describe("web appointment operation guards",()=>{
+ it("checks the exact displayed status and revision under the existing write lock",async()=>{
+  const {service,appointment,history}=fixture();
+  await expect(service.changeStatus(owner,"business","appointment","CHECKED_IN",undefined,"PENDING",appointment.updatedAt.toISOString())).rejects.toThrow("Appointment changed");
+  await expect(service.changeStatus(owner,"business","appointment","CHECKED_IN",undefined,"CONFIRMED","2026-12-08T10:00:00.000Z")).rejects.toThrow("Appointment changed");
+  expect(history).toHaveLength(0);
+  await expect(service.changeStatus(owner,"business","appointment","CHECKED_IN",undefined,"CONFIRMED",appointment.updatedAt.toISOString())).resolves.toMatchObject({status:"CHECKED_IN"});
+  expect(history).toHaveLength(1);
+ });
+ it("requires both optimistic guard fields",async()=>{
+  const {service,history}=fixture();
+  await expect(service.changeStatus(owner,"business","appointment","CHECKED_IN",undefined,"CONFIRMED")).rejects.toThrow("Both expected");
+  expect(history).toHaveLength(0);
+ });
+ it("scopes day appointments to the assigned staff and exact business-local day",async()=>{
+  const {service,getListWhere}=fixture();
+  await expect(service.businessDay(staffUser,"business","2026-12-09")).resolves.toMatchObject({businessId:"business",day:"2026-12-09",items:[],nextCursor:null});
+  expect(getListWhere()).toMatchObject({businessId:"business",staffMemberId:"staff-member",startsAt:{gte:new Date("2026-12-09T00:00:00Z"),lt:new Date("2026-12-10T00:00:00Z")}});
+ });
+ it("rejects invalid days and missing scoped cursors",async()=>{
+  const {service}=fixture();
+  await expect(service.businessDay(owner,"business","2026-02-30")).rejects.toThrow("Invalid business day");
+  await expect(service.businessDay(owner,"business","2026-12-09","foreign")).rejects.toThrow("cursor not found");
+ });
 });

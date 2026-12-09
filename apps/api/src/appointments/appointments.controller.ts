@@ -16,6 +16,7 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   AvailabilityQueryDto,
+  BusinessAppointmentDayDto,
   CancelAppointmentDto,
   CreateAppointmentDto,
   CreateStaffTimeOffDto,
@@ -46,6 +47,13 @@ export class AppointmentsController {
     @Param("businessId", ResourceIdPipe) businessId: string,
   ) {
     return this.appointments.list(user, businessId);
+  }
+  @Get("appointments/day") day(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: BusinessAppointmentDayDto,
+  ) {
+    return this.appointments.businessDay(user, businessId, query.day, query.after);
   }
   @Get("appointments/:appointmentId") get(
     @CurrentUser() user: AuthenticatedUser,
@@ -89,6 +97,8 @@ export class AppointmentsController {
       appointmentId,
       dto.status,
       dto.reason,
+      dto.expectedStatus,
+      dto.expectedUpdatedAt,
     );
   }
   @Get("appointments/:appointmentId/status-history") history(
