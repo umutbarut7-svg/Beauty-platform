@@ -1,0 +1,385 @@
+import { randomUUID } from "node:crypto";
+import { ValidationPipe } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import { JwtService } from "@nestjs/jwt";
+import { hash } from "bcryptjs";
+import { DateTime } from "luxon";
+import { FastifyAdapter } from "@nestjs/platform-fastify";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
+import { PrismaClient } from "@prisma/client";
+import {
+  MvpApiClient,
+  appointmentCollection,
+  cashRecovery,
+  financialCash,
+  salesRecovery,
+  businessAppointments,
+  businessCustomers,
+  staffFinance,
+} from "@beauty-platform/types";
+import { afterAll, expect, it, vi } from "vitest";
+import { AuthController } from "../src/auth/auth.controller.js";
+import { AuthGuard } from "../src/auth/auth.guard.js";
+import { AuthService } from "../src/auth/auth.service.js";
+import type { AuthenticatedUser } from "../src/auth/auth.types.js";
+import { RolesGuard } from "../src/auth/roles.guard.js";
+import { PermissionsService } from "../src/auth/permissions.service.js";
+import { ResourceIdPipe } from "../src/businesses/resource-id.pipe.js";
+import type { PrismaService } from "../src/database/prisma.service.js";
+import { GlobalizationEngine } from "../src/globalization/globalization-engine.service.js";
+import { AuditService } from "../src/infrastructure/audit.service.js";
+import { AppointmentsController } from "../src/appointments/appointments.controller.js";
+import { AppointmentsService } from "../src/appointments/appointments.service.js";
+import { AvailabilityService } from "../src/appointments/availability.service.js";
+import { CustomersController } from "../src/customers/customers.controller.js";
+import { CustomersService } from "../src/customers/customers.service.js";
+import { CashRecoveryController } from "../src/monetization/cash-recovery.controller.js";
+import { CashRecoveryService } from "../src/monetization/cash-recovery.service.js";
+import { MonetizationController } from "../src/monetization/monetization.controller.js";
+import { MonetizationEngine } from "../src/monetization/monetization-engine.service.js";
+import { MonetizationService } from "../src/monetization/monetization.service.js";
+import { SalesRecoveryController } from "../src/monetization/sales-recovery.controller.js";
+import { SalesRecoveryService } from "../src/monetization/sales-recovery.service.js";
+import { StaffEarningsController } from "../src/monetization/staff-earnings.controller.js";
+import { StaffPerformanceController } from "../src/monetization/staff-performance.controller.js";
+import { StaffEarningsService } from "../src/monetization/staff-earnings.service.js";
+import { StaffPerformanceService } from "../src/monetization/staff-performance.service.js";
+
+const databaseUrl = process.env.STAGE32_TEST_DATABASE_URL;
+if (
+  databaseUrl !==
+  "postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public"
+) {
+  throw new Error("CRM acceptance requires the isolated CI database");
+}
+const db = new PrismaClient({ datasourceUrl: databaseUrl });
+const prisma = db as unknown as PrismaService;
+afterAll(() => db.$disconnect());
+
+it("connects confirmed CRM, booking lifecycle, service collection and staff earnings through authenticated HTTP", async () => {
+  const key = randomUUID();
+  const makeActor = (prefix: string): AuthenticatedUser => ({
+    id: prefix + "-" + key,
+    email: prefix + "-" + key + "@example.test",
+    role: "BUSINESS_OWNER",
+  });
+  const owner = makeActor("owner");
+  const outsider = makeActor("outsider");
+  const businessId = "retail-" + key;
+  const foreignId = "foreign-" + key;
+  const password = randomUUID();
+  const passwordHash = await hash(password, 12);
+  await db.user.createMany({
+    data: [owner, outsider].map(({ id, email, role }) => ({
+      id,
+      email,
+      role,
+      passwordHash,
+    })),
+  });
+  await db.business.createMany({
+    data: [
+      {
+        id: businessId,
+        slug: businessId,
+        name: "Synthetic salon",
+        status: "ACTIVE",
+        timezone: "UTC",
+      },
+      { id: foreignId, slug: foreignId, name: "Synthetic foreign" },
+    ],
+  });
+  await db.businessMember.createMany({
+    data: [
+      { businessId, userId: owner.id, role: "BUSINESS_OWNER" },
+      {
+        businessId: foreignId,
+        userId: outsider.id,
+        role: "BUSINESS_OWNER",
+      },
+    ],
+  });
+  const monday = DateTime.utc().plus({ weeks: 1 }).startOf("week");
+  const day = monday.toISODate();
+  if (!day) throw new Error("Missing fixture date");
+  await db.businessSettings.create({ data: { businessId } });
+  await db.workingHour.create({
+    data: {
+      businessId,
+      dayOfWeek: "MONDAY",
+      openTime: "09:00",
+      closeTime: "12:00",
+    },
+  });
+  const category = await db.serviceCategory.create({
+    data: { businessId, name: "CI service", slug: "ci-service" },
+  });
+  const service = await db.service.create({
+    data: {
+      businessId,
+      categoryId: category.id,
+      name: "CI haircut",
+      slug: "ci-haircut",
+      price: "100",
+      durationMinutes: 30,
+      currency: "TRY",
+    },
+  });
+  const location = await db.location.create({
+    data: { businessId, name: "CI salon", address: "CI only", city: "Test" },
+  });
+  const staff = await db.staff.create({
+    data: {
+      businessId,
+      firstName: "CI",
+      lastName: "Staff",
+      displayName: "CI Staff",
+    },
+  });
+  await db.staffLocation.create({
+    data: { businessId, staffId: staff.id, locationId: location.id },
+  });
+  await db.staffProfileService.create({
+    data: { businessId, staffId: staff.id, serviceId: service.id },
+  });
+  await db.staffWorkingHour.create({
+    data: {
+      businessId,
+      staffId: staff.id,
+      dayOfWeek: "MONDAY",
+      startTime: "09:00",
+      endTime: "12:00",
+    },
+  });
+  const permissions = new PermissionsService(prisma);
+  const globalization = new GlobalizationEngine();
+  const engine = new MonetizationEngine(globalization);
+  const finance = new MonetizationService(
+    prisma,
+    permissions,
+    new AuditService(prisma),
+    engine,
+    globalization,
+  );
+  const cash = new CashRecoveryService(prisma, permissions, finance);
+  const earnings = new StaffEarningsService(prisma, permissions, engine, finance);
+  const performance = new StaffPerformanceService(prisma, permissions, engine);
+  const sales = new SalesRecoveryService(
+    prisma,
+    permissions,
+    finance,
+    earnings,
+    performance,
+  );
+  const jwt = new JwtService();
+  const module = await Test.createTestingModule({
+    controllers: [
+      AuthController,
+      AppointmentsController,
+      CustomersController,
+      StaffEarningsController,
+      StaffPerformanceController,
+      MonetizationController,
+      CashRecoveryController,
+      SalesRecoveryController,
+    ],
+    providers: [
+      ResourceIdPipe,
+      { provide: AuthService, useValue: new AuthService(prisma, jwt) },
+      {
+        provide: AppointmentsService,
+        useValue: new AppointmentsService(prisma, permissions, new AvailabilityService(prisma)),
+      },
+      { provide: CustomersService, useValue: new CustomersService(prisma, permissions) },
+      { provide: StaffEarningsService, useValue: earnings },
+      { provide: StaffPerformanceService, useValue: performance },
+      { provide: MonetizationService, useValue: finance },
+      { provide: CashRecoveryService, useValue: cash },
+      { provide: SalesRecoveryService, useValue: sales },
+    ],
+  }).compile();
+  const app = module.createNestApplication<NestFastifyApplication>(
+    new FastifyAdapter(),
+  );
+  app.useGlobalGuards(
+    new AuthGuard(new Reflector(), jwt),
+    new RolesGuard(new Reflector()),
+  );
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
+  const accessSecret = randomUUID() + randomUUID();
+  vi.stubEnv("JWT_ACCESS_SECRET", accessSecret);
+  vi.stubEnv("JWT_REFRESH_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_ACCESS_TTL", "15m");
+  vi.stubEnv("JWT_REFRESH_TTL", "30d");
+  vi.stubEnv("ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID", businessId);
+  try {
+    await app.listen(0, "127.0.0.1");
+    const base = await app.getUrl();
+    const api = new MvpApiClient(base);
+    const foreign = new MvpApiClient(base);
+    await api.signIn("login", owner.email, password);
+    await foreign.signIn("login", outsider.email, password);
+
+    const crm = businessCustomers.prepareCustomerCreate(
+      businessId,
+      randomUUID(),
+      {
+        firstName: "CI",
+        lastName: "Offline",
+        phone: "",
+        email: "crm-" + key + "@example.test",
+      },
+    );
+    const customer = await businessCustomers.postCrmCreate(api, businessId, crm);
+    expect(await businessCustomers.postCrmCreate(api, businessId, crm)).toEqual(
+      customer,
+    );
+    await expect(
+      businessCustomers.postCrmCreate(foreign, businessId, crm),
+    ).rejects.toMatchObject({ status: 403 });
+    const note = businessCustomers.prepareNoteCreate(
+      businessId,
+      customer.id,
+      randomUUID(),
+      "Synthetic salon note",
+    );
+    const receipt = await businessCustomers.postCrmCreate(api, businessId, note);
+    expect(await businessCustomers.postCrmCreate(api, businessId, note)).toEqual(
+      receipt,
+    );
+    expect(await businessCustomers.readCustomerNotes(api, businessId, customer.id)).toEqual([
+      expect.objectContaining({ id: receipt.id, content: "Synthetic salon note" }),
+    ]);
+    const detail = await businessCustomers.readBusinessCustomer(
+      api,
+      businessId,
+      customer.id,
+    );
+    expect(detail.customer).toMatchObject({ firstName: "CI", lastName: "Offline" });
+    const listed = await businessCustomers.listBusinessCustomers(api, businessId, "Offline", 1);
+    expect(listed.items.map((row) => row.id)).toContain(customer.id);
+    const profile = await db.businessCustomer.findUniqueOrThrow({ where: { id: customer.id } });
+    expect(profile).toMatchObject({
+      customerId: null,
+      marketingConsent: false,
+      smsConsent: false,
+      emailConsent: false,
+    });
+    await expect(
+      businessCustomers.readBusinessCustomer(foreign, businessId, customer.id),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      businessCustomers.readBusinessCustomer(foreign, foreignId, customer.id),
+    ).rejects.toMatchObject({ status: 404 });
+
+    const customers = await businessAppointments.readBookingCustomers(api, businessId, "Offline");
+    expect(customers.items).toContainEqual(expect.objectContaining({
+      id: customer.id,
+      accountKind: "CRM_ONLY",
+    }));
+    const options = await businessAppointments.readBookingOptions(api, businessId);
+    expect(options).toContainEqual(expect.objectContaining({
+      staffId: staff.id,
+      serviceId: service.id,
+      locations: expect.arrayContaining([expect.objectContaining({ id: location.id })]),
+    }));
+    const quote = await businessAppointments.readBookingQuote(api, businessId, {
+      accountKind: "CRM_ONLY",
+      businessCustomerId: customer.id,
+      staffMemberId: staff.id,
+      serviceId: service.id,
+      locationId: location.id,
+      date: day,
+    }, "UTC");
+    expect(quote).toMatchObject({ price: "100.00", currency: "TRY" });
+    const slot = quote.slots[0];
+    if (!slot) throw new Error("Missing booking slot");
+    expect(() => businessAppointments.prepareBooking(quote, slot, randomUUID(), false)).toThrow();
+    const booking = businessAppointments.prepareBooking(quote, slot, randomUUID(), true);
+    const appointment = await businessAppointments.postBooking(api, businessId, booking);
+    expect(await businessAppointments.postBooking(api, businessId, booking)).toEqual(appointment);
+    const row = await db.appointment.findUniqueOrThrow({ where: { id: appointment.id } });
+    expect(row).toMatchObject({ businessCustomerId: customer.id, customerId: null, staffId: staff.id });
+    const rateKey = randomUUID();
+    const rate = {
+      kind: "staff-rate" as const,
+      staffId: staff.id,
+      basisPoints: 2000,
+      reason: "CI service commission",
+    };
+    const rateReceipt = await salesRecovery.submitSalesRecovery(api, businessId, owner.id, rateKey, rate);
+    expect(await salesRecovery.submitSalesRecovery(api, businessId, owner.id, rateKey, rate)).toEqual(rateReceipt);
+
+    for (const status of ["CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED"] as const) {
+      const page = await businessAppointments.readAppointmentDay(api, businessId, day, "UTC");
+      const current = page.items.find((item) => item.id === appointment.id);
+      if (!current) throw new Error("Missing appointment in business calendar");
+      await businessAppointments.changeAppointmentStatus(api, businessId, current, status, "");
+    }
+    const history = await businessAppointments.readAppointmentHistory(api, businessId, appointment.id);
+    expect(history.map((entry) => entry.toStatus)).toEqual([
+      "PENDING", "CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED",
+    ]);
+    const appointmentDetail = await businessCustomers.readCustomerAppointment(api, businessId, customer.id, appointment.id);
+    expect(appointmentDetail).toMatchObject({ status: "COMPLETED", businessCustomerId: customer.id });
+    const activity = await businessCustomers.readCustomerActivity(api, businessId, customer.id, "appointments");
+    expect(activity.items.map((item) => item.id)).toContain(appointment.id);
+
+    const open = await cashRecovery.prepareRecovery(api, businessId, owner.id, randomUUID(), { kind: "open", amountMinor: "10000" });
+    await cashRecovery.executeRecovery(api, businessId, owner.id, open);
+    const shift = (await financialCash.readCashDesk(api, businessId)).current;
+    if (!shift) throw new Error("Missing cash shift");
+    const ticket = await salesRecovery.createRecoveredTicket(api, businessId, owner.id, appointment.id, { requestId: randomUUID(), products: [] });
+    expect(ticket.lines).toEqual([expect.objectContaining({ kind: "SERVICE", unitAmountMinor: "10000" })]);
+    const payment = { kind: "collection" as const, saleId: appointment.id, retail: false, method: "CASH" as const, amountMinor: "10000" };
+    const paymentKey = randomUUID();
+    const charged = await salesRecovery.submitSalesRecovery(api, businessId, owner.id, paymentKey, payment);
+    expect(await salesRecovery.submitSalesRecovery(api, businessId, owner.id, paymentKey, payment)).toEqual(charged);
+    expect(await appointmentCollection.readAppointmentCollection(api, { businessId, appointmentId: appointment.id })).toMatchObject({ remainingMinor: "0", currency: "TRY" });
+    const payments = await businessCustomers.readCustomerActivity(api, businessId, customer.id, "payments");
+    expect(payments.items).toEqual([expect.objectContaining({ appointmentId: appointment.id, amountMinor: "10000", currency: "TRY", type: "CHARGE" })]);
+
+    const commissionKey = randomUUID();
+    const commission = { kind: "staff-commission" as const, staffId: staff.id, appointmentId: appointment.id };
+    const posted = await salesRecovery.submitSalesRecovery(api, businessId, owner.id, commissionKey, commission);
+    expect(await salesRecovery.submitSalesRecovery(api, businessId, owner.id, commissionKey, commission)).toEqual(posted);
+    const earningsPage = await staffFinance.readEarnings(api, businessId, staff.id);
+    const earning = earningsPage.items.find((item) => item.id === posted.resultId);
+    if (!earning) throw new Error("Missing posted commission");
+    expect(earning).toMatchObject({ amountMinor: "2000", currency: "TRY", appointmentId: appointment.id, payment: null });
+    const staffPayment = {
+      kind: "staff-payment" as const,
+      staffId: staff.id,
+      earningId: earning.id,
+      amountMinor: "2000",
+      method: "CASH" as const,
+      reference: "CI-" + key.toUpperCase(),
+    };
+    const staffPaymentKey = randomUUID();
+    const paid = await salesRecovery.submitSalesRecovery(api, businessId, owner.id, staffPaymentKey, staffPayment);
+    expect(await salesRecovery.submitSalesRecovery(api, businessId, owner.id, staffPaymentKey, staffPayment)).toEqual(paid);
+    const paidPage = await staffFinance.readEarnings(api, businessId, staff.id);
+    expect(paidPage.items).toEqual([expect.objectContaining({ id: earning.id, payment: expect.objectContaining({ method: "CASH", reference: staffPayment.reference }) })]);
+    const report = await staffFinance.readStaffReport(api, businessId);
+    const staffRow = report.rows.find((item) => item.staffId === staff.id);
+    expect(staffRow).toMatchObject({ currentRate: 2000, posted: [expect.objectContaining({ currency: "TRY", accruedMinor: "2000", paidMinor: "2000", unpaidMinor: "0" })] });
+    await expect(staffFinance.readEarnings(foreign, businessId, staff.id)).rejects.toMatchObject({ status: 403 });
+    const desk = await financialCash.readCashDesk(api, businessId);
+    expect(desk.current?.expectedClosingMinor).toBe("18000");
+    const close = await cashRecovery.prepareRecovery(api, businessId, owner.id, randomUUID(), { kind: "close", shiftId: shift.id, countedMinor: "18000", varianceReason: "" });
+    await cashRecovery.executeRecovery(api, businessId, owner.id, close);
+    expect((await financialCash.readCashDesk(api, businessId)).lastClosed).toMatchObject({ expectedClosingMinor: "18000", countedClosingMinor: "18000", closingVarianceMinor: "0" });
+    await api.logout();
+    await foreign.logout();
+  } finally {
+    vi.unstubAllEnvs();
+    await app.close();
+  }
+}, 60000);

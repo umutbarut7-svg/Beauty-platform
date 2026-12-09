@@ -1,4 +1,4 @@
-name: ORZELL authenticated retail test formatting
+name: ORZELL CRM booking staff HTTP acceptance
 
 on:
   push:
@@ -8,10 +8,27 @@ permissions:
   contents: read
 
 jobs:
-  format:
+  retail:
     if: github.event_name == 'push' && github.ref == 'refs/heads/work/retail-http-acceptance-20261209'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public
+      STAGE32_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17-trixie
+        env:
+          POSTGRES_DB: beauty_platform_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d beauty_platform_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -25,15 +42,34 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Install pinned dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Generate and verify exact formatting patch
-        shell: bash
+        run: pnpm install --frozen-lockfile
+      - name: Prepare disposable database and client
+        run: |
+          pnpm --filter @beauty-platform/api prisma:generate
+          pnpm --filter @beauty-platform/api prisma:migrate
+          pnpm --filter @beauty-platform/types build
+      - name: Normalize new test and record exact patch
         run: |
           set -euo pipefail
-          file=apps/api/integration/auth-retail-http.test.ts
+          file=apps/api/integration/crm-booking-staff-http.test.ts
           pnpm exec prettier --write "$file"
           pnpm exec prettier --check "$file"
           git diff --check
-          test "$(git diff --name-only)" = "$file" || test -z "$(git diff --name-only)"
           git diff -- "$file"
           echo FORMAT_PATCH_END
+      - name: Type-check integration test
+        run: pnpm --filter @beauty-platform/api exec tsc --noEmit -p tsconfig.integration.json
+      - name: Run CRM booking and staff HTTP journey
+        run: pnpm --filter @beauty-platform/api exec vitest run integration/crm-booking-staff-http.test.ts
+      - name: Lint new test
+        run: pnpm --filter @beauty-platform/api exec eslint integration/crm-booking-staff-http.test.ts
+      - name: Check new test formatting
+        run: |
+          file=apps/api/integration/crm-booking-staff-http.test.ts
+          if ! pnpm exec prettier --check "$file"; then
+            pnpm exec prettier --write "$file"
+            pnpm exec prettier --check "$file"
+            git diff -- "$file"
+            echo FORMAT_PATCH_END
+            exit 1
+          fi
