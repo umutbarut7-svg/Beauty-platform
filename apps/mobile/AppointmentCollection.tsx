@@ -6,15 +6,16 @@ import { tryMinor } from "./financial-cash";
 import { SalesTicket } from "./SalesTicket";
 import type { TicketDraft } from "./sales-ticket";
 import { METHODS, readAppointmentCollection, writeCollection, type CollectionSnapshot, type CollectionCommand, type Method } from "./appointment-collection";
-type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string; pendingStore: Map<string, CollectionCommand>; ticketStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string; retail?: boolean; pendingStore: Map<string, CollectionCommand>; ticketStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 const names: Record<Method, string> = { CASH: "Nakit", POS: "POS", BANK_TRANSFER: "Havale" };
 export function AppointmentCollection(props: Props) {
   if (!props.authScopeKey.trim()) return null;
-  return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.appointmentId])} {...props} />;
+  return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.retail ? "retail" : "appointment", props.appointmentId])} {...props} />;
 }
-function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, ticketStore, busy, run }: Props) {
-  const scope = { businessId, appointmentId };
-  const scopeKey = JSON.stringify([authScopeKey, businessId, appointmentId]);
+function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, pendingStore, ticketStore, busy, run }: Props) {
+  const scope = retail ? { businessId, ticketId: appointmentId, retail: true as const } : { businessId, appointmentId };
+  const scopeKey = JSON.stringify(retail ? [authScopeKey, businessId, "retail", appointmentId] : [authScopeKey, businessId, appointmentId]);
+  const ticketPending = () => !retail && ticketStore.has(scopeKey);
   const [data, setData] = useState<CollectionSnapshot | null>(null);
   const [method, setMethod] = useState<Method>("CASH");
   const [amount, setAmount] = useState("");
@@ -37,7 +38,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, tic
     } finally { if (current === epoch.current) locked.current = false; }
   }
   function prepare() {
-    if (!data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey) || ticketStore.has(scopeKey)) return;
+    if (!data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey) || ticketPending()) return;
     try {
       const amountMinor = tryMinor(amount, true);
       if (BigInt(amountMinor) > BigInt(data.remainingMinor)) throw new Error("Tutar kalan tahsilatı aşamaz.");
@@ -47,7 +48,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, tic
     } catch (error) { setMessage(error instanceof Error ? error.message : "Tutar geçersiz."); }
   }
   async function confirm(command: CollectionCommand) {
-    if (locked.current || ticketStore.has(scopeKey)) return;
+    if (locked.current || ticketPending()) return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
     locked.current = true; const current = ++epoch.current;
@@ -74,20 +75,20 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, tic
   const link = (label: string, press: () => void) => <Pressable accessibilityRole="button" disabled={busy} onPress={press} style={{ paddingVertical: 8 }}><Text style={{ color: palette.lavender }}>{label}</Text></Pressable>;
   const money = (value: string, currency: string) => currency === "TRY" ? formatMinorUnits(value, currency) : value + " " + currency + " (alt birim)";
   return <View style={{ gap: 10 }}>
-    <Text style={{ fontSize: 18, fontWeight: "600" }}>Adisyon ve tahsilat</Text>
+    <Text style={{ fontSize: 18, fontWeight: "600" }}>{retail ? "Perakende tahsilat" : "Adisyon ve tahsilat"}</Text>
     <Text>Burada gerçekleşmiş nakit, POS veya havale ödemesi kaydedilir. Bankaya ödeme talimatı gönderilmez.</Text>
     {link("Adisyon ve tahsilatı yenile", () => void run(refresh))}
     {message ? <Text accessibilityRole="alert">{message}</Text> : null}
     {data && <>
       <Text>Kalan tahsilat: {money(data.remainingMinor, data.currency)}</Text>
       <Text>{data.ticket ? "Adisyon satırları" : "Henüz adisyon kaydı yok."}</Text>
-      {(!data.ticket || ticketStore.has(scopeKey)) && !uncertain && !draft && data.currency === "TRY" && <SalesTicket api={api} authScopeKey={authScopeKey} businessId={businessId} appointmentId={appointmentId}
+      {!retail && (!data.ticket || ticketPending()) && !uncertain && !draft && data.currency === "TRY" && <SalesTicket api={api} authScopeKey={authScopeKey} businessId={businessId} appointmentId={appointmentId}
         pendingStore={ticketStore} busy={busy} run={run} onSaved={refresh} />}
       {data.ticket?.lines.map(line => <Text key={line.position}>{line.label} · {line.quantity} × {money(line.unitAmountMinor, data.currency)}{line.returnedQuantity ? " · İade edilen adet: " + line.returnedQuantity : ""}</Text>)}
       <Text>Son tahsilat kayıtları (iade hariç)</Text>
       {data.items.map(row => <Text key={row.id}>{row.method ? names[row.method] : "Yöntem bilinmiyor"} · {money(row.amountMinor, data.currency)}</Text>)}
       {data.currency !== "TRY" ? <Text>Bu para biriminde manuel tahsilat henüz etkin değil.</Text> :
-        !uncertain && !draft && !ticketStore.has(scopeKey) && BigInt(data.remainingMinor) > 0n && <>
+        !uncertain && !draft && !ticketPending() && BigInt(data.remainingMinor) > 0n && <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {METHODS.map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: method === value }} disabled={busy} onPress={() => setMethod(value)} style={{ padding: 10, backgroundColor: value === method ? palette.primary : palette.surface }}>
               <Text>{names[value]}</Text>

@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { createSaleTicket, readSaleProducts, readRetailTickets, selectProduct, validateSelections, type ProductQuote, type TicketDraft, type SaleTicket } from "./sales-ticket";
-type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string | null; pendingStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; onSaved?: () => Promise<void> };
+type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string | null; pendingStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; onSaved?: () => Promise<void>; renderCollection?: (ticketId: string) => ReactNode };
 export function SalesTicket(props: Props) {
   if (!props.authScopeKey.trim()) return null;
   return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.appointmentId])} {...props} />;
 }
-function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, busy, run, onSaved }: Props) {
+function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, busy, run, onSaved, renderCollection }: Props) {
   const scopeKey = JSON.stringify([authScopeKey, businessId, appointmentId]);
   const [products, setProducts] = useState<ProductQuote[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -17,11 +17,12 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
   const [draft, setDraft] = useState<TicketDraft | null>(null);
   const [uncertain, setUncertain] = useState<TicketDraft | null>(() => pendingStore.get(scopeKey) ?? null);
   const [saved, setSaved] = useState<SaleTicket | null>(null);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [history, setHistory] = useState<Awaited<ReturnType<typeof readRetailTickets>> | null>(null);
   const [message, setMessage] = useState("");
   const epoch = useRef(0), locked = useRef(false);
   useEffect(() => {
-    setProducts([]); setCounts({}); setLoaded(false); setCursor(null); setDraft(null); setSaved(null); setHistory(null); setMessage("");
+    setProducts([]); setCounts({}); setLoaded(false); setCursor(null); setDraft(null); setSaved(null); setSelectedTicketId(null); setHistory(null); setMessage("");
     setUncertain(pendingStore.get(scopeKey) ?? null);
     return () => { epoch.current++; locked.current = false; };
   }, [api, pendingStore, scopeKey]);
@@ -68,6 +69,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
       pendingStore.delete(scopeKey);
       if (current === epoch.current) {
         setUncertain(null); setSaved(result); setHistory(null); setCounts({});
+        if (!appointmentId) setSelectedTicketId(result.id);
         setMessage("Adisyon kaydı doğrulandı. Tahsilat ayrıca kaydedilir.");
         await onSaved?.();
       }
@@ -105,9 +107,14 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
       {link("Perakende adisyon geçmişini yükle", () => void run(() => loadHistory()))}
       {history?.items.map(row => <View key={row.id} style={{ gap: 4 }}>
         <Text>{new Date(row.createdAt).toLocaleString("tr-TR")}</Text>
-        {row.ticket ? lines(row.ticket) : <Text>Diğer para birimindeki adisyon; detay henüz desteklenmiyor.</Text>}
+        {row.ticket ? <>{lines(row.ticket)}{link("Bu adisyonun tahsilatını aç", () => setSelectedTicketId(row.id))}</> : <Text>Diğer para birimindeki adisyon; detay henüz desteklenmiyor.</Text>}
       </View>)}
       {history?.nextCursor && link("Daha eski adisyonlar", () => void run(() => loadHistory(true)))}
+      {saved && link("Son adisyonun tahsilatını aç", () => setSelectedTicketId(saved.id))}
+      {selectedTicketId && renderCollection && <View key={selectedTicketId} style={{ gap: 10 }}>
+        {link("Tahsilat detayını kapat", () => setSelectedTicketId(null))}
+        {renderCollection(selectedTicketId)}
+      </View>}
     </>}
   </View>;
 }

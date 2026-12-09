@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseCollection, parseTicket, writeCollection } from "./appointment-collection";
+import { parseCollection, parseTicket, writeCollection, readAppointmentCollection } from "./appointment-collection";
 const scope = { businessId: "business", appointmentId: "booking" };
 const item = { ...scope, id: "entry", currency: "TRY", method: "POS", amountMinor: "10000" };
 describe("appointment collection boundary", () => {
@@ -28,5 +28,31 @@ describe("appointment collection boundary", () => {
       ["/businesses/business/financial/appointments/booking/collection", "POST", command],
       ["/businesses/business/financial/appointments/booking/collection", "POST", command],
     ]);
+  });
+});
+
+describe("retail collection boundary", () => {
+  const retail = { businessId: "business", retail: true as const, ticketId: "sale" };
+  const receipt = { businessId: "business", ticketId: "sale", id: "receipt", currency: "TRY", method: "CASH", amountMinor: "250" };
+  it("uses retail scope for reading a fresh balance and ticket", async () => {
+    const ticket = { businessId: "business", id: "sale", appointmentId: null, currency: "TRY", lines: [
+      { position: 1, kind: "PRODUCT", label: "Ürün", quantity: 2, returnedQuantity: 1, unitAmountMinor: "250" },
+    ] };
+    const request = vi.fn().mockResolvedValueOnce({ businessId: "business", ticketId: "sale", currency: "TRY", remainingMinor: "250", items: [receipt] }).mockResolvedValueOnce({ ticket });
+    await expect(readAppointmentCollection({ request }, retail)).resolves.toMatchObject({ remainingMinor: "250", ticket: { id: "sale", lines: [{ returnedQuantity: 1 }] } });
+    expect(request.mock.calls).toEqual([["/businesses/business/financial/retail-tickets/sale/collection"], ["/businesses/business/financial/retail-tickets/sale"]]);
+  });
+  it("rejects appointment receipts and unrelated retail receipts", async () => {
+    const command = { method: "CASH" as const, amountMinor: "250", requestId: "key" };
+    const request = vi.fn().mockResolvedValueOnce({ ...receipt, appointmentId: "sale", ticketId: undefined }).mockResolvedValueOnce({ ...receipt, ticketId: "foreign" });
+    await expect(writeCollection({ request }, retail, command)).rejects.toThrow();
+    await expect(writeCollection({ request }, retail, command)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+  it("reuses the confirmed partial payment key on retail retry", async () => {
+    const command = { method: "CASH" as const, amountMinor: "250", requestId: "key" };
+    const request = vi.fn().mockResolvedValue(receipt);
+    await writeCollection({ request }, retail, command);
+    expect(request).toHaveBeenCalledExactlyOnceWith("/businesses/business/financial/retail-tickets/sale/collection", "POST", command);
   });
 });

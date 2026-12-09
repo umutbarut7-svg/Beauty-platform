@@ -1899,6 +1899,16 @@ export class MonetizationService {
     return this.createTicket(user, businessId, appointmentId, products);
   }
 
+  async retailTicket(user: AuthenticatedUser, businessId: string, ticketId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "financial:read");
+    const ticket = await this.db.appointmentTicket.findFirst({
+      where: { id: ticketId, businessId, appointmentId: null },
+      include: { lines: { orderBy: { position: "asc" }, include: { returns: { select: { quantity: true } } } } },
+    });
+    if (!ticket) throw new NotFoundException("Retail ticket not found");
+    return { ticket: this.ticketReceipt(ticket) };
+  }
+
   async retailTickets(
     user: AuthenticatedUser,
     businessId: string,

@@ -1310,7 +1310,9 @@ export default function App() {
                 <Text style={styles.title}>{business.name}</Text>
                 <View style={styles.card}>
                   <SalesTicket api={api} authScopeKey={user.id} businessId={business.id} appointmentId={null}
-                    pendingStore={pendingTickets.current} busy={busy} run={run} />
+                    pendingStore={pendingTickets.current} busy={busy} run={run}
+                    renderCollection={ticketId => <AppointmentCollection api={api} authScopeKey={user.id} businessId={business.id}
+                      appointmentId={ticketId} retail pendingStore={pendingCollections.current} ticketStore={pendingTickets.current} busy={busy} run={run} />} />
                 </View>
                 <View style={styles.card}>
                   <ProductInventory

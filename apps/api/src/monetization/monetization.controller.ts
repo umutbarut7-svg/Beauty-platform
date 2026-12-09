@@ -190,6 +190,14 @@ export class MonetizationController {
     return this.service.createRetailTicket(user, businessId, dto);
   }
 
+  @Get("retail-tickets/:ticketId") retailTicket(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("ticketId", ResourceIdPipe) ticketId: string,
+  ) {
+    return this.service.retailTicket(user, businessId, ticketId);
+  }
+
   @Get("retail-tickets/:ticketId/collection") retailCollection(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

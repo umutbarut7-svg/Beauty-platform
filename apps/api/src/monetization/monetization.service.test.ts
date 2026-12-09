@@ -1453,3 +1453,18 @@ describe("staff payment integrity API", () => {
     expect(query).toHaveBeenCalledWith(expect.any(String), "a", expect.any(Date), expect.any(Date));
   });
 });
+
+it("reads retail ticket details only within the selected business", async () => {
+  const { service, db, permissions } = fixture();
+  const findFirst = vi.fn().mockResolvedValue(null);
+  db.appointmentTicket = { findFirst };
+  await expect(service.retailTicket(user, "a", "foreign")).rejects.toThrow("Retail ticket not found");
+  expect(findFirst).toHaveBeenCalledExactlyOnceWith({
+    where: { id: "foreign", businessId: "a", appointmentId: null },
+    include: { lines: { orderBy: { position: "asc" }, include: { returns: { select: { quantity: true } } } } },
+  });
+  expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(user, "a", "financial:read");
+  permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Forbidden"));
+  await expect(service.retailTicket(user, "b", "foreign")).rejects.toThrow("Forbidden");
+  expect(findFirst).toHaveBeenCalledTimes(1);
+});
