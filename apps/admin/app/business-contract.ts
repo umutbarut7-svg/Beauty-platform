@@ -1,0 +1,22 @@
+import {financialCash,type MvpApiClient} from "@beauty-platform/types";
+export type Business={id:string;name:string;currency:string;timezone:string;isVerified:boolean};
+export function parseBusinesses(value:unknown):Business[]{
+ if(!Array.isArray(value))throw new Error("Invalid business list");
+ const seen=new Set<string>();
+ return value.map(raw=>{
+  const b=financialCash.object(raw);
+  if(!financialCash.resourceId(b.id)||seen.has(b.id)||typeof b.name!=="string"||!b.name.trim()||b.name.length>500||
+     typeof b.timezone!=="string"||!b.timezone.trim()||b.timezone.length>100||typeof b.isVerified!=="boolean")throw new Error("Invalid business");
+  seen.add(b.id);
+  return {id:b.id,name:b.name,currency:financialCash.currencyCode(b.currency),timezone:b.timezone,isVerified:b.isVerified};
+ });
+}
+export async function readBusinesses(api:Pick<MvpApiClient,"request">){
+ return parseBusinesses(await api.request<unknown>("/businesses"));
+}
+export function parseSession(value:unknown){
+ const u=financialCash.object(value);
+ if(!financialCash.resourceId(u.id)||typeof u.role!=="string"||!["SUPER_ADMIN","BUSINESS_OWNER","BUSINESS_ADMIN","STAFF","CUSTOMER"].includes(u.role))
+  throw new Error("Invalid session");
+ return {id:u.id,role:u.role};
+}

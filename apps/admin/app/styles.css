@@ -149,3 +149,8 @@ dd {
   margin-left: 0;
   overflow-wrap: anywhere;
 }
+
+.finance-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem;align-items:start;}
+.finance-grid section {margin:0;min-width:0;overflow-wrap:anywhere;}
+.finance-grid article {border-top:1px solid var(--border);padding-top:.5rem;margin-top:.75rem;}
+button[aria-pressed="true"] {outline:3px solid var(--focus);outline-offset:2px;}
