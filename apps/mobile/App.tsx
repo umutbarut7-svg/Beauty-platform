@@ -41,7 +41,6 @@ import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
 import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
-import type { CashMovementCommand } from "./financial-cash";
 import { DailyClose } from "./DailyClose";
 import { FinancialReconciliation } from "./FinancialReconciliation";
 import { StaffFinance } from "./StaffFinance";
@@ -183,7 +182,6 @@ export default function App() {
   const pendingReturns = useRef(new Map<string, PendingReturn>());
   const pendingStaff = useRef(new Map<string, StaffCommand>());
   const pendingTickets = useRef(new Map<string, TicketDraft>());
-  const pendingCashMovements = useRef(new Map<string, CashMovementCommand>());
   const reset = () => {
     setMode("customer");
     setScreen("discover");
@@ -1446,7 +1444,7 @@ export default function App() {
                       )}
                     </View>
                     <View style={styles.card}>
-                      <CashDesk authScopeKey={user.id} api={api} businessId={business.id} pendingStore={pendingCashMovements.current} busy={busy} run={run} />
+                      <CashDesk authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
                     </View>
                     <View style={styles.card}>
                       <DailyClose authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
