@@ -76,3 +76,14 @@ export interface SemanticPilotCapability {
   configured: boolean;
   terms: SemanticPilotTerm[];
 }
+
+export interface SemanticPilotCatalog {
+  items: Array<{
+    serviceId: string;
+    name: string;
+    digest: string;
+    outboundText: string;
+    approved: boolean;
+  }>;
+  truncated: boolean;
+}

@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import {
   SEMANTIC_PILOT_TERMS,
   type SemanticPilotCapability,
+  type SemanticPilotCatalog,
 } from "@beauty-platform/types";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
@@ -31,6 +32,8 @@ import {
 import { MvpExternalGuard } from "./visual.service.js";
 import {
   assertSemanticPilotTenant,
+  pilotCatalogDigest,
+  pilotCatalogRevision,
   reviewedPilotCatalog,
   reviewedPilotQuery,
 } from "./providers/semantic-pilot-data.js";
@@ -62,7 +65,7 @@ export class SemanticService implements OnModuleInit {
     serviceId: string,
     key: string,
   ) {
-    this.enabled();
+    const model = this.enabled();
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
@@ -71,13 +74,26 @@ export class SemanticService implements OnModuleInit {
     assertSemanticPilotTenant(businessId);
     const service = await this.catalogService(businessId, serviceId);
     if (!service) throw new NotFoundException("PUBLIC_SERVICE_UNAVAILABLE");
-    reviewedPilotCatalog(businessId, serviceId, this.catalogInput(service));
+    const input = reviewedPilotCatalog(
+      businessId,
+      serviceId,
+      this.catalogInput(service),
+    );
+    const revision = pilotCatalogRevision(
+      businessId,
+      serviceId,
+      input,
+      model,
+      service.updatedAt,
+      service.business.updatedAt,
+    );
+    const live = process.env.NODE_ENV === "production";
     const job = await this.jobs.enqueue({
       businessId,
       type: "MVP_CATALOG_EMBED_V1",
       actorId: user.id,
-      payload: { serviceId },
-      idempotencyKey: key,
+      payload: live ? { serviceId, revision } : { serviceId },
+      idempotencyKey: live ? "pilot-" + revision : key,
       maxAttempts: 1,
     });
     await this.wakeup.notify();
@@ -113,7 +129,10 @@ export class SemanticService implements OnModuleInit {
   async index(job: ClaimedJob) {
     const model = this.enabled();
     assertSemanticPilotTenant(job.businessId);
-    const payload = job.payload as { serviceId?: unknown } | null;
+    const payload = job.payload as {
+      serviceId?: unknown;
+      revision?: unknown;
+    } | null;
     if (!job.actorId || typeof payload?.serviceId !== "string")
       throw new Error("InvalidCatalogIndexJob");
     const user = await this.db.user.findUnique({
@@ -128,6 +147,24 @@ export class SemanticService implements OnModuleInit {
     );
     const source = await this.catalogService(job.businessId, payload.serviceId);
     if (!source) throw new Error("PublicCatalogSourceUnavailable");
+    const input = reviewedPilotCatalog(
+      job.businessId,
+      source.id,
+      this.catalogInput(source),
+    );
+    if (
+      process.env.NODE_ENV === "production" &&
+      payload.revision !==
+        pilotCatalogRevision(
+          job.businessId,
+          source.id,
+          input,
+          model,
+          source.updatedAt,
+          source.business.updatedAt,
+        )
+    )
+      throw new Error("CatalogSourceChanged");
     const existing = await this.db.$queryRawUnsafe(
       'SELECT 1 FROM "MvpCatalogVector" WHERE "serviceId"=$1 AND "businessId"=$2 AND model=$3 AND "sourceUpdatedAt"=$4 AND "businessUpdatedAt"=$5',
       source.id,
@@ -137,11 +174,6 @@ export class SemanticService implements OnModuleInit {
       source.business.updatedAt,
     );
     if (existing.length) return;
-    const input = reviewedPilotCatalog(
-      job.businessId,
-      source.id,
-      this.catalogInput(source),
-    );
     await this.guard.consume(user.id, input, "MVP_SEMANTIC");
     const result = await this.ai.embedForActor(input, {
       actorId: user.id,
@@ -224,6 +256,61 @@ export class SemanticService implements OnModuleInit {
     } catch {
       return { configured: false, terms: [] };
     }
+  }
+  async pilotCatalog(
+    user: AuthenticatedUser,
+    businessId: string,
+  ): Promise<SemanticPilotCatalog> {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "service:update",
+    );
+    if (process.env.NODE_ENV !== "production")
+      return { items: [], truncated: false };
+    assertSemanticPilotTenant(businessId);
+    const rows: Array<{
+      id: string;
+      name: string;
+      description: string | null;
+      business: { name: string };
+    }> = await this.db.service.findMany({
+      where: {
+        businessId,
+        isActive: true,
+        isBookable: true,
+        business: { isPublic: true, status: "ACTIVE" },
+      },
+      orderBy: { id: "asc" },
+      take: 51,
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        updatedAt: true,
+        business: { select: { name: true, updatedAt: true } },
+      },
+    });
+    return {
+      items: rows.slice(0, 50).map((row) => {
+        const input = this.catalogInput(row);
+        let approved = false;
+        try {
+          reviewedPilotCatalog(businessId, row.id, input);
+          approved = true;
+        } catch {
+          // A missing or changed review must not permit paid indexing.
+        }
+        return {
+          serviceId: row.id,
+          name: row.name,
+          digest: pilotCatalogDigest(businessId, row.id, input),
+          outboundText: input,
+          approved,
+        };
+      }),
+      truncated: rows.length > 50,
+    };
   }
   async businessSearch(
     user: AuthenticatedUser,
