@@ -173,6 +173,18 @@ it("creates, reschedules and cancels appointments under PostgreSQL transaction l
       await appointments.changeStatus(owner,businessId,saved.id,status);
     // No external payment provider is called. This is a manual POS ledger entry.
     const finance=new MonetizationService(prisma,new PermissionsService(prisma),{} as never,{} as never,{} as never);
+    // The new CRM snapshot must match the appointment, not just belong to its tenant.
+    const otherProfile = await db.businessCustomer.create({
+      data: { businessId, firstName: "Other", lastName: "Fixture" },
+    });
+    await expect(
+      db.appointmentTicket.create({
+        data: {
+          businessId, appointmentId: saved.id, businessCustomerId: otherProfile.id,
+          currency: service.currency, createdById: owner.id,
+        },
+      }),
+    ).rejects.toThrow(/AppointmentTicket_appointment_customer_check/);
     const issued=await finance.createAppointmentTicket(owner,businessId,saved.id,[],service.currency);
     expect(issued.ticket).toMatchObject({appointmentId:saved.id,businessCustomerId:profile.id,businessId,currency:service.currency});
     expect(await finance.createAppointmentTicket(owner,businessId,saved.id,[],service.currency)).toEqual(issued);
