@@ -10,6 +10,8 @@ import { SalesRecoveryService } from "./sales-recovery.service.js";
 import { SalesRecoveryController } from "./sales-recovery.controller.js";
 import { RecoveryReviewController } from "./recovery-review.controller.js";
 import { RecoveryReviewService } from "./recovery-review.service.js";
+import { TenderLinkService } from "./tender-link.service.js";
+import { TenderLinkController } from "./tender-link.controller.js";
 import { MonetizationController } from "./monetization.controller.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import { MonetizationService } from "./monetization.service.js";
@@ -19,7 +21,7 @@ import { StaffEarningsController } from "./staff-earnings.controller.js";
 import { StaffEarningsService } from "./staff-earnings.service.js";
 @Module({
   imports: [AuthModule, GlobalizationModule],
-  controllers: [MonetizationController, StaffPerformanceController, StaffEarningsController, CashRecoveryController, SalesRecoveryController, RecoveryReviewController],
+  controllers: [MonetizationController, StaffPerformanceController, StaffEarningsController, CashRecoveryController, SalesRecoveryController, RecoveryReviewController, TenderLinkController],
   providers: [
     MonetizationEngine,
     MonetizationService,
@@ -30,6 +32,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     CashRecoveryService,
     SalesRecoveryService,
     RecoveryReviewService,
+    TenderLinkService,
     ResourceIdPipe,
   ],
   exports: [MonetizationEngine, MonetizationService, AICostReceiptService, AIProviderBudgetService],

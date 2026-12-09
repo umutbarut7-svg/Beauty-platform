@@ -354,6 +354,7 @@ model User {
 }
 
 model Business {
+  externalTenderLinks ExternalTenderLink[]
   cashRecoveryOperations CashRecoveryOperation[]
   id                               String                            @id @default(cuid())
   name                             String
@@ -3268,6 +3269,7 @@ model FinancialLedgerEntry {
   reversalOf     FinancialLedgerEntry?    @relation("LedgerReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
   reversals      FinancialLedgerEntry[]   @relation("LedgerReversal")
   refunds        RefundRecord[]
+  externalTenderLinks ExternalTenderLink[]
 
   tenderMethod   LedgerTenderMethod?
   cashShiftId    String?
@@ -3277,6 +3279,7 @@ model FinancialLedgerEntry {
   @@index([businessId, type, createdAt])
   @@index([sourceType, sourceId])
   @@index([cashShiftId])
+  @@unique([businessId, id])
 }
 
 model RefundRecord {
@@ -4755,4 +4758,28 @@ model CashRecoveryOperation {
 
   @@unique([businessId, actorId, requestId])
   @@index([businessId, actorId, status])
+}
+
+model ExternalTenderLink {
+  id             String @id @default(cuid())
+  businessId     String
+  ledgerEntryId  String
+  actorId        String
+  requestId      String
+  referenceHash  String
+  method         LedgerTenderMethod
+  currency       String @db.Char(3)
+  type           FinancialLedgerEntryType
+  amountMinor    BigInt
+  day            String @db.Char(10)
+  timezone       String
+  status         String @default("ACTIVE")
+  createdAt      DateTime @default(now())
+  revokedAt      DateTime?
+  revokedById    String?
+  business       Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  ledgerEntry    FinancialLedgerEntry @relation(fields: [businessId, ledgerEntryId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([businessId, requestId])
+  @@index([businessId, day, method, currency, status])
 }
