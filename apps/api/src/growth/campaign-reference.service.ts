@@ -74,6 +74,7 @@ export class CampaignReferenceService {
 
     const token = randomBytes(32).toString("base64url");
     await this.db.$transaction(async (tx: PrismaService) => {
+      await this.permissions.assertBusinessAccess(user,businessId,"growth:manage",tx);
       const campaign = await tx.growthCampaign.findFirst({
         where: { id: campaignId, businessId, ...activeCampaign(now) },
         select: { id: true, endsAt: true, categoryId: true },

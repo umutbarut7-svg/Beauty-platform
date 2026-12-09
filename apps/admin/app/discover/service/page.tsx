@@ -159,7 +159,7 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
         target,
       ) && apiBase ? (
         <SharedBooking
-          key={`${target.businessId}:${target.serviceId}:${target.professionalId ?? ""}`}
+          key={`${target.businessId}:${target.serviceId}:${target.professionalId ?? ""}:${campaign??""}`}
           apiBase={apiBase}
           target={target}
           published={published}
