@@ -1,0 +1,161 @@
+/* eslint-disable @typescript-eslint/consistent-type-imports */
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import type { AuthenticatedUser } from "../auth/auth.types.js";
+import { PermissionsService } from "../auth/permissions.service.js";
+import { PRISMA_SERVICE } from "../database/database.tokens.js";
+import type { PrismaService } from "../database/prisma.service.js";
+import { MonetizationService } from "./monetization.service.js";
+const id = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+const amount = (v: unknown): v is string => typeof v === "string" && /^[1-9]\d{0,17}$/.test(v);
+const nonnegative = (v: unknown): v is string => v === "0" || amount(v);
+const integer = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+const obj = (v: unknown): Record<string, unknown> => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new BadRequestException("Invalid sales recovery command");
+  return v as Record<string, unknown>;
+};
+const keys = (v: Record<string, unknown>, expected: string) => Object.keys(v).sort().join(",") === expected;
+export type SalesCommand =
+  | { kind: "collection"; saleId: string; retail: boolean; method: "CASH" | "POS" | "BANK_TRANSFER"; amountMinor: string }
+  | { kind: "ticket"; appointmentId: string | null; businessCustomerId: string | null; products: { productId: string; quantity: number; expectedRevision: number; expectedUnitAmountMinor: string }[] }
+  | { kind: "return"; ticketId: string; position: number; quantity: number; restock: boolean; reason: string; waivedMinor: string; allocations: { originalEntryId: string; amountMinor: string }[] };
+export function parseSalesCommand(input: unknown): SalesCommand {
+  const v = obj(input);
+  if (v.kind === "collection" && keys(v,"amountMinor,kind,method,retail,saleId") && id(v.saleId) && typeof v.retail === "boolean" &&
+      (v.method === "CASH" || v.method === "POS" || v.method === "BANK_TRANSFER") && amount(v.amountMinor))
+    return { kind: "collection",saleId:v.saleId,retail:v.retail,method:v.method,amountMinor:v.amountMinor };
+  if (v.kind === "ticket" && keys(v,"appointmentId,businessCustomerId,kind,products") &&
+      (v.appointmentId === null || id(v.appointmentId)) && (v.businessCustomerId === null || (v.appointmentId === null && id(v.businessCustomerId))) &&
+      Array.isArray(v.products) && v.products.length <= 20 && (v.appointmentId !== null || v.products.length > 0)) {
+    const products = v.products.map((raw: unknown) => {
+      const p = obj(raw);
+      if (!keys(p,"expectedRevision,expectedUnitAmountMinor,productId,quantity") || !id(p.productId) ||
+          !integer(p.quantity,1,1000) || !integer(p.expectedRevision,0,2147483647) || !amount(p.expectedUnitAmountMinor))
+        throw new BadRequestException("Invalid ticket quote");
+      return { productId:p.productId,quantity:p.quantity,expectedRevision:p.expectedRevision,expectedUnitAmountMinor:p.expectedUnitAmountMinor };
+    });
+    if (new Set(products.map(p=>p.productId)).size !== products.length) throw new BadRequestException("Duplicate product");
+    return {kind:"ticket",appointmentId:v.appointmentId,businessCustomerId:v.businessCustomerId,products};
+  }
+  if (v.kind === "return" && keys(v,"allocations,kind,position,quantity,reason,restock,ticketId,waivedMinor") && id(v.ticketId) &&
+      integer(v.position,1,21) && integer(v.quantity,1,1000) && typeof v.restock === "boolean" &&
+      typeof v.reason === "string" && v.reason.trim() && v.reason === v.reason.trim() && v.reason.length <= 500 && nonnegative(v.waivedMinor) &&
+      Array.isArray(v.allocations) && v.allocations.length <= 20) {
+    const allocations = v.allocations.map((raw: unknown) => {
+      const p = obj(raw);
+      if (!keys(p,"amountMinor,originalEntryId") || !id(p.originalEntryId) || !amount(p.amountMinor)) throw new BadRequestException("Invalid refund allocation");
+      return {originalEntryId:p.originalEntryId,amountMinor:p.amountMinor};
+    });
+    if (new Set(allocations.map(p=>p.originalEntryId)).size !== allocations.length) throw new BadRequestException("Duplicate refund allocation");
+    return {kind:"return",ticketId:v.ticketId,position:v.position,quantity:v.quantity,restock:v.restock,reason:v.reason,waivedMinor:v.waivedMinor,allocations};
+  }
+  throw new BadRequestException("Invalid sales recovery command");
+}
+const pending = ["PREPARED","DISPATCHED"];
+type Row = {id:string;businessId:string;actorId:string;requestId:string;command:Prisma.JsonValue;status:string;resultId:string|null;createdAt:Date};
+function receipt(row: Row) {
+  if ((row.status === "COMPLETED") !== (row.resultId !== null)) throw new ConflictException("Invalid recovery result");
+  return {id:row.id,businessId:row.businessId,actorId:row.actorId,requestId:row.requestId,command:parseSalesCommand(row.command),status:row.status,resultId:row.resultId,createdAt:row.createdAt};
+}
+@Injectable()
+export class SalesRecoveryService {
+  constructor(@Inject(PRISMA_SERVICE) private readonly db:PrismaService,private readonly permissions:PermissionsService,private readonly finance:MonetizationService){}
+  private scope(user:AuthenticatedUser,businessId:string){return {businessId,actorId:user.id};}
+  private async authorize(user:AuthenticatedUser,businessId:string,command?:SalesCommand){
+    await this.permissions.assertBusinessAccess(user,businessId,"financial:manage");
+    if ((command?.kind === "ticket" && command.products.length) || (command?.kind === "return" && command.restock))
+      await this.permissions.assertBusinessAccess(user,businessId,"inventory:manage");
+    if(command?.kind === "ticket" && command.businessCustomerId)
+      await this.permissions.assertBusinessAccess(user,businessId,"customer:read");
+  }
+  async pending(user:AuthenticatedUser,businessId:string){
+    await this.authorize(user,businessId);
+    return this.db.$transaction(async(tx:PrismaService)=>{
+      const scope=this.scope(user,businessId);
+      const [row,completed]=await Promise.all([
+        tx.cashRecoveryOperation.findFirst({where:{...scope,status:{in:pending}}}),
+        tx.cashRecoveryOperation.findMany({where:{...scope,domain:"SALES",status:"COMPLETED"},orderBy:[{updatedAt:"desc"},{id:"desc"}],take:10}),
+      ]);
+      // Recheck inventory/customer permissions before exposing stored commands.
+      const visible=row?.domain==="SALES"?row:null;
+      if(visible)await this.authorize(user,businessId,parseSalesCommand(visible.command));
+      for(const item of completed)await this.authorize(user,businessId,parseSalesCommand(item.command));
+      return {businessId,actorId:user.id,operation:visible?receipt(visible):null,blockedByOtherDomain:!!row&&row.domain!=="SALES",completed:completed.map(receipt)};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+  }
+  async prepare(user:AuthenticatedUser,businessId:string,requestId:string,input:unknown){
+    const command=parseSalesCommand(input);
+    await this.authorize(user,businessId,command);
+    if(!id(requestId))throw new BadRequestException("Invalid recovery key");
+    const scope=this.scope(user,businessId);
+    return this.db.$transaction(async(tx:PrismaService)=>{
+      // Same lock and partial unique index as cash recovery.
+      await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))::text",JSON.stringify(["cash-recovery",businessId,user.id]));
+      const previous=await tx.cashRecoveryOperation.findUnique({where:{businessId_actorId_requestId:{...scope,requestId}}});
+      if(previous){
+        if(previous.domain!=="SALES"||JSON.stringify(parseSalesCommand(previous.command))!==JSON.stringify(command))
+          throw new ConflictException("Recovery request already used");
+        return receipt(previous);
+      }
+      if(await tx.cashRecoveryOperation.findFirst({where:{...scope,status:{in:pending}}}))
+        throw new ConflictException("Resolve the existing financial operation first");
+      const tenant=await tx.business.findUnique({where:{id:businessId},select:{currency:true}});
+      if(tenant?.currency!=="TRY")throw new ConflictException("Sales recovery supports TRY pilot only");
+      const appointmentId=command.kind==="collection"&&!command.retail?command.saleId:command.kind==="ticket"?command.appointmentId:null;
+      const ticketId=command.kind==="collection"&&command.retail?command.saleId:command.kind==="return"?command.ticketId:null;
+      if(appointmentId&&!await tx.appointment.findFirst({where:{id:appointmentId,businessId,status:"COMPLETED",currency:"TRY"},select:{id:true}}))
+        throw new NotFoundException("Completed appointment not found");
+      if(ticketId&&!await tx.appointmentTicket.findFirst({where:{id:ticketId,businessId,currency:"TRY",...(command.kind==="collection"?{appointmentId:null}:{})},select:{id:true}}))
+        throw new NotFoundException("Ticket not found");
+      if(command.kind==="ticket"&&command.businessCustomerId&&!await tx.businessCustomer.findFirst({where:{id:command.businessCustomerId,businessId,archivedAt:null},select:{id:true}}))
+        throw new NotFoundException("Business customer not found");
+      return receipt(await tx.cashRecoveryOperation.create({data:{...scope,domain:"SALES",requestId,command}}));
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+  }
+  async execute(user:AuthenticatedUser,businessId:string,operationId:string){
+    await this.authorize(user,businessId);
+    const scope={...this.scope(user,businessId),id:operationId,domain:"SALES"};
+    const row=await this.db.cashRecoveryOperation.findFirst({where:scope});
+    if(!row)throw new NotFoundException("Sales recovery operation not found");
+    const command=parseSalesCommand(row.command);
+    await this.authorize(user,businessId,command);
+    if(row.status==="COMPLETED")return receipt(row);
+    if(!pending.includes(row.status))throw new ConflictException("Operation not executable");
+    const marked=await this.db.cashRecoveryOperation.updateMany({where:{...scope,status:{in:pending}},data:{status:"DISPATCHED"}});
+    if(!marked.count)throw new ConflictException("Operation changed; refresh");
+    // Stable server-generated key, never a new key on replay.
+    const key="sales-"+row.id;
+    let resultId:string;
+    if(command.kind==="collection"){
+      const r=await this.finance.collectAppointment(user,businessId,command.saleId,command.method,command.amountMinor,key,command.retail,"TRY");
+      if(r.businessId!==businessId||r.currency!=="TRY"||r.amountMinor!==command.amountMinor||r.method!==command.method||
+          (command.retail?r.ticketId:r.appointmentId)!==command.saleId)throw new ConflictException("Collection receipt mismatch");
+      resultId=r.id;
+    }else if(command.kind==="ticket"){
+      const r=command.appointmentId?await this.finance.createAppointmentTicket(user,businessId,command.appointmentId,command.products,"TRY"):
+        await this.finance.createRetailTicket(user,businessId,{products:command.products,currency:"TRY",requestId:key,...(command.businessCustomerId?{businessCustomerId:command.businessCustomerId}:{})},"TRY");
+      const ticket=r.ticket, products=ticket.lines.filter(l=>l.kind==="PRODUCT");
+      if(ticket.businessId!==businessId||ticket.currency!=="TRY"||ticket.appointmentId!==command.appointmentId||
+         (command.appointmentId===null&&(ticket.retailRequestId!==key||ticket.businessCustomerId!==command.businessCustomerId))||
+         products.length!==command.products.length||command.products.some(p=>!products.some(l=>l.referenceId===p.productId&&l.quantity===p.quantity&&l.unitAmountMinor===p.expectedUnitAmountMinor)))
+        throw new ConflictException("Ticket receipt mismatch");
+      resultId=ticket.id;
+    }else{
+      const r=await this.finance.returnTicketLine(user,businessId,command.ticketId,command.position,{requestId:key,quantity:command.quantity,restock:command.restock,reason:command.reason,allocations:command.allocations},{currency:"TRY",waivedMinor:command.waivedMinor});
+      if(r.businessId!==businessId||r.ticketId!==command.ticketId||r.position!==command.position||r.quantity!==command.quantity||r.restocked!==command.restock||r.waivedMinor!==command.waivedMinor)
+        throw new ConflictException("Return receipt mismatch");
+      resultId=r.id;
+    }
+    if(!id(resultId))throw new ConflictException("Recovery receipt ID invalid");
+    await this.db.cashRecoveryOperation.updateMany({where:{...scope,status:"DISPATCHED"},data:{status:"COMPLETED",resultId}});
+    const final=await this.db.cashRecoveryOperation.findFirst({where:scope});
+    if(!final||final.status!=="COMPLETED"||final.resultId!==resultId)throw new ConflictException("Recovery completion unavailable");
+    return receipt(final);
+  }
+  async cancelPrepared(user:AuthenticatedUser,businessId:string,operationId:string){
+    await this.authorize(user,businessId);
+    const changed=await this.db.cashRecoveryOperation.updateMany({where:{...this.scope(user,businessId),id:operationId,domain:"SALES",status:"PREPARED"},data:{status:"CANCELLED"}});
+    if(!changed.count)throw new ConflictException("Only undispatched operations may be cancelled");
+    return {businessId,actorId:user.id,id:operationId,status:"CANCELLED"};
+  }
+}
