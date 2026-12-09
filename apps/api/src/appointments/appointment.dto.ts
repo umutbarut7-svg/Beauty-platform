@@ -65,6 +65,7 @@ export class ManagerBookingSearchDto {
   @IsString() @Matches(/^.{2,100}$/) search!: string;
 }
 export class ManagerBookingSlotsDto {
+  @IsOptional() @IsIn(["LINKED","CRM_ONLY"]) accountKind?:"LINKED"|"CRM_ONLY";
   @IsString() @Matches(ID) businessCustomerId!: string;
   @IsString() @Matches(ID) staffMemberId!: string;
   @IsString() @Matches(ID) locationId!: string;
@@ -72,6 +73,7 @@ export class ManagerBookingSlotsDto {
   @IsString() @Matches(DATE) @IsDateString({strict:true}) date!: string;
 }
 export class ManagerBookingCreateDto {
+  @IsOptional() @IsIn(["LINKED","CRM_ONLY"]) accountKind?:"LINKED"|"CRM_ONLY";
   @IsString() @Matches(ID) businessCustomerId!: string;
   @IsString() @Matches(ID) staffMemberId!: string;
   @IsString() @Matches(ID) locationId!: string;

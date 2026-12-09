@@ -5,13 +5,13 @@ import {Prisma} from "@prisma/client";
 import {AppointmentsService} from "./appointments.service.js";
 const user={id:"owner",email:"owner@example.test",role:"BUSINESS_OWNER" as const};
 const dto={businessCustomerId:"c",staffMemberId:"s",locationId:"l",serviceId:"v",requestId:"12345678-1234-4123-8123-123456789abc",startsAt:"2099-01-01T10:00:00.000Z",endsAt:"2099-01-01T11:00:00.000Z",price:"100.00",currency:"TRY",customerAgreed:true as const};
-function fixture(){
+function fixture(offline=false){
  const receipts=new Map<string,any>(),rows=new Map<string,any>();
  const create=vi.fn(async({data}:any)=>{const row={id:"a",...data};rows.set("a",row);return row;});
  const tx={
   $queryRawUnsafe:vi.fn(),businessMember:{findUnique:vi.fn(async()=>({id:"m",role:"BUSINESS_OWNER"}))},
   customer:{findUnique:vi.fn(async({where}:any)=>where.id==="linked"?{id:"linked"}:null)},
-  businessCustomer:{findFirst:vi.fn(async({where}:any)=>where.businessId==="b"&&where.id==="c"?{id:"c",userCustomerId:"linked"}:null)},
+  businessCustomer:{findFirst:vi.fn(async({where}:any)=>where.businessId==="b"&&where.id==="c"?{id:"c",userCustomerId:offline?null:"linked"}:null)},
   business:{findUnique:vi.fn(async()=>({timezone:"Europe/Istanbul"}))},
   staff:{findFirst:vi.fn(async()=>({id:"s",userId:null}))},
   staffProfileService:{findFirst:vi.fn(async()=>({customPrice:null,service:{price:new Prisma.Decimal("100"),currency:"TRY"}}))},
@@ -40,4 +40,20 @@ describe("manager appointment creation",()=>{
   await expect(service.managerCreate(user,"b",{...dto,price:"101"})).rejects.toThrow("price or duration");
   expect(create).not.toHaveBeenCalled();
  });
+});
+
+it("creates accountless appointments only for explicitly selected pilot and exact CRM identity",async()=>{
+ vi.stubEnv("ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID","b");
+ try{
+  const {service,tx,create,calculate}=fixture(true);
+  const offlineDto={...dto,accountKind:"CRM_ONLY" as const};
+  await expect(service.managerCreate(user,"b",dto)).rejects.toThrow("linkage changed");
+  const receipt=await service.managerCreate(user,"b",offlineDto);
+  await expect(service.managerCreate(user,"b",offlineDto)).resolves.toEqual(receipt);
+  expect(create).toHaveBeenCalledTimes(1);expect(calculate).toHaveBeenCalledTimes(1);
+  expect(create.mock.calls[0]?.[0].data).toMatchObject({customerId:null,businessCustomerId:"c",businessId:"b"});
+  expect(tx.customer.findUnique).not.toHaveBeenCalledWith({where:{id:null},select:{id:true}});
+  vi.stubEnv("ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID","");
+  await expect(service.managerCreate(user,"b",offlineDto)).rejects.toThrow("Linked active customer");
+ }finally{vi.unstubAllEnvs();}
 });

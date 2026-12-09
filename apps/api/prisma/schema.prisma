@@ -1367,7 +1367,7 @@ model StaffTimeOff {
 model Appointment {
   id                    String                     @id @default(cuid())
   businessId            String
-  customerId            String
+  customerId            String?
   businessCustomerId    String?
   staffMemberId         String?
   staffId               String?
@@ -1395,7 +1395,7 @@ model Appointment {
   customerTimezone      String?
   marketConfiguration   MarketConfiguration?       @relation(fields: [marketConfigurationId], references: [id], onDelete: Restrict)
   business              Business                   @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  customer              Customer                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer              Customer?                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
   businessCustomer      BusinessCustomer?          @relation(fields: [businessId, businessCustomerId], references: [businessId, id], onDelete: Restrict)
   staffMember           BusinessMember?            @relation(fields: [businessId, staffMemberId], references: [businessId, id], onDelete: Restrict)
   staff                 Staff?                     @relation(fields: [businessId, staffId], references: [businessId, id], onDelete: Restrict)

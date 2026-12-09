@@ -90,15 +90,16 @@ export async function confirmReschedule(api:Api,businessId:string,item:DayAppoin
 }
 
 export type BookingOption={staffId:string;staffName:string;serviceId:string;serviceName:string;locations:{id:string;name:string}[]};
-export type BookingSelection={businessCustomerId:string;staffMemberId:string;serviceId:string;locationId:string;date:string};
+export type BookingSelection={accountKind?:"LINKED"|"CRM_ONLY";businessCustomerId:string;staffMemberId:string;serviceId:string;locationId:string;date:string};
 export type BookingQuote=BookingSelection & {businessId:string;timezone:string;price:string;currency:string;slots:RescheduleSlot[]};
-export type BookingCommand={businessId:string;requestId:string;businessCustomerId:string;staffMemberId:string;serviceId:string;locationId:string;startsAt:string;endsAt:string;price:string;currency:string;customerAgreed:true};
+export type BookingCommand={accountKind?:"LINKED"|"CRM_ONLY";businessId:string;requestId:string;businessCustomerId:string;staffMemberId:string;serviceId:string;locationId:string;startsAt:string;endsAt:string;price:string;currency:string;customerAgreed:true};
 export async function readBookingCustomers(api:Api,businessId:string,search:string){
  const q=search.trim();if(q.length<2||q.length>100)throw new Error("Invalid customer search");
  const r=object(await api.request<unknown>(path(businessId)+"/manager-customers?search="+encodeURIComponent(q)));
  if(r.businessId!==businessId||typeof r.limited!=="boolean"||!Array.isArray(r.items)||r.items.length>50)throw new Error("Customer selection mismatch");
  const items=r.items.map(v=>{const x=object(v);if(!resourceId(x.id))throw new Error("Invalid customer ID");
-  return {id:x.id,label:[nullableName(x.firstName),nullableName(x.lastName)].filter(Boolean).join(" ")+" · "+(nullableName(x.phone)||nullableName(x.email)||nullableName(x.accountEmail)||"—")};});
+  if(x.accountKind!==undefined&&x.accountKind!=="LINKED"&&x.accountKind!=="CRM_ONLY")throw new Error("Invalid customer kind");
+  return {id:x.id,accountKind:x.accountKind==="CRM_ONLY"?"CRM_ONLY" as const:"LINKED" as const,label:[nullableName(x.firstName),nullableName(x.lastName)].filter(Boolean).join(" ")+" · "+(nullableName(x.phone)||nullableName(x.email)||nullableName(x.accountEmail)||"—")};});
  if(new Set(items.map(x=>x.id)).size!==items.length)throw new Error("Duplicate customer");
  return {items,limited:r.limited};
 }
@@ -116,7 +117,7 @@ export async function readBookingOptions(api:Api,businessId:string):Promise<Book
 }
 export async function readBookingQuote(api:Api,businessId:string,s:BookingSelection,timezone:string):Promise<BookingQuote>{
  if(![s.businessCustomerId,s.staffMemberId,s.serviceId,s.locationId].every(resourceId)||!validDay(s.date))throw new Error("Invalid booking selection");
- const query=new URLSearchParams(s);
+ const query=new URLSearchParams({businessCustomerId:s.businessCustomerId,staffMemberId:s.staffMemberId,serviceId:s.serviceId,locationId:s.locationId,date:s.date,...(s.accountKind?{accountKind:s.accountKind}:{})});
  const r=object(await api.request<unknown>(path(businessId)+"/manager-slots?"+query));
  if(r.businessId!==businessId||r.timezone!==timezone||Object.entries(s).some(([k,v])=>r[k]!==v)||typeof r.price!=="string"||!/^\d{1,10}(?:\.\d{1,2})?$/.test(r.price)||!Array.isArray(r.slots)||r.slots.length>1440)throw new Error("Booking quote mismatch");
  const local=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:timezone});
@@ -129,8 +130,8 @@ export async function readBookingQuote(api:Api,businessId:string,s:BookingSelect
 const bookingRequest=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
 export function prepareBooking(quote:BookingQuote,slot:RescheduleSlot,requestId:string,agreed:boolean):BookingCommand{
  if(!agreed||!bookingRequest(requestId)||Date.parse(slot.startsAt)<=Date.now()||!quote.slots.some(s=>s.startsAt===slot.startsAt&&s.endsAt===slot.endsAt))throw new Error("Invalid booking confirmation");
- const {businessId,businessCustomerId,staffMemberId,serviceId,locationId,price,currency}=quote;
- return {businessId,businessCustomerId,staffMemberId,serviceId,locationId,price,currency,requestId,...slot,customerAgreed:true};
+ const {businessId,businessCustomerId,staffMemberId,serviceId,locationId,price,currency,accountKind}=quote;
+ return {businessId,businessCustomerId,staffMemberId,serviceId,locationId,price,currency,...(accountKind?{accountKind}:{}),requestId,...slot,customerAgreed:true};
 }
 export async function postBooking(api:Api,businessId:string,command:BookingCommand){
  if(command.businessId!==businessId||!bookingRequest(command.requestId)||!command.customerAgreed)throw new Error("Booking scope mismatch");

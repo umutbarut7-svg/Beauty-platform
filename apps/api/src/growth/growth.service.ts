@@ -701,19 +701,19 @@ export class GrowthService {
     const since = new Date(until.getTime() - 30 * 86_400_000);
     const rows = (await this.db.$queryRawUnsafe(`
       WITH recent AS (
-        SELECT "customerId" FROM "Appointment"
+        SELECT CASE WHEN "customerId" IS NOT NULL THEN 'account:' || "customerId" ELSE 'crm:' || "businessCustomerId" END AS "identityKey" FROM "Appointment"
         WHERE "businessId" = $1
           AND "status" = 'COMPLETED'
           AND "completedAt" >= $2 AND "completedAt" < $3
       ), recent_customers AS (
-        SELECT DISTINCT "customerId" FROM recent
+        SELECT DISTINCT "identityKey" FROM recent
       )
       SELECT (SELECT COUNT(*) FROM recent) AS bookings,
         COUNT(*) AS customers,
         COUNT(*) FILTER (WHERE NOT EXISTS (
           SELECT 1 FROM "Appointment" a
           WHERE a."businessId" = $1
-            AND a."customerId" = recent_customers."customerId"
+            AND (CASE WHEN a."customerId" IS NOT NULL THEN 'account:' || a."customerId" ELSE 'crm:' || a."businessCustomerId" END) = recent_customers."identityKey"
             AND a."status" = 'COMPLETED'
             AND (a."completedAt" < $2 OR a."completedAt" IS NULL)
         )) AS "firstObservedCustomers"
@@ -805,16 +805,16 @@ export class GrowthService {
     const since = new Date(boundary.getTime() - 30 * 86_400_000);
     const rows = (await this.db.$queryRawUnsafe(`
       WITH prior AS (
-        SELECT DISTINCT "customerId" FROM "Appointment"
+        SELECT DISTINCT CASE WHEN "customerId" IS NOT NULL THEN 'account:' || "customerId" ELSE 'crm:' || "businessCustomerId" END AS "identityKey" FROM "Appointment"
         WHERE "businessId" = $1 AND "status" = 'COMPLETED'
           AND "completedAt" >= $2 AND "completedAt" < $3
       ), current_period AS (
-        SELECT DISTINCT "customerId" FROM "Appointment"
+        SELECT DISTINCT CASE WHEN "customerId" IS NOT NULL THEN 'account:' || "customerId" ELSE 'crm:' || "businessCustomerId" END AS "identityKey" FROM "Appointment"
         WHERE "businessId" = $1 AND "status" = 'COMPLETED'
           AND "completedAt" >= $3 AND "completedAt" < $4
       )
-      SELECT COUNT(*) AS cohort, COUNT(current_period."customerId") AS returned
-      FROM prior LEFT JOIN current_period USING ("customerId")
+      SELECT COUNT(*) AS cohort, COUNT(current_period."identityKey") AS returned
+      FROM prior LEFT JOIN current_period USING ("identityKey")
     `, businessId, since, boundary, until)) as Array<{ cohort: bigint; returned: bigint }>;
     const row = rows[0];
     if (!row) throw new Error("Retention summary unavailable");

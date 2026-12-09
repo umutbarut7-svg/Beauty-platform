@@ -113,17 +113,21 @@ export class AppointmentsService {
     if (!value) throw new NotFoundException("Appointment not found");
     return value;
   }
+  private offlineBookingEnabled(businessId:string){
+    return process.env.ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID===businessId;
+  }
   async managerCustomers(user:AuthenticatedUser,businessId:string,search:string){
     await this.permissions.assertBusinessAccess(user,businessId,"appointment:manage");
     await this.permissions.assertBusinessAccess(user,businessId,"customer:read");
     const term=search.trim().replace(/[\\%_]/g,"\\$&");
     if(search.trim().length<2||search.length>100)throw new BadRequestException("Invalid customer search");
-    const rows=await this.prisma.businessCustomer.findMany({where:{businessId,bookingProfile:true,userCustomerId:{not:null},archivedAt:null,mergedIntoId:null,
+    const rows=await this.prisma.businessCustomer.findMany({where:{businessId,archivedAt:null,mergedIntoId:null,
+      AND:[{OR:[{bookingProfile:true,userCustomerId:{not:null}},...(this.offlineBookingEnabled(businessId)?[{userCustomerId:null,OR:[{phone:{not:null}},{email:{not:null}}]}]:[])]}],
       OR:[{firstName:{startsWith:term,mode:"insensitive"}},{lastName:{startsWith:term,mode:"insensitive"}},{email:{startsWith:term,mode:"insensitive"}},
         {phone:{startsWith:term}},{userCustomer:{user:{email:{startsWith:term,mode:"insensitive"}}}}]},
       orderBy:[{lastName:"asc"},{firstName:"asc"},{id:"asc"}],take:51,
       select:{id:true,firstName:true,lastName:true,phone:true,email:true,userCustomer:{select:{user:{select:{email:true}}}}}});
-    return {businessId,limited:rows.length>50,items:rows.slice(0,50).map(({userCustomer,...row}: Prisma.BusinessCustomerGetPayload<{select:{id:true,firstName:true,lastName:true,phone:true,email:true,userCustomer:{select:{user:{select:{email:true}}}}}}>)=>({...row,accountEmail:userCustomer?.user.email??null}))};
+    return {businessId,limited:rows.length>50,items:rows.slice(0,50).map(({userCustomer,...row}: Prisma.BusinessCustomerGetPayload<{select:{id:true,firstName:true,lastName:true,phone:true,email:true,userCustomer:{select:{user:{select:{email:true}}}}}}>)=>({...row,accountEmail:userCustomer?.user.email??null,accountKind:userCustomer?"LINKED":"CRM_ONLY"}))};
   }
   async managerOptions(user:AuthenticatedUser,businessId:string){
     await this.permissions.assertBusinessAccess(user,businessId,"appointment:manage");
@@ -138,12 +142,17 @@ export class AppointmentsService {
   private async managerProfile(user:AuthenticatedUser,businessId:string,id:string,db:PrismaService){
     await this.permissions.assertBusinessAccess(user,businessId,"appointment:manage",db);
     await this.permissions.assertBusinessAccess(user,businessId,"customer:read",db);
-    const profile=await db.businessCustomer.findFirst({where:{id,businessId,bookingProfile:true,userCustomerId:{not:null},archivedAt:null,mergedIntoId:null},select:{id:true,userCustomerId:true}});
-    if(!profile?.userCustomerId)throw new NotFoundException("Linked active customer not found");
-    return {id:profile.id,customerId:profile.userCustomerId};
+    const profile=await db.businessCustomer.findFirst({where:{id,businessId,archivedAt:null,mergedIntoId:null,
+      OR:[{bookingProfile:true,userCustomerId:{not:null}},...(this.offlineBookingEnabled(businessId)?[{userCustomerId:null,OR:[{phone:{not:null}},{email:{not:null}}]}]:[])]},select:{id:true,userCustomerId:true}});
+    if(!profile||(!profile.userCustomerId&&!this.offlineBookingEnabled(businessId)))throw new NotFoundException("Linked active customer not found");
+    return {id:profile.id as string,customerId:(profile.userCustomerId??null) as string|null};
+  }
+  private assertManagerAccountKind(profile:{customerId:string|null},expected?: "LINKED"|"CRM_ONLY"){
+    if((profile.customerId===null?"CRM_ONLY":"LINKED")!==(expected??"LINKED"))throw new ConflictException("Customer linkage changed; review again");
   }
   async managerSlots(user:AuthenticatedUser,businessId:string,dto:ManagerBookingSlotsDto){
-    await this.managerProfile(user,businessId,dto.businessCustomerId,this.prisma);
+    const profile=await this.managerProfile(user,businessId,dto.businessCustomerId,this.prisma);
+    this.assertManagerAccountKind(profile,dto.accountKind);
     const assignment=await this.prisma.staffProfileService.findFirst({where:{businessId,staffId:dto.staffMemberId,serviceId:dto.serviceId,isActive:true,
       service:{isActive:true,isBookable:true},staff:{isActive:true,acceptsBookings:true}},include:{service:true}});
     if(!assignment)throw new NotFoundException("Bookable assignment not found");
@@ -151,14 +160,15 @@ export class AppointmentsService {
     if(!business)throw new NotFoundException("Business not found");
     const slots=await this.availability.calculate({businessId,staffMemberId:dto.staffMemberId,serviceId:dto.serviceId,locationId:dto.locationId,date:dto.date});
     return {businessId,businessCustomerId:dto.businessCustomerId,staffMemberId:dto.staffMemberId,serviceId:dto.serviceId,locationId:dto.locationId,
-      date:dto.date,timezone:business.timezone,price:(assignment.customPrice??assignment.service.price).toFixed(2),currency:assignment.service.currency,
+      date:dto.date,accountKind:profile.customerId===null?"CRM_ONLY":"LINKED",timezone:business.timezone,price:(assignment.customPrice??assignment.service.price).toFixed(2),currency:assignment.service.currency,
       slots:slots.filter(s=>s.staffId===dto.staffMemberId&&Date.parse(s.startsAt)>Date.now()).map(s=>({startsAt:s.startsAt,endsAt:s.endsAt}))};
   }
   async managerCreate(user:AuthenticatedUser,businessId:string,dto:ManagerBookingCreateDto){
     if(dto.customerAgreed!==true||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(dto.requestId))
       throw new BadRequestException("Customer agreement and request ID required");
     const profile=await this.managerProfile(user,businessId,dto.businessCustomerId,this.prisma);
-    const result=await this.create(user,businessId,{customerId:profile.customerId,staffMemberId:dto.staffMemberId,serviceId:dto.serviceId,
+    this.assertManagerAccountKind(profile,dto.accountKind);
+    const result=await this.create(user,businessId,{customerId:profile.customerId??undefined,staffMemberId:dto.staffMemberId,serviceId:dto.serviceId,
       locationId:dto.locationId,startsAt:dto.startsAt},undefined,dto);
     return {businessId,businessCustomerId:dto.businessCustomerId,requestId:dto.requestId,id:result.id};
   }
@@ -180,23 +190,22 @@ export class AppointmentsService {
       throw new ForbiddenException("Manager booking access denied");
     if (publicBooking && !dto.bookForSelf)
       throw new ForbiddenException("Shared booking requires self-booking");
-    const customerId = dto.bookForSelf
+    const customerId = managerBooking?.accountKind==="CRM_ONLY"?null:dto.bookForSelf
       ? actor.customer?.id
       : actor.manages
         ? dto.customerId
         : actor.customer?.id;
-    if (!customerId) throw new BadRequestException("A customer is required");
+    if (!customerId && !(managerBooking?.accountKind==="CRM_ONLY"&&this.offlineBookingEnabled(businessId))) throw new BadRequestException("A customer is required");
     if (
       (!actor.manages || dto.bookForSelf) &&
       dto.customerId &&
       dto.customerId !== actor.customer?.id
     )
       throw new ForbiddenException("Customers can only book for themselves");
-    const customer = await this.prisma.customer.findUnique({
-      where: { id: customerId },
-      select: { id: true },
-    });
-    if (!customer) throw new NotFoundException("Customer not found");
+    if(customerId){
+      const customer=await this.prisma.customer.findUnique({where:{id:customerId},select:{id:true}});
+      if(!customer)throw new NotFoundException("Customer not found");
+    }
     if (!managerBooking && customerId !== actor.customer?.id) {
       const existing = await this.prisma.appointment.findFirst({
         where: { businessId, customerId },
@@ -221,10 +230,11 @@ export class AppointmentsService {
           const managerKey=managerBooking?"booking:"+managerBooking.requestId:undefined;
           const managerHash=managerBooking?createHash("sha256").update(JSON.stringify([
             managerBooking.businessCustomerId,dto.staffMemberId,dto.serviceId,dto.locationId,dto.startsAt,managerBooking.endsAt,
-            managerBooking.price,managerBooking.currency,managerBooking.customerAgreed])).digest("hex"):undefined;
+            managerBooking.price,managerBooking.currency,managerBooking.customerAgreed,...(managerBooking.accountKind==="CRM_ONLY"?["CRM_ONLY"]:[])])).digest("hex"):undefined;
           if(managerBooking&&managerKey&&managerHash){
             await tx.$queryRawUnsafe(APPOINTMENT_LOCK_SQL,`${businessId}:booking:${managerKey}`);
             const profile=await this.managerProfile(user,businessId,managerBooking.businessCustomerId,tx);
+            this.assertManagerAccountKind(profile,managerBooking.accountKind);
             if(profile.customerId!==customerId)throw new ConflictException("Customer linkage changed");
             const prior=await tx.crmCreateReceipt.findUnique({where:{businessId_key:{businessId,key:managerKey}}});
             if(prior){
@@ -338,7 +348,8 @@ export class AppointmentsService {
                assignment.service.currency!==managerBooking.currency)
               throw new ConflictException("Booking price or duration changed; review again");
           }
-          const businessCustomerId = managerBooking?.businessCustomerId ?? await this.bookingProfile(tx,businessId,customerId,dto.customerProfile);
+          if(!managerBooking&&!customerId)throw new BadRequestException("A customer is required");
+          const businessCustomerId = managerBooking?.businessCustomerId ?? await this.bookingProfile(tx,businessId,customerId!,dto.customerProfile);
           const created = await tx.appointment.create({
             data: {
               businessId,
@@ -383,7 +394,7 @@ export class AppointmentsService {
           if(managerBooking&&managerKey&&managerHash){
             await tx.crmCreateReceipt.create({data:{businessId,key:managerKey,actorId:user.id,operation:"APPOINTMENT",requestHash:managerHash,resultId:created.id}});
             await tx.auditLog.create({data:{businessId,actorId:user.id,actorType:"USER",action:"APPOINTMENT_MANAGER_CREATE",resourceType:"Appointment",
-              resourceId:created.id,result:"SUCCEEDED",metadata:{customerAgreementDeclared:true,requestId:managerBooking.requestId}}});
+              resourceId:created.id,result:"SUCCEEDED",metadata:{customerAgreementDeclared:true,requestId:managerBooking.requestId,accountKind:customerId===null?"CRM_ONLY":"LINKED"}}});
           }
           await publicBooking?.complete(tx, created.id);
           return created;
@@ -762,7 +773,7 @@ export class AppointmentsService {
       appointmentId,
       "CANCELLED",
       async (appointment, tx) => {
-        const owns = actor.customer?.id === appointment.customerId;
+        const owns = !!actor.customer?.id && actor.customer.id === appointment.customerId;
         const assigned =
           actor.membership?.role === "STAFF" &&
           actor.membership.id === appointment.staffMemberId;
@@ -1152,7 +1163,7 @@ export class AppointmentsService {
     toStatus: AppointmentStatus,
     authorize: (
       appointment: {
-        customerId: string;
+        customerId: string | null;
         staffMemberId: string | null;
         startsAt: Date;
       },
