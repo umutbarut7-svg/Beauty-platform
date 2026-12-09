@@ -76,72 +76,7 @@ export class CustomersService {
       businessId,
       "customer:read",
     );
-    const search = query.search?.trim().replace(/[\\%_]/g, "\\  async list(
-    user: AuthenticatedUser,
-    businessId: string,
-    query: CustomerListQueryDto,
-  ) {
-    await this.permissions.assertBusinessAccess(
-      user,
-      businessId,
-      "customer:read",
-    );
-    const search = query.search?.trim();
-    const normalizedPhone = search ? normalizePhone(search) : undefined;
-    const where = {
-      businessId,
-      archivedAt: query.archived ? { not: null } : null,
-      ...(query.preferredStaffId
-        ? { preferredStaffId: query.preferredStaffId }
-        : {}),
-      ...(query.tagId ? { tags: { some: { tagId: query.tagId } } } : {}),
-      ...(search
-        ? {
-            OR: [
-              { firstName: { startsWith: search, mode: "insensitive" } },
-              { lastName: { startsWith: search, mode: "insensitive" } },
-              {
-                email: {
-                  startsWith: normalizeEmail(search),
-                  mode: "insensitive",
-                },
-              },
-              ...(normalizedPhone
-                ? [{ phone: { startsWith: normalizedPhone } }]
-                : []),
-            ],
-          }
-        : {}),
-    };
-    const skip = (query.page - 1) * query.limit;
-    const orderBy =
-      query.sort === "name"
-        ? [
-            { lastName: query.direction },
-            { firstName: query.direction },
-            { id: "asc" },
-          ]
-        : [{ createdAt: query.direction }, { id: "asc" }];
-    const [items, total] = await Promise.all([
-      this.prisma.businessCustomer.findMany({
-        where,
-        orderBy,
-        skip,
-        take: query.limit,
-        include: { tags: { include: { tag: true } } },
-      }),
-      this.prisma.businessCustomer.count({ where }),
-    ]);
-    return {
-      items,
-      page: query.page,
-      limit: query.limit,
-      total,
-      pages: Math.ceil(total / query.limit),
-    };
-  }
-
-");
+    const search = query.search?.trim().replace(/[\\%_]/g, "\\$&");
     const phone =
       search && /^[+\d ()-]+$/.test(search)
         ? normalizePhone(search).replace(/^\+/, "")
