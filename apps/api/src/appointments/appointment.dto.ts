@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsObject,
   IsString,
+  Equals,
   Matches,
   MaxLength,
   ValidateNested,
@@ -45,6 +46,7 @@ export class CreateAppointmentDto {
   @IsDateString({ strict: true })
   @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
   startsAt!: string;
+  @IsOptional() @IsBoolean() bookForSelf?: boolean;
   @IsOptional() @IsString() @Matches(ID) customerId?: string;
   @IsOptional() @IsString() @MaxLength(1000) customerNote?: string;
   @IsOptional() @IsString() @MaxLength(1000) internalNote?: string;
@@ -59,6 +61,36 @@ export class CreateAppointmentDto {
   @IsOptional() @IsString() @MaxLength(64) bookingTimezone?: string;
   @IsOptional() @IsString() @MaxLength(64) customerTimezone?: string;
 }
+export class ManagerBookingSearchDto {
+  @IsString() @Matches(/^.{2,100}$/) search!: string;
+}
+export class ManagerBookingSlotsDto {
+  @IsOptional() @IsIn(["LINKED", "CRM_ONLY"]) accountKind?:
+    "LINKED" | "CRM_ONLY";
+  @IsString() @Matches(ID) businessCustomerId!: string;
+  @IsString() @Matches(ID) staffMemberId!: string;
+  @IsString() @Matches(ID) locationId!: string;
+  @IsString() @Matches(ID) serviceId!: string;
+  @IsString() @Matches(DATE) @IsDateString({ strict: true }) date!: string;
+}
+export class ManagerBookingCreateDto {
+  @IsOptional() @IsIn(["LINKED", "CRM_ONLY"]) accountKind?:
+    "LINKED" | "CRM_ONLY";
+  @IsString() @Matches(ID) businessCustomerId!: string;
+  @IsString() @Matches(ID) staffMemberId!: string;
+  @IsString() @Matches(ID) locationId!: string;
+  @IsString() @Matches(ID) serviceId!: string;
+  @IsString()
+  @Matches(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  )
+  requestId!: string;
+  @IsDateString({ strict: true }) @Matches(/Z$/) startsAt!: string;
+  @IsDateString({ strict: true }) @Matches(/Z$/) endsAt!: string;
+  @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;
+  @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsBoolean() @Equals(true) customerAgreed!: true;
+}
 export class UpdateAppointmentDto {
   @IsOptional() @IsIn(APPOINTMENT_STATUSES) status?: AppointmentStatus;
   @IsOptional() @IsString() @Matches(ID) locationId?: string;
@@ -71,11 +103,30 @@ export class UpdateAppointmentDto {
   @IsOptional() @IsString() @MaxLength(1000) customerNote?: string;
   @IsOptional() @IsString() @MaxLength(1000) internalNote?: string;
 }
+export class RescheduleDayDto {
+  @IsString() @Matches(DATE) @IsDateString({ strict: true }) day!: string;
+}
+export class ConfirmedRescheduleDto {
+  @IsDateString({ strict: true }) @Matches(/Z$/) startsAt!: string;
+  @IsDateString({ strict: true }) @Matches(/Z$/) endsAt!: string;
+  @IsDateString({ strict: true }) @Matches(/Z$/) expectedUpdatedAt!: string;
+  @IsIn(["PENDING", "CONFIRMED"]) expectedStatus!: "PENDING" | "CONFIRMED";
+  @IsBoolean() @Equals(true) customerAgreed!: true;
+}
 export class CancelAppointmentDto {
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
+export class BusinessAppointmentDayDto {
+  @IsString() @Matches(DATE) @IsDateString({ strict: true }) day!: string;
+  @IsOptional() @IsString() @Matches(ID) after?: string;
+}
 export class UpdateAppointmentStatusDto {
   @IsIn(APPOINTMENT_STATUSES) status!: AppointmentStatus;
+  @IsOptional() @IsIn(APPOINTMENT_STATUSES) expectedStatus?: AppointmentStatus;
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(/Z$/)
+  expectedUpdatedAt?: string;
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
 
@@ -121,4 +172,14 @@ export class UpdateStaffTimeOffDto {
   @IsIn(["BREAK", "TIME_OFF", "BLOCKED", "OTHER"])
   type?: "BREAK" | "TIME_OFF" | "BLOCKED" | "OTHER";
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
+}
+
+export class ScheduleRevisionDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/) expectedRevision!: string;
+}
+export class ConfirmedStaffHoursDto extends ReplaceStaffWorkingHoursDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/) expectedRevision!: string;
+}
+export class ConfirmedStaffTimeOffDto extends CreateStaffTimeOffDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/) expectedRevision!: string;
 }

@@ -14,11 +14,17 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   CreateBusinessCustomerDto,
+  ConfirmedCustomerCreateDto,
+  ConfirmedNoteCreateDto,
   CreateCustomerNoteDto,
   CustomerListQueryDto,
   CustomerHistoryPageQueryDto,
+  CustomerActivityQueryDto,
   UpdateBusinessCustomerDto,
   UpdateCustomerNoteDto,
+  RevisionCustomerNoteDto,
+  RevisionCustomerNameDto,
+  RevisionCustomerContactDto,
   CreateCustomerTagDto,
   UpdateCustomerTagDto,
 } from "./customer.dto.js";
@@ -34,6 +40,14 @@ export class CustomersController {
     @Body() dto: CreateBusinessCustomerDto,
   ) {
     return this.customers.create(user, businessId, dto);
+  }
+  @Post("confirmed")
+  createConfirmed(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: ConfirmedCustomerCreateDto,
+  ) {
+    return this.customers.createConfirmed(user, businessId, dto);
   }
   @Get() list(
     @CurrentUser() user: AuthenticatedUser,
@@ -57,12 +71,49 @@ export class CustomersController {
   ) {
     return this.customers.update(user, businessId, customerId, dto);
   }
+  @Patch(":customerId/name/revision") reviseName(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Body() dto: RevisionCustomerNameDto,
+  ) {
+    return this.customers.reviseName(user, businessId, customerId, dto);
+  }
+  @Patch(":customerId/contact/revision") reviseContact(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Body() dto: RevisionCustomerContactDto,
+  ) {
+    return this.customers.reviseContact(user, businessId, customerId, dto);
+  }
   @Delete(":customerId") remove(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("customerId", ResourceIdPipe) customerId: string,
   ) {
     return this.customers.delete(user, businessId, customerId);
+  }
+  @Get(":customerId/activity") activity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Query() query: CustomerActivityQueryDto,
+  ) {
+    return this.customers.activity(user, businessId, customerId, query);
+  }
+  @Get(":customerId/appointments/:appointmentId") appointment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.customers.appointment(
+      user,
+      businessId,
+      customerId,
+      appointmentId,
+    );
   }
   @Get(":customerId/history") history(
     @CurrentUser() user: AuthenticatedUser,
@@ -101,6 +152,14 @@ export class CustomersController {
   ) {
     return this.customers.addNote(user, businessId, customerId, dto);
   }
+  @Post(":customerId/notes/confirmed") addConfirmedNote(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Body() dto: ConfirmedNoteCreateDto,
+  ) {
+    return this.customers.addConfirmedNote(user, businessId, customerId, dto);
+  }
   @Patch(":customerId/notes/:noteId") updateNote(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
@@ -109,6 +168,15 @@ export class CustomersController {
     @Body() dto: UpdateCustomerNoteDto,
   ) {
     return this.customers.updateNote(user, businessId, customerId, noteId, dto);
+  }
+  @Patch(":customerId/notes/:noteId/revision") reviseNote(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Param("noteId", ResourceIdPipe) noteId: string,
+    @Body() dto: RevisionCustomerNoteDto,
+  ) {
+    return this.customers.reviseNote(user, businessId, customerId, noteId, dto);
   }
   @Delete(":customerId/notes/:noteId") deleteNote(
     @CurrentUser() user: AuthenticatedUser,

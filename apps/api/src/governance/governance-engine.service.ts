@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
 } from "@nestjs/common";
+import { validRetentionWindow } from "./retention-guard.js";
 import { createHash } from "node:crypto";
 import type {
   DisputeState,
@@ -184,6 +185,12 @@ export class GovernanceEngine {
         eligible: false,
         action: "ANONYMIZE",
         reasonCode: "PROTECTED_RECORD_CLASS",
+      };
+    if (!validRetentionWindow(input.createdAt, input.now, input.retentionDays))
+      return {
+        eligible: false,
+        action: "RETAIN",
+        reasonCode: "INVALID_RETENTION_WINDOW",
       };
     const eligible =
       input.now.getTime() >=

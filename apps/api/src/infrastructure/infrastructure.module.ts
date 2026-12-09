@@ -2,6 +2,7 @@ import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
 import { Global, Module } from "@nestjs/common";
 import { APP_FILTER, APP_INTERCEPTOR } from "@nestjs/core";
 import { DatabaseModule } from "../database/database.module.js";
+import { RedisWakeupService } from "./redis-wakeup.service.js";
 import { BackgroundJobsService } from "./background-jobs.service.js";
 import { DatabaseCacheService } from "./cache.service.js";
 import { HealthController } from "./health.controller.js";
@@ -13,6 +14,7 @@ import { SafeExceptionFilter } from "./safe-exception.filter.js";
 import { AuditService } from "./audit.service.js";
 import { SecurityMonitoringService } from "./security-monitoring.service.js";
 import { AbuseProtectionService } from "./abuse-protection.service.js";
+import { RateBucketMaintenanceService } from "./rate-bucket-maintenance.service.js";
 
 @Global()
 @Module({
@@ -23,9 +25,11 @@ import { AbuseProtectionService } from "./abuse-protection.service.js";
     AuditService,
     SecurityMonitoringService,
     AbuseProtectionService,
+    RateBucketMaintenanceService,
     DatabaseCacheService,
     IdempotencyService,
     BackgroundJobsService,
+    RedisWakeupService,
     { provide: APP_INTERCEPTOR, useClass: RequestLoggingInterceptor },
     { provide: APP_FILTER, useClass: SafeExceptionFilter },
   ],
@@ -34,9 +38,11 @@ import { AbuseProtectionService } from "./abuse-protection.service.js";
     AuditService,
     SecurityMonitoringService,
     AbuseProtectionService,
+    RateBucketMaintenanceService,
     DatabaseCacheService,
     IdempotencyService,
     BackgroundJobsService,
+    RedisWakeupService,
   ],
 })
 export class InfrastructureModule implements NestModule {

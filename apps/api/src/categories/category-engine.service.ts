@@ -12,6 +12,7 @@ import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
+import { isCalendarDate, isCategoryEnabled } from "./category-scope.js";
 import type {
   CategoryAttributeValue,
   CategoryCapability,
@@ -168,7 +169,9 @@ export class CategoryEngineService {
           isActive: true,
           OR: [
             { serviceTypeId: null },
-            { serviceTypeId: service.platformServiceType?.id },
+            ...(service.platformServiceType
+              ? [{ serviceTypeId: service.platformServiceType.id }]
+              : []),
           ],
         },
         include: {
@@ -209,22 +212,69 @@ export class CategoryEngineService {
     const context = await this.contextForService(businessId, serviceId);
     if (!context) return { legacy: true, attributes: {} };
     this.assertCapability(context, "BOOKING", businessId);
-    const enabled = await this.categoryDb.tenantCategoryConfiguration.findFirst(
-      {
-        where: {
-          businessId,
-          categoryId: context.category.id,
+    const scope = {
+      businessId,
+      categoryId: context.category.id,
+      subcategoryId: context.subcategory?.id ?? null,
+      serviceTypeId: context.serviceType?.id ?? null,
+    };
+    const configurations =
+      await this.categoryDb.tenantCategoryConfiguration.findMany({
+        where: { businessId, categoryId: scope.categoryId },
+        select: {
+          businessId: true,
+          categoryId: true,
+          subcategoryId: true,
+          serviceTypeId: true,
           enabled: true,
-          OR: [
-            { serviceTypeId: context.serviceType?.id },
-            { serviceTypeId: null },
-          ],
         },
-        select: { id: true },
-      },
-    );
-    if (!enabled)
+      });
+    if (!isCategoryEnabled(scope, configurations))
       throw new ForbiddenException("Category is not enabled for this business");
+
+    const tenant = await this.categoryDb.tenantGlobalizationProfile.findUnique({
+      where: { businessId },
+      select: { marketId: true },
+    });
+    // Legacy tenants retain their existing behavior until a market is configured.
+    if (tenant) {
+      const marketRules =
+        await this.categoryDb.marketCategoryAvailability.findMany({
+          where: {
+            marketId: tenant.marketId,
+            categoryId: scope.categoryId,
+            OR: [
+              { serviceTypeId: null },
+              ...(scope.serviceTypeId
+                ? [{ serviceTypeId: scope.serviceTypeId }]
+                : []),
+            ],
+          },
+          select: {
+            marketId: true,
+            categoryId: true,
+            serviceTypeId: true,
+            enabled: true,
+          },
+        });
+      const matching = marketRules.filter(
+        (row: {
+          marketId: string;
+          categoryId: string;
+          serviceTypeId: string | null;
+          enabled: boolean;
+        }) =>
+          row.marketId === tenant.marketId &&
+          row.categoryId === scope.categoryId &&
+          (row.serviceTypeId === null ||
+            row.serviceTypeId === scope.serviceTypeId),
+      );
+      if (
+        !matching.length ||
+        !matching.every((row: { enabled: boolean }) => row.enabled === true)
+      )
+        throw new ForbiddenException("Category is unavailable in market");
+    }
     const definitions =
       await this.categoryDb.categoryAttributeDefinition.findMany({
         where: {
@@ -232,7 +282,9 @@ export class CategoryEngineService {
           isActive: true,
           OR: [
             { serviceTypeId: null },
-            { serviceTypeId: context.serviceType?.id },
+            ...(context.serviceType
+              ? [{ serviceTypeId: context.serviceType.id }]
+              : []),
           ],
         },
         include: { options: true },
@@ -244,13 +296,18 @@ export class CategoryEngineService {
     for (const definition of definitions as any[])
       this.validateAttribute(definition, attributes[definition.key]);
     if (context.capabilities.includes("PROFESSIONAL_MATCHING")) {
+      if (!context.serviceType)
+        throw new ConflictException(
+          "Professional matching requires a service type",
+        );
       const eligible =
         await this.categoryDb.professionalServiceTypeAssignment.findFirst({
           where: {
             businessId,
             staffId,
-            serviceTypeId: context.serviceType?.id,
+            serviceTypeId: context.serviceType.id,
             isActive: true,
+            staff: { businessId, isActive: true, acceptsBookings: true },
           },
           select: { staffId: true },
         });
@@ -326,9 +383,7 @@ export class CategoryEngineService {
     }
     if (
       definition.type === "DATE" &&
-      (typeof value !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-        Number.isNaN(Date.parse(`${value}T00:00:00Z`)))
+      (typeof value !== "string" || !isCalendarDate(value))
     )
       fail();
     if (

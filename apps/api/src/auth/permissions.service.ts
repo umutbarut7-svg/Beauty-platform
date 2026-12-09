@@ -5,6 +5,10 @@ import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { AuthenticatedUser } from "./auth.types.js";
 
 export type Permission =
+  | "b2b:read"
+  | "b2b:manage"
+  | "inventory:read"
+  | "inventory:manage"
   | "business:read"
   | "business:create"
   | "business:update"
@@ -85,6 +89,10 @@ const MANAGEMENT_PERMISSIONS: readonly Permission[] = [
   "staff:read",
   "staff:update",
   "staff:delete",
+  "b2b:read",
+  "b2b:manage",
+  "inventory:read",
+  "inventory:manage",
   "service:create",
   "service:read",
   "service:update",
@@ -119,6 +127,10 @@ const MANAGEMENT_PERMISSIONS: readonly Permission[] = [
 ];
 const PERMISSIONS: Record<PermissionRole, readonly Permission[]> = {
   SUPER_ADMIN: [
+    "b2b:read",
+    "b2b:manage",
+    "inventory:read",
+    "inventory:manage",
     "business:create",
     "business:update",
     "location:create",
@@ -178,6 +190,10 @@ const PERMISSIONS: Record<PermissionRole, readonly Permission[]> = {
   ],
   BUSINESS_OWNER: ["business:create", ...MANAGEMENT_PERMISSIONS],
   BUSINESS_ADMIN: [
+    "b2b:read",
+    "b2b:manage",
+    "inventory:read",
+    "inventory:manage",
     "business:update",
     "location:create",
     "location:read",
@@ -235,6 +251,10 @@ const PERMISSIONS: Record<PermissionRole, readonly Permission[]> = {
     "working_hours:update",
   ],
   MANAGER: [
+    "b2b:read",
+    "b2b:manage",
+    "inventory:read",
+    "inventory:manage",
     "business:read",
     "member:read",
     "service_category:create",
@@ -305,13 +325,14 @@ export class PermissionsService {
     user: AuthenticatedUser,
     businessId: string,
     permission: Permission,
+    client: Pick<PrismaService, "businessMember"> = this.prisma,
   ): Promise<void> {
     if (user.role === "SUPER_ADMIN") {
       if (!this.has(user.role, permission))
         throw new ForbiddenException("Insufficient permission");
       return;
     }
-    const membership = await this.prisma.businessMember.findUnique({
+    const membership = await client.businessMember.findUnique({
       where: { userId_businessId: { userId: user.id, businessId } },
       select: { id: true, role: true },
     });

@@ -6,7 +6,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { lookup } from "node:dns/promises";
+import { resolveWebhookAddresses, sendWebhook } from "./webhook-transport.js";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
@@ -25,28 +25,37 @@ export class WebhookService {
       url.protocol !== "https:" ||
       url.username ||
       url.password ||
+      url.hash ||
+      (url.port && url.port !== "443") ||
       ["localhost", "localhost.localdomain"].includes(
         url.hostname.toLowerCase(),
       )
     )
       throw new BadRequestException("Unsafe webhook URL");
-    let addresses: { address: string }[];
     try {
-      addresses = await lookup(url.hostname, { all: true });
+      await resolveWebhookAddresses(url.hostname);
     } catch {
-      throw new BadRequestException("Webhook host cannot be resolved");
+      throw new BadRequestException(
+        "Unsafe or unavailable webhook network target",
+      );
     }
-    if (
-      !addresses.length ||
-      addresses.some((x) => this.privateAddress(x.address))
-    )
-      throw new BadRequestException("Unsafe webhook network target");
     return url.toString();
   }
   async create(principal: ApiPrincipal, url: string, events: string[]) {
     const normalized = await this.validateUrl(url),
       secret = randomBytes(32).toString("base64url"),
       encrypted = this.encrypt(secret);
+    const application = await this.db.aPIApplication.findFirst({
+      where: {
+        id: principal.applicationId,
+        businessId: principal.businessId,
+        status: "ACTIVE",
+        business: { status: "ACTIVE" },
+      },
+      select: { id: true },
+    });
+    if (!application)
+      throw new BadRequestException("Webhook application unavailable");
     const endpoint = await this.db.webhookEndpoint.create({
       data: {
         applicationId: principal.applicationId,
@@ -110,6 +119,8 @@ export class WebhookService {
         id: endpointId,
         businessId: envelope.businessId,
         status: "ACTIVE",
+        business: { status: "ACTIVE" },
+        application: { businessId: envelope.businessId, status: "ACTIVE" },
       },
     });
     if (!endpoint || !endpoint.events.includes(envelope.eventType))
@@ -125,6 +136,47 @@ export class WebhookService {
         nextAttemptAt: new Date(),
       },
     });
+  }
+  // Internal delivery adapter. A worker must claim each delivery before calling.
+  async sendClaimedDelivery(deliveryId: string) {
+    const delivery = await this.db.webhookDelivery.findUnique({
+      where: { id: deliveryId },
+      include: {
+        endpoint: {
+          include: {
+            business: { select: { status: true } },
+            application: { select: { businessId: true, status: true } },
+          },
+        },
+      },
+    });
+    if (!delivery || !["PENDING", "RETRYING"].includes(delivery.status))
+      throw new BadRequestException("Delivery unavailable");
+    const endpoint = delivery.endpoint;
+    if (
+      !endpoint ||
+      endpoint.status !== "ACTIVE" ||
+      endpoint.business.status !== "ACTIVE" ||
+      endpoint.application.status !== "ACTIVE" ||
+      endpoint.application.businessId !== endpoint.businessId ||
+      delivery.nextAttemptAt > new Date() ||
+      !endpoint.events.includes(delivery.eventType) ||
+      delivery.payload.businessId !== endpoint.businessId ||
+      delivery.payload.eventId !== delivery.eventId ||
+      delivery.payload.eventType !== delivery.eventType ||
+      delivery.payload.version !== delivery.eventVersion
+    )
+      throw new BadRequestException("Webhook endpoint unavailable");
+    const body = JSON.stringify(delivery.payload);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = this.sign(this.decrypt(endpoint), timestamp, body);
+    let status: number;
+    try {
+      status = await sendWebhook(endpoint.url, body, timestamp, signature);
+    } catch {
+      return this.recordAttempt(deliveryId, null, "TRANSPORT_FAILED");
+    }
+    return this.recordAttempt(deliveryId, status, null);
   }
   async recordAttempt(
     deliveryId: string,
@@ -201,25 +253,5 @@ export class WebhookService {
     return createHmac("sha256", this.encryptionKey())
       .update(value)
       .digest("hex");
-  }
-  private privateAddress(ip: string) {
-    const x = ip.toLowerCase();
-    if (
-      x === "::1" ||
-      x.startsWith("fe80:") ||
-      x.startsWith("fc") ||
-      x.startsWith("fd")
-    )
-      return true;
-    const p = x.split(".").map(Number);
-    return (
-      p.length === 4 &&
-      (p[0] === 10 ||
-        p[0] === 127 ||
-        p[0] === 0 ||
-        (p[0] === 169 && p[1] === 254) ||
-        (p[0] === 192 && p[1] === 168) ||
-        (p[0] === 172 && p[1]! >= 16 && p[1]! <= 31))
-    );
   }
 }

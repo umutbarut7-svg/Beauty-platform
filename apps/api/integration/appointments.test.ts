@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { DateTime } from "luxon";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
+import { MonetizationService } from "../src/monetization/monetization.service.js";
 import { AppointmentsService } from "../src/appointments/appointments.service.js";
 import { AvailabilityService } from "../src/appointments/availability.service.js";
 import { PermissionsService } from "../src/auth/permissions.service.js";
@@ -143,4 +144,192 @@ it("creates, reschedules and cancels appointments under PostgreSQL transaction l
       where: { businessId, appointmentId: created.id, toStatus: "CANCELLED" },
     }),
   ).toBe(1);
+
+  // Reuse the same isolated catalogue and real transaction implementation.
+  const profile = await db.businessCustomer.create({
+    data: {
+      businessId,
+      firstName: "Offline",
+      lastName: "Fixture",
+      phone: "+905550000001",
+    },
+  });
+  const offline = {
+    businessCustomerId: profile.id,
+    accountKind: "CRM_ONLY" as const,
+    staffMemberId: staff.id,
+    serviceId: service.id,
+    locationId: location.id,
+    startsAt: startsAt.toISOString(),
+    endsAt: monday.set({ hour: 10, minute: 30 }).toJSDate().toISOString(),
+    price: "100.00",
+    currency: service.currency,
+    requestId: randomUUID(),
+    customerAgreed: true as const,
+  };
+  vi.stubEnv("ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID", "");
+  try {
+    await expect(
+      appointments.managerCreate(owner, businessId, offline),
+    ).rejects.toMatchObject({ status: 404 });
+    vi.stubEnv("ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID", businessId);
+    await expect(
+      appointments.managerCreate(customer, businessId, offline),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      appointments.managerCreate(owner, businessId, {
+        ...offline,
+        accountKind: "LINKED",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const beforeUsers = await db.user.count({
+      where: { id: { in: [owner.id, customer.id] } },
+    });
+    const beforeCustomer = await db.customer.findUniqueOrThrow({
+      where: { userId: customer.id },
+    });
+    const createdOffline = await appointments.managerCreate(
+      owner,
+      businessId,
+      offline,
+    );
+    expect(
+      await appointments.managerCreate(owner, businessId, offline),
+    ).toEqual(createdOffline);
+    const saved = await db.appointment.findUniqueOrThrow({
+      where: { id: createdOffline.id },
+    });
+    expect(saved).toMatchObject({
+      businessId,
+      customerId: null,
+      businessCustomerId: profile.id,
+      status: "PENDING",
+    });
+    expect(
+      await db.user.count({ where: { id: { in: [owner.id, customer.id] } } }),
+    ).toBe(beforeUsers);
+    expect(
+      await db.customer.findUniqueOrThrow({ where: { userId: customer.id } }),
+    ).toEqual(beforeCustomer);
+    expect(
+      await db.appointmentStatusHistory.count({
+        where: { businessId, appointmentId: saved.id },
+      }),
+    ).toBe(1);
+    await expect(
+      appointments.get(customer, businessId, saved.id),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      appointments.cancel(customer, businessId, saved.id, {}),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      appointments.create(customer, businessId, {
+        staffMemberId: staff.id,
+        serviceId: service.id,
+        locationId: location.id,
+        startsAt: offline.startsAt,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const { id: discardedId, ...withoutId } = saved;
+    void discardedId;
+    await expect(
+      db.appointment.create({
+        data: {
+          ...withoutId,
+          customerId: null,
+          businessCustomerId: null,
+          startsAt: rescheduledAt,
+          endsAt: monday.set({ hour: 11, minute: 30 }).toJSDate(),
+        },
+      }),
+    ).rejects.toThrow();
+    for (const status of [
+      "CONFIRMED",
+      "CHECKED_IN",
+      "IN_PROGRESS",
+      "COMPLETED",
+    ] as const)
+      await appointments.changeStatus(owner, businessId, saved.id, status);
+    // No external payment provider is called. This is a manual POS ledger entry.
+    const finance = new MonetizationService(
+      prisma,
+      new PermissionsService(prisma),
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    // The new CRM snapshot must match the appointment, not just belong to its tenant.
+    const otherProfile = await db.businessCustomer.create({
+      data: { businessId, firstName: "Other", lastName: "Fixture" },
+    });
+    await expect(
+      db.appointmentTicket.create({
+        data: {
+          businessId,
+          appointmentId: saved.id,
+          businessCustomerId: otherProfile.id,
+          currency: service.currency,
+          createdById: owner.id,
+        },
+      }),
+    ).rejects.toThrow(/AppointmentTicket_appointment_customer_check/);
+    const issued = await finance.createAppointmentTicket(
+      owner,
+      businessId,
+      saved.id,
+      [],
+      service.currency,
+    );
+    expect(issued.ticket).toMatchObject({
+      appointmentId: saved.id,
+      businessCustomerId: profile.id,
+      businessId,
+      currency: service.currency,
+    });
+    expect(
+      await finance.createAppointmentTicket(
+        owner,
+        businessId,
+        saved.id,
+        [],
+        service.currency,
+      ),
+    ).toEqual(issued);
+    const amount = new Intl.NumberFormat("tr-TR", {
+      style: "currency",
+      currency: service.currency,
+    }).resolvedOptions().maximumFractionDigits;
+    const minor = (100n * 10n ** BigInt(amount ?? 2)).toString();
+    const requestId = randomUUID();
+    const charge = await finance.collectAppointment(
+      owner,
+      businessId,
+      saved.id,
+      "POS",
+      minor,
+      requestId,
+      false,
+      service.currency,
+    );
+    expect(
+      await finance.collectAppointment(
+        owner,
+        businessId,
+        saved.id,
+        "POS",
+        minor,
+        requestId,
+        false,
+        service.currency,
+      ),
+    ).toEqual(charge);
+    expect(
+      await finance.appointmentCollection(owner, businessId, saved.id),
+    ).toMatchObject({ remainingMinor: "0", currency: service.currency });
+    await expect(
+      finance.appointmentCollection(customer, businessId, saved.id),
+    ).rejects.toMatchObject({ status: 403 });
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

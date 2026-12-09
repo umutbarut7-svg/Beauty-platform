@@ -21,7 +21,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:0.8.7-pg17-trixie
         env:
           POSTGRES_DB: beauty_platform_ci
           POSTGRES_USER: postgres

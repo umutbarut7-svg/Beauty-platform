@@ -40,6 +40,29 @@ export const APPOINTMENT_STATUSES = [
 
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
+const TRANSITIONS: Record<AppointmentStatus, readonly AppointmentStatus[]> = {
+  PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
+  CONFIRMED: ["CHECKED_IN", "CANCELLED", "NO_SHOW"],
+  CHECKED_IN: ["IN_PROGRESS", "CANCELLED"],
+  IN_PROGRESS: ["COMPLETED"],
+  COMPLETED: [],
+  CANCELLED: [],
+  NO_SHOW: [],
+};
+
+export function canTransitionAppointment(
+  from: AppointmentStatus,
+  to: AppointmentStatus,
+): boolean {
+  return TRANSITIONS[from].includes(to);
+}
+
+export function nextAppointmentStatuses(
+  from: AppointmentStatus,
+): readonly AppointmentStatus[] {
+  return TRANSITIONS[from];
+}
+
 export const NOTIFICATION_CHANNELS = [
   "IN_APP",
   "EMAIL",
@@ -100,6 +123,7 @@ export interface DiscoverySearchQuery {
   serviceTypeId?: string;
   capability?: string;
   professionalSkill?: string;
+  verifiedResultSkill?: string;
   serviceId?: string;
   service?: string;
   professionalId?: string;
@@ -233,3 +257,85 @@ export interface AgentResponse {
   result: unknown | null;
   meta: { noMatch: boolean; capability?: "AVAILABLE" | "NOT_AVAILABLE" };
 }
+
+export {
+  createOrzellShareLink,
+  parseOrzellShareLink,
+} from "./everywhere-link.js";
+export type { OrzellShareTarget } from "./everywhere-link.js";
+export {
+  parsePublishedShareService,
+  sharedBookingEnabled,
+} from "./published-share-service.js";
+export type { PublishedShareService } from "./published-share-service.js";
+
+export * from "./mvp-visual.js";
+
+export * from "./mvp-client.js";
+export { formatMinorUnits } from "./money.js";
+
+export * from "./mvp-inventory.js";
+export * from "./mvp-b2b.js";
+
+export * as financialCash from "./finance/financial-cash.js";
+export * as dailyClose from "./finance/daily-close.js";
+export * as financialReconciliation from "./finance/financial-reconciliation.js";
+export * as financialForecast from "./finance/financial-forecast.js";
+export * as staffFinance from "./finance/staff-finance.js";
+export * as tenderLinks from "./finance/tender-links.js";
+export * as recoveryReview from "./finance/recovery-review.js";
+
+export * as businessCustomers from "./business-customers.js";
+export * as businessInventory from "./business-inventory.js";
+
+export * as businessAppointments from "./business-appointments.js";
+
+export { parseProductRows } from "./product-import.js";
+
+export * as businessSchedule from "./business-schedule.js";
+
+export * as cashRecovery from "./finance/cash-recovery.js";
+
+export * as appointmentCollection from "./finance/appointment-collection.js";
+
+export * as salesTicket from "./finance/sales-ticket.js";
+
+export * as salesRecovery from "./finance/sales-recovery.js";
+
+export * as ticketReturn from "./finance/ticket-return.js";
+
+export * from "./assistant/assistant-client.js";
+
+export * from "./assistant/assistant-result-routing.js";
+
+export * from "./assistant/assistant-result-cards.js";
+
+export * from "./assistant/professional-assistant-results.js";
+
+export * from "./assistant/beauty-assistant-results.js";
+
+export * from "./assistant/assistant-care-suggestions.js";
+
+export * from "./assistant/assistant-service-history.js";
+
+export * from "./assistant/observation-views.js";
+
+export * from "./assistant/assistant-prompts.js";
+
+export * as businessGrowth from "./growth/business-growth.js";
+
+export * as serviceMatch from "./service-match.js";
+
+export { parsePassportPage, appendPassportPage } from "./passport-page.js";
+export * as customerPanel from "./customer-panel.js";
+
+export * as campaignLinks from "./growth/campaign-link.js";
+
+export * from "./demand-notices.js";
+export * as customerDemand from "./customer-demand.js";
+
+export * as customerAssistant from "./assistant/customer-assistant.js";
+
+export * as launchGrowth from "./growth/launch-growth.js";
+
+export * as signedTender from "./finance/signed-tender.js";

@@ -11,6 +11,50 @@ import { MarketplaceLiquidityService } from "./marketplace-liquidity.service.js"
 @Controller("businesses/:businessId/marketplace")
 export class MarketplaceLiquidityController {
   constructor(private readonly service: MarketplaceLiquidityService) {}
+  @Get("demand/dashboard")
+  async demandDashboard(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: LiquidityQueryDto,
+  ) {
+    const [overview, signals] = await Promise.all([
+      this.service.overview(user, businessId, query.window),
+      this.service.demand(user, businessId, 20, query.window),
+    ]);
+    const snapshot = overview.snapshot;
+    return {
+      businessId,
+      window: query.window,
+      status: overview.status,
+      snapshot: snapshot
+        ? {
+            periodStart: snapshot.periodStart,
+            periodEnd: snapshot.periodEnd,
+            observedAt: snapshot.observedAt,
+            window: snapshot.window,
+          }
+        : null,
+      signals: signals.map(
+        (s: {
+          id: string;
+          signalType: string;
+          source: string;
+          timeWindow: string;
+          value: unknown;
+          observedAt: Date;
+          dataState: string;
+        }) => ({
+          id: s.id,
+          signalType: s.signalType,
+          source: s.source,
+          timeWindow: s.timeWindow,
+          value: String(s.value),
+          observedAt: s.observedAt,
+          dataState: s.dataState,
+        }),
+      ),
+    };
+  }
   @Get("liquidity") liquidity(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
@@ -23,7 +67,15 @@ export class MarketplaceLiquidityController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() query: LiquidityQueryDto,
   ) {
-    return this.service.demand(user, businessId, query.limit);
+    return this.service.demand(user, businessId, query.limit, query.window);
+  }
+  @Post("demand/:signalId/review")
+  reviewResultDemand(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("signalId", ResourceIdPipe) signalId: string,
+  ) {
+    return this.service.reviewResultDemand(user, businessId, signalId);
   }
   @Get("supply") supply(
     @CurrentUser() user: AuthenticatedUser,

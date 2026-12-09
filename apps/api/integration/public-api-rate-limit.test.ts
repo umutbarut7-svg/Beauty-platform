@@ -45,8 +45,13 @@ it("persists public API quota consumption in PostgreSQL", async () => {
     ),
   ).resolves.toMatchObject({ limit: 120, remaining: 119 });
   expect(
-    await db.aPIRateLimitBucket.findFirstOrThrow({
+    await db.aPIRateLimitBucket.findMany({
       where: { clientId: client.id, businessId: business.id },
+      orderBy: { operation: "asc" },
+      select: { operation: true, count: true },
     }),
-  ).toMatchObject({ operation: "GET /business", count: 1 });
+  ).toEqual([
+    { operation: "ALL", count: 1 },
+    { operation: "GET /business", count: 1 },
+  ]);
 });

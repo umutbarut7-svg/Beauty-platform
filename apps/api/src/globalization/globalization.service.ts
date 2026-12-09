@@ -24,6 +24,7 @@ type MarketConfigRow = {
   id: string;
   marketId: string;
   version: number;
+  status: string;
   defaultLocale: string;
   supportedLocales: string[];
   defaultCurrency: string;
@@ -37,7 +38,7 @@ type MarketConfigRow = {
   addressPolicy: unknown;
   effectiveFrom: Date;
   effectiveTo: Date | null;
-  market: { key: string; countryCode: string };
+  market: { id: string; key: string; countryCode: string; status: string };
 };
 type TenantProfileRow = {
   id: string;
@@ -64,10 +65,6 @@ type GlobalizationDb = PrismaService & {
 @Injectable()
 export class GlobalizationService {
   private readonly logger = new Logger(GlobalizationService.name);
-  private readonly cache = new Map<
-    string,
-    { expiresAt: number; policy: MarketPolicy }
-  >();
   private readonly dbx: GlobalizationDb;
   constructor(
     @Inject(PRISMA_SERVICE) db: PrismaService,
@@ -95,7 +92,7 @@ export class GlobalizationService {
         "Tenant globalization profile is not configured",
       );
     }
-    const policy = this.policy(profile.marketConfiguration);
+    const policy = this.tenantPolicy(profile, businessId);
     return this.engine.resolve(policy, user, {
       locale: profile.preferredLocale,
       currency: profile.preferredCurrency,
@@ -115,7 +112,7 @@ export class GlobalizationService {
       include: { marketConfiguration: { include: { market: true } } },
     });
     if (!profile) return null; // explicit compatibility boundary for tenants created before globalization
-    const policy = this.policy(profile.marketConfiguration);
+    const policy = this.tenantPolicy(profile, businessId);
     const context = this.engine.resolve(policy, preferences, {
       locale: profile.preferredLocale,
       currency: profile.preferredCurrency,
@@ -204,14 +201,6 @@ export class GlobalizationService {
   async activeConfiguration(marketKey: string) {
     const now = new Date();
     const cacheKey = marketKey.toLowerCase();
-    const cached = this.cache.get(cacheKey);
-    if (
-      cached &&
-      cached.expiresAt > Date.now() &&
-      cached.policy.effectiveFrom <= now &&
-      (!cached.policy.effectiveTo || cached.policy.effectiveTo > now)
-    )
-      return this.rowFromPolicy(cached.policy);
     const row = await this.dbx.marketConfiguration.findFirst({
       where: {
         market: { key: cacheKey, status: "ACTIVE" },
@@ -229,10 +218,7 @@ export class GlobalizationService {
       });
       throw new NotFoundException("Unsupported market");
     }
-    this.cache.set(cacheKey, {
-      expiresAt: Date.now() + 60_000,
-      policy: this.policy(row),
-    });
+    this.assertActivePolicy(row, now);
     return row;
   }
   async assertCategoryAvailable(
@@ -246,9 +232,35 @@ export class GlobalizationService {
     if (availability?.enabled !== true)
       throw new ForbiddenException("Category is unavailable in market");
   }
+  private tenantPolicy(profile: TenantProfileRow, businessId: string) {
+    const row = profile.marketConfiguration;
+    if (
+      !row ||
+      profile.businessId !== businessId ||
+      profile.marketId !== row.marketId ||
+      profile.marketConfigurationId !== row.id
+    )
+      throw new ForbiddenException("Tenant market configuration mismatch");
+    this.assertActivePolicy(row, new Date());
+    return this.policy(row);
+  }
+  private assertActivePolicy(row: MarketConfigRow, now: Date) {
+    if (
+      !row.market ||
+      row.market.id !== row.marketId ||
+      row.market.status !== "ACTIVE" ||
+      row.status !== "ACTIVE" ||
+      !(row.effectiveFrom instanceof Date) ||
+      !Number.isFinite(row.effectiveFrom.getTime()) ||
+      row.effectiveFrom > now ||
+      (row.effectiveTo !== null &&
+        (!(row.effectiveTo instanceof Date) ||
+          !Number.isFinite(row.effectiveTo.getTime()) ||
+          row.effectiveTo <= now))
+    )
+      throw new ForbiddenException("Market configuration is not active");
+  }
   private policy(row: MarketConfigRow): MarketPolicy {
-    const cached = this.cache.get(row.market.key);
-    if (cached?.policy.id === row.id) return cached.policy;
     const featureFlags = this.recordOfBoolean(
       row.featureFlags,
       "feature flags",
@@ -258,6 +270,11 @@ export class GlobalizationService {
     if (
       !bookingPolicy ||
       !Number.isInteger(bookingPolicy.minimumLeadMinutes) ||
+      bookingPolicy.minimumLeadMinutes < 0 ||
+      !Number.isInteger(bookingPolicy.maximumAdvanceDays) ||
+      bookingPolicy.maximumAdvanceDays < 0 ||
+      bookingPolicy.minimumLeadMinutes >
+        bookingPolicy.maximumAdvanceDays * 1440 ||
       !addressPolicy
     )
       throw new BadRequestException("Invalid market policy configuration");
@@ -294,26 +311,5 @@ export class GlobalizationService {
     )
       throw new BadRequestException(`Invalid ${label}`);
     return value as Record<string, boolean>;
-  }
-  private rowFromPolicy(policy: MarketPolicy): MarketConfigRow {
-    return {
-      id: policy.id,
-      marketId: policy.marketId,
-      version: policy.version,
-      defaultLocale: policy.defaultLocale,
-      supportedLocales: [...policy.supportedLocales],
-      defaultCurrency: policy.defaultCurrency,
-      supportedCurrencies: [...policy.supportedCurrencies],
-      defaultTimezone: policy.defaultTimezone,
-      supportedTimezones: [...policy.supportedTimezones],
-      measurementSystem: policy.measurementSystem,
-      featureFlags: policy.featureFlags,
-      supportedPaymentMethods: [...policy.supportedPaymentMethods],
-      bookingPolicy: policy.bookingPolicy,
-      addressPolicy: policy.addressPolicy,
-      effectiveFrom: policy.effectiveFrom,
-      effectiveTo: policy.effectiveTo,
-      market: { key: policy.marketKey, countryCode: policy.countryCode },
-    };
   }
 }

@@ -44,16 +44,7 @@ export class DeveloperApplicationsService {
     expiresAt?: Date,
   ) {
     await this.authorize(user, businessId);
-    const client = await this.db.aPIClient.findFirst({
-      where: { id: clientId, application: { businessId } },
-      select: { id: true },
-    });
-    if (!client) throw new ForbiddenException("API client access denied");
-    await this.db.aPICredential.updateMany({
-      where: { clientId: client.id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    return this.credentials.issue(client.id, expiresAt);
+    return this.credentials.rotate(businessId, clientId, expiresAt);
   }
   private async authorize(user: AuthenticatedUser, businessId: string) {
     if (user.role === "SUPER_ADMIN") return;

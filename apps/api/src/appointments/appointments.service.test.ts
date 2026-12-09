@@ -25,11 +25,14 @@ function fixture(
     unavailable?: boolean;
     unlinkedStaff?: boolean;
     reassignedBeforeWrite?: boolean;
-    matchedProfile?: { id: string; userCustomerId: string | null };
+    profiles?: Array<Record<string, any>>;
+    profileRace?: boolean;
   } = {},
 ) {
   let listWhere: any;
   const history: any[] = [];
+  const profiles = options.profiles ?? [];
+  let profileRace = options.profileRace;
   const appointment = {
     id: "appointment",
     businessId: "business",
@@ -41,6 +44,7 @@ function fixture(
     startsAt: new Date(Date.now() + 86400000),
     endsAt: new Date(Date.now() + 90000000),
     status: "CONFIRMED",
+    updatedAt: new Date("2026-12-09T10:00:00Z"),
   };
   const prisma: any = {
     businessMember: {
@@ -63,9 +67,42 @@ function fixture(
           : null,
     },
     businessCustomer: {
-      findFirst: async () => options.matchedProfile ?? null,
-      create: async ({ data }: any) => ({ id: "business-customer", ...data }),
-      update: async ({ where, data }: any) => ({ id: where.id, ...data }),
+      findFirst: async ({ where }: any) =>
+        profiles.find((profile) =>
+          Object.entries(where).every(([key, value]) => profile[key] === value),
+        ) ?? null,
+      create: async ({ data }: any) => {
+        if (
+          profiles.some(
+            (profile) =>
+              profile.businessId === data.businessId &&
+              ((data.phone && profile.phone === data.phone) ||
+                (data.email && profile.email === data.email)),
+          )
+        )
+          throw { code: "P2002", meta: { target: ["businessId", "email"] } };
+        const row = { id: "business-customer", ...data };
+        profiles.push(row);
+        if (profileRace) {
+          profileRace = false;
+          throw {
+            code: "P2002",
+            meta: { target: ["businessId", "userCustomerId"] },
+          };
+        }
+        return row;
+      },
+      update: async ({ where, data }: any) => {
+        const profile = profiles.find(
+          (row) =>
+            row.businessId === where.businessId_id.businessId &&
+            row.id === where.businessId_id.id,
+        );
+        if (!profile) throw new Error("Unexpected customer profile update");
+        for (const [key, value] of Object.entries(data))
+          if (value !== undefined) profile[key] = value;
+        return profile;
+      },
     },
     appointment: {
       findMany: async ({ where }: any) => {
@@ -171,6 +208,7 @@ function fixture(
     getListWhere: () => listWhere,
     appointment,
     history,
+    profiles,
   };
 }
 
@@ -204,6 +242,78 @@ describe("AppointmentsService", () => {
       status: "PENDING",
     });
   });
+  it("binds public booking preparation and completion to the appointment transaction", async () => {
+    const { service, prisma, history } = fixture();
+    const prepare = vi.fn(async (tx) => {
+      expect(tx).toBe(prisma);
+      expect(history).toHaveLength(0);
+      return null;
+    });
+    const complete = vi.fn(async (tx, id) => {
+      expect(tx).toBe(prisma);
+      expect(id).toBe("created");
+      expect(history).toHaveLength(1);
+    });
+    await expect(
+      service.create(
+        customerUser,
+        "business",
+        {
+          serviceId: "service",
+          locationId: "location",
+          staffMemberId: "staff-member",
+          startsAt: "2030-01-07T10:00:00.000Z",
+          bookForSelf: true,
+        },
+        { prepare, complete },
+      ),
+    ).resolves.toMatchObject({ id: "created", customerId: "customer" });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns only an owned, tenant-scoped replay without creating history", async () => {
+    const { service, appointment, history } = fixture();
+    const prepare = vi.fn(async () => "appointment");
+    const complete = vi.fn(async () => {});
+    const booking = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-member",
+      startsAt: "2030-01-07T10:00:00.000Z",
+      bookForSelf: true,
+    };
+    await expect(
+      service.create(customerUser, "business", booking, { prepare, complete }),
+    ).resolves.toMatchObject({ id: "appointment", customerId: "customer" });
+    expect(history).toHaveLength(0);
+    appointment.customerId = "different-customer";
+    await expect(
+      service.create(customerUser, "business", booking, { prepare, complete }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("rejects public hooks without explicit self-booking and unrelated manager customer IDs", async () => {
+    const { service, prisma } = fixture();
+    const prepare = vi.fn(async () => null);
+    const complete = vi.fn(async () => {});
+    const booking = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-member",
+      startsAt: "2030-01-07T10:00:00.000Z",
+    };
+    await expect(
+      service.create(customerUser, "business", booking, { prepare, complete }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prepare).not.toHaveBeenCalled();
+    prisma.appointment.findFirst = vi.fn(async () => null);
+    await expect(
+      service.create(owner, "business", { ...booking, customerId: "customer" }),
+    ).rejects.toThrow("Customer not found in this business");
+  });
+
   it("prevents customers from spoofing another customer", async () => {
     await expect(
       fixture().service.create(customerUser, "business", {
@@ -243,23 +353,106 @@ describe("AppointmentsService", () => {
         email: "ada@example.test",
       },
     };
-    const manual = { id: "manual-profile", userCustomerId: null };
+    const manual = {
+      id: "manual-profile",
+      businessId: "business",
+      userCustomerId: null,
+      email: "ada@example.test",
+      bookingProfile: false,
+    };
     await expect(
-      fixture({ matchedProfile: manual }).service.create(
+      fixture({ profiles: [manual] }).service.create(
         customerUser,
         "business",
         appointment,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
-    const linked = { id: "linked-profile", userCustomerId: "customer" };
+    const linked = {
+      id: "linked-profile",
+      businessId: "business",
+      userCustomerId: "customer",
+      bookingProfile: true,
+    };
     await expect(
-      fixture({ matchedProfile: linked }).service.create(
+      fixture({ profiles: [linked] }).service.create(
         customerUser,
         "business",
         appointment,
       ),
     ).resolves.toMatchObject({ businessCustomerId: linked.id });
   });
+  it("reuses a canonical profile for bookings without inventing contact details", async () => {
+    const { service, profiles } = fixture();
+    const booking = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-member",
+      startsAt: "2030-01-07T10:00:00.000Z",
+    };
+    for (let index = 0; index < 2; index++)
+      await expect(
+        service.create(customerUser, "business", booking),
+      ).resolves.toMatchObject({ businessCustomerId: "business-customer" });
+    expect(profiles).toEqual([
+      expect.objectContaining({
+        businessId: "business",
+        userCustomerId: "customer",
+        bookingProfile: true,
+        firstName: undefined,
+        lastName: undefined,
+        phone: undefined,
+        email: undefined,
+        marketingConsent: false,
+      }),
+    ]);
+  });
+
+  it("reuses the winning canonical identity after a concurrent profile insert", async () => {
+    const { service, profiles } = fixture({ profileRace: true });
+    await expect(
+      service.create(customerUser, "business", {
+        serviceId: "service",
+        locationId: "location",
+        staffMemberId: "staff-member",
+        startsAt: "2030-01-07T10:00:00.000Z",
+      }),
+    ).resolves.toMatchObject({ businessCustomerId: "business-customer" });
+    expect(profiles).toHaveLength(1);
+  });
+
+  it("does not overwrite established CRM contact or consent from a booking", async () => {
+    const profile = {
+      id: "canonical",
+      businessId: "business",
+      userCustomerId: "customer",
+      bookingProfile: true,
+      firstName: "Existing",
+      lastName: "Name",
+      email: "existing@example.test",
+      marketingConsent: false,
+    };
+    const { service, profiles } = fixture({ profiles: [profile] });
+    await expect(
+      service.create(customerUser, "business", {
+        serviceId: "service",
+        locationId: "location",
+        staffMemberId: "staff-member",
+        startsAt: "2030-01-07T10:00:00.000Z",
+        customerProfile: {
+          firstName: "Other",
+          lastName: "Name",
+          email: "new@example.test",
+          marketingConsent: true,
+        },
+      }),
+    ).resolves.toMatchObject({ businessCustomerId: "canonical" });
+    expect(profiles[0]).toMatchObject({
+      firstName: "Existing",
+      email: "existing@example.test",
+      marketingConsent: false,
+    });
+  });
+
   it("prevents customers and staff from reading appointments they do not own", async () => {
     const customerFixture = fixture();
     customerFixture.appointment.customerId = "other-customer";
@@ -538,5 +731,88 @@ describe("AppointmentsService", () => {
       expect.objectContaining({ where }),
     );
     expect(prisma.staffTimeOff.deleteMany).toHaveBeenCalledWith({ where });
+  });
+});
+
+describe("web appointment operation guards", () => {
+  it("checks the exact displayed status and revision under the existing write lock", async () => {
+    const { service, appointment, history } = fixture();
+    await expect(
+      service.changeStatus(
+        owner,
+        "business",
+        "appointment",
+        "CHECKED_IN",
+        undefined,
+        "PENDING",
+        appointment.updatedAt.toISOString(),
+      ),
+    ).rejects.toThrow("Appointment changed");
+    await expect(
+      service.changeStatus(
+        owner,
+        "business",
+        "appointment",
+        "CHECKED_IN",
+        undefined,
+        "CONFIRMED",
+        "2026-12-08T10:00:00.000Z",
+      ),
+    ).rejects.toThrow("Appointment changed");
+    expect(history).toHaveLength(0);
+    await expect(
+      service.changeStatus(
+        owner,
+        "business",
+        "appointment",
+        "CHECKED_IN",
+        undefined,
+        "CONFIRMED",
+        appointment.updatedAt.toISOString(),
+      ),
+    ).resolves.toMatchObject({ status: "CHECKED_IN" });
+    expect(history).toHaveLength(1);
+  });
+  it("requires both optimistic guard fields", async () => {
+    const { service, history } = fixture();
+    await expect(
+      service.changeStatus(
+        owner,
+        "business",
+        "appointment",
+        "CHECKED_IN",
+        undefined,
+        "CONFIRMED",
+      ),
+    ).rejects.toThrow("Both expected");
+    expect(history).toHaveLength(0);
+  });
+  it("scopes day appointments to the assigned staff and exact business-local day", async () => {
+    const { service, getListWhere } = fixture();
+    await expect(
+      service.businessDay(staffUser, "business", "2026-12-09"),
+    ).resolves.toMatchObject({
+      businessId: "business",
+      day: "2026-12-09",
+      items: [],
+      nextCursor: null,
+    });
+    expect(getListWhere()).toMatchObject({
+      businessId: "business",
+      staffMemberId: "staff-member",
+      startsAt: {
+        gte: new Date("2026-12-09T00:00:00Z"),
+        lt: new Date("2026-12-10T00:00:00Z"),
+      },
+    });
+  });
+  it("rejects invalid days and missing scoped cursors", async () => {
+    const { service } = fixture();
+    await expect(
+      service.businessDay(owner, "business", "2026-02-30"),
+    ).rejects.toThrow("Invalid business day");
+    await expect(
+      service.businessDay(owner, "business", "2026-12-09", "foreign"),
+    ).rejects.toThrow("cursor not found");
   });
 });

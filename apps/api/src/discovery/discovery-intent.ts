@@ -20,6 +20,16 @@ export function intentToSearchQuery(
 ): DiscoverySearchQuery {
   const query: DiscoverySearchQuery = {
     query: intent.query,
+    market: intent.market,
+    locale: intent.locale,
+    currency: intent.currency,
+    timezone: intent.timezone,
+    countryCode: intent.countryCode,
+    subcategoryId: intent.subcategoryId,
+    serviceTypeId: intent.serviceTypeId,
+    capability: intent.capability,
+    professionalSkill: intent.professionalSkill,
+    verifiedResultSkill: intent.verifiedResultSkill,
     categoryId: intent.categoryId,
     category: intent.category,
     serviceId: intent.serviceId,
