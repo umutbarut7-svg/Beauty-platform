@@ -127,6 +127,10 @@ export class GrowthController {
       dto.subjectId,
     );
   }
+  @Get("businesses/:businessId/growth/dashboard")
+  dashboard(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string){
+    return this.service.dashboard(user,businessId);
+  }
   @Get("businesses/:businessId/growth/bookings/cohort")
   bookingCohortSummary(
     @CurrentUser() user: AuthenticatedUser,

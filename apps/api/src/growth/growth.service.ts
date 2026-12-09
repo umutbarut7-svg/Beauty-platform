@@ -683,6 +683,18 @@ export class GrowthService {
       });
     }
   }
+  async dashboard(user:AuthenticatedUser,businessId:string){
+    await this.permissions.assertBusinessAccess(user,businessId,"growth:read");
+    // Reuse the existing individually authorized aggregates. Each has its own
+    // observed cutoff; this is not an atomic or channel-attributed funnel.
+    const [attribution,bookings,cohort,retention,referrals]=await Promise.all([
+      this.attributionSummary(user,businessId),this.completedBookingSummary(user,businessId),
+      this.bookingCohortSummary(user,businessId),this.retentionSummary(user,businessId),
+      this.referralLifecycleSummary(user,businessId),
+    ]);
+    await this.permissions.assertBusinessAccess(user,businessId,"growth:read");
+    return {businessId,attribution,bookings,cohort,retention,referrals};
+  }
   async completedBookingSummary(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(user, businessId, "growth:read");
     const until = new Date();

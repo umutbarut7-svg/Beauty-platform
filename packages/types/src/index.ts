@@ -314,3 +314,5 @@ export * from "./assistant/assistant-service-history.js";
 export * from "./assistant/observation-views.js";
 
 export * from "./assistant/assistant-prompts.js";
+
+export * as businessGrowth from "./growth/business-growth.js";

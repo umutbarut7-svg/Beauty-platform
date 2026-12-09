@@ -8,6 +8,7 @@ import {BusinessInventory} from "./BusinessInventory";
 import {BusinessAppointments} from "./BusinessAppointments";
 import {BusinessSchedule} from "./BusinessSchedule";
 import {BusinessAssistants} from "./BusinessAssistants";
+import {BusinessGrowth} from "./BusinessGrowth";
 function configuredApi(){
  const url=process.env.NEXT_PUBLIC_API_URL??(process.env.NODE_ENV==="development"?"http://localhost:3001":null);
  if(!url)return null;
@@ -46,6 +47,7 @@ export default function HomePage(){
       <BusinessAppointments api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
       <BusinessSchedule api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
       <BusinessAssistants api={api} businessId={selected.id} role={user.role} busy={busy} run={run}/>
+      <BusinessGrowth api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
       <BusinessCrm api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
       <BusinessInventory api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
     </div>
