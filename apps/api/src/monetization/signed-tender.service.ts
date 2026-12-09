@@ -22,7 +22,10 @@ import { PermissionsService } from "../auth/permissions.service.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
-import { verifyTenderEvidence } from "./signed-tender-evidence.js";
+import {
+  signedTenderConfigured,
+  verifyTenderEvidence,
+} from "./signed-tender-evidence.js";
 import { reconcileExternalTender } from "./external-tender-reconciliation.js";
 class CompareDto {
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) day!: string;
@@ -43,9 +46,7 @@ export class SignedTenderService {
     );
     return {
       businessId,
-      enabled:
-        process.env.ORZELL_SIGNED_TENDER_ENABLED === "true" &&
-        process.env.ORZELL_SIGNED_TENDER_BUSINESS_ID === businessId,
+      enabled: signedTenderConfigured(businessId),
     };
   }
   async compare(

@@ -64,22 +64,13 @@ export function canonicalTenderEvidence(e: SignedTenderEvidence) {
     "utf8",
   );
 }
-export function verifyTenderEvidence(
-  raw: unknown,
-  scope: {
-    businessId: string;
-    method: "POS" | "BANK_TRANSFER";
-    start: Date;
-    end: Date;
-  },
-  now: Date,
-) {
+function configuredTenderSigner(businessId: string) {
   // One explicitly configured pilot tenant and pinned Ed25519 public key.
   // No trust of client supplied keys, URLs, certificates or bank names.
   if (
     process.env.ORZELL_SIGNED_TENDER_ENABLED !== "true" ||
-    !id(scope.businessId) ||
-    process.env.ORZELL_SIGNED_TENDER_BUSINESS_ID !== scope.businessId
+    !id(businessId) ||
+    process.env.ORZELL_SIGNED_TENDER_BUSINESS_ID !== businessId
   )
     throw new ServiceUnavailableException("SIGNED_TENDER_NOT_CONFIGURED");
   const signerId = process.env.ORZELL_SIGNED_TENDER_SIGNER_ID,
@@ -100,6 +91,30 @@ export function verifyTenderEvidence(
   } catch {
     throw new ServiceUnavailableException("SIGNED_TENDER_NOT_CONFIGURED");
   }
+  return { signerId, key };
+}
+
+export function signedTenderConfigured(businessId: string) {
+  try {
+    configuredTenderSigner(businessId);
+    return true;
+  } catch (error) {
+    if (!(error instanceof ServiceUnavailableException)) throw error;
+    return false;
+  }
+}
+
+export function verifyTenderEvidence(
+  raw: unknown,
+  scope: {
+    businessId: string;
+    method: "POS" | "BANK_TRANSFER";
+    start: Date;
+    end: Date;
+  },
+  now: Date,
+) {
+  const { signerId, key } = configuredTenderSigner(scope.businessId);
   const fail = () => new BadRequestException("INVALID_SIGNED_TENDER_EVIDENCE");
   if (
     !raw ||

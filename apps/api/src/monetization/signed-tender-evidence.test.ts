@@ -2,6 +2,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   canonicalTenderEvidence,
+  signedTenderConfigured,
   verifyTenderEvidence,
   type SignedTenderEvidence,
 } from "./signed-tender-evidence.js";
@@ -44,6 +45,22 @@ function fixture() {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe("signed tender proof", () => {
+  it("only advertises availability with a valid tenant-bound signer", () => {
+    fixture();
+    expect(signedTenderConfigured("tenant")).toBe(true);
+    expect(signedTenderConfigured("other")).toBe(false);
+    vi.stubEnv("ORZELL_SIGNED_TENDER_SIGNER_ID", "");
+    expect(signedTenderConfigured("tenant")).toBe(false);
+    vi.stubEnv("ORZELL_SIGNED_TENDER_SIGNER_ID", "test-signer");
+    vi.stubEnv("ORZELL_SIGNED_TENDER_PUBLIC_KEY_DER_BASE64", "invalid");
+    expect(signedTenderConfigured("tenant")).toBe(false);
+    const { publicKey } = generateKeyPairSync("x25519");
+    vi.stubEnv(
+      "ORZELL_SIGNED_TENDER_PUBLIC_KEY_DER_BASE64",
+      publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+    );
+    expect(signedTenderConfigured("tenant")).toBe(false);
+  });
   it("verifies an exact tenant-bound canonical signature", () => {
     const e = fixture();
     expect(verifyTenderEvidence(e, scope, now)).toEqual(e);
