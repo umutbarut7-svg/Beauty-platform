@@ -271,7 +271,12 @@ export class SemanticService implements OnModuleInit {
     if (process.env.NODE_ENV !== "production")
       return { items: [], truncated: false };
     assertSemanticPilotTenant(businessId);
-    const rows = await this.db.service.findMany({
+    const rows: Array<{
+      id: string;
+      name: string;
+      description: string | null;
+      business: { name: string };
+    }> = await this.db.service.findMany({
       where: {
         businessId,
         isActive: true,
