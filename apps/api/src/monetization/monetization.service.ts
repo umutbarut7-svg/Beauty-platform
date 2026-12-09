@@ -33,10 +33,12 @@ import type {
   RetailTicketDto,
   TicketLineReturnDto,
   CashDrawerMovementDto,
+  ExternalTenderComparisonDto,
 } from "./monetization.dto.js";
 import type { SubscriptionStatus } from "./monetization.types.js";
 import { staffFinancialReport } from "./staff-financial-report.js";
 import { staffPaymentIntegrity } from "./staff-payment-integrity.js";
+import { reconcileExternalTender } from "./external-tender-reconciliation.js";
 
 @Injectable()
 export class MonetizationService {
@@ -758,6 +760,84 @@ export class MonetizationService {
       restocked: record.restocked,
       waivedMinor: (record.waivedMinor ?? 0n).toString(),
     };
+  }
+
+  async revenueSummary(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(user, businessId, "financial:read");
+    return this.db.$transaction(async (tx: PrismaService) => {
+      const tenant = await tx.business.findUnique({ where: { id: businessId }, select: { timezone: true, createdAt: true } });
+      if (!tenant) throw new NotFoundException("Business not found");
+      const end = DateTime.now().setZone(tenant.timezone).startOf("day");
+      if (!end.isValid) throw new ConflictException("Business timezone invalid");
+      const start = end.minus({ days: 30 });
+      const rows: Array<{ currency: string; grossRevenueMinor: string; refundsMinor: string; commissionMinor: string; platformFeeMinor: string; count: string }> =
+        await tx.$queryRawUnsafe(
+          `SELECT currency,
+             COALESCE(SUM("amountMinor"::numeric) FILTER (WHERE type='CHARGE'),0)::text AS "grossRevenueMinor",
+             COALESCE(SUM("amountMinor"::numeric) FILTER (WHERE type='REFUND'),0)::text AS "refundsMinor",
+             COALESCE(SUM("amountMinor"::numeric) FILTER (WHERE type='COMMISSION'),0)::text AS "commissionMinor",
+             COALESCE(SUM("amountMinor"::numeric) FILTER (WHERE type='PLATFORM_FEE'),0)::text AS "platformFeeMinor",
+             COUNT(*)::text AS count
+           FROM "FinancialLedgerEntry"
+           WHERE "businessId"=$1 AND "createdAt">=$2 AND "createdAt"<$3
+             AND type IN ('CHARGE','REFUND','COMMISSION','PLATFORM_FEE')
+           GROUP BY currency ORDER BY currency`,
+          businessId, start.toJSDate(), end.toJSDate(),
+        );
+      return { businessId, days: 30, timezone: tenant.timezone, start: start.toISODate(), endExclusive: end.toISODate(),
+        coverage: "RECORDED_LEDGER_ONLY", fullHistoryPossible: tenant.createdAt <= start.toJSDate(),
+        status: rows.length ? "AVAILABLE" : "INSUFFICIENT_DATA",
+        totals: rows.map(row => {
+          const values = [row.grossRevenueMinor, row.refundsMinor, row.commissionMinor, row.platformFeeMinor];
+          if (values.some(value => !/^\d+$/.test(value))) throw new ConflictException("Ledger amounts require review");
+          return { ...row, netRevenueMinor: (BigInt(values[0]!) - BigInt(values[1]!) - BigInt(values[2]!) - BigInt(values[3]!)).toString() };
+        }),
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async externalTenderComparison(user: AuthenticatedUser, businessId: string, input: ExternalTenderComparisonDto) {
+    await this.permissions.assertBusinessAccess(user, businessId, "financial:read");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day) || !/^[A-Z]{3}$/.test(input.currency) ||
+        !["POS", "BANK_TRANSFER"].includes(input.method) || !["COMPLETE", "PARTIAL", "UNKNOWN"].includes(input.coverage) ||
+        !["GROSS_TRANSACTIONS", "NET_SETTLEMENT", "UNKNOWN"].includes(input.basis) ||
+        !/^(?:0|[1-9]\d{0,17})$/.test(input.collectedMinor) || !/^(?:0|[1-9]\d{0,17})$/.test(input.refundedMinor) ||
+        !input.evidenceId.trim() || input.evidenceId.length > 128)
+      throw new BadRequestException("Invalid manual comparison");
+    return this.db.$transaction(async (tx: PrismaService) => {
+      const tenant = await tx.business.findUnique({ where: { id: businessId }, select: { timezone: true } });
+      if (!tenant) throw new NotFoundException("Business not found");
+      const start = DateTime.fromISO(input.day, { zone: tenant.timezone }).startOf("day");
+      const end = start.plus({ days: 1 });
+      if (!start.isValid || start.toISODate() !== input.day || end > DateTime.now())
+        throw new BadRequestException("Only completed business-local days can be compared");
+      const rows: Array<{ collected: string; refunded: string; unknownCount: string }> = await tx.$queryRawUnsafe(
+        `SELECT COALESCE(SUM("amountMinor"::numeric) FILTER (WHERE type='CHARGE' AND "tenderMethod"::text=$3),0)::text AS collected,
+                COALESCE(SUM("amountMinor"::numeric) FILTER (WHERE type='REFUND' AND "tenderMethod"::text=$3),0)::text AS refunded,
+                COUNT(*) FILTER (WHERE "tenderMethod" IS NULL)::text AS "unknownCount"
+         FROM "FinancialLedgerEntry" WHERE "businessId"=$1 AND currency=$2
+           AND "createdAt">=$4 AND "createdAt"<$5 AND type IN ('CHARGE','REFUND')`,
+        businessId, input.currency, input.method, start.toJSDate(), end.toJSDate(),
+      );
+      const row = rows[0];
+      if (!row || ![row.collected,row.refunded,row.unknownCount].every(v => /^\d+$/.test(v)))
+        throw new ConflictException("Ledger totals unavailable");
+      const ledger = { businessId, currency: input.currency, method: input.method, start: start.toJSDate(), end: end.toJSDate(),
+        collectedMinor: BigInt(row.collected), refundedMinor: BigInt(row.refunded) };
+      const observation = { ...ledger, evidenceId: input.evidenceId.trim(), coverage: input.coverage, basis: input.basis,
+        collectedMinor: BigInt(input.collectedMinor), refundedMinor: BigInt(input.refundedMinor) };
+      const compared = reconcileExternalTender(ledger, observation);
+      // Manual entry cannot prove provenance or coverage. Never expose TOTALS_MATCH as verified.
+      const status = compared.status === "INSUFFICIENT_EVIDENCE" ? "INSUFFICIENT_EVIDENCE" :
+        compared.status === "TOTALS_MATCH" && row.unknownCount === "0" ? "MANUAL_TOTALS_EQUAL" : "REVIEW_REQUIRED";
+      return { businessId, currency: input.currency, method: input.method, day: input.day, timezone: tenant.timezone,
+        evidence: "OPERATOR_ENTERED_UNVERIFIED", status, unknownTenderCount: row.unknownCount,
+        ledgerCollectedMinor: row.collected, ledgerRefundedMinor: row.refunded,
+        observedCollectedMinor: input.collectedMinor, observedRefundedMinor: input.refundedMinor,
+        collectionVarianceMinor: "collectionVarianceMinor" in compared ? compared.collectionVarianceMinor?.toString() ?? null : null,
+        refundVarianceMinor: "refundVarianceMinor" in compared ? compared.refundVarianceMinor?.toString() ?? null : null,
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async summary(user: AuthenticatedUser, businessId: string) {

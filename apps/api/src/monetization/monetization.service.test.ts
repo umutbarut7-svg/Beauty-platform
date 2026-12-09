@@ -1491,3 +1491,33 @@ it("checks ticket ownership before reading refund evidence", async () => {
   expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(user, "a", "financial:read");
   expect(db.appointmentTicket.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "foreign", businessId: "a" } }));
 });
+
+describe("period revenue and manual tender comparison", () => {
+  it("keeps the last 30 completed local days scoped and preserves exact amounts by currency", async () => {
+    const { service, db } = fixture();
+    const query = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+    query.mockResolvedValue([{ currency: "TRY", grossRevenueMinor: "9007199254740993", refundsMinor: "1", commissionMinor: "2", platformFeeMinor: "3", count: "4" },
+      { currency: "EUR", grossRevenueMinor: "100", refundsMinor: "0", commissionMinor: "0", platformFeeMinor: "0", count: "1" }]);
+    const result = await service.revenueSummary(user, "a");
+    expect(result.totals).toMatchObject([{ currency: "TRY", netRevenueMinor: "9007199254740987" }, { currency: "EUR", netRevenueMinor: "100" }]);
+    expect(query.mock.calls[0]?.[1]).toBe("a");
+    expect(query.mock.calls[0]?.[3].getTime() - query.mock.calls[0]?.[2].getTime()).toBe(30 * 86400000);
+  });
+  const input = { day: "2026-01-01", currency: "TRY", method: "POS" as const, collectedMinor: "1000", refundedMinor: "100", coverage: "COMPLETE" as const, basis: "GROSS_TRANSACTIONS" as const, evidenceId: "statement-1" };
+  it("never presents matching manual inputs as verified external settlement", async () => {
+    const { service, db } = fixture();
+    const query = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
+    query.mockResolvedValue([{ collected: "1000", refunded: "100", unknownCount: "0" }]);
+    expect(await service.externalTenderComparison(user, "a", input)).toMatchObject({ status: "MANUAL_TOTALS_EQUAL", evidence: "OPERATOR_ENTERED_UNVERIFIED", collectionVarianceMinor: "0" });
+    query.mockResolvedValue([{ collected: "1000", refunded: "100", unknownCount: "1" }]);
+    expect(await service.externalTenderComparison(user, "a", input)).toMatchObject({ status: "REVIEW_REQUIRED" });
+    expect(await service.externalTenderComparison(user, "a", { ...input, basis: "NET_SETTLEMENT" })).toMatchObject({ status: "INSUFFICIENT_EVIDENCE", collectionVarianceMinor: null });
+  });
+  it("checks authorization and rejects invalid dates before reading the ledger", async () => {
+    const { service, db, permissions } = fixture();
+    await expect(service.externalTenderComparison(user, "a", { ...input, day: "2026-02-30" })).rejects.toThrow();
+    permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Denied"));
+    await expect(service.revenueSummary(user, "b")).rejects.toThrow("Denied");
+    expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+});

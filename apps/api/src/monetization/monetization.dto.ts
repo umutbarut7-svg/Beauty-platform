@@ -106,3 +106,14 @@ export class TicketLineReturnDto {
   @Type(() => TicketReturnAllocationDto)
   allocations!: TicketReturnAllocationDto[];
 }
+
+export class ExternalTenderComparisonDto {
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) day!: string;
+  @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsIn(["POS", "BANK_TRANSFER"]) method!: "POS" | "BANK_TRANSFER";
+  @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) collectedMinor!: string;
+  @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) refundedMinor!: string;
+  @IsIn(["COMPLETE", "PARTIAL", "UNKNOWN"]) coverage!: "COMPLETE" | "PARTIAL" | "UNKNOWN";
+  @IsIn(["GROSS_TRANSACTIONS", "NET_SETTLEMENT", "UNKNOWN"]) basis!: "GROSS_TRANSACTIONS" | "NET_SETTLEMENT" | "UNKNOWN";
+  @IsString() @MaxLength(128) evidenceId!: string;
+}

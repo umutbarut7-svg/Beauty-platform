@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   ForecastDto,
+  ExternalTenderComparisonDto,
   AppointmentCollectionDto,
   AppointmentTicketDto,
   RetailTicketDto,
@@ -73,6 +74,20 @@ export class MonetizationController {
     @Param("businessId", ResourceIdPipe) businessId: string,
   ) {
     return this.service.summary(user, businessId);
+  }
+  @Get("revenue-summary") revenueSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.revenueSummary(user, businessId);
+  }
+  // Read-only preview. No assertion of verified bank evidence or settlement.
+  @Post("external-tender-comparison") externalTenderComparison(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: ExternalTenderComparisonDto,
+  ) {
+    return this.service.externalTenderComparison(user, businessId, dto);
   }
   @Get("cash-shift") cashShift(
     @CurrentUser() user: AuthenticatedUser,
