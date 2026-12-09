@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { SemanticPilotPanel } from "./SemanticPilotPanel";
 import {
   assistantPrompts,
   assistantCanAsk,
@@ -238,6 +239,9 @@ export function BusinessAssistants(props: Props) {
           {...props}
           kind="BUSINESS_GROWTH"
         />
+      )}
+      {manager && (
+        <SemanticPilotPanel key={props.businessId + ":semantic"} {...props} />
       )}
       <Panel
         key={props.businessId + ":professional"}

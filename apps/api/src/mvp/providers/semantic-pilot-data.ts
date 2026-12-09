@@ -1,21 +1,13 @@
 import { ServiceUnavailableException } from "@nestjs/common";
 import { createHash } from "node:crypto";
+import { SEMANTIC_PILOT_TERMS } from "@beauty-platform/types";
 
 const deny = () =>
   new ServiceUnavailableException("AI_PILOT_DATA_REVIEW_REQUIRED");
 
 // Only controlled public service terms, never arbitrary customer input, may
 // be transmitted during the initial tenant-scoped production pilot.
-const terms = new Set([
-  "saç kesimi",
-  "saç boyama",
-  "saç bakımı",
-  "fön",
-  "ombre",
-  "balayage",
-  "saç kaynak",
-  "renklendirme",
-]);
+const terms = new Set<string>(SEMANTIC_PILOT_TERMS);
 
 export function assertSemanticPilotTenant(businessId?: string) {
   if (process.env.NODE_ENV !== "production") return;
