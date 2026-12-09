@@ -237,7 +237,9 @@ it("verifies tenant-bound signed POS and bank totals through the full authentica
     vi.stubEnv("ORZELL_SIGNED_TENDER_PUBLIC_KEY_DER_BASE64", "invalid");
     await expect(compare(original)).rejects.toMatchObject({ status: 503 });
     expect(
-      await db.financialLedgerEntry.count({ where: { businessId: business.id } }),
+      await db.financialLedgerEntry.count({
+        where: { businessId: business.id },
+      }),
     ).toBe(count);
   } finally {
     await app?.close();
