@@ -5,6 +5,7 @@ import {parseSession,readBusinesses,type Business} from "./business-contract";
 import {BusinessFinance} from "./BusinessFinance";
 import {BusinessCrm} from "./BusinessCrm";
 import {BusinessInventory} from "./BusinessInventory";
+import {BusinessAppointments} from "./BusinessAppointments";
 function configuredApi(){
  const url=process.env.NEXT_PUBLIC_API_URL??(process.env.NODE_ENV==="development"?"http://localhost:3001":null);
  if(!url)return null;
@@ -40,6 +41,7 @@ export default function HomePage(){
     {businesses.map(b=><button key={b.id} type="button" aria-pressed={selected?.id===b.id} disabled={busy} onClick={()=>{if(!running.current)setSelected(b);}}>{b.name}</button>)}</section>
    {selected&&<><h2>{selected.name}</h2><p>{selected.currency} · {selected.timezone} · {selected.isVerified?"İşletme doğrulanmış":"Doğrulama bekliyor"}</p><p>Bu aşamada web finans ekranları salt okunur; ödeme, iade ve kasa değişikliği mobildeki kalıcı kurtarma akışından yapılır.</p>
     <div className="finance-grid" key={JSON.stringify([user.id,selected.id,"operations"])}>
+      <BusinessAppointments api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
       <BusinessCrm api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
       <BusinessInventory api={api} businessId={selected.id} timezone={selected.timezone} busy={busy} run={run}/>
     </div>

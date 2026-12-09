@@ -280,3 +280,5 @@ export * as recoveryReview from "./finance/recovery-review.js";
 
 export * as businessCustomers from "./business-customers.js";
 export * as businessInventory from "./business-inventory.js";
+
+export * as businessAppointments from "./business-appointments.js";
