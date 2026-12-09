@@ -1,119 +1,586 @@
 "use client";
-import {useState} from "react";
-import {businessInventory as inventory,parseProductRows,type ProductImportRow,type MvpApiClient} from "@beauty-platform/types";
-type Props={api:MvpApiClient;businessId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
-const units={UNIT:"adet",ML:"ml",G:"g"};
+import { useState } from "react";
+import {
+  businessInventory as inventory,
+  parseProductRows,
+  type ProductImportRow,
+  type MvpApiClient,
+} from "@beauty-platform/types";
+type Props = {
+  api: MvpApiClient;
+  businessId: string;
+  timezone: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+};
+const units = { UNIT: "adet", ML: "ml", G: "g" };
 // Compare decimal stock without binary floating-point rounding.
-function scaled(value:string){const [whole,frac=""]=value.split(".");return BigInt(whole!)*1000n+BigInt(frac.padEnd(3,"0"));}
-function date(value:string,zone:string){try{return new Intl.DateTimeFormat("tr-TR",{dateStyle:"short",timeStyle:"short",timeZone:zone}).format(new Date(value));}catch{return "Tarih doğrulanamadı";}}
-export function BusinessInventory({api,businessId,timezone,busy,run}:Props){
- const [page,setPage]=useState<Awaited<ReturnType<typeof inventory.readProducts>>|null>(null);
- const [selected,setSelected]=useState<inventory.ScopedProduct|null>(null);
- const [edit,setEdit]=useState<inventory.ProductEdit|null>(null);
- const [notice,setNotice]=useState("");
- const [stockDraft,setStockDraft]=useState<inventory.StockDraft|null>(null),[pending,setPending]=useState<inventory.ConfirmedStockMovement|null>(null);
- const [history,setHistory]=useState<Awaited<ReturnType<typeof inventory.readMovements>>|null>(null);
- const [paste,setPaste]=useState(""),[preview,setPreview]=useState<ProductImportRow[]>([]);
- const [pendingImport,setPendingImport]=useState<inventory.ConfirmedProductImport|null>(null);
- const [importNotice,setImportNotice]=useState("");
- const btn=(title:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{title}</button>;
- async function load(more=false){
-  if(more&&!page?.nextCursor)return;
-  const prior=more?page:null;setPage(null);setSelected(null);setHistory(null);setEdit(null);setStockDraft(null);
-  const next=await inventory.readProducts(api,businessId,prior?.nextCursor??undefined);
-  const seen=new Set(prior?.items.map(p=>p.id)??[]);
-  setPage({items:[...(prior?.items??[]),...next.items.filter(p=>!seen.has(p.id))],nextCursor:next.nextCursor});
- }
- async function movements(more=false){
-  if(!selected||(more&&!history?.nextCursor))return;
-  const prior=more?history:null;setHistory(null);
-  const next=await inventory.readMovements(api,businessId,selected.id,prior?.nextCursor??undefined);
-  const seen=new Set(prior?.items.map(m=>m.id)??[]);
-  setHistory({items:[...(prior?.items??[]),...next.items.filter(m=>!seen.has(m.id))],nextCursor:next.nextCursor});
- }
- async function submitStock(command:inventory.ConfirmedStockMovement){
-  setPending(command);setStockDraft(null);setPage(null);setSelected(null);setHistory(null);setEdit(null);
-  setNotice("Stok işleminin sonucu henüz doğrulanmadı. Aynı işlem anahtarı dışında tekrar göndermeyin.");
-  const receipt=await inventory.postStockMovement(api,businessId,command);
-  setPending(null);setNotice("Stok hareketi kaydedildi. İşlem sonrası stok: "+receipt.quantityAfter);
-  await load();
- }
- async function submitImport(command:inventory.ConfirmedProductImport){
-  setPendingImport(command);setPreview([]);setPage(null);setSelected(null);setHistory(null);setEdit(null);setStockDraft(null);
-  setImportNotice("Toplu kayıt sonucu henüz doğrulanmadı. Aynı işlemle yeniden doğrulayabilirsiniz.");
-  const items=await inventory.postProductImport(api,businessId,command);
-  setPendingImport(null);setPaste("");setImportNotice(items.length+" ürün kaydedildi.");
-  await load();
- }
- return <section aria-label="Ürün ve stok yönetimi">
-  <h3>Ürünler ve stok</h3><p>Ürün bilgilerini ve hareket geçmişini işletme kapsamında yönetin. Stok giriş ve çıkışlarını mevcut miktar ve işlem geçmişine göre onaylayın.</p>
-  {btn("Ürünleri ve stokları yükle",async()=>{setNotice("");await load();})}
-  {notice&&<p role="status">{notice}</p>}
-  {pending&&<article><h4>Sonucu doğrulanmamış stok işlemi</h4>
-   <p>{pending.direction==="IN"?"Giriş":"Çıkış"} · {pending.quantity} {units[pending.unit]} · {pending.reason}</p>
-   {btn("Aynı işlem anahtarıyla sonucu doğrula",()=>submitStock(pending))}
-   <button type="button" disabled={busy} onClick={()=>{if(window.confirm("İşlem kaydedilmiş olabilir. Yeni işlemden önce hareket geçmişini ve güncel stoku kontrol edeceğinizi onaylıyor musunuz?")){setPending(null);setNotice("Yeni stok işlemi öncesinde ilgili ürünün hareket geçmişini kontrol edin.");}}}>Geçmişi kontrol etmek için beklemeyi kapat</button>
-  </article>}
-  <article><h4>Toplu ürün ekle</h4>
-   <p>Tablodan 7 sütunu başlık olmadan kopyalayın: ürün kodu, ürün adı, marka, fiyat, para birimi, birim (UNIT / ML / G), düşük stok eşiği. En fazla 50 satır. Fiyatta binlik ayırıcı kullanmayın. İlk stok sıfır, ürünler işletmeye özeldir.</p>
-   {importNotice&&<p role="status">{importNotice}</p>}
-   {pendingImport?<><p>Bekleyen toplu kayıt: {pendingImport.products.length} ürün · {pendingImport.products.map(p=>p.sku).join(", ")}</p>
-    {btn("Aynı toplu işlemle sonucu doğrula",()=>submitImport(pendingImport))}
-    <button type="button" disabled={busy} onClick={()=>{if(window.confirm("Ürünler eklenmiş olabilir. Yeni işlemden önce mevcut ürün kodlarını kontrol edeceğinizi onaylıyor musunuz?")){setPendingImport(null);setImportNotice("Mevcut ürün kodlarını kontrol edin.");}}}>Bekleyen işlem ekranını kapat</button>
-   </>:<>
-    <label>Ürün tablosu<textarea rows={6} maxLength={50000} disabled={busy||!!pending} value={paste} onChange={e=>{setPaste(e.target.value);setPreview([]);setImportNotice("");}}/></label>
-    <button type="button" disabled={busy||!!pending||!paste.trim()} onClick={()=>{try{setPreview(parseProductRows(paste));setImportNotice("");}catch(error){setPreview([]);setImportNotice(error instanceof Error?error.message:"Ürün listesini kontrol edin.");}}}>Ürünleri önizle</button>
-    {!!preview.length&&<><p>{preview.length} ürün eklenmeye hazır.</p>
-     <div style={{overflowX:"auto"}}><table><thead><tr><th>Kod</th><th>Ürün</th><th>Marka</th><th>Fiyat</th><th>Birim</th><th>Eşik</th></tr></thead>
-     <tbody>{preview.map(p=><tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{p.brand??"—"}</td><td>{p.price} {p.currency}</td><td>{units[p.unit]}</td><td>{p.lowStockThreshold}</td></tr>)}</tbody></table></div>
-     <button type="button" disabled={busy||!!pending} onClick={()=>void run(async()=>{
-      const command=inventory.prepareProductImport(businessId,crypto.randomUUID(),paste);
-      if(window.confirm(command.products.length+" ürün sıfır stokla ve işletmeye özel olarak kaydedilsin mi?"))await submitImport(command);
-     })}>Toplu kaydı onayla</button>
-    </>}
-   </>}
-  </article>
-  {page&&<>
-   {!page.items.length&&<p>Ürün bulunamadı.</p>}
-   {page.items.map(p=><article key={p.id}>
-    <h4>{p.name}</h4><p>{p.brand?p.brand+" · ":""}{p.sku}</p><p>{p.price} {p.currency}</p>
-    <p>Stok: {p.stockQuantity} {units[p.unit]} · Uyarı eşiği: {p.lowStockThreshold} {units[p.unit]}</p>
-    <p>{!p.isActive?"Pasif":scaled(p.stockQuantity)===0n?"Stok tükendi":scaled(p.stockQuantity)<=scaled(p.lowStockThreshold)?"Düşük stok":"Stok mevcut"} · {p.isPublic?"Müşteriye açık":"İşletmeye özel"}</p>
-    <button type="button" aria-pressed={selected?.id===p.id} disabled={busy} onClick={()=>{setSelected(p);setHistory(null);setEdit(null);setStockDraft(null);}}>Hareket geçmişini seç</button>
-    <button type="button" disabled={busy||!!pending||!!pendingImport} onClick={()=>{setSelected(p);setHistory(null);setStockDraft(null);setNotice("");setEdit({name:p.name,price:p.price,lowStockThreshold:p.lowStockThreshold,isPublic:p.isPublic,isActive:p.isActive});}}>Ürün bilgilerini düzenle</button>
-    <button type="button" disabled={busy||!!pending||!!pendingImport} onClick={()=>{setSelected(p);setHistory(null);setEdit(null);setStockDraft({direction:"IN",quantity:"",reason:""});}}>Stok giriş / çıkış işlemi</button>
-   </article>)}
-   {page.nextCursor&&btn("Diğer ürünleri yükle",()=>load(true))}
-  </>}
-  {selected&&edit&&<article><h4>{selected.name} · Ürün düzenleme</h4>
-   <label>Ürün adı<input maxLength={120} disabled={busy} value={edit.name} onChange={e=>setEdit({...edit,name:e.target.value})}/></label>
-   <label>Fiyat ({selected.currency})<input inputMode="decimal" disabled={busy} value={edit.price} onChange={e=>setEdit({...edit,price:e.target.value})}/></label>
-   <label>Düşük stok eşiği ({units[selected.unit]})<input inputMode="decimal" disabled={busy} value={edit.lowStockThreshold} onChange={e=>setEdit({...edit,lowStockThreshold:e.target.value})}/></label>
-   <label><input type="checkbox" disabled={busy} checked={edit.isPublic} onChange={e=>setEdit({...edit,isPublic:e.target.checked})}/>Müşteri kataloğunda göster</label>
-   <label><input type="checkbox" disabled={busy} checked={edit.isActive} onChange={e=>setEdit({...edit,isActive:e.target.checked})}/>Aktif ürün</label>
-   <button type="button" disabled={busy} onClick={()=>setEdit(null)}>Vazgeç</button>
-   <button type="button" disabled={busy} onClick={()=>{const product=selected,draft=edit;
-    if(!window.confirm("Ürün bilgileri, fiyat ve görünürlük değişikliği kaydedilsin mi?"))return;
-    void run(async()=>{setPage(null);setSelected(null);setEdit(null);setHistory(null);setNotice("Sonuç doğrulanana kadar ürün listesini yeniden yükleyin; otomatik tekrar yapılmaz.");
-     await inventory.editProduct(api,businessId,product,draft);setNotice("Ürün bilgileri kaydedildi.");await load();});
-   }}>Değişikliği onayla ve kaydet</button>
-  </article>}
-  {selected&&stockDraft&&!pending&&!pendingImport&&<article><h4>{selected.name} · Stok hareketi</h4>
-   <p>Mevcut stok: {selected.stockQuantity} {units[selected.unit]}</p>
-   <label>İşlem türü<select disabled={busy} value={stockDraft.direction} onChange={e=>setStockDraft({...stockDraft,direction:e.target.value==="OUT"?"OUT":"IN"})}><option value="IN">Giriş</option><option value="OUT">Çıkış</option></select></label>
-   <label>Miktar ({units[selected.unit]})<input inputMode="decimal" maxLength={16} disabled={busy} value={stockDraft.quantity} onChange={e=>setStockDraft({...stockDraft,quantity:e.target.value})}/></label>
-   <label>İşlem nedeni<textarea maxLength={200} disabled={busy} value={stockDraft.reason} onChange={e=>setStockDraft({...stockDraft,reason:e.target.value})}/></label>
-   <button type="button" disabled={busy} onClick={()=>setStockDraft(null)}>Vazgeç</button>
-   <button type="button" disabled={busy||!stockDraft.quantity.trim()||!stockDraft.reason.trim()} onClick={()=>void run(async()=>{
-    const command=inventory.prepareStockMovement(businessId,selected,stockDraft);
-    if(window.confirm(selected.name+" · "+(command.direction==="IN"?"Giriş":"Çıkış")+" "+command.quantity+" "+units[command.unit]+" · Beklenen stok: "+command.expectedAfter+" · "+command.reason))await submitStock(command);
-   })}>Stok hareketini onayla</button>
-  </article>}
-  {selected&&<><h4>{selected.name} · Stok hareketleri</h4>{btn("Hareket geçmişini yükle",()=>movements())}
-   {history&&<>{!history.items.length&&<p>Hareket bulunamadı.</p>}
-    {history.items.map(m=><article key={m.id}><p>{m.direction==="IN"?"Giriş":"Çıkış"} · {m.quantity} {units[selected.unit]} · Sonraki stok {m.quantityAfter} · {m.reason}</p><p>{date(m.createdAt,timezone)}{m.serviceName?" · "+m.serviceName:""}</p></article>)}
-    {history.nextCursor&&btn("Daha eski hareketler",()=>movements(true))}
-   </>}
-  </>}
- </section>;
+function scaled(value: string) {
+  const [whole, frac = ""] = value.split(".");
+  return BigInt(whole!) * 1000n + BigInt(frac.padEnd(3, "0"));
+}
+function date(value: string, zone: string) {
+  try {
+    return new Intl.DateTimeFormat("tr-TR", {
+      dateStyle: "short",
+      timeStyle: "short",
+      timeZone: zone,
+    }).format(new Date(value));
+  } catch {
+    return "Tarih doğrulanamadı";
+  }
+}
+export function BusinessInventory({
+  api,
+  businessId,
+  timezone,
+  busy,
+  run,
+}: Props) {
+  const [page, setPage] = useState<Awaited<
+    ReturnType<typeof inventory.readProducts>
+  > | null>(null);
+  const [selected, setSelected] = useState<inventory.ScopedProduct | null>(
+    null,
+  );
+  const [edit, setEdit] = useState<inventory.ProductEdit | null>(null);
+  const [notice, setNotice] = useState("");
+  const [stockDraft, setStockDraft] = useState<inventory.StockDraft | null>(
+      null,
+    ),
+    [pending, setPending] = useState<inventory.ConfirmedStockMovement | null>(
+      null,
+    );
+  const [history, setHistory] = useState<Awaited<
+    ReturnType<typeof inventory.readMovements>
+  > | null>(null);
+  const [paste, setPaste] = useState(""),
+    [preview, setPreview] = useState<ProductImportRow[]>([]);
+  const [pendingImport, setPendingImport] =
+    useState<inventory.ConfirmedProductImport | null>(null);
+  const [importNotice, setImportNotice] = useState("");
+  const btn = (title: string, action: () => Promise<void>) => (
+    <button type="button" disabled={busy} onClick={() => void run(action)}>
+      {title}
+    </button>
+  );
+  async function load(more = false) {
+    if (more && !page?.nextCursor) return;
+    const prior = more ? page : null;
+    setPage(null);
+    setSelected(null);
+    setHistory(null);
+    setEdit(null);
+    setStockDraft(null);
+    const next = await inventory.readProducts(
+      api,
+      businessId,
+      prior?.nextCursor ?? undefined,
+    );
+    const seen = new Set(prior?.items.map((p) => p.id) ?? []);
+    setPage({
+      items: [
+        ...(prior?.items ?? []),
+        ...next.items.filter((p) => !seen.has(p.id)),
+      ],
+      nextCursor: next.nextCursor,
+    });
+  }
+  async function movements(more = false) {
+    if (!selected || (more && !history?.nextCursor)) return;
+    const prior = more ? history : null;
+    setHistory(null);
+    const next = await inventory.readMovements(
+      api,
+      businessId,
+      selected.id,
+      prior?.nextCursor ?? undefined,
+    );
+    const seen = new Set(prior?.items.map((m) => m.id) ?? []);
+    setHistory({
+      items: [
+        ...(prior?.items ?? []),
+        ...next.items.filter((m) => !seen.has(m.id)),
+      ],
+      nextCursor: next.nextCursor,
+    });
+  }
+  async function submitStock(command: inventory.ConfirmedStockMovement) {
+    setPending(command);
+    setStockDraft(null);
+    setPage(null);
+    setSelected(null);
+    setHistory(null);
+    setEdit(null);
+    setNotice(
+      "Stok işleminin sonucu henüz doğrulanmadı. Aynı işlem anahtarı dışında tekrar göndermeyin.",
+    );
+    const receipt = await inventory.postStockMovement(api, businessId, command);
+    setPending(null);
+    setNotice(
+      "Stok hareketi kaydedildi. İşlem sonrası stok: " + receipt.quantityAfter,
+    );
+    await load();
+  }
+  async function submitImport(command: inventory.ConfirmedProductImport) {
+    setPendingImport(command);
+    setPreview([]);
+    setPage(null);
+    setSelected(null);
+    setHistory(null);
+    setEdit(null);
+    setStockDraft(null);
+    setImportNotice(
+      "Toplu kayıt sonucu henüz doğrulanmadı. Aynı işlemle yeniden doğrulayabilirsiniz.",
+    );
+    const items = await inventory.postProductImport(api, businessId, command);
+    setPendingImport(null);
+    setPaste("");
+    setImportNotice(items.length + " ürün kaydedildi.");
+    await load();
+  }
+  return (
+    <section aria-label="Ürün ve stok yönetimi">
+      <h3>Ürünler ve stok</h3>
+      <p>
+        Ürün bilgilerini ve hareket geçmişini işletme kapsamında yönetin. Stok
+        giriş ve çıkışlarını mevcut miktar ve işlem geçmişine göre onaylayın.
+      </p>
+      {btn("Ürünleri ve stokları yükle", async () => {
+        setNotice("");
+        await load();
+      })}
+      {notice && <p role="status">{notice}</p>}
+      {pending && (
+        <article>
+          <h4>Sonucu doğrulanmamış stok işlemi</h4>
+          <p>
+            {pending.direction === "IN" ? "Giriş" : "Çıkış"} ·{" "}
+            {pending.quantity} {units[pending.unit]} · {pending.reason}
+          </p>
+          {btn("Aynı işlem anahtarıyla sonucu doğrula", () =>
+            submitStock(pending),
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "İşlem kaydedilmiş olabilir. Yeni işlemden önce hareket geçmişini ve güncel stoku kontrol edeceğinizi onaylıyor musunuz?",
+                )
+              ) {
+                setPending(null);
+                setNotice(
+                  "Yeni stok işlemi öncesinde ilgili ürünün hareket geçmişini kontrol edin.",
+                );
+              }
+            }}
+          >
+            Geçmişi kontrol etmek için beklemeyi kapat
+          </button>
+        </article>
+      )}
+      <article>
+        <h4>Toplu ürün ekle</h4>
+        <p>
+          Tablodan 7 sütunu başlık olmadan kopyalayın: ürün kodu, ürün adı,
+          marka, fiyat, para birimi, birim (UNIT / ML / G), düşük stok eşiği. En
+          fazla 50 satır. Fiyatta binlik ayırıcı kullanmayın. İlk stok sıfır,
+          ürünler işletmeye özeldir.
+        </p>
+        {importNotice && <p role="status">{importNotice}</p>}
+        {pendingImport ? (
+          <>
+            <p>
+              Bekleyen toplu kayıt: {pendingImport.products.length} ürün ·{" "}
+              {pendingImport.products.map((p) => p.sku).join(", ")}
+            </p>
+            {btn("Aynı toplu işlemle sonucu doğrula", () =>
+              submitImport(pendingImport),
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Ürünler eklenmiş olabilir. Yeni işlemden önce mevcut ürün kodlarını kontrol edeceğinizi onaylıyor musunuz?",
+                  )
+                ) {
+                  setPendingImport(null);
+                  setImportNotice("Mevcut ürün kodlarını kontrol edin.");
+                }
+              }}
+            >
+              Bekleyen işlem ekranını kapat
+            </button>
+          </>
+        ) : (
+          <>
+            <label>
+              Ürün tablosu
+              <textarea
+                rows={6}
+                maxLength={50000}
+                disabled={busy || !!pending}
+                value={paste}
+                onChange={(e) => {
+                  setPaste(e.target.value);
+                  setPreview([]);
+                  setImportNotice("");
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={busy || !!pending || !paste.trim()}
+              onClick={() => {
+                try {
+                  setPreview(parseProductRows(paste));
+                  setImportNotice("");
+                } catch (error) {
+                  setPreview([]);
+                  setImportNotice(
+                    error instanceof Error
+                      ? error.message
+                      : "Ürün listesini kontrol edin.",
+                  );
+                }
+              }}
+            >
+              Ürünleri önizle
+            </button>
+            {!!preview.length && (
+              <>
+                <p>{preview.length} ürün eklenmeye hazır.</p>
+                <div style={{ overflowX: "auto" }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Kod</th>
+                        <th>Ürün</th>
+                        <th>Marka</th>
+                        <th>Fiyat</th>
+                        <th>Birim</th>
+                        <th>Eşik</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.map((p) => (
+                        <tr key={p.sku}>
+                          <td>{p.sku}</td>
+                          <td>{p.name}</td>
+                          <td>{p.brand ?? "—"}</td>
+                          <td>
+                            {p.price} {p.currency}
+                          </td>
+                          <td>{units[p.unit]}</td>
+                          <td>{p.lowStockThreshold}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy || !!pending}
+                  onClick={() =>
+                    void run(async () => {
+                      const command = inventory.prepareProductImport(
+                        businessId,
+                        crypto.randomUUID(),
+                        paste,
+                      );
+                      if (
+                        window.confirm(
+                          command.products.length +
+                            " ürün sıfır stokla ve işletmeye özel olarak kaydedilsin mi?",
+                        )
+                      )
+                        await submitImport(command);
+                    })
+                  }
+                >
+                  Toplu kaydı onayla
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </article>
+      {page && (
+        <>
+          {!page.items.length && <p>Ürün bulunamadı.</p>}
+          {page.items.map((p) => (
+            <article key={p.id}>
+              <h4>{p.name}</h4>
+              <p>
+                {p.brand ? p.brand + " · " : ""}
+                {p.sku}
+              </p>
+              <p>
+                {p.price} {p.currency}
+              </p>
+              <p>
+                Stok: {p.stockQuantity} {units[p.unit]} · Uyarı eşiği:{" "}
+                {p.lowStockThreshold} {units[p.unit]}
+              </p>
+              <p>
+                {!p.isActive
+                  ? "Pasif"
+                  : scaled(p.stockQuantity) === 0n
+                    ? "Stok tükendi"
+                    : scaled(p.stockQuantity) <= scaled(p.lowStockThreshold)
+                      ? "Düşük stok"
+                      : "Stok mevcut"}{" "}
+                · {p.isPublic ? "Müşteriye açık" : "İşletmeye özel"}
+              </p>
+              <button
+                type="button"
+                aria-pressed={selected?.id === p.id}
+                disabled={busy}
+                onClick={() => {
+                  setSelected(p);
+                  setHistory(null);
+                  setEdit(null);
+                  setStockDraft(null);
+                }}
+              >
+                Hareket geçmişini seç
+              </button>
+              <button
+                type="button"
+                disabled={busy || !!pending || !!pendingImport}
+                onClick={() => {
+                  setSelected(p);
+                  setHistory(null);
+                  setStockDraft(null);
+                  setNotice("");
+                  setEdit({
+                    name: p.name,
+                    price: p.price,
+                    lowStockThreshold: p.lowStockThreshold,
+                    isPublic: p.isPublic,
+                    isActive: p.isActive,
+                  });
+                }}
+              >
+                Ürün bilgilerini düzenle
+              </button>
+              <button
+                type="button"
+                disabled={busy || !!pending || !!pendingImport}
+                onClick={() => {
+                  setSelected(p);
+                  setHistory(null);
+                  setEdit(null);
+                  setStockDraft({ direction: "IN", quantity: "", reason: "" });
+                }}
+              >
+                Stok giriş / çıkış işlemi
+              </button>
+            </article>
+          ))}
+          {page.nextCursor && btn("Diğer ürünleri yükle", () => load(true))}
+        </>
+      )}
+      {selected && edit && (
+        <article>
+          <h4>{selected.name} · Ürün düzenleme</h4>
+          <label>
+            Ürün adı
+            <input
+              maxLength={120}
+              disabled={busy}
+              value={edit.name}
+              onChange={(e) => setEdit({ ...edit, name: e.target.value })}
+            />
+          </label>
+          <label>
+            Fiyat ({selected.currency})
+            <input
+              inputMode="decimal"
+              disabled={busy}
+              value={edit.price}
+              onChange={(e) => setEdit({ ...edit, price: e.target.value })}
+            />
+          </label>
+          <label>
+            Düşük stok eşiği ({units[selected.unit]})
+            <input
+              inputMode="decimal"
+              disabled={busy}
+              value={edit.lowStockThreshold}
+              onChange={(e) =>
+                setEdit({ ...edit, lowStockThreshold: e.target.value })
+              }
+            />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={edit.isPublic}
+              onChange={(e) => setEdit({ ...edit, isPublic: e.target.checked })}
+            />
+            Müşteri kataloğunda göster
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={edit.isActive}
+              onChange={(e) => setEdit({ ...edit, isActive: e.target.checked })}
+            />
+            Aktif ürün
+          </label>
+          <button type="button" disabled={busy} onClick={() => setEdit(null)}>
+            Vazgeç
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              const product = selected,
+                draft = edit;
+              if (
+                !window.confirm(
+                  "Ürün bilgileri, fiyat ve görünürlük değişikliği kaydedilsin mi?",
+                )
+              )
+                return;
+              void run(async () => {
+                setPage(null);
+                setSelected(null);
+                setEdit(null);
+                setHistory(null);
+                setNotice(
+                  "Sonuç doğrulanana kadar ürün listesini yeniden yükleyin; otomatik tekrar yapılmaz.",
+                );
+                await inventory.editProduct(api, businessId, product, draft);
+                setNotice("Ürün bilgileri kaydedildi.");
+                await load();
+              });
+            }}
+          >
+            Değişikliği onayla ve kaydet
+          </button>
+        </article>
+      )}
+      {selected && stockDraft && !pending && !pendingImport && (
+        <article>
+          <h4>{selected.name} · Stok hareketi</h4>
+          <p>
+            Mevcut stok: {selected.stockQuantity} {units[selected.unit]}
+          </p>
+          <label>
+            İşlem türü
+            <select
+              disabled={busy}
+              value={stockDraft.direction}
+              onChange={(e) =>
+                setStockDraft({
+                  ...stockDraft,
+                  direction: e.target.value === "OUT" ? "OUT" : "IN",
+                })
+              }
+            >
+              <option value="IN">Giriş</option>
+              <option value="OUT">Çıkış</option>
+            </select>
+          </label>
+          <label>
+            Miktar ({units[selected.unit]})
+            <input
+              inputMode="decimal"
+              maxLength={16}
+              disabled={busy}
+              value={stockDraft.quantity}
+              onChange={(e) =>
+                setStockDraft({ ...stockDraft, quantity: e.target.value })
+              }
+            />
+          </label>
+          <label>
+            İşlem nedeni
+            <textarea
+              maxLength={200}
+              disabled={busy}
+              value={stockDraft.reason}
+              onChange={(e) =>
+                setStockDraft({ ...stockDraft, reason: e.target.value })
+              }
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setStockDraft(null)}
+          >
+            Vazgeç
+          </button>
+          <button
+            type="button"
+            disabled={
+              busy || !stockDraft.quantity.trim() || !stockDraft.reason.trim()
+            }
+            onClick={() =>
+              void run(async () => {
+                const command = inventory.prepareStockMovement(
+                  businessId,
+                  selected,
+                  stockDraft,
+                );
+                if (
+                  window.confirm(
+                    selected.name +
+                      " · " +
+                      (command.direction === "IN" ? "Giriş" : "Çıkış") +
+                      " " +
+                      command.quantity +
+                      " " +
+                      units[command.unit] +
+                      " · Beklenen stok: " +
+                      command.expectedAfter +
+                      " · " +
+                      command.reason,
+                  )
+                )
+                  await submitStock(command);
+              })
+            }
+          >
+            Stok hareketini onayla
+          </button>
+        </article>
+      )}
+      {selected && (
+        <>
+          <h4>{selected.name} · Stok hareketleri</h4>
+          {btn("Hareket geçmişini yükle", () => movements())}
+          {history && (
+            <>
+              {!history.items.length && <p>Hareket bulunamadı.</p>}
+              {history.items.map((m) => (
+                <article key={m.id}>
+                  <p>
+                    {m.direction === "IN" ? "Giriş" : "Çıkış"} · {m.quantity}{" "}
+                    {units[selected.unit]} · Sonraki stok {m.quantityAfter} ·{" "}
+                    {m.reason}
+                  </p>
+                  <p>
+                    {date(m.createdAt, timezone)}
+                    {m.serviceName ? " · " + m.serviceName : ""}
+                  </p>
+                </article>
+              ))}
+              {history.nextCursor &&
+                btn("Daha eski hareketler", () => movements(true))}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
 }

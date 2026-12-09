@@ -35,7 +35,15 @@ export class ApiCredentialService {
         `api-credential:${clientId}`,
       );
       const client = await tx.aPIClient.findFirst({
-        where: { id: clientId, status: "ACTIVE", application: { businessId, status: "ACTIVE", business: { status: "ACTIVE" } } },
+        where: {
+          id: clientId,
+          status: "ACTIVE",
+          application: {
+            businessId,
+            status: "ACTIVE",
+            business: { status: "ACTIVE" },
+          },
+        },
         select: { id: true },
       });
       if (!client) throw new ForbiddenException("API client access denied");
@@ -46,8 +54,16 @@ export class ApiCredentialService {
       return this.issueWithinTransaction(tx, clientId, expiresAt);
     });
   }
-  private async issueWithinTransaction(tx: PrismaService, clientId: string, expiresAt?: Date) {
-    if (expiresAt !== undefined && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())) {
+  private async issueWithinTransaction(
+    tx: PrismaService,
+    clientId: string,
+    expiresAt?: Date,
+  ) {
+    if (
+      expiresAt !== undefined &&
+      (!Number.isFinite(expiresAt.getTime()) ||
+        expiresAt.getTime() <= Date.now())
+    ) {
       throw new BadRequestException("Invalid credential expiration");
     }
     const client = await tx.aPIClient.findFirst({
@@ -82,7 +98,13 @@ export class ApiCredentialService {
     if (typeof raw !== "string" || raw.length > 256)
       throw new UnauthorizedException("Invalid API credential");
     const [keyId, secret, ...rest] = raw.split(".");
-    if (!keyId || !secret || rest.length || !/^pk_[A-Za-z0-9_-]+$/.test(keyId) || !/^[A-Za-z0-9_-]+$/.test(secret))
+    if (
+      !keyId ||
+      !secret ||
+      rest.length ||
+      !/^pk_[A-Za-z0-9_-]+$/.test(keyId) ||
+      !/^[A-Za-z0-9_-]+$/.test(secret)
+    )
       throw new UnauthorizedException("Invalid API credential");
     const credential = await this.db.aPICredential.findUnique({
       where: { keyId },
@@ -137,7 +159,9 @@ export class ApiCredentialService {
             grants: {
               every: { scope: { in: scopes } },
             },
-            AND: scopes.map((scope: string) => ({ grants: { some: { scope } } })),
+            AND: scopes.map((scope: string) => ({
+              grants: { some: { scope } },
+            })),
           },
         },
       },

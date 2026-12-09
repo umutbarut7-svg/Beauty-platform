@@ -15,7 +15,10 @@ function fixture() {
   };
   const db: Record<string, unknown> = {
     $queryRawUnsafe: vi.fn(),
-    appointmentTicket: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn().mockResolvedValue(null) },
+    appointmentTicket: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
     tenantGlobalizationProfile: {
       findFirst: vi.fn().mockResolvedValue({ marketId: "m" }),
@@ -241,20 +244,23 @@ describe("MonetizationService", () => {
   it.each([
     ["0", "INSUFFICIENT_DATA"],
     ["1", "NO_DISCREPANCIES"],
-  ])("distinguishes absent receipts from clean receipts", async (count, status) => {
-    const { service, db } = fixture();
-    db.$queryRawUnsafe = vi.fn().mockResolvedValue([
-      {
-        receiptCount: count,
-        mismatchedReceipts: "0",
-        unlinkedRefundEntries: "0",
-        overRefundedCharges: "0",
-      },
-    ]);
-    expect(await service.refundReconciliation(user, "a", 1)).toMatchObject({
-      status,
-    });
-  });
+  ])(
+    "distinguishes absent receipts from clean receipts",
+    async (count, status) => {
+      const { service, db } = fixture();
+      db.$queryRawUnsafe = vi.fn().mockResolvedValue([
+        {
+          receiptCount: count,
+          mismatchedReceipts: "0",
+          unlinkedRefundEntries: "0",
+          overRefundedCharges: "0",
+        },
+      ]);
+      expect(await service.refundReconciliation(user, "a", 1)).toMatchObject({
+        status,
+      });
+    },
+  );
   it("rejects invalid ranges and denied access before reconciliation", async () => {
     const { service, db, permissions } = fixture();
     await expect(service.refundReconciliation(user, "a", 91)).rejects.toThrow(
@@ -990,13 +996,24 @@ it("issues one mixed ticket and reduces tenant stock once, with the mixed balanc
       return ticket;
     });
     db.appointmentTicket = { findUnique, create };
-    const products = [{ productId: "retail", quantity: 2, expectedRevision: 4, expectedUnitAmountMinor: "250" }];
-    await expect(service.createAppointmentTicket(user, "a", "booking", [
-      { ...products[0]!, expectedRevision: 3 },
-    ])).rejects.toThrow("Product price or stock changed");
-    await expect(service.createAppointmentTicket(user, "a", "booking", [
-      { ...products[0]!, expectedUnitAmountMinor: "251" },
-    ])).rejects.toThrow("Product price or stock changed");
+    const products = [
+      {
+        productId: "retail",
+        quantity: 2,
+        expectedRevision: 4,
+        expectedUnitAmountMinor: "250",
+      },
+    ];
+    await expect(
+      service.createAppointmentTicket(user, "a", "booking", [
+        { ...products[0]!, expectedRevision: 3 },
+      ]),
+    ).rejects.toThrow("Product price or stock changed");
+    await expect(
+      service.createAppointmentTicket(user, "a", "booking", [
+        { ...products[0]!, expectedUnitAmountMinor: "251" },
+      ]),
+    ).rejects.toThrow("Product price or stock changed");
     expect(decrement).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     await expect(
@@ -1098,7 +1115,14 @@ it("links a cash refund to the current same-currency shift and the original char
     tenderMethod: "CASH",
     cashShiftId: "older-shift",
   });
-  db.cashShift = { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "current-shift", businessId: "a", currency: "TRY", openingMinor: 200n }) };
+  db.cashShift = {
+    findUniqueOrThrow: vi.fn().mockResolvedValue({
+      id: "current-shift",
+      businessId: "a",
+      currency: "TRY",
+      openingMinor: 200n,
+    }),
+  };
   db.cashDrawerMovement = { groupBy: vi.fn().mockResolvedValue([]) };
   Object.assign(ledger, { groupBy: vi.fn().mockResolvedValue([]) });
   await service.refund(user, "a", {
@@ -1441,19 +1465,44 @@ describe("staff payment integrity API", () => {
   it("denies access before querying staff payment data", async () => {
     const { service, db, permissions } = fixture();
     permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("denied"));
-    await expect(service.staffPaymentIntegrity(user, "a")).rejects.toThrow("denied");
+    await expect(service.staffPaymentIntegrity(user, "a")).rejects.toThrow(
+      "denied",
+    );
     expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
   });
 
   it("returns authorized currency-specific findings with an explicit period", async () => {
     const { service, db, permissions } = fixture();
     const query = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
-    query.mockResolvedValueOnce([{ currency: "TRY", earningCount: "2", commissionMismatchCount: "0", paymentMismatchCount: "1", unlinkedDrawerCount: "0" }]);
+    query.mockResolvedValueOnce([
+      {
+        currency: "TRY",
+        earningCount: "2",
+        commissionMismatchCount: "0",
+        paymentMismatchCount: "1",
+        unlinkedDrawerCount: "0",
+      },
+    ]);
     const result = await service.staffPaymentIntegrity(user, "a", 7);
-    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(user, "a", "financial:read");
-    expect(result).toMatchObject({ businessId: "a", evidence: "RECORDED_PAYMENTS_ONLY", currencies: [{ currency: "TRY", paymentMismatchCount: "1" }] });
-    expect(new Date(result.until).getTime() - new Date(result.from).getTime()).toBe(7 * 86_400_000);
-    expect(query).toHaveBeenCalledWith(expect.any(String), "a", expect.any(Date), expect.any(Date));
+    expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+      user,
+      "a",
+      "financial:read",
+    );
+    expect(result).toMatchObject({
+      businessId: "a",
+      evidence: "RECORDED_PAYMENTS_ONLY",
+      currencies: [{ currency: "TRY", paymentMismatchCount: "1" }],
+    });
+    expect(
+      new Date(result.until).getTime() - new Date(result.from).getTime(),
+    ).toBe(7 * 86_400_000);
+    expect(query).toHaveBeenCalledWith(
+      expect.any(String),
+      "a",
+      expect.any(Date),
+      expect.any(Date),
+    );
   });
 });
 
@@ -1461,62 +1510,166 @@ it("reads retail ticket details only within the selected business", async () => 
   const { service, db, permissions } = fixture();
   const findFirst = vi.fn().mockResolvedValue(null);
   db.appointmentTicket = { findFirst };
-  await expect(service.retailTicket(user, "a", "foreign")).rejects.toThrow("Retail ticket not found");
+  await expect(service.retailTicket(user, "a", "foreign")).rejects.toThrow(
+    "Retail ticket not found",
+  );
   expect(findFirst).toHaveBeenCalledExactlyOnceWith({
     where: { id: "foreign", businessId: "a", appointmentId: null },
-    include: { lines: { orderBy: { position: "asc" }, include: { returns: { select: { quantity: true } } } } },
+    include: {
+      lines: {
+        orderBy: { position: "asc" },
+        include: { returns: { select: { quantity: true } } },
+      },
+    },
   });
-  expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(user, "a", "financial:read");
-  permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Forbidden"));
-  await expect(service.retailTicket(user, "b", "foreign")).rejects.toThrow("Forbidden");
+  expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+    user,
+    "a",
+    "financial:read",
+  );
+  permissions.assertBusinessAccess.mockRejectedValueOnce(
+    new Error("Forbidden"),
+  );
+  await expect(service.retailTicket(user, "b", "foreign")).rejects.toThrow(
+    "Forbidden",
+  );
   expect(findFirst).toHaveBeenCalledTimes(1);
 });
 
 it("denies a cash refund above the locked drawer's expected cash before writing a reversal", async () => {
   const { service, db } = fixture();
   const raw = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
-  raw.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "shift" }]);
-  const ledger = db.financialLedgerEntry as { findFirst: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
-  ledger.findFirst.mockResolvedValueOnce({ id: "charge", businessId: "a", currency: "TRY", amountMinor: 500n, tenderMethod: "CASH" });
+  raw
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: "shift" }]);
+  const ledger = db.financialLedgerEntry as {
+    findFirst: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+  };
+  ledger.findFirst.mockResolvedValueOnce({
+    id: "charge",
+    businessId: "a",
+    currency: "TRY",
+    amountMinor: 500n,
+    tenderMethod: "CASH",
+  });
   Object.assign(ledger, { groupBy: vi.fn().mockResolvedValue([]) });
   db.cashDrawerMovement = { groupBy: vi.fn().mockResolvedValue([]) };
-  db.cashShift = { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "shift", businessId: "a", currency: "TRY", openingMinor: 100n }) };
-  await expect(service.refund(user, "a", { originalEntryId: "charge", amountMinor: 125n, idempotencyKey: "too-much", reason: "Refund" })).rejects.toThrow("Cash refund exceeds expected drawer cash");
+  db.cashShift = {
+    findUniqueOrThrow: vi.fn().mockResolvedValue({
+      id: "shift",
+      businessId: "a",
+      currency: "TRY",
+      openingMinor: 100n,
+    }),
+  };
+  await expect(
+    service.refund(user, "a", {
+      originalEntryId: "charge",
+      amountMinor: 125n,
+      idempotencyKey: "too-much",
+      reason: "Refund",
+    }),
+  ).rejects.toThrow("Cash refund exceeds expected drawer cash");
   expect(ledger.create).not.toHaveBeenCalled();
 });
 it("checks ticket ownership before reading refund evidence", async () => {
   const { service, db, permissions } = fixture();
   const findFirst = vi.fn().mockResolvedValue(null);
   db.appointmentTicket = { findFirst };
-  await expect(service.ticketRefundEvidence(user, "a", "foreign")).rejects.toThrow("Ticket not found");
-  expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(user, "a", "financial:read");
-  expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "foreign", businessId: "a" } }));
+  await expect(
+    service.ticketRefundEvidence(user, "a", "foreign"),
+  ).rejects.toThrow("Ticket not found");
+  expect(permissions.assertBusinessAccess).toHaveBeenCalledWith(
+    user,
+    "a",
+    "financial:read",
+  );
+  expect(findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { id: "foreign", businessId: "a" } }),
+  );
 });
 
 describe("period revenue and manual tender comparison", () => {
   it("keeps the last 30 completed local days scoped and preserves exact amounts by currency", async () => {
     const { service, db } = fixture();
     const query = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
-    query.mockResolvedValue([{ currency: "TRY", grossRevenueMinor: "9007199254740993", refundsMinor: "1", commissionMinor: "2", platformFeeMinor: "3", count: "4" },
-      { currency: "EUR", grossRevenueMinor: "100", refundsMinor: "0", commissionMinor: "0", platformFeeMinor: "0", count: "1" }]);
+    query.mockResolvedValue([
+      {
+        currency: "TRY",
+        grossRevenueMinor: "9007199254740993",
+        refundsMinor: "1",
+        commissionMinor: "2",
+        platformFeeMinor: "3",
+        count: "4",
+      },
+      {
+        currency: "EUR",
+        grossRevenueMinor: "100",
+        refundsMinor: "0",
+        commissionMinor: "0",
+        platformFeeMinor: "0",
+        count: "1",
+      },
+    ]);
     const result = await service.revenueSummary(user, "a");
-    expect(result.totals).toMatchObject([{ currency: "TRY", netRevenueMinor: "9007199254740987" }, { currency: "EUR", netRevenueMinor: "100" }]);
+    expect(result.totals).toMatchObject([
+      { currency: "TRY", netRevenueMinor: "9007199254740987" },
+      { currency: "EUR", netRevenueMinor: "100" },
+    ]);
     expect(query.mock.calls[0]?.[1]).toBe("a");
-    expect(query.mock.calls[0]?.[3].getTime() - query.mock.calls[0]?.[2].getTime()).toBe(30 * 86400000);
+    expect(
+      query.mock.calls[0]?.[3].getTime() - query.mock.calls[0]?.[2].getTime(),
+    ).toBe(30 * 86400000);
   });
-  const input = { day: "2026-01-01", currency: "TRY", method: "POS" as const, collectedMinor: "1000", refundedMinor: "100", coverage: "COMPLETE" as const, basis: "GROSS_TRANSACTIONS" as const, evidenceId: "statement-1" };
+  const input = {
+    day: "2026-01-01",
+    currency: "TRY",
+    method: "POS" as const,
+    collectedMinor: "1000",
+    refundedMinor: "100",
+    coverage: "COMPLETE" as const,
+    basis: "GROSS_TRANSACTIONS" as const,
+    evidenceId: "statement-1",
+  };
   it("never presents matching manual inputs as verified external settlement", async () => {
     const { service, db } = fixture();
     const query = db.$queryRawUnsafe as ReturnType<typeof vi.fn>;
-    query.mockResolvedValue([{ collected: "1000", refunded: "100", unknownCount: "0" }]);
-    expect(await service.externalTenderComparison(user, "a", input)).toMatchObject({ status: "MANUAL_TOTALS_EQUAL", evidence: "OPERATOR_ENTERED_UNVERIFIED", collectionVarianceMinor: "0" });
-    query.mockResolvedValue([{ collected: "1000", refunded: "100", unknownCount: "1" }]);
-    expect(await service.externalTenderComparison(user, "a", input)).toMatchObject({ status: "REVIEW_REQUIRED" });
-    expect(await service.externalTenderComparison(user, "a", { ...input, basis: "NET_SETTLEMENT" })).toMatchObject({ status: "INSUFFICIENT_EVIDENCE", collectionVarianceMinor: null });
+    query.mockResolvedValue([
+      { collected: "1000", refunded: "100", unknownCount: "0" },
+    ]);
+    expect(
+      await service.externalTenderComparison(user, "a", input),
+    ).toMatchObject({
+      status: "MANUAL_TOTALS_EQUAL",
+      evidence: "OPERATOR_ENTERED_UNVERIFIED",
+      collectionVarianceMinor: "0",
+    });
+    query.mockResolvedValue([
+      { collected: "1000", refunded: "100", unknownCount: "1" },
+    ]);
+    expect(
+      await service.externalTenderComparison(user, "a", input),
+    ).toMatchObject({ status: "REVIEW_REQUIRED" });
+    expect(
+      await service.externalTenderComparison(user, "a", {
+        ...input,
+        basis: "NET_SETTLEMENT",
+      }),
+    ).toMatchObject({
+      status: "INSUFFICIENT_EVIDENCE",
+      collectionVarianceMinor: null,
+    });
   });
   it("checks authorization and rejects invalid dates before reading the ledger", async () => {
     const { service, db, permissions } = fixture();
-    await expect(service.externalTenderComparison(user, "a", { ...input, day: "2026-02-30" })).rejects.toThrow();
+    await expect(
+      service.externalTenderComparison(user, "a", {
+        ...input,
+        day: "2026-02-30",
+      }),
+    ).rejects.toThrow();
     permissions.assertBusinessAccess.mockRejectedValueOnce(new Error("Denied"));
     await expect(service.revenueSummary(user, "b")).rejects.toThrow("Denied");
     expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
@@ -1526,21 +1679,66 @@ describe("period revenue and manual tender comparison", () => {
 describe("idempotent cash opening", () => {
   it("returns the original closed shift without creating a new one", async () => {
     const { service, db } = fixture();
-    const prior = { id: "old-shift", businessId: "a", openingMinor: 100n, currency: "TRY", openedById: user.id, openingRequestId: "open-1", closedAt: new Date() };
-    const create = vi.fn(), findUnique = vi.fn().mockResolvedValue(prior);
+    const prior = {
+      id: "old-shift",
+      businessId: "a",
+      openingMinor: 100n,
+      currency: "TRY",
+      openedById: user.id,
+      openingRequestId: "open-1",
+      closedAt: new Date(),
+    };
+    const create = vi.fn(),
+      findUnique = vi.fn().mockResolvedValue(prior);
     db.cashShift = { create, findUnique };
-    await expect(service.openCashShift(user, "a", "100", "TRY", "open-1")).resolves.toMatchObject({ id: "old-shift", openingRequestId: "open-1", closedAt: prior.closedAt });
-    expect(findUnique).toHaveBeenCalledExactlyOnceWith({ where: { businessId_openingRequestId: { businessId: "a", openingRequestId: "open-1" } } });
+    await expect(
+      service.openCashShift(user, "a", "100", "TRY", "open-1"),
+    ).resolves.toMatchObject({
+      id: "old-shift",
+      openingRequestId: "open-1",
+      closedAt: prior.closedAt,
+    });
+    expect(findUnique).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        businessId_openingRequestId: {
+          businessId: "a",
+          openingRequestId: "open-1",
+        },
+      },
+    });
     expect(create).not.toHaveBeenCalled();
-    await expect(service.openCashShift(user, "a", "101", "TRY", "open-1")).rejects.toThrow("already used");
-    await expect(service.openCashShift({ ...user, id: "other" }, "a", "100", "TRY", "open-1")).rejects.toThrow("already used");
+    await expect(
+      service.openCashShift(user, "a", "101", "TRY", "open-1"),
+    ).rejects.toThrow("already used");
+    await expect(
+      service.openCashShift(
+        { ...user, id: "other" },
+        "a",
+        "100",
+        "TRY",
+        "open-1",
+      ),
+    ).rejects.toThrow("already used");
   });
   it("stores the key atomically on the new shift", async () => {
     const { service, db } = fixture();
-    db.business = { findUnique: vi.fn().mockResolvedValue({ currency: "TRY" }) };
-    const create = vi.fn().mockImplementation(({ data }) => ({ id: "shift", ...data }));
+    db.business = {
+      findUnique: vi.fn().mockResolvedValue({ currency: "TRY" }),
+    };
+    const create = vi
+      .fn()
+      .mockImplementation(({ data }) => ({ id: "shift", ...data }));
     db.cashShift = { create, findUnique: vi.fn().mockResolvedValue(null) };
     await service.openCashShift(user, "a", "100", "TRY", "open-1");
-    expect(create).toHaveBeenCalledExactlyOnceWith({ data: { businessId: "a", openBusinessId: "a", openingMinor: 100n, currency: "TRY", openedById: user.id, openingRequestId: "open-1" } });
+    expect(create).toHaveBeenCalledExactlyOnceWith({
+      data: {
+        businessId: "a",
+        openBusinessId: "a",
+        openingMinor: 100n,
+        currency: "TRY",
+        openedById: user.id,
+        openingRequestId: "open-1",
+      },
+    });
   });
 });

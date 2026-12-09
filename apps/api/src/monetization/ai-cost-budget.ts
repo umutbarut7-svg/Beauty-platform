@@ -29,8 +29,7 @@ export function evaluateAICostBudget(
     amounts.some((value) => typeof value !== "bigint" || value < 0n)
   )
     throw new RangeError("Invalid AI cost budget scope or amount");
-  const committed =
-    snapshot.settledMicroMinor + snapshot.reservedMicroMinor;
+  const committed = snapshot.settledMicroMinor + snapshot.reservedMicroMinor;
   const projected = committed + request.estimatedMicroMinor;
   const remaining =
     snapshot.limitMicroMinor > committed

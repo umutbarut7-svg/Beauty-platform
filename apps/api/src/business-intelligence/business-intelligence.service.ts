@@ -39,7 +39,9 @@ export class BusinessIntelligenceService {
         this.recommendations(u, b),
       ]);
     return {
-      status: metrics.some((metric: { dataState: string }) => metric.dataState === "AVAILABLE")
+      status: metrics.some(
+        (metric: { dataState: string }) => metric.dataState === "AVAILABLE",
+      )
         ? "AVAILABLE"
         : "INSUFFICIENT_DATA",
       profile: p,
@@ -184,9 +186,16 @@ export class BusinessIntelligenceService {
             value: point.value,
             sampleSize: point.sampleSize,
             dataState: point.value === null ? "INSUFFICIENT_DATA" : "AVAILABLE",
-            confidence: point.value === null
-              ? 0
-              : this.engine.confidence(point.sampleSize, rows.length ? 1 : 0, 1, 1, 1),
+            confidence:
+              point.value === null
+                ? 0
+                : this.engine.confidence(
+                    point.sampleSize,
+                    rows.length ? 1 : 0,
+                    1,
+                    1,
+                    1,
+                  ),
             calculationVersion: this.calculationVersion,
           },
           update: {},
@@ -490,7 +499,8 @@ export class BusinessIntelligenceService {
           (customers.get(row.businessCustomerId) ?? 0) + 1,
         );
       return {
-        value: [...customers.values()].filter((n) => n > 1).length / customers.size,
+        value:
+          [...customers.values()].filter((n) => n > 1).length / customers.size,
         sampleSize: customers.size,
       };
     };

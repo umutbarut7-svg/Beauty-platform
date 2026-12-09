@@ -65,22 +65,28 @@ export class ManagerBookingSearchDto {
   @IsString() @Matches(/^.{2,100}$/) search!: string;
 }
 export class ManagerBookingSlotsDto {
-  @IsOptional() @IsIn(["LINKED","CRM_ONLY"]) accountKind?:"LINKED"|"CRM_ONLY";
+  @IsOptional() @IsIn(["LINKED", "CRM_ONLY"]) accountKind?:
+    "LINKED" | "CRM_ONLY";
   @IsString() @Matches(ID) businessCustomerId!: string;
   @IsString() @Matches(ID) staffMemberId!: string;
   @IsString() @Matches(ID) locationId!: string;
   @IsString() @Matches(ID) serviceId!: string;
-  @IsString() @Matches(DATE) @IsDateString({strict:true}) date!: string;
+  @IsString() @Matches(DATE) @IsDateString({ strict: true }) date!: string;
 }
 export class ManagerBookingCreateDto {
-  @IsOptional() @IsIn(["LINKED","CRM_ONLY"]) accountKind?:"LINKED"|"CRM_ONLY";
+  @IsOptional() @IsIn(["LINKED", "CRM_ONLY"]) accountKind?:
+    "LINKED" | "CRM_ONLY";
   @IsString() @Matches(ID) businessCustomerId!: string;
   @IsString() @Matches(ID) staffMemberId!: string;
   @IsString() @Matches(ID) locationId!: string;
   @IsString() @Matches(ID) serviceId!: string;
-  @IsString() @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/) requestId!: string;
-  @IsDateString({strict:true}) @Matches(/Z$/) startsAt!: string;
-  @IsDateString({strict:true}) @Matches(/Z$/) endsAt!: string;
+  @IsString()
+  @Matches(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  )
+  requestId!: string;
+  @IsDateString({ strict: true }) @Matches(/Z$/) startsAt!: string;
+  @IsDateString({ strict: true }) @Matches(/Z$/) endsAt!: string;
   @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;
   @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
   @IsBoolean() @Equals(true) customerAgreed!: true;
@@ -104,7 +110,7 @@ export class ConfirmedRescheduleDto {
   @IsDateString({ strict: true }) @Matches(/Z$/) startsAt!: string;
   @IsDateString({ strict: true }) @Matches(/Z$/) endsAt!: string;
   @IsDateString({ strict: true }) @Matches(/Z$/) expectedUpdatedAt!: string;
-  @IsIn(["PENDING","CONFIRMED"]) expectedStatus!: "PENDING" | "CONFIRMED";
+  @IsIn(["PENDING", "CONFIRMED"]) expectedStatus!: "PENDING" | "CONFIRMED";
   @IsBoolean() @Equals(true) customerAgreed!: true;
 }
 export class CancelAppointmentDto {
@@ -117,7 +123,10 @@ export class BusinessAppointmentDayDto {
 export class UpdateAppointmentStatusDto {
   @IsIn(APPOINTMENT_STATUSES) status!: AppointmentStatus;
   @IsOptional() @IsIn(APPOINTMENT_STATUSES) expectedStatus?: AppointmentStatus;
-  @IsOptional() @IsDateString({ strict: true }) @Matches(/Z$/) expectedUpdatedAt?: string;
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(/Z$/)
+  expectedUpdatedAt?: string;
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
 

@@ -1,8 +1,13 @@
 import { ServiceUnavailableException } from "@nestjs/common";
 import type { AIProviderBudgetService } from "../../monetization/ai-provider-budget.service.js";
 
-export type ProviderCostContext = Parameters<AIProviderBudgetService["reserve"]>[0];
-type Budget = Pick<AIProviderBudgetService, "reserve" | "dispatch" | "settle" | "markUnknown" | "cancelBeforeDispatch">;
+export type ProviderCostContext = Parameters<
+  AIProviderBudgetService["reserve"]
+>[0];
+type Budget = Pick<
+  AIProviderBudgetService,
+  "reserve" | "dispatch" | "settle" | "markUnknown" | "cancelBeforeDispatch"
+>;
 
 function quantity(value: unknown): bigint {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
@@ -28,14 +33,17 @@ export async function runCostedProviderCall(
     const usage = response.usage as Record<string, unknown> | undefined;
     if (!usage || response.model !== context.model)
       throw new ServiceUnavailableException("AI_PROVIDER_USAGE_UNVERIFIED");
-    const input = quantity(resource === "embeddings" ? usage.prompt_tokens : usage.input_tokens);
-    const output = resource === "embeddings" ? 0n : quantity(usage.output_tokens);
+    const input = quantity(
+      resource === "embeddings" ? usage.prompt_tokens : usage.input_tokens,
+    );
+    const output =
+      resource === "embeddings" ? 0n : quantity(usage.output_tokens);
     if (quantity(usage.total_tokens) !== input + output)
       throw new ServiceUnavailableException("AI_PROVIDER_USAGE_UNVERIFIED");
     await budget.settle(hold.provider, hold.id, input, output);
     // Persist the actual spend first, but never present a result outside the
     // admitted token ceilings. No second provider request follows an overage.
-    if(input>context.maxInputTokens||output>context.maxOutputTokens)
+    if (input > context.maxInputTokens || output > context.maxOutputTokens)
       throw new ServiceUnavailableException("AI_PROVIDER_USAGE_BOUND_EXCEEDED");
     return response;
   } catch (error) {

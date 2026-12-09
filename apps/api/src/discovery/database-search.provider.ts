@@ -397,8 +397,10 @@ export class DatabaseSearchProvider implements SearchProvider {
         availableStaffIds: [],
       }))
       .filter(
-        (candidate) => (!q.verifiedResultSkill || candidate.services.length > 0) &&
-          (!(q.service && q.entityType === "SERVICE") || candidate.services.length > 0),
+        (candidate) =>
+          (!q.verifiedResultSkill || candidate.services.length > 0) &&
+          (!(q.service && q.entityType === "SERVICE") ||
+            candidate.services.length > 0),
       );
   }
 }

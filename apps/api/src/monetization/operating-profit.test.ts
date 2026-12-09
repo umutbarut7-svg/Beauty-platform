@@ -60,9 +60,7 @@ describe("operating profit", () => {
 
   it("withholds profit when a cost category has incomplete evidence", () => {
     const coverage: ProfitCoverage[] = complete.map((item) =>
-      item.category === "PRODUCT_COST"
-        ? { ...item, status: "PARTIAL" }
-        : item,
+      item.category === "PRODUCT_COST" ? { ...item, status: "PARTIAL" } : item,
     );
     expect(
       calculateOperatingProfit(

@@ -128,8 +128,11 @@ export class GrowthController {
     );
   }
   @Get("businesses/:businessId/growth/dashboard")
-  dashboard(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string){
-    return this.service.dashboard(user,businessId);
+  dashboard(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.dashboard(user, businessId);
   }
   @Get("businesses/:businessId/growth/bookings/cohort")
   bookingCohortSummary(

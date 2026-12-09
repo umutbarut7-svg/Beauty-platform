@@ -33,8 +33,11 @@ const loadService = cache(async (query: string) => {
         origin,
       )
     : null;
-  const target=parsed?.target??null;
-  const campaign=process.env.ORZELL_CAMPAIGN_LINKS_ENABLED==="true"?parsed?.token??null:null;
+  const target = parsed?.target ?? null;
+  const campaign =
+    process.env.ORZELL_CAMPAIGN_LINKS_ENABLED === "true"
+      ? (parsed?.token ?? null)
+      : null;
   const published =
     target && !target.resultId
       ? await resolvePublishedService(
@@ -44,13 +47,13 @@ const loadService = cache(async (query: string) => {
           process.env.ORZELL_PUBLIC_API_PATH_PREFIX ?? "",
         )
       : null;
-  return { origin, target, published,campaign };
+  return { origin, target, published, campaign };
 });
 
 export async function generateMetadata({
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const query=encodeQuery(await searchParams);
+  const query = encodeQuery(await searchParams);
   const { origin, target, published } = await loadService(query);
   const defaults = {
     title: "ORZELL · Hizmet keşfi",
@@ -68,9 +71,22 @@ export async function generateMetadata({
   };
   return {
     ...defaults,
-    robots:{index:launchGrowth.seoAllowed(process.env.ORZELL_PUBLIC_SEO_ENABLED,!new URLSearchParams(query).has("campaign")&&!target.professionalId&&!target.resultId),follow:launchGrowth.seoAllowed(process.env.ORZELL_PUBLIC_SEO_ENABLED,!new URLSearchParams(query).has("campaign")&&!target.professionalId&&!target.resultId)},
-    alternates:{canonical:createOrzellShareLink(origin,target)},
-    referrer:"no-referrer",
+    robots: {
+      index: launchGrowth.seoAllowed(
+        process.env.ORZELL_PUBLIC_SEO_ENABLED,
+        !new URLSearchParams(query).has("campaign") &&
+          !target.professionalId &&
+          !target.resultId,
+      ),
+      follow: launchGrowth.seoAllowed(
+        process.env.ORZELL_PUBLIC_SEO_ENABLED,
+        !new URLSearchParams(query).has("campaign") &&
+          !target.professionalId &&
+          !target.resultId,
+      ),
+    },
+    alternates: { canonical: createOrzellShareLink(origin, target) },
+    referrer: "no-referrer",
     title,
     description,
     openGraph: {
@@ -87,7 +103,7 @@ export async function generateMetadata({
 }
 
 export default async function SharedServicePage({ searchParams }: PageProps) {
-  const { origin, target, published,campaign } = await loadService(
+  const { origin, target, published, campaign } = await loadService(
     encodeQuery(await searchParams),
   );
   if (!origin)
@@ -135,15 +151,29 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
         </span>
       </div>
       <p className="eyebrow">ORZELL · Keşfet</p>
-      {process.env.ORZELL_WEB_CUSTOMER_ENABLED==="true"&&<p><a href="/customer">Hesabım ve randevularım</a></p>}
-      {process.env.ORZELL_WEB_DISCOVERY_ENABLED==="true"&&<p><a href="/discover">Diğer hizmetleri keşfet</a></p>}
+      {process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true" && (
+        <p>
+          <a href="/customer">Hesabım ve randevularım</a>
+        </p>
+      )}
+      {process.env.ORZELL_WEB_DISCOVERY_ENABLED === "true" && (
+        <p>
+          <a href="/discover">Diğer hizmetleri keşfet</a>
+        </p>
+      )}
       <h1>{published.service.name}</h1>
       <p>{published.business.name}</p>
       <p>
         {published.service.price} {published.service.currency} ·{" "}
         {published.service.durationMinutes} dakika
       </p>
-      <ServiceQr url={campaign?campaignLinks.campaignShareLink(origin,target,campaign):createOrzellShareLink(origin,target)} />
+      <ServiceQr
+        url={
+          campaign
+            ? campaignLinks.campaignShareLink(origin, target, campaign)
+            : createOrzellShareLink(origin, target)
+        }
+      />
       {published.professionals.length > 0 && (
         <section aria-label="Hizmeti sunan uzmanlar">
           <h2>Uzmanlar</h2>
@@ -160,7 +190,7 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
         target,
       ) && apiBase ? (
         <SharedBooking
-          key={`${target.businessId}:${target.serviceId}:${target.professionalId ?? ""}:${campaign??""}`}
+          key={`${target.businessId}:${target.serviceId}:${target.professionalId ?? ""}:${campaign ?? ""}`}
           apiBase={apiBase}
           target={target}
           published={published}

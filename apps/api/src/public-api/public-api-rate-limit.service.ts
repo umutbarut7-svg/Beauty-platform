@@ -2,7 +2,10 @@ import { HttpException, HttpStatus, Inject, Injectable } from "@nestjs/common";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { ApiPrincipal } from "./public-api.types.js";
-import { ALL_PUBLIC_OPERATIONS, boundedPublicOperation } from "./public-api-operation.js";
+import {
+  ALL_PUBLIC_OPERATIONS,
+  boundedPublicOperation,
+} from "./public-api-operation.js";
 export interface PublicRateLimiter {
   consume(
     principal: ApiPrincipal,
@@ -38,7 +41,10 @@ export class PublicApiRateLimitService implements PublicRateLimiter {
       const existing = await tx.aPIRateLimitBucket.findUnique({
         where: { clientId_businessId_operation_windowStart: operationKey },
       });
-      if ((aggregate?.count ?? 0) >= this.clientLimit || (existing?.count ?? 0) >= this.limit)
+      if (
+        (aggregate?.count ?? 0) >= this.clientLimit ||
+        (existing?.count ?? 0) >= this.limit
+      )
         return { denied: true, remaining: 0, resetAt };
 
       const increment = (bucketKey: ReturnType<typeof key>) =>
@@ -51,7 +57,10 @@ export class PublicApiRateLimitService implements PublicRateLimiter {
       const row = await increment(operationKey);
       return {
         denied: false,
-        remaining: Math.min(this.limit - row.count, this.clientLimit - all.count),
+        remaining: Math.min(
+          this.limit - row.count,
+          this.clientLimit - all.count,
+        ),
         resetAt,
       };
     });

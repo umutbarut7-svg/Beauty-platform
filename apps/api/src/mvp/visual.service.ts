@@ -144,7 +144,8 @@ export class VisualService {
         process.env.STAGE33_MVP_ENABLED === "true" &&
         Boolean(policy) &&
         storageConfigured() &&
-        visionConfigured() && this.ai.canRequest(),
+        visionConfigured() &&
+        this.ai.canRequest(),
       policy: policy
         ? {
             version: policy.version,
@@ -166,7 +167,12 @@ export class VisualService {
   private enabled() {
     assertMvpEnabled();
     const policy = photoPolicy();
-    if (!policy || !storageConfigured() || !visionConfigured() || !this.ai.canRequest())
+    if (
+      !policy ||
+      !storageConfigured() ||
+      !visionConfigured() ||
+      !this.ai.canRequest()
+    )
       throw new ServiceUnavailableException("VISUAL_WORKFLOW_UNAVAILABLE");
     return policy;
   }
@@ -428,7 +434,8 @@ export class VisualService {
     )
       throw new ConflictException("VISUAL_SESSION_BUSY_OR_LIMITED");
     const previous = (session.answers ?? []) as string[];
-    const questions = (session.output as unknown as VisualPlan | null)?.questions ?? [];
+    const questions =
+      (session.output as unknown as VisualPlan | null)?.questions ?? [];
     if (
       (session.status === "CREATED" && answers.length) ||
       (session.status === "NEEDS_INFORMATION" &&
@@ -462,12 +469,23 @@ export class VisualService {
         photo.bytes,
         photo.mime,
       );
-      const result = await this.ai.analyzeForActor({
-        jpeg,
-        intent: session.intent,
-        target: session.target,
-        answers: [...previous, ...answers],
-      },{actorId:user.id,event:{kind:"visual",id:createHash("sha256").update(JSON.stringify([id,session.attempts+1])).digest("hex")}});
+      const result = await this.ai.analyzeForActor(
+        {
+          jpeg,
+          intent: session.intent,
+          target: session.target,
+          answers: [...previous, ...answers],
+        },
+        {
+          actorId: user.id,
+          event: {
+            kind: "visual",
+            id: createHash("sha256")
+              .update(JSON.stringify([id, session.attempts + 1]))
+              .digest("hex"),
+          },
+        },
+      );
       this.guard.assertOutput(result.plan);
       await this.db.$transaction(async (tx: PrismaService) => {
         await this.lock(tx, user.id);

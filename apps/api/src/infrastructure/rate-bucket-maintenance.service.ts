@@ -11,7 +11,9 @@ export class RateBucketMaintenanceService {
 
   async pruneExpired(batchSize = 250) {
     if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 1000)
-      throw new BadRequestException("Invalid rate bucket maintenance batch size");
+      throw new BadRequestException(
+        "Invalid rate bucket maintenance batch size",
+      );
 
     const rows = (await this.db.$queryRawUnsafe(
       `WITH cutoff AS (
@@ -40,8 +42,13 @@ export class RateBucketMaintenanceService {
       batchSize,
     )) as Array<{ abuse: bigint; api: bigint }>;
     const result = rows[0];
-    if (!result || result.abuse < 0n || result.api < 0n ||
-        result.abuse > BigInt(batchSize) || result.api > BigInt(batchSize))
+    if (
+      !result ||
+      result.abuse < 0n ||
+      result.api < 0n ||
+      result.abuse > BigInt(batchSize) ||
+      result.api > BigInt(batchSize)
+    )
       throw new Error("Invalid rate bucket maintenance result");
 
     return {
@@ -50,7 +57,8 @@ export class RateBucketMaintenanceService {
       batchSize,
       // A full batch suggests more work. An empty batch does not prove all
       // expired rows are gone, because concurrent writers may hold locks.
-      batchFilled: result.abuse === BigInt(batchSize) || result.api === BigInt(batchSize),
+      batchFilled:
+        result.abuse === BigInt(batchSize) || result.api === BigInt(batchSize),
     };
   }
 }

@@ -1,5 +1,15 @@
 import { businessCustomers } from "@beauty-platform/types";
-export const { hasCustomerActivity, listBusinessCustomers, readBusinessCustomer, businessBookingEmail, readCustomerActivity, readCustomerAppointment, customerPaymentAmount, readAppointmentCustomers, readCustomerNotes } = businessCustomers;
+export const {
+  hasCustomerActivity,
+  listBusinessCustomers,
+  readBusinessCustomer,
+  businessBookingEmail,
+  readCustomerActivity,
+  readCustomerAppointment,
+  customerPaymentAmount,
+  readAppointmentCustomers,
+  readCustomerNotes,
+} = businessCustomers;
 export type BusinessCustomer = businessCustomers.BusinessCustomer;
 export type CustomerDetail = businessCustomers.CustomerDetail;
 export type BusinessBooking = businessCustomers.BusinessBooking;

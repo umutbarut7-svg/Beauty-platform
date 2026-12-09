@@ -142,12 +142,14 @@ describe("professional slot identity", () => {
   });
 
   it("returns the earliest valid slot and only eligible professional IDs", async () => {
-    const calculate = vi.fn().mockResolvedValue([
-      slot("staff-a"),
-      slot("staff-b", "2026-10-01T08:00:00Z"),
-      slot("staff-a", "2026-10-01T08:30:00Z"),
-      slot("staff-a", "2026-10-01T09:45:00Z"),
-    ]);
+    const calculate = vi
+      .fn()
+      .mockResolvedValue([
+        slot("staff-a"),
+        slot("staff-b", "2026-10-01T08:00:00Z"),
+        slot("staff-a", "2026-10-01T08:30:00Z"),
+        slot("staff-a", "2026-10-01T09:45:00Z"),
+      ]);
     const service = new DiscoveryAvailabilityService({ calculate } as never);
     expect(
       await service.resolve([qualified], {

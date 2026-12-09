@@ -1,10 +1,7 @@
 import { DateTime, IANAZone } from "luxon";
 
 export function forecastCalendar(timezone: string, asOf: Date) {
-  if (
-    !IANAZone.isValidZone(timezone) ||
-    !Number.isFinite(asOf.getTime())
-  )
+  if (!IANAZone.isValidZone(timezone) || !Number.isFinite(asOf.getTime()))
     throw new RangeError("Invalid forecast calendar");
 
   const today = DateTime.fromJSDate(asOf, { zone: timezone }).startOf("day");

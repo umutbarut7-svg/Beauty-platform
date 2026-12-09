@@ -3,6 +3,7 @@
 Drafts #280–283 are unverified foundations, not release-ready. Preserve final-candidate-1241, no production deployment, no additional spend. Do not merge main-based drafts into release candidate without reviewing its newer changes. Reconcile shared AI registry edits in #281/#282. Inspect failed CI logs first; do not repeat passing checks unnecessarily.
 
 ## Work-owned integration
+
 - #280: validate planner routing, explicit tool/intent handling, ambiguous requests and regression cases.
 - #281: verify customer ownership, consent, minimal completed service history, privacy and UI. Appointment history is not verified Beauty Passport results.
 - #282: verify active staff self scope, profile metadata, natural-language routing and UI. Career context remains open.
@@ -12,6 +13,7 @@ Drafts #280–283 are unverified foundations, not release-ready. Preserve final-
 - Verify web/admin and mobile integration, then targeted CI and required physical acceptance. No new TestFlight without approval.
 
 ## Growth screen contract
+
 GET /businesses/:businessId/growth/attribution/summary
 Fields: since, until, metric, truncated, sources [{source,touches}], identifiedSubjectsBySource [{source,subjects}], identifiedSubjectsTruncated.
 Show touches separately from identified subjects; do not sum subjects across sources. Label missing data and truncation. Never show unverified conversion or revenue as zero.

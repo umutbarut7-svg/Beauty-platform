@@ -19,8 +19,19 @@ import { AISafetyEngine } from "../ai/ai-safety.service.js";
 @Module({
   imports: [AuthModule, AppointmentsModule, MonetizationModule],
   controllers: [MvpController, VisualController],
-  providers: [MvpService, ResourceIdPipe, PassportWorker, VisualService,
-    MvpExternalGuard, VisualMatchesService, SemanticService, VerificationService,
-    PhotoMaintenanceService, PrivatePhotoStore, OpenAiBeautyProvider, AISafetyEngine],
+  providers: [
+    MvpService,
+    ResourceIdPipe,
+    PassportWorker,
+    VisualService,
+    MvpExternalGuard,
+    VisualMatchesService,
+    SemanticService,
+    VerificationService,
+    PhotoMaintenanceService,
+    PrivatePhotoStore,
+    OpenAiBeautyProvider,
+    AISafetyEngine,
+  ],
 })
 export class MvpModule {}

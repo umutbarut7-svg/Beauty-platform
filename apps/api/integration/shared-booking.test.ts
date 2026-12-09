@@ -1,6 +1,9 @@
 import "reflect-metadata";
-import { randomUUID,randomBytes } from "node:crypto";
-import {CampaignReferenceService,campaignReferenceHash} from "../src/growth/campaign-reference.service.js";
+import { randomUUID, randomBytes } from "node:crypto";
+import {
+  CampaignReferenceService,
+  campaignReferenceHash,
+} from "../src/growth/campaign-reference.service.js";
 import { ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { APP_GUARD, Reflector } from "@nestjs/core";
@@ -226,9 +229,9 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await app?.close();
-  await db.growthCampaignBooking.deleteMany({where:{businessId}});
-  await db.growthCampaignReference.deleteMany({where:{businessId}});
-  await db.growthCampaign.deleteMany({where:{businessId}});
+  await db.growthCampaignBooking.deleteMany({ where: { businessId } });
+  await db.growthCampaignReference.deleteMany({ where: { businessId } });
+  await db.growthCampaign.deleteMany({ where: { businessId } });
   await db.appointmentStatusHistory.deleteMany({ where: { businessId } });
   await db.appointment.deleteMany({ where: { businessId } });
   await db.staffWorkingHour.deleteMany({ where: { businessId } });
@@ -558,33 +561,112 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       }),
     ).toBe(2);
   });
-  it("binds only consented bookings to a live exact campaign, and never restores withdrawn linkage on replay",async()=>{
-    vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED","true");
-    const campaign=await db.growthCampaign.create({data:{businessId,marketId:"fixture",name:"Synthetic campaign",status:"ACTIVE",audienceRules:{},channels:["SOCIAL"]}});
-    const reference=randomBytes(32).toString("base64url");
-    await db.growthCampaignReference.create({data:{businessId,campaignId:campaign.id,serviceId,tokenHash:campaignReferenceHash(reference),expiresAt:new Date(Date.now()+3600000)}});
-    const input={...body(),startsAt:day.set({hour:16}).toISO()!};
-    const fields={campaignReference:reference,campaignConsent:"CAMPAIGN_MEASUREMENT_V1"};
-    const missingConsent=await request("POST","/discovery/shared-service/bookings",userId,{...input,campaignReference:reference});
+  it("binds only consented bookings to a live exact campaign, and never restores withdrawn linkage on replay", async () => {
+    vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "true");
+    const campaign = await db.growthCampaign.create({
+      data: {
+        businessId,
+        marketId: "fixture",
+        name: "Synthetic campaign",
+        status: "ACTIVE",
+        audienceRules: {},
+        channels: ["SOCIAL"],
+      },
+    });
+    const reference = randomBytes(32).toString("base64url");
+    await db.growthCampaignReference.create({
+      data: {
+        businessId,
+        campaignId: campaign.id,
+        serviceId,
+        tokenHash: campaignReferenceHash(reference),
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+    const input = { ...body(), startsAt: day.set({ hour: 16 }).toISO()! };
+    const fields = {
+      campaignReference: reference,
+      campaignConsent: "CAMPAIGN_MEASUREMENT_V1",
+    };
+    const missingConsent = await request(
+      "POST",
+      "/discovery/shared-service/bookings",
+      userId,
+      { ...input, campaignReference: reference },
+    );
     expect(missingConsent.statusCode).toBe(400);
-    const invalid=await request("POST","/discovery/shared-service/bookings",userId,{...input,...fields,campaignReference:randomBytes(32).toString("base64url")});
+    const invalid = await request(
+      "POST",
+      "/discovery/shared-service/bookings",
+      userId,
+      {
+        ...input,
+        ...fields,
+        campaignReference: randomBytes(32).toString("base64url"),
+      },
+    );
     expect(invalid.statusCode).toBe(404);
-    expect(await db.growthCampaignBooking.count({where:{businessId}})).toBe(0);
-    const created=await request("POST","/discovery/shared-service/bookings",userId,{...input,...fields});
+    expect(
+      await db.growthCampaignBooking.count({ where: { businessId } }),
+    ).toBe(0);
+    const created = await request(
+      "POST",
+      "/discovery/shared-service/bookings",
+      userId,
+      { ...input, ...fields },
+    );
     expect(created.statusCode).toBe(201);
-    const id=created.json().id as string;
-    const replay=await request("POST","/discovery/shared-service/bookings",userId,{...input,...fields});
-    expect(replay.statusCode).toBe(201);expect(replay.json().id).toBe(id);
-    expect(await db.growthCampaignBooking.findUnique({where:{appointmentId:id}})).toMatchObject({businessId,campaignId:campaign.id,consentVersion:fields.campaignConsent});
-    expect(await db.growthCampaignBooking.count({where:{businessId}})).toBe(1);
-    const database=db as unknown as PrismaService;
-    const links=new CampaignReferenceService(database,new PermissionsService(database));
-    await expect(links.withdraw({id:strangerId,role:"CUSTOMER"} as never,businessId,id)).rejects.toThrow("Appointment not found");
-    await links.withdraw({id:userId,role:"CUSTOMER"} as never,businessId,id);
-    expect((await request("POST","/discovery/shared-service/bookings",userId,{...input,...fields})).statusCode).toBe(201);
-    expect(await db.growthCampaignBooking.count({where:{businessId}})).toBe(0);
-    expect(await db.appointment.findUnique({where:{id}})).not.toBeNull();
-    vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED","false");
+    const id = created.json().id as string;
+    const replay = await request(
+      "POST",
+      "/discovery/shared-service/bookings",
+      userId,
+      { ...input, ...fields },
+    );
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json().id).toBe(id);
+    expect(
+      await db.growthCampaignBooking.findUnique({
+        where: { appointmentId: id },
+      }),
+    ).toMatchObject({
+      businessId,
+      campaignId: campaign.id,
+      consentVersion: fields.campaignConsent,
+    });
+    expect(
+      await db.growthCampaignBooking.count({ where: { businessId } }),
+    ).toBe(1);
+    const database = db as unknown as PrismaService;
+    const links = new CampaignReferenceService(
+      database,
+      new PermissionsService(database),
+    );
+    await expect(
+      links.withdraw(
+        { id: strangerId, role: "CUSTOMER" } as never,
+        businessId,
+        id,
+      ),
+    ).rejects.toThrow("Appointment not found");
+    await links.withdraw(
+      { id: userId, role: "CUSTOMER" } as never,
+      businessId,
+      id,
+    );
+    expect(
+      (
+        await request("POST", "/discovery/shared-service/bookings", userId, {
+          ...input,
+          ...fields,
+        })
+      ).statusCode,
+    ).toBe(201);
+    expect(
+      await db.growthCampaignBooking.count({ where: { businessId } }),
+    ).toBe(0);
+    expect(await db.appointment.findUnique({ where: { id } })).not.toBeNull();
+    vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "false");
   });
   it("keeps the web write flow disabled independently of public discovery", async () => {
     vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "false");

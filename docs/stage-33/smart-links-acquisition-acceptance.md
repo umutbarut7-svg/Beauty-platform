@@ -11,6 +11,7 @@ Preserve candidate 1241's createOrzellShareLink, parseOrzellShareLink and prepar
 - Do not automatically create bookings, accounts or marketing consent from navigation.
 
 ## Acceptance cases for Work
+
 1. Existing published service link opens the intended service; unavailable or unpublished target fails closed.
 2. Foreign origin, credentials, fragments, duplicate IDs, unknown query parameters and malformed IDs are rejected.
 3. A mismatched professional/business/service combination is rejected by server projection.

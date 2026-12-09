@@ -87,7 +87,15 @@ describe("webhook active tenant boundary", () => {
     };
     const service = new WebhookService(db as never);
     await expect(
-      service.queue("endpoint", service.envelope("booking.created.v1", "tenant", { type: "booking", id: "b" }, {})),
+      service.queue(
+        "endpoint",
+        service.envelope(
+          "booking.created.v1",
+          "tenant",
+          { type: "booking", id: "b" },
+          {},
+        ),
+      ),
     ).rejects.toThrow("Webhook endpoint unavailable");
     expect(db.webhookEndpoint.findFirst).toHaveBeenCalledWith({
       where: {
@@ -101,28 +109,44 @@ describe("webhook active tenant boundary", () => {
     expect(db.webhookDelivery.create).not.toHaveBeenCalled();
   });
 
-  it.each(["suspended-business", "suspended-app", "foreign-app", "early-retry", "wrong-version"])(
-    "denies delivery before network access: %s",
-    async (reason) => {
-      const delivery = {
-        status: "RETRYING",
-        nextAttemptAt: reason === "early-retry" ? new Date(Date.now() + 60000) : new Date(0),
-        eventType: "booking.created.v1",
-        eventVersion: 1,
+  it.each([
+    "suspended-business",
+    "suspended-app",
+    "foreign-app",
+    "early-retry",
+    "wrong-version",
+  ])("denies delivery before network access: %s", async (reason) => {
+    const delivery = {
+      status: "RETRYING",
+      nextAttemptAt:
+        reason === "early-retry" ? new Date(Date.now() + 60000) : new Date(0),
+      eventType: "booking.created.v1",
+      eventVersion: 1,
+      eventId: "e",
+      payload: {
+        businessId: "tenant",
         eventId: "e",
-        payload: { businessId: "tenant", eventId: "e", eventType: "booking.created.v1", version: reason === "wrong-version" ? 2 : 1 },
-        endpoint: {
-          businessId: "tenant",
-          status: "ACTIVE",
-          events: ["booking.created.v1"],
-          business: { status: reason === "suspended-business" ? "SUSPENDED" : "ACTIVE" },
-          application: { businessId: reason === "foreign-app" ? "other" : "tenant", status: reason === "suspended-app" ? "SUSPENDED" : "ACTIVE" },
+        eventType: "booking.created.v1",
+        version: reason === "wrong-version" ? 2 : 1,
+      },
+      endpoint: {
+        businessId: "tenant",
+        status: "ACTIVE",
+        events: ["booking.created.v1"],
+        business: {
+          status: reason === "suspended-business" ? "SUSPENDED" : "ACTIVE",
         },
-      };
-      const service = new WebhookService({
-        webhookDelivery: { findUnique: vi.fn().mockResolvedValue(delivery) },
-      } as never);
-      await expect(service.sendClaimedDelivery("d")).rejects.toThrow("Webhook endpoint unavailable");
-    },
-  );
+        application: {
+          businessId: reason === "foreign-app" ? "other" : "tenant",
+          status: reason === "suspended-app" ? "SUSPENDED" : "ACTIVE",
+        },
+      },
+    };
+    const service = new WebhookService({
+      webhookDelivery: { findUnique: vi.fn().mockResolvedValue(delivery) },
+    } as never);
+    await expect(service.sendClaimedDelivery("d")).rejects.toThrow(
+      "Webhook endpoint unavailable",
+    );
+  });
 });

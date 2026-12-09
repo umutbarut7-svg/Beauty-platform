@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import { demandNoticeClient, parseDemandInbox } from "./demand-notices";
-const row = { id: "notice", category: "DEMAND", createdAt: "2026-12-09T12:00:00.000Z", readAt: null };
+const row = {
+  id: "notice",
+  category: "DEMAND",
+  createdAt: "2026-12-09T12:00:00.000Z",
+  readAt: null,
+};
 describe("customer demand inbox", () => {
   it("keeps only approved presentation fields and preserves total unread count", () => {
-    expect(parseDemandInbox({ items: [{ ...row, ownerId: "private", body: "untrusted" }], unreadCount: 2 }))
-      .toEqual({ items: [{ id: row.id, createdAt: row.createdAt, readAt: null }], unreadCount: 2 });
+    expect(
+      parseDemandInbox({
+        items: [{ ...row, ownerId: "private", body: "untrusted" }],
+        unreadCount: 2,
+      }),
+    ).toEqual({
+      items: [{ id: row.id, createdAt: row.createdAt, readAt: null }],
+      unreadCount: 2,
+    });
   });
   it.each([
     { items: [row, row], unreadCount: 2 },
@@ -15,7 +27,9 @@ describe("customer demand inbox", () => {
     expect(() => parseDemandInbox(input)).toThrow();
   });
   it("uses owner-scoped API without injecting a tenant or retrying a write", async () => {
-    const request = vi.fn().mockResolvedValueOnce({ items: [row], unreadCount: 1 })
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [row], unreadCount: 1 })
       .mockResolvedValueOnce({ id: "notice", readAt: row.createdAt })
       .mockResolvedValueOnce({ id: "foreign", readAt: row.createdAt });
     const client = demandNoticeClient({ request } as never);

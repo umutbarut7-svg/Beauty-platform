@@ -61,22 +61,45 @@ export class AppointmentsController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() query: BusinessAppointmentDayDto,
   ) {
-    return this.appointments.businessDay(user, businessId, query.day, query.after);
+    return this.appointments.businessDay(
+      user,
+      businessId,
+      query.day,
+      query.after,
+    );
   }
-  @Get("staff-schedule/options") scheduleOptions(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string){
-    return this.appointments.scheduleOptions(user,businessId);
+  @Get("staff-schedule/options") scheduleOptions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.appointments.scheduleOptions(user, businessId);
   }
-  @Get("appointments/manager-customers") managerCustomers(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Query() query:ManagerBookingSearchDto){
-    return this.appointments.managerCustomers(user,businessId,query.search);
+  @Get("appointments/manager-customers") managerCustomers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: ManagerBookingSearchDto,
+  ) {
+    return this.appointments.managerCustomers(user, businessId, query.search);
   }
-  @Get("appointments/manager-options") managerOptions(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string){
-    return this.appointments.managerOptions(user,businessId);
+  @Get("appointments/manager-options") managerOptions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.appointments.managerOptions(user, businessId);
   }
-  @Get("appointments/manager-slots") managerSlots(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Query() query:ManagerBookingSlotsDto){
-    return this.appointments.managerSlots(user,businessId,query);
+  @Get("appointments/manager-slots") managerSlots(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: ManagerBookingSlotsDto,
+  ) {
+    return this.appointments.managerSlots(user, businessId, query);
   }
-  @Post("appointments/manager-confirmed") managerCreate(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Body() dto:ManagerBookingCreateDto){
-    return this.appointments.managerCreate(user,businessId,dto);
+  @Post("appointments/manager-confirmed") managerCreate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: ManagerBookingCreateDto,
+  ) {
+    return this.appointments.managerCreate(user, businessId, dto);
   }
   @Get("appointments/:appointmentId") get(
     @CurrentUser() user: AuthenticatedUser,
@@ -106,15 +129,26 @@ export class AppointmentsController {
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,
     @Query() query: RescheduleDayDto,
   ) {
-    return this.appointments.rescheduleSlots(user,businessId,appointmentId,query.day);
+    return this.appointments.rescheduleSlots(
+      user,
+      businessId,
+      appointmentId,
+      query.day,
+    );
   }
-  @Patch("appointments/:appointmentId/reschedule/confirmed") rescheduleConfirmed(
+  @Patch("appointments/:appointmentId/reschedule/confirmed")
+  rescheduleConfirmed(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,
     @Body() dto: ConfirmedRescheduleDto,
   ) {
-    return this.appointments.rescheduleConfirmed(user,businessId,appointmentId,dto);
+    return this.appointments.rescheduleConfirmed(
+      user,
+      businessId,
+      appointmentId,
+      dto,
+    );
   }
   @Post("appointments/:appointmentId/cancel") cancel(
     @CurrentUser() user: AuthenticatedUser,
@@ -152,20 +186,58 @@ export class AppointmentsController {
 @Controller("businesses/:businessId/staff/:memberId")
 export class StaffAvailabilityController {
   constructor(private readonly appointments: AppointmentsService) {}
-  @Get("schedule/confirmed") scheduleSnapshot(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("memberId",ResourceIdPipe) staffId:string){
-    return this.appointments.confirmedSchedule(user,businessId,staffId);
+  @Get("schedule/confirmed") scheduleSnapshot(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("memberId", ResourceIdPipe) staffId: string,
+  ) {
+    return this.appointments.confirmedSchedule(user, businessId, staffId);
   }
-  @Put("schedule/confirmed/hours") confirmedHours(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("memberId",ResourceIdPipe) staffId:string,@Body() dto:ConfirmedStaffHoursDto){
-    return this.appointments.confirmedHours(user,businessId,staffId,dto);
+  @Put("schedule/confirmed/hours") confirmedHours(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("memberId", ResourceIdPipe) staffId: string,
+    @Body() dto: ConfirmedStaffHoursDto,
+  ) {
+    return this.appointments.confirmedHours(user, businessId, staffId, dto);
   }
-  @Post("schedule/confirmed/time-off") confirmedTimeOff(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("memberId",ResourceIdPipe) staffId:string,@Body() dto:ConfirmedStaffTimeOffDto){
-    return this.appointments.confirmedTimeOff(user,businessId,staffId,dto);
+  @Post("schedule/confirmed/time-off") confirmedTimeOff(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("memberId", ResourceIdPipe) staffId: string,
+    @Body() dto: ConfirmedStaffTimeOffDto,
+  ) {
+    return this.appointments.confirmedTimeOff(user, businessId, staffId, dto);
   }
-  @Patch("schedule/confirmed/time-off/:timeOffId") confirmedEditTimeOff(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("memberId",ResourceIdPipe) staffId:string,@Param("timeOffId",ResourceIdPipe) id:string,@Body() dto:ConfirmedStaffTimeOffDto){
-    return this.appointments.confirmedTimeOff(user,businessId,staffId,dto,id);
+  @Patch("schedule/confirmed/time-off/:timeOffId") confirmedEditTimeOff(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("memberId", ResourceIdPipe) staffId: string,
+    @Param("timeOffId", ResourceIdPipe) id: string,
+    @Body() dto: ConfirmedStaffTimeOffDto,
+  ) {
+    return this.appointments.confirmedTimeOff(
+      user,
+      businessId,
+      staffId,
+      dto,
+      id,
+    );
   }
-  @Post("schedule/confirmed/time-off/:timeOffId/remove") confirmedRemoveTimeOff(@CurrentUser() user:AuthenticatedUser,@Param("businessId",ResourceIdPipe) businessId:string,@Param("memberId",ResourceIdPipe) staffId:string,@Param("timeOffId",ResourceIdPipe) id:string,@Body() dto:ScheduleRevisionDto){
-    return this.appointments.confirmedRemoveTimeOff(user,businessId,staffId,id,dto.expectedRevision);
+  @Post("schedule/confirmed/time-off/:timeOffId/remove") confirmedRemoveTimeOff(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("memberId", ResourceIdPipe) staffId: string,
+    @Param("timeOffId", ResourceIdPipe) id: string,
+    @Body() dto: ScheduleRevisionDto,
+  ) {
+    return this.appointments.confirmedRemoveTimeOff(
+      user,
+      businessId,
+      staffId,
+      id,
+      dto.expectedRevision,
+    );
   }
   @Get("working-hours") hours(
     @CurrentUser() user: AuthenticatedUser,

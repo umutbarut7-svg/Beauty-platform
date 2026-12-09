@@ -135,14 +135,18 @@ describe("ProfessionalIntelligenceService", () => {
       weight: input.weight,
       skill: { profileId: "p", category: "HAIR", skillCode: "BALAYAGE" },
     });
-    await expect(service.processEvidence(input)).rejects.toThrow("replay mismatch");
+    await expect(service.processEvidence(input)).rejects.toThrow(
+      "replay mismatch",
+    );
     expect(tx.professionalSkillEvidence.create).not.toHaveBeenCalled();
   });
 
   it("does not count a verified result twice under a new delivery ID", async () => {
     const { service, tx } = setup();
     tx.professionalSkillEvidence.findUnique.mockResolvedValue(null);
-    tx.professionalSkillEvidence.findFirst.mockResolvedValue({ id: "existing" });
+    tx.professionalSkillEvidence.findFirst.mockResolvedValue({
+      id: "existing",
+    });
     await expect(
       service.processEvidence({
         ...event(),
@@ -179,9 +183,9 @@ describe("ProfessionalIntelligenceService", () => {
       { occurredAt: new Date(NaN) },
       { occurredAt: new Date("2099-01-01T00:00:00Z") },
     ]) {
-      await expect(service.processEvidence({ ...event(), ...change })).rejects.toThrow(
-        "Invalid professional evidence",
-      );
+      await expect(
+        service.processEvidence({ ...event(), ...change }),
+      ).rejects.toThrow("Invalid professional evidence");
     }
     expect(db.$transaction).not.toHaveBeenCalled();
   });

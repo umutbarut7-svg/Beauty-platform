@@ -143,7 +143,11 @@ describe("GlobalizationService", () => {
 });
 
 describe("active market policy integrity", () => {
-  function profile(marketConfiguration: Omit<typeof config, "effectiveTo"> & { effectiveTo: Date | null } = config) {
+  function profile(
+    marketConfiguration: Omit<typeof config, "effectiveTo"> & {
+      effectiveTo: Date | null;
+    } = config,
+  ) {
     return {
       id: "p",
       businessId: "b",

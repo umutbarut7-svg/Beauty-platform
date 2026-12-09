@@ -48,7 +48,7 @@ it.each(["quota", "provider"])(
       {
         sanitizedJpeg: vi.fn().mockResolvedValue(Buffer.from("fixture")),
       } as never,
-      { analyzeForActor:analyze, canRequest: () => true } as never,
+      { analyzeForActor: analyze, canRequest: () => true } as never,
       { consume } as never,
       {} as never,
     );

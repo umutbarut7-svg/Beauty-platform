@@ -3,7 +3,13 @@ import { professionalBookingScope } from "./professional-booking-scope.js";
 
 describe("professional booking scope", () => {
   const scope = () =>
-    professionalBookingScope("business", "appointment", "user", "staff", "member");
+    professionalBookingScope(
+      "business",
+      "appointment",
+      "user",
+      "staff",
+      "member",
+    );
 
   it("always scopes the booking to an active business and exact appointment", () => {
     expect(scope()).toMatchObject({
@@ -49,11 +55,11 @@ describe("professional booking scope", () => {
   });
 
   it("rejects absent staff or member identity", () => {
-    expect(() =>
-      professionalBookingScope("a", "b", "c", "", "d"),
-    ).toThrow(RangeError);
-    expect(() =>
-      professionalBookingScope("a", "b", "c", "d", ""),
-    ).toThrow(RangeError);
+    expect(() => professionalBookingScope("a", "b", "c", "", "d")).toThrow(
+      RangeError,
+    );
+    expect(() => professionalBookingScope("a", "b", "c", "d", "")).toThrow(
+      RangeError,
+    );
   });
 });

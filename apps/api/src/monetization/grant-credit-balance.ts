@@ -52,8 +52,7 @@ export function calculateGrantCreditBalance(
         consumption.amountMinor <= 0n ||
         !Number.isFinite(consumption.createdAt.getTime()) ||
         consumption.createdAt < grant.createdAt ||
-        (grant.expiresAt !== null &&
-          consumption.createdAt >= grant.expiresAt)
+        (grant.expiresAt !== null && consumption.createdAt >= grant.expiresAt)
       )
         throw new RangeError("Invalid credit consumption");
       seenConsumptions.add(consumption.id);

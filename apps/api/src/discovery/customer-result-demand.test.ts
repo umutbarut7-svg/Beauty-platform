@@ -9,14 +9,18 @@ const user = {
 function setup() {
   const store = {
     createMany: vi.fn(),
-    deleteMany:vi.fn(),
+    deleteMany: vi.fn(),
     findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "demand" }),
     findFirst: vi.fn(),
     updateMany: vi.fn(),
     findMany: vi.fn().mockResolvedValue([]),
     count: vi.fn().mockResolvedValue(0),
   };
-  const signals = { createMany: vi.fn(), findMany: vi.fn(),deleteMany:vi.fn() };
+  const signals = {
+    createMany: vi.fn(),
+    findMany: vi.fn(),
+    deleteMany: vi.fn(),
+  };
   const match = vi.fn();
   const claim = vi.fn().mockResolvedValue([]);
   const demands = new CustomerResultDemandService(
@@ -24,7 +28,7 @@ function setup() {
       $queryRawUnsafe: claim,
       $transaction: (action: (tx: unknown) => unknown) =>
         action({
-          $queryRawUnsafe:vi.fn(),
+          $queryRawUnsafe: vi.fn(),
           customerResultDemand: store,
           marketplaceDemandSignal: signals,
         }),
@@ -133,7 +137,11 @@ describe("customer result demand", () => {
         autoCheckAttempts: 1,
         matchNoticeAt: null,
       },
-      data: { matchNoticeAt: expect.any(Date), matchNoticeReadAt: null, autoCheckAt: null },
+      data: {
+        matchNoticeAt: expect.any(Date),
+        matchNoticeReadAt: null,
+        autoCheckAt: null,
+      },
     });
     expect(signals.createMany).toHaveBeenCalledTimes(1);
   });
@@ -141,16 +149,31 @@ describe("customer result demand", () => {
   it("returns a private inbox and exact unread count without publishing another notification", async () => {
     const { demands, store, signals } = setup();
     const time = new Date("2026-12-09T12:00:00Z");
-    store.findMany.mockResolvedValue([{ id: "demand", matchNoticeAt: time, matchNoticeReadAt: null }]);
+    store.findMany.mockResolvedValue([
+      { id: "demand", matchNoticeAt: time, matchNoticeReadAt: null },
+    ]);
     store.count.mockResolvedValue(1);
-    await expect(demands.notices({ ...user, role: "SUPER_ADMIN" })).rejects.toMatchObject({ status: 403 });
+    await expect(
+      demands.notices({ ...user, role: "SUPER_ADMIN" }),
+    ).rejects.toMatchObject({ status: 403 });
     const result = await demands.notices(user);
-    expect(result).toMatchObject({ items: [{ id: "demand", category: "DEMAND", createdAt: time, readAt: null }], unreadCount: 1 });
-    expect(store.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { ownerId: user.id, matchNoticeAt: { not: null } },
-    }));
+    expect(result).toMatchObject({
+      items: [
+        { id: "demand", category: "DEMAND", createdAt: time, readAt: null },
+      ],
+      unreadCount: 1,
+    });
+    expect(store.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { ownerId: user.id, matchNoticeAt: { not: null } },
+      }),
+    );
     expect(store.count).toHaveBeenCalledWith({
-      where: { ownerId: user.id, matchNoticeAt: { not: null }, matchNoticeReadAt: null },
+      where: {
+        ownerId: user.id,
+        matchNoticeAt: { not: null },
+        matchNoticeReadAt: null,
+      },
     });
     expect(signals.createMany).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain(user.email);
@@ -159,39 +182,90 @@ describe("customer result demand", () => {
   it("acknowledges an owned notice once and rejects foreign or withdrawn notices", async () => {
     const { demands, store } = setup();
     const time = new Date();
-    store.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
-    store.findFirst.mockResolvedValueOnce({ id: "owned", matchNoticeReadAt: time })
+    store.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValue({ count: 0 });
+    store.findFirst
+      .mockResolvedValueOnce({ id: "owned", matchNoticeReadAt: time })
       .mockResolvedValueOnce({ id: "owned", matchNoticeReadAt: time });
-    await expect(demands.markNoticeRead(user, "owned")).resolves.toEqual({ id: "owned", readAt: time });
-    await expect(demands.markNoticeRead(user, "owned")).resolves.toEqual({ id: "owned", readAt: time });
+    await expect(demands.markNoticeRead(user, "owned")).resolves.toEqual({
+      id: "owned",
+      readAt: time,
+    });
+    await expect(demands.markNoticeRead(user, "owned")).resolves.toEqual({
+      id: "owned",
+      readAt: time,
+    });
     expect(store.updateMany).toHaveBeenCalledWith({
-      where: { id: "owned", ownerId: user.id, matchNoticeAt: { not: null }, matchNoticeReadAt: null },
+      where: {
+        id: "owned",
+        ownerId: user.id,
+        matchNoticeAt: { not: null },
+        matchNoticeReadAt: null,
+      },
       data: { matchNoticeReadAt: expect.any(Date) },
     });
-    await expect(demands.markNoticeRead(user, "foreign")).rejects.toMatchObject({ status: 404 });
+    await expect(demands.markNoticeRead(user, "foreign")).rejects.toMatchObject(
+      { status: 404 },
+    );
     expect(store.findFirst).toHaveBeenLastCalledWith({
       where: { id: "foreign", ownerId: user.id, matchNoticeAt: { not: null } },
       select: { id: true, matchNoticeReadAt: true },
     });
   });
 
-  it("supports general service requests without claiming verified result skills",async()=>{
-    const {demands,store,match}=setup();
-    await demands.create(user,{service:"Saç bakımı",city:"İstanbul",consent:true});
-    expect(store.createMany).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({resultSkill:"SERVICE_ONLY",ownerId:user.id})}));
-    store.findFirst.mockResolvedValue({service:"saç bakımı",city:"istanbul",resultSkill:"SERVICE_ONLY"});
-    match.mockResolvedValue({meta:{noMatch:true},items:[]});
-    await demands.check(user,"demand");
-    expect(match).toHaveBeenCalledWith({source:"TEXT",service:"saç bakımı",city:"istanbul",entityType:"SERVICE",limit:10});
+  it("supports general service requests without claiming verified result skills", async () => {
+    const { demands, store, match } = setup();
+    await demands.create(user, {
+      service: "Saç bakımı",
+      city: "İstanbul",
+      consent: true,
+    });
+    expect(store.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          resultSkill: "SERVICE_ONLY",
+          ownerId: user.id,
+        }),
+      }),
+    );
+    store.findFirst.mockResolvedValue({
+      service: "saç bakımı",
+      city: "istanbul",
+      resultSkill: "SERVICE_ONLY",
+    });
+    match.mockResolvedValue({ meta: { noMatch: true }, items: [] });
+    await demands.check(user, "demand");
+    expect(match).toHaveBeenCalledWith({
+      source: "TEXT",
+      service: "saç bakımı",
+      city: "istanbul",
+      entityType: "SERVICE",
+      limit: 10,
+    });
   });
-  it("removes only an owned demand and its direct demand signals",async()=>{
-    const {demands,store,signals}=setup();
-    store.deleteMany.mockResolvedValueOnce({count:0}).mockResolvedValueOnce({count:1});
-    await expect(demands.remove(user,"foreign")).rejects.toMatchObject({status:404});
+  it("removes only an owned demand and its direct demand signals", async () => {
+    const { demands, store, signals } = setup();
+    store.deleteMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+    await expect(demands.remove(user, "foreign")).rejects.toMatchObject({
+      status: 404,
+    });
     expect(signals.deleteMany).not.toHaveBeenCalled();
-    await expect(demands.remove(user,"owned")).resolves.toEqual({id:"owned",removed:true});
-    expect(store.deleteMany).toHaveBeenLastCalledWith({where:{id:"owned",ownerId:user.id}});
-    expect(signals.deleteMany).toHaveBeenCalledWith({where:{sourceEntityType:"CUSTOMER_RESULT_DEMAND",sourceEntityId:"owned"}});
+    await expect(demands.remove(user, "owned")).resolves.toEqual({
+      id: "owned",
+      removed: true,
+    });
+    expect(store.deleteMany).toHaveBeenLastCalledWith({
+      where: { id: "owned", ownerId: user.id },
+    });
+    expect(signals.deleteMany).toHaveBeenCalledWith({
+      where: {
+        sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+        sourceEntityId: "owned",
+      },
+    });
   });
   it("requires opt-in and deduplicates normalized requests within an owner", async () => {
     const { demands, store } = setup();

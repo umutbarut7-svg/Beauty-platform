@@ -7,7 +7,11 @@ const end = new Date("2026-12-02T00:00:00Z");
 describe("AI cost totals", () => {
   it("preserves exact totals and separate currencies", async () => {
     const rows = [
-      { currency: "TRY", costMicroMinor: "9223372036854775808", receiptCount: "2" },
+      {
+        currency: "TRY",
+        costMicroMinor: "9223372036854775808",
+        receiptCount: "2",
+      },
       { currency: "USD", costMicroMinor: "1", receiptCount: "1" },
     ];
     const db = { $queryRawUnsafe: vi.fn().mockResolvedValue(rows) };

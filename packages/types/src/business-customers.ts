@@ -51,15 +51,29 @@ export async function listBusinessCustomers(
   search: string,
   page: number,
 ) {
-  if (!resourceId(businessId) || !Number.isSafeInteger(page) || page < 1 || search.length > 100 || search.length === 1) throw new Error("Invalid customer list scope");
+  if (
+    !resourceId(businessId) ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    search.length > 100 ||
+    search.length === 1
+  )
+    throw new Error("Invalid customer list scope");
   const path = `/businesses/${encodeURIComponent(businessId)}/customers`;
   const query = new URLSearchParams({ page: String(page), limit: "25" });
   if (search) query.set("search", search);
   const result = await api.request<CustomerPage>(`${path}?${query}`);
-  if (!Array.isArray(result.items) || result.items.length > 25 || result.page !== page ||
-      !Number.isSafeInteger(result.pages) || result.pages < 0 ||
-      result.items.some((item) => item.businessId !== businessId || !resourceId(item.id)) ||
-      new Set(result.items.map(item => item.id)).size !== result.items.length)
+  if (
+    !Array.isArray(result.items) ||
+    result.items.length > 25 ||
+    result.page !== page ||
+    !Number.isSafeInteger(result.pages) ||
+    result.pages < 0 ||
+    result.items.some(
+      (item) => item.businessId !== businessId || !resourceId(item.id),
+    ) ||
+    new Set(result.items.map((item) => item.id)).size !== result.items.length
+  )
     throw new Error("Customer list scope mismatch");
   return result;
 }
@@ -135,12 +149,21 @@ type CustomerOperation = {
 };
 
 export type CustomerRetailActivity = {
-  id: string; businessId: string; businessCustomerId: string; ticketId: string;
-  type: "SALE" | "CHARGE" | "REFUND"; amountMinor: string; currency: string;
-  minorUnit: number | null; createdAt: string;
+  id: string;
+  businessId: string;
+  businessCustomerId: string;
+  ticketId: string;
+  type: "SALE" | "CHARGE" | "REFUND";
+  amountMinor: string;
+  currency: string;
+  minorUnit: number | null;
+  createdAt: string;
 };
 export type CustomerActivityItem =
-  CustomerAppointment | CustomerPayment | CustomerOperation | CustomerRetailActivity;
+  | CustomerAppointment
+  | CustomerPayment
+  | CustomerOperation
+  | CustomerRetailActivity;
 type ActivityPage = {
   items: CustomerActivityItem[];
   nextCursor: string | null;
@@ -171,17 +194,29 @@ export async function readCustomerActivity(
     `${customerPath(businessId, customerId)}/activity?${query}`,
   );
   if (
-    !Array.isArray(page.items) || page.items.length > 25 ||
-    !(page.nextCursor === null || (typeof page.nextCursor === "string" && /^[A-Za-z0-9_-]{1,512}$/.test(page.nextCursor) && page.nextCursor !== cursor)) ||
-    new Set(page.items.map(row => row.id)).size !== page.items.length ||
+    !Array.isArray(page.items) ||
+    page.items.length > 25 ||
+    !(
+      page.nextCursor === null ||
+      (typeof page.nextCursor === "string" &&
+        /^[A-Za-z0-9_-]{1,512}$/.test(page.nextCursor) &&
+        page.nextCursor !== cursor)
+    ) ||
+    new Set(page.items.map((row) => row.id)).size !== page.items.length ||
     page.items.some((row) => {
       if (!resourceId(row.id)) return true;
       if (row.businessId !== businessId) return true;
       if (section === "retail")
-        return !("ticketId" in row && belongsTo(row, businessId, customerId) &&
-          /^[A-Za-z0-9_-]{1,64}$/.test(row.ticketId) && ["SALE", "CHARGE", "REFUND"].includes(row.type) &&
-          typeof row.amountMinor === "string" && /^\d{1,40}$/.test(row.amountMinor) &&
-          /^[A-Z]{3}$/.test(row.currency) && Number.isFinite(Date.parse(row.createdAt)));
+        return !(
+          "ticketId" in row &&
+          belongsTo(row, businessId, customerId) &&
+          /^[A-Za-z0-9_-]{1,64}$/.test(row.ticketId) &&
+          ["SALE", "CHARGE", "REFUND"].includes(row.type) &&
+          typeof row.amountMinor === "string" &&
+          /^\d{1,40}$/.test(row.amountMinor) &&
+          /^[A-Z]{3}$/.test(row.currency) &&
+          Number.isFinite(Date.parse(row.createdAt))
+        );
       if ("ticketId" in row) return true;
       if (section === "operations")
         return !(
@@ -261,86 +296,302 @@ export async function readAppointmentCustomers(
   return { items: [...customers.values()], limited: rows.length >= 200 };
 }
 
-export async function readCustomerNotes(api:Pick<MvpApiClient,"request">,businessId:string,customerId:string){
- if(!resourceId(businessId)||!resourceId(customerId))throw new Error("Invalid customer note scope");
- const raw=await api.request<unknown>(customerPath(businessId,customerId)+"/notes");
- if(!Array.isArray(raw))throw new Error("Invalid customer notes");
- const notes=raw.map(v=>{
-  const n=object(v);
-  if(n.businessId!==businessId||n.customerId!==customerId||!resourceId(n.id)||typeof n.content!=="string"||n.content.length>2000||
-     typeof n.createdAt!=="string"||!Number.isFinite(Date.parse(n.createdAt)))throw new Error("Customer note scope mismatch");
-  const updatedAt=typeof n.updatedAt==="string"&&Number.isFinite(Date.parse(n.updatedAt))?n.updatedAt:null;
-  return {id:n.id,content:n.content,createdAt:n.createdAt,updatedAt};
- });
- if(new Set(notes.map(n=>n.id)).size!==notes.length)throw new Error("Duplicate customer note");
- return notes;
+export async function readCustomerNotes(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customerId: string,
+) {
+  if (!resourceId(businessId) || !resourceId(customerId))
+    throw new Error("Invalid customer note scope");
+  const raw = await api.request<unknown>(
+    customerPath(businessId, customerId) + "/notes",
+  );
+  if (!Array.isArray(raw)) throw new Error("Invalid customer notes");
+  const notes = raw.map((v) => {
+    const n = object(v);
+    if (
+      n.businessId !== businessId ||
+      n.customerId !== customerId ||
+      !resourceId(n.id) ||
+      typeof n.content !== "string" ||
+      n.content.length > 2000 ||
+      typeof n.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(n.createdAt))
+    )
+      throw new Error("Customer note scope mismatch");
+    const updatedAt =
+      typeof n.updatedAt === "string" &&
+      Number.isFinite(Date.parse(n.updatedAt))
+        ? n.updatedAt
+        : null;
+    return { id: n.id, content: n.content, createdAt: n.createdAt, updatedAt };
+  });
+  if (new Set(notes.map((n) => n.id)).size !== notes.length)
+    throw new Error("Duplicate customer note");
+  return notes;
 }
 
-export async function reviseCustomerNote(api:Pick<MvpApiClient,"request">,businessId:string,customerId:string,note:{id:string;content:string;updatedAt:string|null},draft:string){
- const content=draft.trim();
- if(!resourceId(businessId)||!resourceId(customerId)||!resourceId(note.id)||!note.updatedAt||
-    !Number.isFinite(Date.parse(note.updatedAt))||note.content.length>2000||!content||content.length>2000||content===note.content)
-  throw new Error("Invalid note revision");
- const r=object(await api.request<unknown>(customerPath(businessId,customerId)+"/notes/"+note.id+"/revision","PATCH",
-   {content,expectedContent:note.content,expectedUpdatedAt:note.updatedAt}));
- if(r.businessId!==businessId||r.customerId!==customerId||r.id!==note.id||r.content!==content||
-    typeof r.updatedAt!=="string"||!Number.isFinite(Date.parse(r.updatedAt)))throw new Error("Note revision receipt mismatch");
- return {id:note.id,content,updatedAt:r.updatedAt};
+export async function reviseCustomerNote(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customerId: string,
+  note: { id: string; content: string; updatedAt: string | null },
+  draft: string,
+) {
+  const content = draft.trim();
+  if (
+    !resourceId(businessId) ||
+    !resourceId(customerId) ||
+    !resourceId(note.id) ||
+    !note.updatedAt ||
+    !Number.isFinite(Date.parse(note.updatedAt)) ||
+    note.content.length > 2000 ||
+    !content ||
+    content.length > 2000 ||
+    content === note.content
+  )
+    throw new Error("Invalid note revision");
+  const r = object(
+    await api.request<unknown>(
+      customerPath(businessId, customerId) + "/notes/" + note.id + "/revision",
+      "PATCH",
+      {
+        content,
+        expectedContent: note.content,
+        expectedUpdatedAt: note.updatedAt,
+      },
+    ),
+  );
+  if (
+    r.businessId !== businessId ||
+    r.customerId !== customerId ||
+    r.id !== note.id ||
+    r.content !== content ||
+    typeof r.updatedAt !== "string" ||
+    !Number.isFinite(Date.parse(r.updatedAt))
+  )
+    throw new Error("Note revision receipt mismatch");
+  return { id: note.id, content, updatedAt: r.updatedAt };
 }
 
-export type CustomerNameEdit={firstName:string;lastName:string};
-export async function reviseCustomerName(api:Pick<MvpApiClient,"request">,businessId:string,customer:BusinessCustomer,draft:CustomerNameEdit){
- const revision=customer.updatedAt,firstName=draft.firstName.trim(),lastName=draft.lastName.trim();
- if(!resourceId(businessId)||customer.businessId!==businessId||!resourceId(customer.id)||typeof revision!=="string"||
-    !Number.isFinite(Date.parse(revision))||new Date(revision).toISOString()!==revision||
-    !firstName||!lastName||firstName.length>100||lastName.length>100)throw new Error("Invalid customer name revision");
- const r=object(await api.request<unknown>(customerPath(businessId,customer.id)+"/name/revision","PATCH",{firstName,lastName,expectedUpdatedAt:revision}));
- if(r.businessId!==businessId||r.id!==customer.id||r.firstName!==firstName||r.lastName!==lastName||
-    typeof r.updatedAt!=="string"||!Number.isFinite(Date.parse(r.updatedAt))||Date.parse(r.updatedAt)<=Date.parse(revision))throw new Error("Customer name receipt mismatch");
- return {id:customer.id};
+export type CustomerNameEdit = { firstName: string; lastName: string };
+export async function reviseCustomerName(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customer: BusinessCustomer,
+  draft: CustomerNameEdit,
+) {
+  const revision = customer.updatedAt,
+    firstName = draft.firstName.trim(),
+    lastName = draft.lastName.trim();
+  if (
+    !resourceId(businessId) ||
+    customer.businessId !== businessId ||
+    !resourceId(customer.id) ||
+    typeof revision !== "string" ||
+    !Number.isFinite(Date.parse(revision)) ||
+    new Date(revision).toISOString() !== revision ||
+    !firstName ||
+    !lastName ||
+    firstName.length > 100 ||
+    lastName.length > 100
+  )
+    throw new Error("Invalid customer name revision");
+  const r = object(
+    await api.request<unknown>(
+      customerPath(businessId, customer.id) + "/name/revision",
+      "PATCH",
+      { firstName, lastName, expectedUpdatedAt: revision },
+    ),
+  );
+  if (
+    r.businessId !== businessId ||
+    r.id !== customer.id ||
+    r.firstName !== firstName ||
+    r.lastName !== lastName ||
+    typeof r.updatedAt !== "string" ||
+    !Number.isFinite(Date.parse(r.updatedAt)) ||
+    Date.parse(r.updatedAt) <= Date.parse(revision)
+  )
+    throw new Error("Customer name receipt mismatch");
+  return { id: customer.id };
 }
 
-export type NewCustomerDraft={firstName:string;lastName:string;phone:string;email:string};
-export type CrmCreateCommand=
- | {businessId:string;requestId:string;operation:"CUSTOMER";data:{firstName:string;lastName:string;phone?:string;email?:string}}
- | {businessId:string;requestId:string;operation:"NOTE";customerId:string;data:{content:string}};
-const crmRequestId=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
-export function prepareCustomerCreate(businessId:string,requestId:string,draft:NewCustomerDraft):CrmCreateCommand{
- const firstName=draft.firstName.trim(),lastName=draft.lastName.trim(),phone=draft.phone.trim(),email=draft.email.trim();
- if(!resourceId(businessId)||!crmRequestId(requestId)||!firstName||!lastName||firstName.length>100||lastName.length>100||
-    (!phone&&!email)||(phone&&!/^\+?[0-9][0-9 ()-]{5,24}$/.test(phone))||
-    (email&&(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))))throw new Error("Invalid customer input");
- return {businessId,requestId,operation:"CUSTOMER",data:{firstName,lastName,...(phone?{phone}:{}),...(email?{email}:{})}};
+export type NewCustomerDraft = {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+};
+export type CrmCreateCommand =
+  | {
+      businessId: string;
+      requestId: string;
+      operation: "CUSTOMER";
+      data: {
+        firstName: string;
+        lastName: string;
+        phone?: string;
+        email?: string;
+      };
+    }
+  | {
+      businessId: string;
+      requestId: string;
+      operation: "NOTE";
+      customerId: string;
+      data: { content: string };
+    };
+const crmRequestId = (v: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+    v,
+  );
+export function prepareCustomerCreate(
+  businessId: string,
+  requestId: string,
+  draft: NewCustomerDraft,
+): CrmCreateCommand {
+  const firstName = draft.firstName.trim(),
+    lastName = draft.lastName.trim(),
+    phone = draft.phone.trim(),
+    email = draft.email.trim();
+  if (
+    !resourceId(businessId) ||
+    !crmRequestId(requestId) ||
+    !firstName ||
+    !lastName ||
+    firstName.length > 100 ||
+    lastName.length > 100 ||
+    (!phone && !email) ||
+    (phone && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(phone)) ||
+    (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
+  )
+    throw new Error("Invalid customer input");
+  return {
+    businessId,
+    requestId,
+    operation: "CUSTOMER",
+    data: {
+      firstName,
+      lastName,
+      ...(phone ? { phone } : {}),
+      ...(email ? { email } : {}),
+    },
+  };
 }
-export function prepareNoteCreate(businessId:string,customerId:string,requestId:string,draft:string):CrmCreateCommand{
- const content=draft.trim();
- if(!resourceId(businessId)||!resourceId(customerId)||!crmRequestId(requestId)||!content||content.length>2000)throw new Error("Invalid customer note");
- return {businessId,customerId,requestId,operation:"NOTE",data:{content}};
+export function prepareNoteCreate(
+  businessId: string,
+  customerId: string,
+  requestId: string,
+  draft: string,
+): CrmCreateCommand {
+  const content = draft.trim();
+  if (
+    !resourceId(businessId) ||
+    !resourceId(customerId) ||
+    !crmRequestId(requestId) ||
+    !content ||
+    content.length > 2000
+  )
+    throw new Error("Invalid customer note");
+  return {
+    businessId,
+    customerId,
+    requestId,
+    operation: "NOTE",
+    data: { content },
+  };
 }
-export async function postCrmCreate(api:Pick<MvpApiClient,"request">,businessId:string,command:CrmCreateCommand){
- if(command.businessId!==businessId||!resourceId(businessId)||!crmRequestId(command.requestId))throw new Error("CRM create scope mismatch");
- const path=command.operation==="CUSTOMER"?"/businesses/"+businessId+"/customers/confirmed":
-   customerPath(businessId,command.customerId)+"/notes/confirmed";
- const r=object(await api.request<unknown>(path,"POST",{...command.data,requestId:command.requestId}));
- if(r.businessId!==businessId||r.requestId!==command.requestId||r.operation!==command.operation||!resourceId(r.resultId))throw new Error("CRM create receipt mismatch");
- return {id:r.resultId};
+export async function postCrmCreate(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  command: CrmCreateCommand,
+) {
+  if (
+    command.businessId !== businessId ||
+    !resourceId(businessId) ||
+    !crmRequestId(command.requestId)
+  )
+    throw new Error("CRM create scope mismatch");
+  const path =
+    command.operation === "CUSTOMER"
+      ? "/businesses/" + businessId + "/customers/confirmed"
+      : customerPath(businessId, command.customerId) + "/notes/confirmed";
+  const r = object(
+    await api.request<unknown>(path, "POST", {
+      ...command.data,
+      requestId: command.requestId,
+    }),
+  );
+  if (
+    r.businessId !== businessId ||
+    r.requestId !== command.requestId ||
+    r.operation !== command.operation ||
+    !resourceId(r.resultId)
+  )
+    throw new Error("CRM create receipt mismatch");
+  return { id: r.resultId };
 }
 
-export type CustomerContactEdit={phone:string;email:string;alternateEmail:string};
-export function prepareContactEdit(draft:CustomerContactEdit){
- const raw=draft.phone.trim(),phone=raw?(raw.startsWith("+")?"+":"")+raw.replace(/\D/g,""):null;
- const email=draft.email.trim().toLowerCase()||null,alternateEmail=draft.alternateEmail.trim().toLowerCase()||null;
- if((raw&&(!/^\+?[0-9][0-9 ()-]{5,24}$/.test(raw)||!phone||!/^\+?\d{6,25}$/.test(phone)))||
-    [email,alternateEmail].some(v=>v!==null&&(v.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))))throw new Error("Invalid customer contact");
- return {phone,email,alternateEmail};
+export type CustomerContactEdit = {
+  phone: string;
+  email: string;
+  alternateEmail: string;
+};
+export function prepareContactEdit(draft: CustomerContactEdit) {
+  const raw = draft.phone.trim(),
+    phone = raw
+      ? (raw.startsWith("+") ? "+" : "") + raw.replace(/\D/g, "")
+      : null;
+  const email = draft.email.trim().toLowerCase() || null,
+    alternateEmail = draft.alternateEmail.trim().toLowerCase() || null;
+  if (
+    (raw &&
+      (!/^\+?[0-9][0-9 ()-]{5,24}$/.test(raw) ||
+        !phone ||
+        !/^\+?\d{6,25}$/.test(phone))) ||
+    [email, alternateEmail].some(
+      (v) =>
+        v !== null && (v.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)),
+    )
+  )
+    throw new Error("Invalid customer contact");
+  return { phone, email, alternateEmail };
 }
-export async function reviseCustomerContact(api:Pick<MvpApiClient,"request">,businessId:string,customer:BusinessCustomer,draft:CustomerContactEdit){
- const revision=customer.updatedAt,data=prepareContactEdit(draft);
- if(!resourceId(businessId)||customer.businessId!==businessId||!resourceId(customer.id)||typeof revision!=="string"||
-    !Number.isFinite(Date.parse(revision))||new Date(revision).toISOString()!==revision)throw new Error("Invalid customer contact revision");
- const r=object(await api.request<unknown>(customerPath(businessId,customer.id)+"/contact/revision","PATCH",{...data,expectedUpdatedAt:revision}));
- if(r.id!==customer.id||r.businessId!==businessId||r.phone!==data.phone||r.email!==data.email||r.alternateEmail!==data.alternateEmail||
-    typeof r.updatedAt!=="string"||!Number.isFinite(Date.parse(r.updatedAt))||Date.parse(r.updatedAt)<=Date.parse(revision))
-   throw new Error("Customer contact receipt mismatch");
- return {id:customer.id};
+export async function reviseCustomerContact(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customer: BusinessCustomer,
+  draft: CustomerContactEdit,
+) {
+  const revision = customer.updatedAt,
+    data = prepareContactEdit(draft);
+  if (
+    !resourceId(businessId) ||
+    customer.businessId !== businessId ||
+    !resourceId(customer.id) ||
+    typeof revision !== "string" ||
+    !Number.isFinite(Date.parse(revision)) ||
+    new Date(revision).toISOString() !== revision
+  )
+    throw new Error("Invalid customer contact revision");
+  const r = object(
+    await api.request<unknown>(
+      customerPath(businessId, customer.id) + "/contact/revision",
+      "PATCH",
+      { ...data, expectedUpdatedAt: revision },
+    ),
+  );
+  if (
+    r.id !== customer.id ||
+    r.businessId !== businessId ||
+    r.phone !== data.phone ||
+    r.email !== data.email ||
+    r.alternateEmail !== data.alternateEmail ||
+    typeof r.updatedAt !== "string" ||
+    !Number.isFinite(Date.parse(r.updatedAt)) ||
+    Date.parse(r.updatedAt) <= Date.parse(revision)
+  )
+    throw new Error("Customer contact receipt mismatch");
+  return { id: customer.id };
 }

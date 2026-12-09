@@ -1,7 +1,11 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { sharedBookingEnabled } from "@beauty-platform/types";
 import { createHash } from "node:crypto";
-import {campaignLinksEnabled,resolveCampaignReference,CAMPAIGN_CONSENT_VERSION} from "../growth/campaign-reference.service.js";
+import {
+  campaignLinksEnabled,
+  resolveCampaignReference,
+  CAMPAIGN_CONSENT_VERSION,
+} from "../growth/campaign-reference.service.js";
 import {
   ConflictException,
   Inject,
@@ -150,12 +154,21 @@ export class SharedBookingService {
         minor(input.expectedPrice).toString(),
         input.expectedCurrency,
         input.expectedDurationMinutes,
-        ...(input.campaignReference?[digest(input.campaignReference),input.campaignConsent]:[]),
+        ...(input.campaignReference
+          ? [digest(input.campaignReference), input.campaignConsent]
+          : []),
       ]),
     );
     let reservationId: string | undefined;
-    let campaignId:string|undefined;
-    if((input.campaignReference!==undefined||input.campaignConsent!==undefined)&&(!input.campaignReference||input.campaignConsent!==CAMPAIGN_CONSENT_VERSION||user.role!=="CUSTOMER"))throw new ConflictException("Invalid campaign consent");
+    let campaignId: string | undefined;
+    if (
+      (input.campaignReference !== undefined ||
+        input.campaignConsent !== undefined) &&
+      (!input.campaignReference ||
+        input.campaignConsent !== CAMPAIGN_CONSENT_VERSION ||
+        user.role !== "CUSTOMER")
+    )
+      throw new ConflictException("Invalid campaign consent");
     try {
       const row = await this.appointments.create(
         user,
@@ -179,7 +192,17 @@ export class SharedBookingService {
               requestHash,
             );
             if (existing) return existing;
-            if(input.campaignReference){campaignLinksEnabled();campaignId=(await resolveCampaignReference(tx,input.campaignReference,input.businessId,input.serviceId)).campaignId;}
+            if (input.campaignReference) {
+              campaignLinksEnabled();
+              campaignId = (
+                await resolveCampaignReference(
+                  tx,
+                  input.campaignReference,
+                  input.businessId,
+                  input.serviceId,
+                )
+              ).campaignId;
+            }
             const reservation = await tx.idempotencyRecord.create({
               data: {
                 ...scope,
@@ -208,7 +231,15 @@ export class SharedBookingService {
           complete: async (tx, appointmentId) => {
             if (!reservationId)
               throw new ConflictException("Booking request is unbound");
-            if(campaignId)await tx.growthCampaignBooking.create({data:{businessId:input.businessId,appointmentId,campaignId,consentVersion:CAMPAIGN_CONSENT_VERSION}});
+            if (campaignId)
+              await tx.growthCampaignBooking.create({
+                data: {
+                  businessId: input.businessId,
+                  appointmentId,
+                  campaignId,
+                  consentVersion: CAMPAIGN_CONSENT_VERSION,
+                },
+              });
             await tx.idempotencyRecord.update({
               where: { id: reservationId },
               data: { statusCode: 201, response: { appointmentId } },

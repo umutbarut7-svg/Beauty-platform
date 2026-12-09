@@ -147,10 +147,23 @@ it("requires an active professional profile with verified evidence for the exact
   expect(query.select.staff.select).not.toHaveProperty("intelligenceProfile");
 });
 
-it("restricts named service discovery to active categories and assigned bookable staff",async()=>{
- let query:any;
- const provider=new DatabaseSearchProvider({business:{findMany:async(args:any)=>((query=args),[])}} as any);
- await provider.searchCandidates({service:"saç bakımı",entityType:"SERVICE"});
- expect(query.where.services.some).toMatchObject({isActive:true,isBookable:true,category:{isActive:true},name:{contains:"saç bakımı"}});
- expect(query.select.staff.where.services.some).toMatchObject({isActive:true,service:query.where.services.some});
+it("restricts named service discovery to active categories and assigned bookable staff", async () => {
+  let query: any;
+  const provider = new DatabaseSearchProvider({
+    business: { findMany: async (args: any) => ((query = args), []) },
+  } as any);
+  await provider.searchCandidates({
+    service: "saç bakımı",
+    entityType: "SERVICE",
+  });
+  expect(query.where.services.some).toMatchObject({
+    isActive: true,
+    isBookable: true,
+    category: { isActive: true },
+    name: { contains: "saç bakımı" },
+  });
+  expect(query.select.staff.where.services.some).toMatchObject({
+    isActive: true,
+    service: query.where.services.some,
+  });
 });

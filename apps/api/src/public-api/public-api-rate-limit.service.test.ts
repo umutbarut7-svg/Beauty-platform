@@ -1,7 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it, vi } from "vitest";
 import { PublicApiRateLimitService } from "./public-api-rate-limit.service.js";
-import { boundedPublicOperation, publicApiOperation } from "./public-api-operation.js";
+import {
+  boundedPublicOperation,
+  publicApiOperation,
+} from "./public-api-operation.js";
 
 const principal: any = { clientId: "client", businessId: "tenant" };
 
@@ -9,10 +12,12 @@ function fixture(aggregate = 0, operation = 0) {
   const tx = {
     $queryRawUnsafe: vi.fn(),
     aPIRateLimitBucket: {
-      findUnique: vi.fn()
+      findUnique: vi
+        .fn()
         .mockResolvedValueOnce({ count: aggregate })
         .mockResolvedValueOnce({ count: operation }),
-      upsert: vi.fn()
+      upsert: vi
+        .fn()
         .mockResolvedValueOnce({ count: aggregate + 1 })
         .mockResolvedValueOnce({ count: operation + 1 }),
     },
@@ -47,18 +52,25 @@ describe("PublicApiRateLimitService", () => {
     }
   });
 
-  it.each([[0, 120], [600, 0]])(
+  it.each([
+    [0, 120],
+    [600, 0],
+  ])(
     "rejects exhausted aggregate or operation quota without incrementing: %i/%i",
     async (aggregate, operation) => {
       const { tx, service } = fixture(aggregate, operation);
-      await expect(service.consume(principal, "GET /business")).rejects.toMatchObject({ status: 429 });
+      await expect(
+        service.consume(principal, "GET /business"),
+      ).rejects.toMatchObject({ status: 429 });
       expect(tx.aPIRateLimitBucket.upsert).not.toHaveBeenCalled();
     },
   );
 
   it("returns the stricter remaining quota", async () => {
     const { service } = fixture(599, 0);
-    await expect(service.consume(principal, "GET /business")).resolves.toMatchObject({ remaining: 0 });
+    await expect(
+      service.consume(principal, "GET /business"),
+    ).resolves.toMatchObject({ remaining: 0 });
   });
 
   it("collapses arbitrary or reserved operation strings to a shared unknown bucket", async () => {

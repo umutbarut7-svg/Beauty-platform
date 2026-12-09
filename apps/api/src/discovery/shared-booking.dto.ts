@@ -24,10 +24,17 @@ export class SharedAvailabilityQueryDto extends SharedBookingTargetDto {
 }
 export class SharedCreateBookingDto extends SharedBookingTargetDto {
   @IsUUID("4") idempotencyKey!: string;
-  @ValidateIf(o=>o.campaignReference!==undefined||o.campaignConsent!==undefined)
-  @IsString() @Matches(/^[A-Za-z0-9_-]{43}$/) campaignReference?:string;
-  @ValidateIf(o=>o.campaignReference!==undefined||o.campaignConsent!==undefined)
-  @Equals("CAMPAIGN_MEASUREMENT_V1") campaignConsent?:string;
+  @ValidateIf(
+    (o) => o.campaignReference !== undefined || o.campaignConsent !== undefined,
+  )
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{43}$/)
+  campaignReference?: string;
+  @ValidateIf(
+    (o) => o.campaignReference !== undefined || o.campaignConsent !== undefined,
+  )
+  @Equals("CAMPAIGN_MEASUREMENT_V1")
+  campaignConsent?: string;
   @IsDateString({ strict: true })
   @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
   startsAt!: string;

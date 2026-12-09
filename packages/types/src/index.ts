@@ -57,10 +57,11 @@ export function canTransitionAppointment(
   return TRANSITIONS[from].includes(to);
 }
 
-export function nextAppointmentStatuses(from: AppointmentStatus): readonly AppointmentStatus[] {
+export function nextAppointmentStatuses(
+  from: AppointmentStatus,
+): readonly AppointmentStatus[] {
   return TRANSITIONS[from];
 }
-
 
 export const NOTIFICATION_CHANNELS = [
   "IN_APP",
@@ -257,9 +258,15 @@ export interface AgentResponse {
   meta: { noMatch: boolean; capability?: "AVAILABLE" | "NOT_AVAILABLE" };
 }
 
-export { createOrzellShareLink, parseOrzellShareLink } from "./everywhere-link.js";
+export {
+  createOrzellShareLink,
+  parseOrzellShareLink,
+} from "./everywhere-link.js";
 export type { OrzellShareTarget } from "./everywhere-link.js";
-export { parsePublishedShareService, sharedBookingEnabled } from "./published-share-service.js";
+export {
+  parsePublishedShareService,
+  sharedBookingEnabled,
+} from "./published-share-service.js";
 export type { PublishedShareService } from "./published-share-service.js";
 
 export * from "./mvp-visual.js";
@@ -319,7 +326,7 @@ export * as businessGrowth from "./growth/business-growth.js";
 
 export * as serviceMatch from "./service-match.js";
 
-export {parsePassportPage,appendPassportPage} from "./passport-page.js";
+export { parsePassportPage, appendPassportPage } from "./passport-page.js";
 export * as customerPanel from "./customer-panel.js";
 
 export * as campaignLinks from "./growth/campaign-link.js";

@@ -18,16 +18,16 @@ export function SharedBooking({
   apiBase,
   target,
   published,
-  campaignReference=null,
+  campaignReference = null,
 }: {
   apiBase: string;
   target: OrzellShareTarget;
   published: PublishedShareService;
-  campaignReference?:string|null;
+  campaignReference?: string | null;
 }) {
   const [api] = useState(() => new MvpApiClient(apiBase));
   const [signedIn, setSignedIn] = useState(false);
-  const [measure,setMeasure]=useState(false);
+  const [measure, setMeasure] = useState(false);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -280,13 +280,28 @@ export function SharedBooking({
                     {quote.published.service.currency} ·{" "}
                     {selectedStaff.durationMinutes} dakika
                   </p>
-                  {campaignReference&&<label><input type="checkbox" checked={measure} disabled={busy} onChange={e=>setMeasure(e.target.checked)}/>Bu randevunun kampanya bağlantısıyla ilişkilendirilerek ölçülmesine izin veriyorum (isteğe bağlı). Reklam izni veya ödül değildir. Hesabımdan kaldırabilirim.</label>}
+                  {campaignReference && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={measure}
+                        disabled={busy}
+                        onChange={(e) => setMeasure(e.target.checked)}
+                      />
+                      Bu randevunun kampanya bağlantısıyla ilişkilendirilerek
+                      ölçülmesine izin veriyorum (isteğe bağlı). Reklam izni
+                      veya ödül değildir. Hesabımdan kaldırabilirim.
+                    </label>
+                  )}
                   <button
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
                         const input = {
-                          ...campaignLinks.campaignBookingFields(campaignReference,measure),
+                          ...campaignLinks.campaignBookingFields(
+                            campaignReference,
+                            measure,
+                          ),
                           idempotencyKey: globalThis.crypto.randomUUID(),
                           businessId: target.businessId,
                           serviceId: target.serviceId,
