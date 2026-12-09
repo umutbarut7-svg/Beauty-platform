@@ -63,23 +63,40 @@ export class MvpExternalGuard {
     if (!this.safety.evaluate(input).allowed)
       throw new ServiceUnavailableException("AI_OUTPUT_REQUIRES_REVIEW");
   }
-  async consume(ownerId: string, input: unknown, agentType = "MVP_VISUAL") {
-    assertMvpEnabled();
-    if (!this.safety.evaluate(input).allowed)
-      throw new BadRequestException("AI_INPUT_REQUIRES_REVIEW");
+  async assertEnabled(agentType: string, businessId?: string) {
     if (
       await this.db.aIKillSwitch.findFirst({
         where: {
           enabled: true,
-          businessId: null,
           OR: [
-            { scope: "GLOBAL", target: "*" },
-            { scope: "AGENT_TYPE", target: agentType },
+            { businessId: null, scope: "GLOBAL", target: "*" },
+            { businessId: null, scope: "AGENT_TYPE", target: agentType },
+            ...(businessId
+              ? [
+                  { businessId, scope: "TENANT" as const, target: businessId },
+                  {
+                    businessId,
+                    scope: "AGENT_TYPE" as const,
+                    target: agentType,
+                  },
+                ]
+              : []),
           ],
         },
       })
     )
       throw new ServiceUnavailableException("AI_CAPABILITY_DISABLED");
+  }
+  async consume(
+    ownerId: string,
+    input: unknown,
+    agentType = "MVP_VISUAL",
+    businessId?: string,
+  ) {
+    assertMvpEnabled();
+    if (!this.safety.evaluate(input).allowed)
+      throw new BadRequestException("AI_INPUT_REQUIRES_REVIEW");
+    await this.assertEnabled(agentType, businessId);
     const rejectLimit = (scope: "global-day" | "user-minute" | "user-day") => {
       const operation = agentType === "MVP_SEMANTIC" ? "semantic" : "visual";
       Logger.warn(

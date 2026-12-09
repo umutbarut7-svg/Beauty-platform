@@ -24,15 +24,16 @@ function fixture() {
     assertBusinessAccess: vi.fn(async () => {}),
   };
   const ai = { canRequest: vi.fn(() => true), embedForActor: vi.fn() };
+  const guard = { assertEnabled: vi.fn(async () => {}) };
   const service = new SemanticService(
     {} as never,
     permissions as never,
     ai as never,
-    {} as never,
+    guard as never,
     {} as never,
     {} as never,
   );
-  return { service, permissions, ai };
+  return { service, permissions, ai, guard };
 }
 
 describe("read-only semantic pilot configuration", () => {
@@ -61,6 +62,17 @@ describe("read-only semantic pilot configuration", () => {
       "denied",
     );
     expect(ai.canRequest).not.toHaveBeenCalled();
+    expect(ai.embedForActor).not.toHaveBeenCalled();
+  });
+
+  it("does not show paid actions when the tenant stop is active", async () => {
+    const { service, guard, ai } = fixture();
+    guard.assertEnabled.mockRejectedValueOnce(new Error("disabled"));
+    await expect(service.pilotCapability(user, "pilot")).resolves.toEqual({
+      configured: false,
+      terms: [],
+    });
+    expect(guard.assertEnabled).toHaveBeenCalledWith("MVP_SEMANTIC", "pilot");
     expect(ai.embedForActor).not.toHaveBeenCalled();
   });
 
