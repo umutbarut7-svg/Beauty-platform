@@ -198,6 +198,39 @@ class ResultReceiptTests(unittest.TestCase):
             self.assertEqual(code, expected)
             self.assertEqual(self.saved()['observation'], 'RESULT_NOT_OBSERVED')
 
+    def test_stage_survives_abrupt_process_death_without_a_result(self):
+        marker = json.dumps({"status": "RECOVERY_PREPARATION", "stage": "CRYPTO_PROVIDER",
+                             "timeoutSeconds": 30})
+        program = (f"import os, signal; print({marker!r}, flush=True); "
+                   "print('GENERATED_DO_NOT_SAVE', flush=True); os.kill(os.getpid(), signal.SIGKILL)")
+        code = RECEIPT.run_interactive([sys.executable, '-c', program], self.receipt,
+                                       stdin=subprocess.DEVNULL, mirror=lambda _: None)
+        self.assertEqual(code, -9)
+        self.assertEqual(self.saved()['observation'], 'RESULT_NOT_OBSERVED')
+        self.assertEqual(self.saved()['lastPreparationStage'], 'CRYPTO_PROVIDER')
+        self.assertEqual(self.saved()['sessionExitCode'], -9)
+        self.assertNotIn('GENERATED_DO_NOT_SAVE', (self.receipt.directory/'result.json').read_text())
+
+    def test_client_start_failure_records_controller_exit(self):
+        with patch.object(RECEIPT.subprocess, 'Popen', side_effect=OSError):
+            with self.assertRaises(OSError):
+                RECEIPT.run_interactive(['generated'], self.receipt)
+        self.assertEqual(self.saved()['sessionExitCode'], 125)
+        self.assertEqual(self.saved()['observation'], 'RESULT_NOT_OBSERVED')
+
+    def test_crypto_probe_reports_timeout_and_signal_without_output(self):
+        RUN.check_crypto_provider()
+        with self.assertRaisesRegex(ValueError, 'PREPARATION_TIMEOUT_CRYPTO_PROVIDER'):
+            RUN.check_crypto_provider(timeout_seconds=0)
+        with patch.object(RUN.subprocess, 'run', return_value=subprocess.CompletedProcess([], -9)):
+            with self.assertRaisesRegex(ValueError, 'CRYPTO_PROVIDER_PROBE_SIGNAL_9'):
+                RUN.check_crypto_provider()
+
+    def test_crypto_failure_reason_is_allowlisted_in_receipt(self):
+        self.send(dict(status=RECEIPT.REJECTED, resultReceiptId=self.receipt.receipt_id,
+                       realRecoveryReady=False, reason="PREPARATION_TIMEOUT_CRYPTO_PROVIDER"))
+        self.assertEqual(self.saved()["result"]["reason"], "PREPARATION_TIMEOUT_CRYPTO_PROVIDER")
+
     def test_runner_tags_only_final_results_and_requires_explicit_valid_id(self):
         with contextlib.redirect_stdout(io.StringIO()) as captured:
             output = RUN.receipt_output('a'*32)
@@ -220,7 +253,8 @@ class ResultReceiptTests(unittest.TestCase):
     def test_operator_helper_pin_and_saved_result_mode_need_no_aws(self):
         expected = hashlib.sha256((OPS/'recovery-result-receipt.py').read_bytes()).hexdigest()
         self.assertEqual(START.RECEIPT_HELPER_SHA256, expected)
-        self.assertEqual(START.RUNNER_SHA256, hashlib.sha256((OPS/'run-recovery-session.py').read_bytes()).hexdigest())
+        crm = load('receipt_crm_start_test', 'start-crm-recovery-session.py')
+        self.assertEqual(crm.RUNNER_SHA256, hashlib.sha256((OPS/'run-recovery-session.py').read_bytes()).hexdigest())
         helper = START.receipt_helper()
         with patch.object(Path, 'home', return_value=Path(self.temporary.name)):
             with patch.object(START, 'start', side_effect=AssertionError('AWS must not be called')):
