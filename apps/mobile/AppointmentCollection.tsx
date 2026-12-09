@@ -4,7 +4,7 @@ import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitSalesRecovery } from "./sales-recovery";
-import { SalesRecoveryGate, useSalesRecoveryInvalidation } from "./SalesRecoveryGate";
+import { SalesRecoveryGate, useSalesRecoveryAccess } from "./SalesRecoveryGate";
 import { SalesTicket } from "./SalesTicket";
 import { TicketReturn, type PendingReturn } from "./TicketReturn";
 import type { TicketDraft } from "./sales-ticket";
@@ -16,7 +16,9 @@ export function AppointmentCollection(props: Props) {
   return <SalesRecoveryGate {...props}><Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.retail ? "retail" : "appointment", props.appointmentId])} {...props} /></SalesRecoveryGate>;
 }
 function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, pendingStore, ticketStore, returnStore, busy, run }: Props) {
-  const invalidateRecovery = useSalesRecoveryInvalidation();
+  const recoveryAccess = useSalesRecoveryAccess();
+  const writable = recoveryAccess?.writable === true;
+  const invalidateRecovery = recoveryAccess?.invalidate;
   const scope = retail ? { businessId, ticketId: appointmentId, retail: true as const } : { businessId, appointmentId };
   const scopeKey = JSON.stringify(retail ? [authScopeKey, businessId, "retail", appointmentId] : [authScopeKey, businessId, appointmentId]);
   const ticketPending = () => !retail && ticketStore.has(scopeKey);
@@ -46,7 +48,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
     } finally { if (current === epoch.current) locked.current = false; }
   }
   function prepare() {
-    if (!data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey) || ticketPending() || returnPending()) return;
+    if (!writable || !data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey) || ticketPending() || returnPending()) return;
     try {
       const amountMinor = tryMinor(amount, true);
       if (BigInt(amountMinor) > BigInt(data.remainingMinor)) throw new Error("Tutar kalan tahsilatı aşamaz.");
@@ -56,7 +58,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
     } catch (error) { setMessage(error instanceof Error ? error.message : "Tutar geçersiz."); }
   }
   async function confirm(command: CollectionCommand) {
-    if (locked.current || ticketPending() || returnPending()) return;
+    if (!writable || locked.current || ticketPending() || returnPending()) return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
     locked.current = true; const current = ++epoch.current;
@@ -89,16 +91,16 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
     {data && <>
       <Text>Kalan tahsilat: {money(data.remainingMinor, data.currency)}</Text>
       <Text>{data.ticket ? "Adisyon satırları" : "Henüz adisyon kaydı yok."}</Text>
-      {!retail && (!data.ticket || ticketPending()) && !uncertain && !draft && data.currency === "TRY" && <SalesTicket api={api} authScopeKey={authScopeKey} businessId={businessId} appointmentId={appointmentId}
+      {writable && !retail && (!data.ticket || ticketPending()) && !uncertain && !draft && data.currency === "TRY" && <SalesTicket api={api} authScopeKey={authScopeKey} businessId={businessId} appointmentId={appointmentId}
         pendingStore={ticketStore} busy={busy} run={run} onSaved={refresh} />}
       {data.ticket?.lines.map(line => <Text key={line.position}>{line.label} · {line.quantity} × {money(line.unitAmountMinor, data.currency)}{line.returnedQuantity ? " · İade edilen adet: " + line.returnedQuantity : ""}</Text>)}
-      {data.ticket && data.currency === "TRY" && !uncertain && !draft && !ticketPending() && <TicketReturn
+      {writable && data.ticket && data.currency === "TRY" && !uncertain && !draft && !ticketPending() && <TicketReturn
         key={data.ticket.id} api={api} authScopeKey={authScopeKey} scope={scope} ticketId={data.ticket.id}
         pendingStore={returnStore} onPendingChange={() => setReturnRevision(n => n + 1)} busy={busy} run={run} onSaved={refresh} />}
       <Text>Son tahsilat kayıtları (iade hariç)</Text>
       {data.items.map(row => <Text key={row.id}>{row.method ? names[row.method] : "Yöntem bilinmiyor"} · {money(row.amountMinor, data.currency)}</Text>)}
       {data.currency !== "TRY" ? <Text>Bu para biriminde manuel tahsilat henüz etkin değil.</Text> :
-        !uncertain && !draft && !ticketPending() && !returnPending() && BigInt(data.remainingMinor) > 0n && <>
+        writable && !uncertain && !draft && !ticketPending() && !returnPending() && BigInt(data.remainingMinor) > 0n && <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {METHODS.map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: method === value }} disabled={busy} onPress={() => setMethod(value)} style={{ padding: 10, backgroundColor: value === method ? palette.primary : palette.surface }}>
               <Text>{names[value]}</Text>
@@ -108,13 +110,13 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
           {link("Tahsilatı hazırla", prepare)}
         </>}
     </>}
-    {draft && <>
+    {writable && draft && <>
       <Text>{names[draft.method]} · {formatMinorUnits(draft.amountMinor, "TRY")}</Text>
       <Text>Bu tutarın gerçekten tahsil edildiğini doğrulayın.</Text>
       {link("Tahsilat kaydını onayla", () => void run(() => confirm(draft)))}
       {link("Vazgeç", () => setDraft(null))}
     </>}
-    {uncertain && <>
+    {writable && uncertain && <>
       <Text>Bekleyen doğrulama: {names[uncertain.method]} · {formatMinorUnits(uncertain.amountMinor, "TRY")}</Text>
       <Text>Yalnızca aynı işlem anahtarı ile aynı kaydı doğrulayabilirsiniz. Yeni ödeme yapmayın.</Text>
       {link("Aynı kaydı doğrulamayı dene", () => void run(() => confirm(uncertain)))}

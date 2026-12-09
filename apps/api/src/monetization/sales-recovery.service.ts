@@ -70,18 +70,20 @@ export class SalesRecoveryService {
   }
   async pending(user:AuthenticatedUser,businessId:string){
     await this.authorize(user,businessId);
-    return this.db.$transaction(async(tx:PrismaService)=>{
+    const {row,completed}=await this.db.$transaction(async(tx:PrismaService)=>{
       const scope=this.scope(user,businessId);
       const [row,completed]=await Promise.all([
         tx.cashRecoveryOperation.findFirst({where:{...scope,status:{in:pending}}}),
         tx.cashRecoveryOperation.findMany({where:{...scope,domain:"SALES",status:"COMPLETED"},orderBy:[{updatedAt:"desc"},{id:"desc"}],take:10}),
       ]);
-      // Recheck inventory/customer permissions before exposing stored commands.
-      const visible=row?.domain==="SALES"?row:null;
-      if(visible)await this.authorize(user,businessId,parseSalesCommand(visible.command));
-      for(const item of completed)await this.authorize(user,businessId,parseSalesCommand(item.command));
-      return {businessId,actorId:user.id,operation:visible?receipt(visible):null,blockedByOtherDomain:!!row&&row.domain!=="SALES",completed:completed.map(receipt)};
+      return {row,completed};
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+    // Authorize after releasing the snapshot transaction to avoid taking a
+    // second pooled DB connection while holding the first one.
+    const visible=row?.domain==="SALES"?row:null;
+    if(visible)await this.authorize(user,businessId,parseSalesCommand(visible.command));
+    for(const item of completed)await this.authorize(user,businessId,parseSalesCommand(item.command));
+    return {businessId,actorId:user.id,operation:visible?receipt(visible):null,blockedByOtherDomain:!!row&&row.domain!=="SALES",completed:completed.map(receipt)};
   }
   async prepare(user:AuthenticatedUser,businessId:string,requestId:string,input:unknown){
     const command=parseSalesCommand(input);

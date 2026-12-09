@@ -51,3 +51,22 @@ describe("sales recovery",()=>{
     expect(finance.collectAppointment).not.toHaveBeenCalled();
   });
 });
+
+it("uses the same durable key and original quote for a recovered retail ticket",async()=>{
+ const {service,journal,finance}=fixture();
+ const products=[{productId:"p",quantity:2,expectedRevision:3,expectedUnitAmountMinor:"125"}];
+ const ticketCommand={kind:"ticket",appointmentId:null,businessCustomerId:"customer",products};
+ const pendingRow={...row,command:ticketCommand};
+ journal.findFirst.mockResolvedValueOnce(pendingRow).mockResolvedValueOnce({...pendingRow,status:"COMPLETED",resultId:"ticket"});
+ finance.createRetailTicket.mockResolvedValue({ticket:{id:"ticket",businessId:"a",currency:"TRY",appointmentId:null,retailRequestId:"sales-operation",businessCustomerId:"customer",lines:[{kind:"PRODUCT",referenceId:"p",quantity:2,unitAmountMinor:"125"}]}});
+ await expect(service.execute(user,"a","operation")).resolves.toMatchObject({resultId:"ticket"});
+ expect(finance.createRetailTicket).toHaveBeenCalledExactlyOnceWith(user,"a",{products,currency:"TRY",requestId:"sales-operation",businessCustomerId:"customer"},"TRY");
+});
+it("pins the original return allocation, quantity, restock and unpaid waiver before completion",async()=>{
+ const {service,journal,finance}=fixture();
+ const command={kind:"return",ticketId:"ticket",position:1,quantity:1,restock:true,reason:"İade",waivedMinor:"100",allocations:[{originalEntryId:"charge",amountMinor:"150"}]};
+ journal.findFirst.mockResolvedValueOnce({...row,command}).mockResolvedValueOnce({...row,command,status:"COMPLETED",resultId:"return-id"});
+ finance.returnTicketLine.mockResolvedValue({id:"return-id",businessId:"a",ticketId:"ticket",position:1,quantity:1,restocked:true,waivedMinor:"100"});
+ await expect(service.execute(user,"a","operation")).resolves.toMatchObject({resultId:"return-id"});
+ expect(finance.returnTicketLine).toHaveBeenCalledExactlyOnceWith(user,"a","ticket",1,{requestId:"sales-operation",quantity:1,restock:true,reason:"İade",allocations:command.allocations},{currency:"TRY",waivedMinor:"100"});
+});

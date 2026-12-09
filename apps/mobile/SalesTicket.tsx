@@ -3,7 +3,7 @@ import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { createRecoveredTicket } from "./sales-recovery";
-import { SalesRecoveryGate, useSalesRecoveryInvalidation } from "./SalesRecoveryGate";
+import { SalesRecoveryGate, useSalesRecoveryAccess } from "./SalesRecoveryGate";
 import { readSaleProducts, readRetailTickets, searchSaleCustomers, selectProduct, validateSelections, type ProductQuote, type TicketDraft, type SaleTicket, type SaleCustomer } from "./sales-ticket";
 type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string | null; pendingStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; onSaved?: () => Promise<void>; renderCollection?: (ticketId: string) => ReactNode };
 export function SalesTicket(props: Props) {
@@ -11,7 +11,9 @@ export function SalesTicket(props: Props) {
   return <SalesRecoveryGate {...props}><Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.appointmentId])} {...props} /></SalesRecoveryGate>;
 }
 function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, busy, run, onSaved, renderCollection }: Props) {
-  const invalidateRecovery = useSalesRecoveryInvalidation();
+  const recoveryAccess = useSalesRecoveryAccess();
+  const writable = recoveryAccess?.writable === true;
+  const invalidateRecovery = recoveryAccess?.invalidate;
   const scopeKey = JSON.stringify([authScopeKey, businessId, appointmentId]);
   const [products, setProducts] = useState<ProductQuote[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -74,7 +76,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
     } finally { if (current === epoch.current) locked.current = false; }
   }
   function prepare() {
-    if (locked.current || pendingStore.has(scopeKey) || saved || !loaded) return;
+    if (!writable || locked.current || pendingStore.has(scopeKey) || saved || !loaded) return;
     try {
       const selections = products.filter(p => counts[p.productId]?.trim()).map(p => selectProduct(p, counts[p.productId]!.trim()));
       validateSelections(selections, !appointmentId);
@@ -82,7 +84,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
     } catch (error) { setMessage(error instanceof Error ? error.message : "Ürünleri kontrol edin."); }
   }
   async function confirm(command: TicketDraft) {
-    if (locked.current) return;
+    if (!writable || locked.current) return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
     locked.current = true; const current = ++epoch.current;
@@ -107,7 +109,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
     <Text style={{ fontSize: 18, fontWeight: "600" }}>{appointmentId ? "Hizmet ve ürün adisyonu oluştur" : "Perakende ürün satışı"}</Text>
     <Text>Onaylanan ürünler stoktan düşülür. Bu işlem tahsilat veya fatura düzenlemez.</Text>
     {message ? <Text accessibilityRole="alert">{message}</Text> : null}
-    {!saved && !draft && !uncertain && <>
+    {writable && !saved && !draft && !uncertain && <>
       {!appointmentId && <>
         <Text>Müşteri: {customer?.label ?? "Anonim satış"}</Text>
         <TextInput accessibilityLabel="CRM müşteri arama" placeholder="Ad, soyad, telefon veya e-posta" value={customerSearch} maxLength={100} editable={!busy}
@@ -130,15 +132,15 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
       {cursor && link("Diğer ürünleri yükle", () => void run(() => load(true)))}
       {loaded && link("Adisyonu hazırla", prepare)}
     </>}
-    {draft && <>
+    {writable && draft && <>
       {!appointmentId && <Text>Müşteri: {draft.businessCustomerId ? customer?.label ?? draft.businessCustomerId : "Anonim satış"}</Text>}
       {draft.products.map(p => <Text key={p.productId}>{products.find(row => row.productId === p.productId)?.label ?? "Ürün"} · {p.quantity} × {formatMinorUnits(p.expectedUnitAmountMinor, "TRY")}</Text>)}
       <Text>Ürün toplamı: {formatMinorUnits(total(draft), "TRY")}{appointmentId ? " (hizmet bedeli hariç)" : ""}</Text>
       {link("Adisyonu onayla ve oluştur", () => void run(() => confirm(draft)))}
       {link("Vazgeç", () => setDraft(null))}
     </>}
-    {uncertain && <>{link("Aynı adisyon isteğini doğrula", () => void run(() => confirm(uncertain)))}</>}
-    {saved && <>{lines(saved)}{!appointmentId && link("Yeni satış hazırla", () => { setSaved(null); setLoaded(false); setProducts([]); setCursor(null); setCounts({}); setCustomer(null); setCustomerSearch(""); setCustomers(null); setAppliedSearch(""); })}</>}
+    {writable && uncertain && <>{link("Aynı adisyon isteğini doğrula", () => void run(() => confirm(uncertain)))}</>}
+    {saved && <>{lines(saved)}{writable && !appointmentId && link("Yeni satış hazırla", () => { setSaved(null); setLoaded(false); setProducts([]); setCursor(null); setCounts({}); setCustomer(null); setCustomerSearch(""); setCustomers(null); setAppliedSearch(""); })}</>}
     {!appointmentId && <>
       {link("Perakende adisyon geçmişini yükle", () => void run(() => loadHistory()))}
       {history?.items.map(row => <View key={row.id} style={{ gap: 4 }}>

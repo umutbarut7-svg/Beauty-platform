@@ -3,12 +3,13 @@ import {Pressable,View} from "react-native";
 import {formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
 import {AppText as Text,palette} from "./ui";
 import {readSalesRecovery,resumeSalesRecovery,cancelSalesRecovery,type SalesRecovery,type SalesCommand} from "./sales-recovery";
-const Context=createContext<(()=>void)|null>(null);
-export function useSalesRecoveryInvalidation(){return useContext(Context);}
+type Access={scope:string;writable:boolean;invalidate:()=>void};
+const Context=createContext<Access|null>(null);
+export function useSalesRecoveryAccess(){return useContext(Context);}
 type Props={api:MvpApiClient;authScopeKey:string;businessId:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>;children:ReactNode};
 export function SalesRecoveryGate(props:Props){
  const parent=useContext(Context);
- if(parent)return <>{props.children}</>;
+ if(parent?.scope===JSON.stringify([props.authScopeKey,props.businessId]))return <>{props.children}</>;
  return <Gate key={JSON.stringify([props.authScopeKey,props.businessId])} {...props}/>;
 }
 const money=(v:string)=>formatMinorUnits(v,"TRY");
@@ -20,14 +21,15 @@ function describe(c:SalesCommand){
 function Gate({api,authScopeKey,businessId,busy,run,children}:Props){
  const [journal,setJournal]=useState<Awaited<ReturnType<typeof readSalesRecovery>>|null>(null);
  const [message,setMessage]=useState("");
+ const [revision,setRevision]=useState(0);
  const epoch=useRef(0),locked=useRef(false);
  useEffect(()=>{setJournal(null);setMessage("");return()=>{epoch.current++;locked.current=false;};},[api]);
- function invalidate(){epoch.current++;setJournal(null);setMessage("İşlemin sonucu belirsiz olabilir. Sunucudaki kayıtları kontrol edin; fiziksel ödemeyi veya iadeyi tekrarlamayın.");}
+ function invalidate(){epoch.current++;setRevision(n=>n+1);setJournal(null);setMessage("İşlemin sonucu belirsiz olabilir. Sunucudaki kayıtları kontrol edin; fiziksel ödemeyi veya iadeyi tekrarlamayın.");}
  async function act(action:"load"|"resume"|"cancel"){
   if(locked.current)return;
   const pending=journal?.pending;
   if(action!=="load"&&!pending)return;
-  locked.current=true;const current=++epoch.current;setJournal(null);setMessage("");
+  locked.current=true;const current=++epoch.current;setRevision(n=>n+1);setJournal(null);setMessage("");
   try{
    if(pending&&action==="resume")await resumeSalesRecovery(api,businessId,authScopeKey,pending);
    if(pending&&action==="cancel")await cancelSalesRecovery(api,businessId,authScopeKey,pending);
@@ -41,7 +43,7 @@ function Gate({api,authScopeKey,businessId,busy,run,children}:Props){
   <Text style={{fontWeight:"600"}}>Satış işlemi güvenliği</Text>
   {link("Bekleyen ve tamamlanan işlemleri kontrol et",()=>void run(()=>act("load")))}
   {message?<Text accessibilityRole="alert">{message}</Text>:null}
-  {!journal&&<Text>Yeni satış, tahsilat ve iade kaydı için önce kurtarma durumunu doğrulayın.</Text>}
+  {!journal&&<Text>Geçmiş kayıtları görüntüleyebilirsiniz. Yeni satış, tahsilat ve iade kaydı için önce kurtarma durumunu doğrulayın.</Text>}
   {journal?.blockedByOtherDomain&&<Text>Bekleyen kasa işlemini kasa yönetiminden çözün.</Text>}
   {journal?.pending&&<>
     <Text>Bekleyen işlem: {describe(journal.pending.command)}</Text>
@@ -53,6 +55,6 @@ function Gate({api,authScopeKey,businessId,busy,run,children}:Props){
     <Text>Son tamamlanan işlemleriniz — tekrar kaydetmeyin</Text>
     {journal.completed.map(row=><Text key={row.id}>{describe(row.command)} · Tamamlandı · Kayıt: {row.resultId}</Text>)}
   </>}
-  {journal&&!journal.pending&&!journal.blockedByOtherDomain&&<Context.Provider value={invalidate}>{children}</Context.Provider>}
+  <Context.Provider key={revision} value={{scope:JSON.stringify([authScopeKey,businessId]),writable:!!journal&&!journal.pending&&!journal.blockedByOtherDomain,invalidate}}>{children}</Context.Provider>
  </View>;
 }

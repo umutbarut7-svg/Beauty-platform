@@ -4,7 +4,7 @@ import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitSalesRecovery } from "./sales-recovery";
-import { useSalesRecoveryInvalidation } from "./SalesRecoveryGate";
+import { useSalesRecoveryAccess } from "./SalesRecoveryGate";
 import { readRefundEvidence, validateReturn, type RefundEvidence, type ReturnCommand } from "./ticket-return";
 import type { CollectionScope } from "./appointment-collection";
 export type PendingReturn = { command: ReturnCommand; refundMinor: string; waivedMinor: string };
@@ -16,7 +16,9 @@ export function TicketReturn(props: Props) {
   return <Panel key={JSON.stringify([props.authScopeKey, props.scope.businessId, props.ticketId])} {...props} />;
 }
 function Panel({ api, authScopeKey, scope, ticketId, pendingStore, onPendingChange, busy, run, onSaved }: Props) {
-  const invalidateRecovery = useSalesRecoveryInvalidation();
+  const recoveryAccess = useSalesRecoveryAccess();
+  const writable = recoveryAccess?.writable === true;
+  const invalidateRecovery = recoveryAccess?.invalidate;
   const scopeKey = JSON.stringify([authScopeKey, scope.businessId, ticketId]);
   const [evidence, setEvidence] = useState<RefundEvidence | null>(null);
   const [position, setPosition] = useState<number | null>(null);
@@ -43,7 +45,7 @@ function Panel({ api, authScopeKey, scope, ticketId, pendingStore, onPendingChan
     } finally { if (current === epoch.current) locked.current = false; }
   }
   function prepare() {
-    if (locked.current || !evidence || position === null || pendingStore.has(scopeKey)) return;
+    if (!writable || locked.current || !evidence || position === null || pendingStore.has(scopeKey)) return;
     try {
       if (!/^[1-9]\d{0,3}$/.test(quantity) || Number(quantity) > 1000) throw new Error("İade adedini kontrol edin.");
       const command: ReturnCommand = {
@@ -56,7 +58,7 @@ function Panel({ api, authScopeKey, scope, ticketId, pendingStore, onPendingChan
     } catch (error) { setMessage(error instanceof Error ? error.message : "İade bilgilerini kontrol edin."); }
   }
   async function confirm(value: PendingReturn) {
-    if (locked.current) return;
+    if (!writable || locked.current) return;
     const previous = pendingStore.get(scopeKey);
     if (previous && JSON.stringify(previous) !== JSON.stringify(value)) return;
     locked.current = true; const current = ++epoch.current;
@@ -87,7 +89,7 @@ function Panel({ api, authScopeKey, scope, ticketId, pendingStore, onPendingChan
     <Text>Gerçekleşmiş para iadesini kaydedin veya ödenmemiş tutarı iptal edin. Bankaya iade talimatı gönderilmez.</Text>
     {message ? <Text accessibilityRole="alert">{message}</Text> : null}
     {link("Güncel iade haklarını yükle", () => void run(load))}
-    {evidence && !draft && !uncertain && <>
+    {writable && evidence && !draft && !uncertain && <>
       <Text>Ödenmemiş bakiye: {money(evidence.unpaidMinor)}</Text>
       {evidence.ticket.lines.filter(l => l.quantity > l.returnedQuantity).map(l =>
         <Pressable key={l.position} accessibilityRole="button" disabled={busy} accessibilityState={{ selected: position === l.position }}
@@ -109,14 +111,14 @@ function Panel({ api, authScopeKey, scope, ticketId, pendingStore, onPendingChan
         {link("İadeyi hazırla", prepare)}
       </>}
     </>}
-    {draft && <>
+    {writable && draft && <>
       <Text>İade adedi: {draft.command.quantity} · Para iadesi: {money(draft.refundMinor)} · Ödenmemiş iptal: {money(draft.waivedMinor)}</Text>
       <Text>Stok geri girişi: {draft.command.restock ? "Evet" : "Hayır"} · Neden: {draft.command.reason}</Text>
       {draft.command.allocations.map(part => <Text key={part.originalEntryId}>{evidence?.charges.find(c => c.id === part.originalEntryId)?.method ?? "Ödeme yöntemi doğrulanamadı"} · {part.originalEntryId} · {money(part.amountMinor)}</Text>)}
       {link("İade kaydını onayla", () => void run(() => confirm(draft)))}
       {link("Vazgeç", () => setDraft(null))}
     </>}
-    {uncertain && <>
+    {writable && uncertain && <>
       <Text>Bekleyen iade: {money(uncertain.refundMinor)} · Ödenmemiş iptal: {money(uncertain.waivedMinor)}. Yeniden para iadesi yapmayın.</Text>
       {link("Aynı iade kaydını doğrula", () => void run(() => confirm(uncertain)))}
     </>}
