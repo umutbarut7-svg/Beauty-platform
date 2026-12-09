@@ -98,10 +98,19 @@ it("connects published service discovery, consented demand and observed growth m
     },
   });
   const location = await db.location.create({
-    data: { businessId: business.id, name: "CI salon", address: "CI only", city },
+    data: {
+      businessId: business.id,
+      name: "CI salon",
+      address: "CI only",
+      city,
+    },
   });
   await db.staffLocation.create({
-    data: { businessId: business.id, staffId: staff.id, locationId: location.id },
+    data: {
+      businessId: business.id,
+      staffId: staff.id,
+      locationId: location.id,
+    },
   });
   await db.staffProfileService.create({
     data: { businessId: business.id, staffId: staff.id, serviceId: service.id },
@@ -119,10 +128,30 @@ it("connects published service discovery, consented demand and observed growth m
   const ago = (days: number) => new Date(now - days * 86400000);
   await db.appointment.createMany({
     data: [
-      { businessId: business.id, businessCustomerId: recurring.id, serviceId: service.id, days: 45 },
-      { businessId: business.id, businessCustomerId: recurring.id, serviceId: service.id, days: 12 },
-      { businessId: business.id, businessCustomerId: first.id, serviceId: service.id, days: 5 },
-      { businessId: other.id, businessCustomerId: foreignCustomer.id, serviceId: otherService.id, days: 5 },
+      {
+        businessId: business.id,
+        businessCustomerId: recurring.id,
+        serviceId: service.id,
+        days: 45,
+      },
+      {
+        businessId: business.id,
+        businessCustomerId: recurring.id,
+        serviceId: service.id,
+        days: 12,
+      },
+      {
+        businessId: business.id,
+        businessCustomerId: first.id,
+        serviceId: service.id,
+        days: 5,
+      },
+      {
+        businessId: other.id,
+        businessCustomerId: foreignCustomer.id,
+        serviceId: otherService.id,
+        days: 5,
+      },
     ].map(({ days, ...scope }) => ({
       ...scope,
       startsAt: ago(days + 0.1),
@@ -139,7 +168,11 @@ it("connects published service discovery, consented demand and observed growth m
       { businessId: business.id, source: "instagram", subjectId: recurring.id },
       { businessId: business.id, source: "instagram", subjectId: recurring.id },
       { businessId: business.id, source: "facebook", subjectId: first.id },
-      { businessId: other.id, source: "instagram", subjectId: foreignCustomer.id },
+      {
+        businessId: other.id,
+        source: "instagram",
+        subjectId: foreignCustomer.id,
+      },
     ].map((row, index) => ({
       ...row,
       marketId: "CI",
@@ -182,8 +215,16 @@ it("connects published service discovery, consented demand and observed growth m
     const anonymous = new MvpApiClient(base);
     await manager.signIn("login", owner.email, password);
     await foreign.signIn("login", outsider.email, password);
-    const account = await customer.signIn("register", "growth-customer-" + key + "@example.test", password);
-    await stranger.signIn("register", "growth-stranger-" + key + "@example.test", password);
+    const account = await customer.signIn(
+      "register",
+      "growth-customer-" + key + "@example.test",
+      password,
+    );
+    await stranger.signIn(
+      "register",
+      "growth-stranger-" + key + "@example.test",
+      password,
+    );
 
     const input = { service: serviceName, city, verifiedOnly: true };
     expect(await serviceMatch.readServiceMatches(anonymous, input)).toEqual({
@@ -192,66 +233,187 @@ it("connects published service discovery, consented demand and observed growth m
       noMatch: true,
     });
     await expect(
-      anonymous.request("/discovery/shared-service?" + new URLSearchParams({ businessId: business.id, serviceId: service.id })),
+      anonymous.request(
+        "/discovery/shared-service?" +
+          new URLSearchParams({
+            businessId: business.id,
+            serviceId: service.id,
+          }),
+      ),
     ).rejects.toMatchObject({ status: 404 });
-    await expect(customerDemand.createDemand(customer, serviceName, city, false, true)).rejects.toThrow();
-    await expect(customerDemand.readDemands(anonymous)).rejects.toMatchObject({ status: 401 });
-    await expect(customerDemand.createDemand(manager, serviceName, city, true, true)).rejects.toMatchObject({ status: 403 });
     await expect(
-      customer.request("/discovery/result-demands", "POST", { service: serviceName, city, consent: false }),
+      customerDemand.createDemand(customer, serviceName, city, false, true),
+    ).rejects.toThrow();
+    await expect(customerDemand.readDemands(anonymous)).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(
+      customerDemand.createDemand(manager, serviceName, city, true, true),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      customer.request("/discovery/result-demands", "POST", {
+        service: serviceName,
+        city,
+        consent: false,
+      }),
     ).rejects.toMatchObject({ status: 400 });
-    const demand = await customerDemand.createDemand(customer, serviceName, city, true, true);
-    expect(await customerDemand.createDemand(customer, serviceName, city, true, true)).toBe(demand);
+    const demand = await customerDemand.createDemand(
+      customer,
+      serviceName,
+      city,
+      true,
+      true,
+    );
+    expect(
+      await customerDemand.createDemand(
+        customer,
+        serviceName,
+        city,
+        true,
+        true,
+      ),
+    ).toBe(demand);
     expect(await customerDemand.readDemands(stranger)).toEqual([]);
     expect(await customerDemand.checkDemand(customer, demand)).toEqual([]);
-    await expect(customerDemand.checkDemand(stranger, demand)).rejects.toMatchObject({ status: 404 });
+    await expect(
+      customerDemand.checkDemand(stranger, demand),
+    ).rejects.toMatchObject({ status: 404 });
 
-    await db.business.update({ where: { id: business.id }, data: { isPublic: true } });
+    await db.business.update({
+      where: { id: business.id },
+      data: { isPublic: true },
+    });
     const matched = await serviceMatch.readServiceMatches(anonymous, input);
     expect(matched.noMatch).toBe(false);
     expect(matched.items).toEqual([
       expect.objectContaining({
         businessId: business.id,
         verified: true,
-        services: [expect.objectContaining({ id: service.id, currency: "TRY" })],
+        services: [
+          expect.objectContaining({ id: service.id, currency: "TRY" }),
+        ],
       }),
     ]);
     const match = matched.items[0];
     if (!match) throw new Error("Missing published match");
-    const publication = await serviceMatch.readMatchPublication(anonymous, match, service.id);
-    expect(publication.professionals).toEqual([expect.objectContaining({ id: staff.id })]);
-    expect(publication.locations).toEqual([expect.objectContaining({ id: location.id })]);
-    expect(serviceMatch.matchBookingPath(publication, staff.id)).toContain("professionalId=" + staff.id);
-    expect(() => serviceMatch.matchBookingPath(publication, other.id)).toThrow();
-    expect(await customerDemand.checkDemand(customer, demand)).toEqual([expect.objectContaining({ businessId: business.id })]);
+    const publication = await serviceMatch.readMatchPublication(
+      anonymous,
+      match,
+      service.id,
+    );
+    expect(publication.professionals).toEqual([
+      expect.objectContaining({ id: staff.id }),
+    ]);
+    expect(publication.locations).toEqual([
+      expect.objectContaining({ id: location.id }),
+    ]);
+    expect(serviceMatch.matchBookingPath(publication, staff.id)).toContain(
+      "professionalId=" + staff.id,
+    );
+    expect(() =>
+      serviceMatch.matchBookingPath(publication, other.id),
+    ).toThrow();
+    expect(await customerDemand.checkDemand(customer, demand)).toEqual([
+      expect.objectContaining({ businessId: business.id }),
+    ]);
     expect(await customerDemand.checkDemand(customer, demand)).toHaveLength(1);
     const signals = await db.marketplaceDemandSignal.findMany({
-      where: { sourceEntityType: "CUSTOMER_RESULT_DEMAND", sourceEntityId: demand },
+      where: {
+        sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+        sourceEntityId: demand,
+      },
     });
     expect(signals).toHaveLength(1);
-    expect(signals[0]).toMatchObject({ businessId: business.id, evidence: {}, signalType: "UNFULFILLED_DEMAND" });
-    expect(await customerDemand.readDemands(customer)).toEqual([expect.objectContaining({ id: demand, status: "OPTIONS_FOUND" })]);
+    expect(signals[0]).toMatchObject({
+      businessId: business.id,
+      evidence: {},
+      signalType: "UNFULFILLED_DEMAND",
+    });
+    expect(await customerDemand.readDemands(customer)).toEqual([
+      expect.objectContaining({ id: demand, status: "OPTIONS_FOUND" }),
+    ]);
     await customerDemand.stopDemand(customer, demand);
-    expect(await customerDemand.createDemand(customer, serviceName, city, true, true)).toBe(demand);
-    expect(await db.customerResultDemand.findUniqueOrThrow({ where: { id: demand } })).toMatchObject({ ownerId: account.id, autoCheckAt: null });
-    await expect(customerDemand.stopDemand(stranger, demand, true)).rejects.toMatchObject({ status: 404 });
+    expect(
+      await customerDemand.createDemand(
+        customer,
+        serviceName,
+        city,
+        true,
+        true,
+      ),
+    ).toBe(demand);
+    expect(
+      await db.customerResultDemand.findUniqueOrThrow({
+        where: { id: demand },
+      }),
+    ).toMatchObject({ ownerId: account.id, autoCheckAt: null });
+    await expect(
+      customerDemand.stopDemand(stranger, demand, true),
+    ).rejects.toMatchObject({ status: 404 });
     await customerDemand.stopDemand(customer, demand, true);
     expect(await customerDemand.readDemands(customer)).toEqual([]);
-    expect(await db.marketplaceDemandSignal.count({ where: { sourceEntityType: "CUSTOMER_RESULT_DEMAND", sourceEntityId: demand } })).toBe(0);
+    expect(
+      await db.marketplaceDemandSignal.count({
+        where: {
+          sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+          sourceEntityId: demand,
+        },
+      }),
+    ).toBe(0);
 
-    const dashboard = await businessGrowth.readGrowthDashboard(manager, business.id);
-    expect(dashboard.bookings).toMatchObject({ bookings: "2", customers: "2", firstObservedCustomers: "1" });
-    expect(dashboard.retention).toMatchObject({ cohort: 1, returned: 1, notReturnedInWindow: 0 });
-    expect(dashboard.cohort).toMatchObject({ total: "2", completed: "2", unresolved: "0" });
-    expect(dashboard.attribution.sources).toEqual([{ source: "instagram", touches: 2 }, { source: "facebook", touches: 1 }]);
-    expect(dashboard.attribution.identifiedSubjectsBySource).toEqual(expect.arrayContaining([{ source: "instagram", subjects: "1" }, { source: "facebook", subjects: "1" }]));
-    await expect(businessGrowth.readGrowthDashboard(foreign, business.id)).rejects.toMatchObject({ status: 403 });
-    await expect(businessGrowth.readGrowthDashboard(customer, business.id)).rejects.toMatchObject({ status: 403 });
-    const otherDashboard = await businessGrowth.readGrowthDashboard(foreign, other.id);
-    expect(otherDashboard.bookings).toMatchObject({ bookings: "1", customers: "1" });
-    await db.business.update({ where: { id: business.id }, data: { isPublic: false } });
-    expect((await serviceMatch.readServiceMatches(anonymous, input)).noMatch).toBe(true);
-    await expect(serviceMatch.readMatchPublication(anonymous, match, service.id)).rejects.toMatchObject({ status: 404 });
+    const dashboard = await businessGrowth.readGrowthDashboard(
+      manager,
+      business.id,
+    );
+    expect(dashboard.bookings).toMatchObject({
+      bookings: "2",
+      customers: "2",
+      firstObservedCustomers: "1",
+    });
+    expect(dashboard.retention).toMatchObject({
+      cohort: 1,
+      returned: 1,
+      notReturnedInWindow: 0,
+    });
+    expect(dashboard.cohort).toMatchObject({
+      total: "2",
+      completed: "2",
+      unresolved: "0",
+    });
+    expect(dashboard.attribution.sources).toEqual([
+      { source: "instagram", touches: 2 },
+      { source: "facebook", touches: 1 },
+    ]);
+    expect(dashboard.attribution.identifiedSubjectsBySource).toEqual(
+      expect.arrayContaining([
+        { source: "instagram", subjects: "1" },
+        { source: "facebook", subjects: "1" },
+      ]),
+    );
+    await expect(
+      businessGrowth.readGrowthDashboard(foreign, business.id),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      businessGrowth.readGrowthDashboard(customer, business.id),
+    ).rejects.toMatchObject({ status: 403 });
+    const otherDashboard = await businessGrowth.readGrowthDashboard(
+      foreign,
+      other.id,
+    );
+    expect(otherDashboard.bookings).toMatchObject({
+      bookings: "1",
+      customers: "1",
+    });
+    await db.business.update({
+      where: { id: business.id },
+      data: { isPublic: false },
+    });
+    expect(
+      (await serviceMatch.readServiceMatches(anonymous, input)).noMatch,
+    ).toBe(true);
+    await expect(
+      serviceMatch.readMatchPublication(anonymous, match, service.id),
+    ).rejects.toMatchObject({ status: 404 });
   } finally {
     await app?.close();
     vi.unstubAllEnvs();
