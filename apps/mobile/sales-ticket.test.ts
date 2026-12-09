@@ -25,3 +25,19 @@ describe("ticket product quotes", () => {
     expect(request).toHaveBeenCalledExactlyOnceWith("/businesses/a/financial/retail-tickets", "POST", { products: draft.products, currency: "TRY", requestId: draft.requestId });
   });
 });
+
+it("links only the explicitly selected retail customer and verifies the receipt", async () => {
+  const { searchSaleCustomers, createSaleTicket } = await import("./sales-ticket");
+  const request = vi.fn().mockResolvedValueOnce({ page: 1, pages: 1, items: [{ id: "customer", businessId: "a", firstName: "Ada", lastName: "Test", archivedAt: null }] });
+  expect(await searchSaleCustomers({ request }, "a", "Ada")).toEqual({ items: [{ id: "customer", label: "Ada Test" }], nextPage: null });
+  request.mockResolvedValueOnce({ page: 1, pages: 1, items: [{ id: "customer", businessId: "foreign" }] });
+  await expect(searchSaleCustomers({ request }, "a", "Ada")).rejects.toThrow("Invalid retail customer");
+  const draft = { requestId: "sale", businessCustomerId: "customer", products: [{ productId: "product", quantity: 1, expectedRevision: 0, expectedUnitAmountMinor: "250" }] };
+  const ticket = { id: "ticket", businessId: "a", appointmentId: null, currency: "TRY", retailRequestId: "sale", businessCustomerId: "customer", lines: [{ position: 1, kind: "PRODUCT", referenceId: "product", label: "Ürün", quantity: 1, returnedQuantity: 0, unitAmountMinor: "250" }] };
+  request.mockResolvedValueOnce({ ticket });
+  await expect(createSaleTicket({ request }, "a", null, draft)).resolves.toMatchObject({ id: "ticket" });
+  expect(request).toHaveBeenLastCalledWith("/businesses/a/financial/retail-tickets", "POST", { products: draft.products, currency: "TRY", requestId: "sale", businessCustomerId: "customer" });
+  request.mockResolvedValueOnce({ ticket: { ...ticket, businessCustomerId: "other" } });
+  await expect(createSaleTicket({ request }, "a", null, draft)).rejects.toThrow("customer mismatch");
+  await expect(createSaleTicket({ request }, "a", "booking", draft)).rejects.toThrow("Invalid retail customer scope");
+});

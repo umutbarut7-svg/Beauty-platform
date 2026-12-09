@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
-import { createSaleTicket, readSaleProducts, readRetailTickets, selectProduct, validateSelections, type ProductQuote, type TicketDraft, type SaleTicket } from "./sales-ticket";
+import { createSaleTicket, readSaleProducts, readRetailTickets, searchSaleCustomers, selectProduct, validateSelections, type ProductQuote, type TicketDraft, type SaleTicket, type SaleCustomer } from "./sales-ticket";
 type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string | null; pendingStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; onSaved?: () => Promise<void>; renderCollection?: (ticketId: string) => ReactNode };
 export function SalesTicket(props: Props) {
   if (!props.authScopeKey.trim()) return null;
@@ -14,6 +14,10 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
   const [cursor, setCursor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [customers, setCustomers] = useState<Awaited<ReturnType<typeof searchSaleCustomers>> | null>(null);
+  const [customer, setCustomer] = useState<SaleCustomer | null>(null);
   const [draft, setDraft] = useState<TicketDraft | null>(null);
   const [uncertain, setUncertain] = useState<TicketDraft | null>(() => pendingStore.get(scopeKey) ?? null);
   const [saved, setSaved] = useState<SaleTicket | null>(null);
@@ -23,6 +27,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
   const epoch = useRef(0), locked = useRef(false);
   useEffect(() => {
     setProducts([]); setCounts({}); setLoaded(false); setCursor(null); setDraft(null); setSaved(null); setSelectedTicketId(null); setHistory(null); setMessage("");
+    setCustomerSearch(""); setAppliedSearch(""); setCustomers(null); setCustomer(null);
     setUncertain(pendingStore.get(scopeKey) ?? null);
     return () => { epoch.current++; locked.current = false; };
   }, [api, pendingStore, scopeKey]);
@@ -50,12 +55,27 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
       }
     } finally { if (current === epoch.current) locked.current = false; }
   }
+  async function searchCustomers(more = false) {
+    if (appointmentId || locked.current || pendingStore.has(scopeKey) || draft || saved) return;
+    const query = more ? appliedSearch : customerSearch.trim();
+    if (more && !customers?.nextPage) return;
+    locked.current = true; const current = ++epoch.current;
+    if (!more) { setCustomers(null); setCustomer(null); }
+    try {
+      const page = await searchSaleCustomers(api, businessId, query, more ? customers!.nextPage! : 1);
+      if (current === epoch.current) {
+        const seen = new Set(customers?.items.map(c => c.id) ?? []);
+        setCustomers({ items: more ? [...(customers?.items ?? []), ...page.items.filter(c => !seen.has(c.id))] : page.items, nextPage: page.nextPage });
+        setAppliedSearch(query);
+      }
+    } finally { if (current === epoch.current) locked.current = false; }
+  }
   function prepare() {
     if (locked.current || pendingStore.has(scopeKey) || saved || !loaded) return;
     try {
       const selections = products.filter(p => counts[p.productId]?.trim()).map(p => selectProduct(p, counts[p.productId]!.trim()));
       validateSelections(selections, !appointmentId);
-      setDraft({ products: selections, requestId: "ticket-" + Date.now() + "-" + Math.random().toString(36).slice(2) }); setMessage("");
+      setDraft({ products: selections, requestId: "ticket-" + Date.now() + "-" + Math.random().toString(36).slice(2), ...(!appointmentId && customer ? { businessCustomerId: customer.id } : {}) }); setMessage("");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Ürünleri kontrol edin."); }
   }
   async function confirm(command: TicketDraft) {
@@ -85,6 +105,18 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
     <Text>Onaylanan ürünler stoktan düşülür. Bu işlem tahsilat veya fatura düzenlemez.</Text>
     {message ? <Text accessibilityRole="alert">{message}</Text> : null}
     {!saved && !draft && !uncertain && <>
+      {!appointmentId && <>
+        <Text>Müşteri: {customer?.label ?? "Anonim satış"}</Text>
+        <TextInput accessibilityLabel="CRM müşteri arama" placeholder="Ad, soyad, telefon veya e-posta" value={customerSearch} maxLength={100} editable={!busy}
+          onChangeText={value => { if (locked.current) return; setCustomerSearch(value); setCustomers(null); setCustomer(null); }}
+          style={{ color: palette.text, borderColor: palette.border, borderWidth: 1, padding: 8 }} />
+        {link("CRM müşterisi ara", () => void run(() => searchCustomers()))}
+        {customers && !customers.items.length && <Text>Müşteri bulunamadı.</Text>}
+        {customers?.items.map(c => <Pressable key={c.id} accessibilityRole="button" accessibilityState={{ selected: customer?.id === c.id }} disabled={busy}
+          onPress={() => setCustomer(c)} style={{ padding: 8, backgroundColor: customer?.id === c.id ? palette.primary : palette.surface }}><Text>{c.label}</Text></Pressable>)}
+        {customers?.nextPage && link("Daha fazla müşteri", () => void run(() => searchCustomers(true)))}
+        {customer && link("Müşteri bağlantısını kaldır", () => setCustomer(null))}
+      </>}
       {link("Satılabilir ürünleri yükle", () => void run(() => load()))}
       {loaded && !products.length && <Text>Satılabilir TRY birim ürünü bulunamadı.</Text>}
       {products.map(p => <View key={p.productId} style={{ gap: 4 }}>
@@ -96,13 +128,14 @@ function Panel({ api, authScopeKey, businessId, appointmentId, pendingStore, bus
       {loaded && link("Adisyonu hazırla", prepare)}
     </>}
     {draft && <>
+      {!appointmentId && <Text>Müşteri: {draft.businessCustomerId ? customer?.label ?? draft.businessCustomerId : "Anonim satış"}</Text>}
       {draft.products.map(p => <Text key={p.productId}>{products.find(row => row.productId === p.productId)?.label ?? "Ürün"} · {p.quantity} × {formatMinorUnits(p.expectedUnitAmountMinor, "TRY")}</Text>)}
       <Text>Ürün toplamı: {formatMinorUnits(total(draft), "TRY")}{appointmentId ? " (hizmet bedeli hariç)" : ""}</Text>
       {link("Adisyonu onayla ve oluştur", () => void run(() => confirm(draft)))}
       {link("Vazgeç", () => setDraft(null))}
     </>}
     {uncertain && <>{link("Aynı adisyon isteğini doğrula", () => void run(() => confirm(uncertain)))}</>}
-    {saved && <>{lines(saved)}{!appointmentId && link("Yeni satış hazırla", () => { setSaved(null); setLoaded(false); setProducts([]); setCursor(null); setCounts({}); })}</>}
+    {saved && <>{lines(saved)}{!appointmentId && link("Yeni satış hazırla", () => { setSaved(null); setLoaded(false); setProducts([]); setCursor(null); setCounts({}); setCustomer(null); setCustomerSearch(""); setCustomers(null); setAppliedSearch(""); })}</>}
     {!appointmentId && <>
       {link("Perakende adisyon geçmişini yükle", () => void run(() => loadHistory()))}
       {history?.items.map(row => <View key={row.id} style={{ gap: 4 }}>

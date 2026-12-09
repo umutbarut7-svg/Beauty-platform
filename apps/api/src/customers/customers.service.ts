@@ -149,7 +149,8 @@ export class CustomersService {
     ]);
     return {
       items: items.map((item: Prisma.BusinessCustomerGetPayload<{ include: { tags: { include: { tag: true } }; userCustomer: { select: { user: { select: { email: true } } } } } }>) => this.withAccountEmail(item)),
-      activityVersion: 2,
+      activityVersion: 1,
+      retailActivityVersion: 1,
       page: query.page,
       limit: query.limit,
       total,

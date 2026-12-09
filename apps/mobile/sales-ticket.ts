@@ -2,7 +2,7 @@ import type { MvpApiClient } from "@beauty-platform/types";
 import { object, resourceId, minor, tryMinor } from "./financial-cash";
 export type ProductQuote = { productId: string; label: string; unitAmountMinor: string; revision: number; stock: bigint };
 export type ProductSelection = { productId: string; quantity: number; expectedRevision: number; expectedUnitAmountMinor: string };
-export type TicketDraft = { products: ProductSelection[]; requestId: string };
+export type TicketDraft = { products: ProductSelection[]; requestId: string; businessCustomerId?: string };
 export async function readSaleProducts(api: Pick<MvpApiClient, "request">, businessId: string, after?: string) {
   if (!resourceId(businessId) || (after !== undefined && !resourceId(after))) throw new Error("Invalid product scope");
   const r = object(await api.request<unknown>("/businesses/" + businessId + "/products" + (after ? "?after=" + after : "")));
@@ -61,12 +61,16 @@ export function parseSaleTicket(value: unknown, businessId: string, appointmentI
 export async function createSaleTicket(api: Pick<MvpApiClient, "request">, businessId: string, appointmentId: string | null, draft: TicketDraft) {
   if (!resourceId(businessId) || (appointmentId !== null && !resourceId(appointmentId)) || !resourceId(draft.requestId))
     throw new Error("Invalid ticket scope");
+  if (draft.businessCustomerId !== undefined && (appointmentId !== null || !resourceId(draft.businessCustomerId)))
+    throw new Error("Invalid retail customer scope");
   validateSelections(draft.products, appointmentId === null);
   const base = "/businesses/" + businessId + "/financial/";
   const wrapper = object(await api.request<unknown>(base + (appointmentId ? "appointments/" + appointmentId + "/ticket" : "retail-tickets"), "POST",
-    appointmentId ? { products: draft.products } : { products: draft.products, currency: "TRY", requestId: draft.requestId }));
+    appointmentId ? { products: draft.products } : { products: draft.products, currency: "TRY", requestId: draft.requestId, ...(draft.businessCustomerId ? { businessCustomerId: draft.businessCustomerId } : {}) }));
   const ticket = parseSaleTicket(wrapper.ticket, businessId, appointmentId);
-  if (!appointmentId && object(wrapper.ticket).retailRequestId !== draft.requestId) throw new Error("Retail request mismatch");
+  if (!appointmentId && (object(wrapper.ticket).retailRequestId !== draft.requestId ||
+      (object(wrapper.ticket).businessCustomerId ?? null) !== (draft.businessCustomerId ?? null)))
+    throw new Error("Retail request or customer mismatch");
   const lines = ticket.lines.filter(l => l.kind === "PRODUCT");
   if (lines.length !== draft.products.length || draft.products.some(p => !lines.some(l => l.referenceId === p.productId && l.quantity === p.quantity && l.unitAmountMinor === p.expectedUnitAmountMinor)))
     throw new Error("Ticket quote mismatch");
@@ -90,4 +94,27 @@ export async function readRetailTickets(api: Pick<MvpApiClient, "request">, busi
   if (r.nextCursor !== null && (items.length !== 30 || items.at(-1)?.id !== r.nextCursor))
     throw new Error("Invalid retail cursor");
   return { items, nextCursor: r.nextCursor };
+}
+
+export type SaleCustomer = { id: string; label: string };
+export async function searchSaleCustomers(api: Pick<MvpApiClient, "request">, businessId: string, search: string, page = 1) {
+  const query = search.trim();
+  if (!resourceId(businessId) || query.length < 2 || query.length > 100 || !Number.isSafeInteger(page) || page < 1)
+    throw new Error("En az iki karakter girin.");
+  const params = new URLSearchParams({ search: query, page: String(page), limit: "25" });
+  const r = object(await api.request<unknown>("/businesses/" + businessId + "/customers?" + params));
+  if (r.page !== page || typeof r.pages !== "number" || !Number.isSafeInteger(r.pages) || r.pages < 0 ||
+      !Array.isArray(r.items) || r.items.length > 25) throw new Error("Invalid customer page");
+  const ids = new Set<string>();
+  const items = r.items.map((value: unknown): SaleCustomer => {
+    const c = object(value);
+    if (!resourceId(c.id) || c.businessId !== businessId || ids.has(c.id) || c.archivedAt != null)
+      throw new Error("Invalid retail customer");
+    ids.add(c.id);
+    const text = (v: unknown) => typeof v === "string" ? v.trim().slice(0, 254) : "";
+    const name = [text(c.firstName), text(c.lastName)].filter(Boolean).join(" ");
+    const contact = text(c.phone) || text(c.email) || text(c.accountEmail) || text(c.alternateEmail);
+    return { id: c.id, label: [name, contact].filter(Boolean).join(" · ") || "Müşteri profili · " + c.id };
+  });
+  return { items, nextPage: page < r.pages ? page + 1 : null };
 }

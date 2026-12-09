@@ -18,6 +18,7 @@ type CustomerPage = {
   page: number;
   pages: number;
   activityVersion?: number;
+  retailActivityVersion?: number;
 };
 
 export const hasCustomerActivity = (

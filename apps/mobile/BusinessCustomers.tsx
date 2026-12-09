@@ -307,7 +307,7 @@ export function BusinessCustomers({
         businessId={businessId}
         detail={detail}
         activityAvailable={activityAvailable}
-        retailAvailable={result?.activityVersion === 2}
+        retailAvailable={result?.retailActivityVersion === 1}
         button={button}
         back={() => setDetail(null)}
       />
