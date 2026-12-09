@@ -44,6 +44,7 @@ import { CashDesk } from "./CashDesk";
 import type { CashMovementCommand } from "./financial-cash";
 import { DailyClose } from "./DailyClose";
 import { AppointmentCollection } from "./AppointmentCollection";
+import type { PendingReturn } from "./TicketReturn";
 import { SalesTicket } from "./SalesTicket";
 import type { TicketDraft } from "./sales-ticket";
 import type { CollectionCommand } from "./appointment-collection";
@@ -176,6 +177,7 @@ export default function App() {
   const keys = useRef(new Map<string, string>());
   // Holds uncertain writes across screen changes within this signed-in session.
   const pendingCollections = useRef(new Map<string, CollectionCommand>());
+  const pendingReturns = useRef(new Map<string, PendingReturn>());
   const pendingTickets = useRef(new Map<string, TicketDraft>());
   const pendingCashMovements = useRef(new Map<string, CashMovementCommand>());
   const reset = () => {
@@ -1312,7 +1314,7 @@ export default function App() {
                   <SalesTicket api={api} authScopeKey={user.id} businessId={business.id} appointmentId={null}
                     pendingStore={pendingTickets.current} busy={busy} run={run}
                     renderCollection={ticketId => <AppointmentCollection api={api} authScopeKey={user.id} businessId={business.id}
-                      appointmentId={ticketId} retail pendingStore={pendingCollections.current} ticketStore={pendingTickets.current} busy={busy} run={run} />} />
+                      appointmentId={ticketId} retail pendingStore={pendingCollections.current} ticketStore={pendingTickets.current} returnStore={pendingReturns.current} busy={busy} run={run} />} />
                 </View>
                 <View style={styles.card}>
                   <ProductInventory
@@ -1675,7 +1677,7 @@ export default function App() {
                     {mode === "business" && business?.id === selected.businessId && selected.status === "COMPLETED" && (
                       <AppointmentCollection api={api} authScopeKey={user.id}
                         businessId={business.id} appointmentId={selected.id}
-                        pendingStore={pendingCollections.current} ticketStore={pendingTickets.current} busy={busy} run={run} />
+                        pendingStore={pendingCollections.current} ticketStore={pendingTickets.current} returnStore={pendingReturns.current} busy={busy} run={run} />
                     )}
                     {mode === "business" && selected.status === "COMPLETED" && (
                       <AppointmentMaterials

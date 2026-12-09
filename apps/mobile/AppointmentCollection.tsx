@@ -4,19 +4,24 @@ import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { SalesTicket } from "./SalesTicket";
+import { TicketReturn, type PendingReturn } from "./TicketReturn";
 import type { TicketDraft } from "./sales-ticket";
 import { METHODS, readAppointmentCollection, writeCollection, type CollectionSnapshot, type CollectionCommand, type Method } from "./appointment-collection";
-type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string; retail?: boolean; pendingStore: Map<string, CollectionCommand>; ticketStore: Map<string, TicketDraft>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
+type Props = { api: MvpApiClient; authScopeKey: string; businessId: string; appointmentId: string; retail?: boolean; pendingStore: Map<string, CollectionCommand>; ticketStore: Map<string, TicketDraft>; returnStore: Map<string, PendingReturn>; busy: boolean; run: (action: () => Promise<void>) => Promise<void> };
 const names: Record<Method, string> = { CASH: "Nakit", POS: "POS", BANK_TRANSFER: "Havale" };
 export function AppointmentCollection(props: Props) {
   if (!props.authScopeKey.trim()) return null;
   return <Panel key={JSON.stringify([props.authScopeKey, props.businessId, props.retail ? "retail" : "appointment", props.appointmentId])} {...props} />;
 }
-function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, pendingStore, ticketStore, busy, run }: Props) {
+function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, pendingStore, ticketStore, returnStore, busy, run }: Props) {
   const scope = retail ? { businessId, ticketId: appointmentId, retail: true as const } : { businessId, appointmentId };
   const scopeKey = JSON.stringify(retail ? [authScopeKey, businessId, "retail", appointmentId] : [authScopeKey, businessId, appointmentId]);
   const ticketPending = () => !retail && ticketStore.has(scopeKey);
   const [data, setData] = useState<CollectionSnapshot | null>(null);
+  const [returnRevision, setReturnRevision] = useState(0);
+  // Revision updates visibility; write guards always read the current map.
+  void returnRevision;
+  const returnPending = () => !!data?.ticket && returnStore.has(JSON.stringify([authScopeKey, businessId, data.ticket.id]));
   const [method, setMethod] = useState<Method>("CASH");
   const [amount, setAmount] = useState("");
   const [draft, setDraft] = useState<CollectionCommand | null>(null);
@@ -38,7 +43,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
     } finally { if (current === epoch.current) locked.current = false; }
   }
   function prepare() {
-    if (!data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey) || ticketPending()) return;
+    if (!data || data.currency !== "TRY" || locked.current || pendingStore.has(scopeKey) || ticketPending() || returnPending()) return;
     try {
       const amountMinor = tryMinor(amount, true);
       if (BigInt(amountMinor) > BigInt(data.remainingMinor)) throw new Error("Tutar kalan tahsilatı aşamaz.");
@@ -48,7 +53,7 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
     } catch (error) { setMessage(error instanceof Error ? error.message : "Tutar geçersiz."); }
   }
   async function confirm(command: CollectionCommand) {
-    if (locked.current || ticketPending()) return;
+    if (locked.current || ticketPending() || returnPending()) return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command)) return;
     locked.current = true; const current = ++epoch.current;
@@ -85,10 +90,13 @@ function Panel({ api, authScopeKey, businessId, appointmentId, retail = false, p
       {!retail && (!data.ticket || ticketPending()) && !uncertain && !draft && data.currency === "TRY" && <SalesTicket api={api} authScopeKey={authScopeKey} businessId={businessId} appointmentId={appointmentId}
         pendingStore={ticketStore} busy={busy} run={run} onSaved={refresh} />}
       {data.ticket?.lines.map(line => <Text key={line.position}>{line.label} · {line.quantity} × {money(line.unitAmountMinor, data.currency)}{line.returnedQuantity ? " · İade edilen adet: " + line.returnedQuantity : ""}</Text>)}
+      {data.ticket && data.currency === "TRY" && !uncertain && !draft && !ticketPending() && <TicketReturn
+        key={data.ticket.id} api={api} authScopeKey={authScopeKey} scope={scope} ticketId={data.ticket.id}
+        pendingStore={returnStore} onPendingChange={() => setReturnRevision(n => n + 1)} busy={busy} run={run} onSaved={refresh} />}
       <Text>Son tahsilat kayıtları (iade hariç)</Text>
       {data.items.map(row => <Text key={row.id}>{row.method ? names[row.method] : "Yöntem bilinmiyor"} · {money(row.amountMinor, data.currency)}</Text>)}
       {data.currency !== "TRY" ? <Text>Bu para biriminde manuel tahsilat henüz etkin değil.</Text> :
-        !uncertain && !draft && !ticketPending() && BigInt(data.remainingMinor) > 0n && <>
+        !uncertain && !draft && !ticketPending() && !returnPending() && BigInt(data.remainingMinor) > 0n && <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {METHODS.map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: method === value }} disabled={busy} onPress={() => setMethod(value)} style={{ padding: 10, backgroundColor: value === method ? palette.primary : palette.surface }}>
               <Text>{names[value]}</Text>
