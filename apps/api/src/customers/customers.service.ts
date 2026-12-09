@@ -21,6 +21,7 @@ import type {
   UpdateBusinessCustomerDto,
   UpdateCustomerNoteDto,
   RevisionCustomerNoteDto,
+  RevisionCustomerNameDto,
   CreateCustomerTagDto,
   UpdateCustomerTagDto,
 } from "./customer.dto.js";
@@ -350,6 +351,23 @@ export class CustomersService {
         );
       throw error;
     }
+  }
+
+  async reviseName(
+    user: AuthenticatedUser, businessId: string, customerId: string, dto: RevisionCustomerNameDto,
+  ) {
+    await this.permissions.assertBusinessAccess(user, businessId, "customer:manage");
+    const firstName = dto.firstName.trim(), lastName = dto.lastName.trim();
+    const expected = new Date(dto.expectedUpdatedAt);
+    if (!firstName || !lastName || !Number.isFinite(expected.getTime()) || expected.toISOString() !== dto.expectedUpdatedAt)
+      throw new BadRequestException("Invalid customer name revision");
+    const [updated] = await this.prisma.businessCustomer.updateManyAndReturn({
+      where: { id: customerId, businessId, updatedAt: expected, archivedAt: null, mergedIntoId: null },
+      data: { firstName, lastName, updatedAt: new Date(Math.max(Date.now(), expected.getTime() + 1)) },
+      select: { id: true, businessId: true, firstName: true, lastName: true, updatedAt: true },
+    });
+    if (!updated) throw new ConflictException("Customer unavailable or changed; reload before editing");
+    return updated;
   }
 
   async listNotes(

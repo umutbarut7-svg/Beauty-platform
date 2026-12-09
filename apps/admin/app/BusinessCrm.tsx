@@ -24,9 +24,10 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
  const [notes,setNotes]=useState<Awaited<ReturnType<typeof crm.readCustomerNotes>>|null>(null);
  const [edit,setEdit]=useState<{id:string;draft:string}|null>(null);
  const [notice,setNotice]=useState("");
+ const [nameEdit,setNameEdit]=useState<crm.CustomerNameEdit|null>(null),[nameNotice,setNameNotice]=useState("");
  const [appointment,setAppointment]=useState<crm.CustomerAppointment|null>(null);
  const btn=(title:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{title}</button>;
- function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);setEdit(null);setNotice("");}
+ function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);setEdit(null);setNotice("");setNameEdit(null);}
  async function load(query:string,n=1){
   clearDetail();setPage(null);setApplied(query);
   setPage(await crm.listBusinessCustomers(api,businessId,query,n));
@@ -45,6 +46,7 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
   <h3>Müşteriler ve 360° müşteri kartı</h3>
   <p>Yalnızca seçilen işletmeye ait kayıtlar. Finans ve işlem geçmişi sunucudaki ek yetkilere tabidir.</p>
   <label>Ad, soyad, telefon veya e-posta<input maxLength={100} value={search} disabled={busy} onChange={e=>{setSearch(e.target.value);setPage(null);clearDetail();}}/></label>
+  {nameNotice&&<p role="status">{nameNotice}</p>}
   {btn("Müşterileri listele",()=>load(search.trim()))}
   {page&&!detail&&<>
    {!page.items.length&&<p>Müşteri bulunamadı.</p>}
@@ -56,6 +58,19 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
   {detail&&<>
    <button type="button" disabled={busy} onClick={clearDetail}>Müşteri listesine dön</button>
    <h4>{label(detail.customer)}</h4>
+   {detail.customer.updatedAt&&!nameEdit&&<button type="button" disabled={busy} onClick={()=>{setNameNotice("");setNameEdit({firstName:detail.customer.firstName??"",lastName:detail.customer.lastName??""});}}>Müşteri adını düzenle</button>}
+   {nameEdit&&<article>
+    <label>Ad<input maxLength={100} disabled={busy} value={nameEdit.firstName} onChange={e=>setNameEdit({...nameEdit,firstName:e.target.value})}/></label>
+    <label>Soyad<input maxLength={100} disabled={busy} value={nameEdit.lastName} onChange={e=>setNameEdit({...nameEdit,lastName:e.target.value})}/></label>
+    <p>Yalnızca işletme müşteri adı değişir. Hesap kimliği, e-posta ve izinler değişmez.</p>
+    <button type="button" disabled={busy||!nameEdit.firstName.trim()||!nameEdit.lastName.trim()} onClick={()=>{
+     if(!window.confirm("Müşteri adı ve soyadı değiştirilsin mi?"))return;
+     const customer=detail.customer,draft=nameEdit;
+     void run(async()=>{clearDetail();setPage(null);setNameNotice("Sonuç doğrulanana kadar müşteri listesini yeniden yükleyin.");
+      await crm.reviseCustomerName(api,businessId,customer,draft);await load(applied);await open(customer.id);setNameNotice("Müşteri adı kaydedildi; liste ve profil yenilendi.");});
+    }}>Ad değişikliğini onayla</button>
+    <button type="button" disabled={busy} onClick={()=>setNameEdit(null)}>Vazgeç</button>
+   </article>}
    <dl><dt>Telefon</dt><dd>{detail.customer.phone??"—"}</dd><dt>E-posta</dt><dd>{detail.customer.email??"—"}</dd><dt>Hesap e-postası</dt><dd>{detail.customer.accountEmail??"—"}</dd><dt>Alternatif e-posta</dt><dd>{detail.customer.alternateEmail??"—"}</dd>
     <dt>Tamamlanan randevu</dt><dd>{detail.summary.completedAppointments}</dd><dt>Yaklaşan randevu</dt><dd>{detail.summary.upcomingAppointments}</dd>
     {detail.summary.lastVisitAt&&<><dt>Son ziyaret</dt><dd>{time(detail.summary.lastVisitAt,timezone)}</dd></>}

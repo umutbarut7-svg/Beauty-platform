@@ -48,6 +48,11 @@ export class UpdateBusinessCustomerDto {
   @IsOptional() @IsBoolean() emailConsent?: boolean;
   @IsOptional() @IsBoolean() archived?: boolean;
 }
+export class RevisionCustomerNameDto {
+  @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
+  @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) expectedUpdatedAt!: string;
+}
 export class CustomerListQueryDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(100) search?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;

@@ -4,6 +4,7 @@ import { object, resourceId } from "./finance/financial-cash.js";
 export type BusinessCustomer = {
   id: string;
   businessId: string;
+  updatedAt?: string;
   firstName: string | null;
   lastName: string | null;
   accountEmail?: string | null;
@@ -285,4 +286,16 @@ export async function reviseCustomerNote(api:Pick<MvpApiClient,"request">,busine
  if(r.businessId!==businessId||r.customerId!==customerId||r.id!==note.id||r.content!==content||
     typeof r.updatedAt!=="string"||!Number.isFinite(Date.parse(r.updatedAt)))throw new Error("Note revision receipt mismatch");
  return {id:note.id,content,updatedAt:r.updatedAt};
+}
+
+export type CustomerNameEdit={firstName:string;lastName:string};
+export async function reviseCustomerName(api:Pick<MvpApiClient,"request">,businessId:string,customer:BusinessCustomer,draft:CustomerNameEdit){
+ const revision=customer.updatedAt,firstName=draft.firstName.trim(),lastName=draft.lastName.trim();
+ if(!resourceId(businessId)||customer.businessId!==businessId||!resourceId(customer.id)||typeof revision!=="string"||
+    !Number.isFinite(Date.parse(revision))||new Date(revision).toISOString()!==revision||
+    !firstName||!lastName||firstName.length>100||lastName.length>100)throw new Error("Invalid customer name revision");
+ const r=object(await api.request<unknown>(customerPath(businessId,customer.id)+"/name/revision","PATCH",{firstName,lastName,expectedUpdatedAt:revision}));
+ if(r.businessId!==businessId||r.id!==customer.id||r.firstName!==firstName||r.lastName!==lastName||
+    typeof r.updatedAt!=="string"||!Number.isFinite(Date.parse(r.updatedAt))||Date.parse(r.updatedAt)<=Date.parse(revision))throw new Error("Customer name receipt mismatch");
+ return {id:customer.id};
 }

@@ -419,6 +419,21 @@ describe("CustomersService", () => {
     await expect(service.reviseNote(owner, "a", "customer-a", note.id, dto)).resolves.toMatchObject({ content: "Revised" });
     await expect(service.reviseNote(owner, "a", "customer-a", note.id, dto)).rejects.toBeInstanceOf(ConflictException);
   });
+  it("rejects stale and foreign name revisions with scoped atomic writes", async () => {
+    const revision = "2026-12-09T10:00:00.000Z";
+    const row = {id:"c",businessId:"a",firstName:"Ada",lastName:"Lovelace",updatedAt:new Date(revision),archivedAt:null,mergedIntoId:null};
+    const updateManyAndReturn = vi.fn(async ({where,data}: any) => {
+      if(where.id!==row.id||where.businessId!==row.businessId||where.updatedAt.getTime()!==row.updatedAt.getTime()||row.archivedAt!==null||row.mergedIntoId!==null)return [];
+      Object.assign(row,data);return [row];
+    });
+    const access = vi.fn();
+    const svc = new CustomersService({businessCustomer:{updateManyAndReturn}} as any,{assertBusinessAccess:access} as any);
+    const dto = {firstName:"Ada",lastName:"Byron",expectedUpdatedAt:revision};
+    await expect(svc.reviseName(owner,"b","c",dto)).rejects.toBeInstanceOf(ConflictException);
+    await expect(svc.reviseName(owner,"a","c",dto)).resolves.toMatchObject({lastName:"Byron"});
+    await expect(svc.reviseName(owner,"a","c",dto)).rejects.toBeInstanceOf(ConflictException);
+    expect(access).toHaveBeenCalledWith(owner,"a","customer:manage");
+  });
   it("manages tenant-scoped tags and assignments", async () => {
     const { service } = fixture();
     await expect(
