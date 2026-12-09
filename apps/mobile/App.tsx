@@ -44,6 +44,7 @@ import { CashDesk } from "./CashDesk";
 import { DailyClose } from "./DailyClose";
 import { FinancialReconciliation } from "./FinancialReconciliation";
 import { StaffFinance } from "./StaffFinance";
+import { RecoveryReview } from "./RecoveryReview";
 import { AppointmentCollection } from "./AppointmentCollection";
 import type { PendingReturn } from "./TicketReturn";
 import { SalesTicket } from "./SalesTicket";
@@ -1449,6 +1450,9 @@ export default function App() {
                     </View>
                     <View style={styles.card}>
                       <FinancialReconciliation authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
+                    </View>
+                    <View style={styles.card}>
+                      <RecoveryReview authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
                     </View>
                     <View style={styles.card}>
                       <StaffFinance authScopeKey={user.id} api={api} businessId={business.id} busy={busy} run={run} />
