@@ -37,7 +37,9 @@ export function SemanticPilotPanel({ api, businessId, busy, run }: Props) {
     setIndexNotice("");
     setNotice("");
     try {
-      setCapability(await api.request<SemanticPilotCapability>(path + "/pilot"));
+      setCapability(
+        await api.request<SemanticPilotCapability>(path + "/pilot"),
+      );
     } catch (error) {
       setNotice("Pilot ayarları doğrulanamadı.");
       throw error;
