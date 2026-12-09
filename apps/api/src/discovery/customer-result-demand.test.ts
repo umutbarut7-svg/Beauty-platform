@@ -9,13 +9,14 @@ const user = {
 function setup() {
   const store = {
     createMany: vi.fn(),
+    deleteMany:vi.fn(),
     findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "demand" }),
     findFirst: vi.fn(),
     updateMany: vi.fn(),
     findMany: vi.fn().mockResolvedValue([]),
     count: vi.fn().mockResolvedValue(0),
   };
-  const signals = { createMany: vi.fn(), findMany: vi.fn() };
+  const signals = { createMany: vi.fn(), findMany: vi.fn(),deleteMany:vi.fn() };
   const match = vi.fn();
   const claim = vi.fn().mockResolvedValue([]);
   const demands = new CustomerResultDemandService(
@@ -23,6 +24,7 @@ function setup() {
       $queryRawUnsafe: claim,
       $transaction: (action: (tx: unknown) => unknown) =>
         action({
+          $queryRawUnsafe:vi.fn(),
           customerResultDemand: store,
           marketplaceDemandSignal: signals,
         }),
@@ -173,6 +175,24 @@ describe("customer result demand", () => {
     });
   });
 
+  it("supports general service requests without claiming verified result skills",async()=>{
+    const {demands,store,match}=setup();
+    await demands.create(user,{service:"Saç bakımı",city:"İstanbul",consent:true});
+    expect(store.createMany).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({resultSkill:"SERVICE_ONLY",ownerId:user.id})}));
+    store.findFirst.mockResolvedValue({service:"saç bakımı",city:"istanbul",resultSkill:"SERVICE_ONLY"});
+    match.mockResolvedValue({meta:{noMatch:true},items:[]});
+    await demands.check(user,"demand");
+    expect(match).toHaveBeenCalledWith({source:"TEXT",service:"saç bakımı",city:"istanbul",entityType:"SERVICE",limit:10});
+  });
+  it("removes only an owned demand and its direct demand signals",async()=>{
+    const {demands,store,signals}=setup();
+    store.deleteMany.mockResolvedValueOnce({count:0}).mockResolvedValueOnce({count:1});
+    await expect(demands.remove(user,"foreign")).rejects.toMatchObject({status:404});
+    expect(signals.deleteMany).not.toHaveBeenCalled();
+    await expect(demands.remove(user,"owned")).resolves.toEqual({id:"owned",removed:true});
+    expect(store.deleteMany).toHaveBeenLastCalledWith({where:{id:"owned",ownerId:user.id}});
+    expect(signals.deleteMany).toHaveBeenCalledWith({where:{sourceEntityType:"CUSTOMER_RESULT_DEMAND",sourceEntityId:"owned"}});
+  });
   it("requires opt-in and deduplicates normalized requests within an owner", async () => {
     const { demands, store } = setup();
     const draft = {

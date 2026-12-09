@@ -22,7 +22,7 @@ export function ServiceMatchPanel({apiBase}:{apiBase:string}){
  <label><input type="checkbox" checked={verifiedOnly} disabled={busy} onChange={e=>{clear();setVerifiedOnly(e.target.checked);}}/>Yalnızca doğrulanmış işletmeler</label>
  <button disabled={busy||service.trim().length<2}>Hizmetleri bul</button></form>
  {notice&&<p role="alert">{notice}</p>}{busy&&<p role="status">Kontrol ediliyor…</p>}
- {results?.noMatch&&<p>Bu aramada uygun kayıt bulunamadı. Aradığınız hizmet adını veya şehri değiştirebilirsiniz.</p>}
+ {results?.noMatch&&<p>Bu aramada uygun kayıt bulunamadı. Aradığınız hizmet adını veya şehri değiştirebilirsiniz. <a href="/customer">Hesabınızdan talep oluşturabilir ve uygun seçenekleri kontrol edebilirsiniz.</a></p>}
  {results?.items.map(b=><article key={b.businessId}><h2>{b.name}</h2><p>{b.city??"Şehir bilgisi yok"} · {b.verified?"İşletme doğrulanmış":"İşletme doğrulaması yok"}</p>
  {b.services.map(s=><p key={s.id}>{s.name} · Katalog fiyatı {s.price} {s.currency} · {s.durationMinutes} dakika <button type="button" disabled={busy} onClick={()=>void run(async()=>{setSelected(null);setSelected(await m.readMatchPublication(api,b,s.id));})}>Güncel uzmanları incele</button></p>)}</article>)}
  {results?.nextCursor&&<button type="button" disabled={busy} onClick={()=>void run(()=>search(true))}>Diğer sonuçlar</button>}

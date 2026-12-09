@@ -29,9 +29,10 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { DiscoveryService } from "./discovery.service.js";
 import { normalizeSearchText } from "./search-normalization.js";
 
+const SERVICE_ONLY="SERVICE_ONLY";
 class CreateResultDemandDto {
   @IsString() @MaxLength(120) service!: string;
-  @IsString() @Matches(/^[A-Z][A-Z0-9_]{1,63}$/) resultSkill!: string;
+  @IsOptional() @IsString() @Matches(/^[A-Z][A-Z0-9_]{1,63}$/) resultSkill?: string;
   @IsString() @MaxLength(100) city!: string;
   @Equals(true) consent!: true;
   @IsOptional() @IsBoolean() notifyInApp?: boolean;
@@ -48,15 +49,16 @@ export class CustomerResultDemandService {
     this.authorize(user);
     const service = normalizeSearchText(input.service);
     const city = normalizeSearchText(input.city);
-    if (input.consent !== true || !service || !city)
+    if (input.consent !== true || !service || !city || input.resultSkill===SERVICE_ONLY)
       throw new BadRequestException("Service, city and consent are required");
 
     const scope = {
       ownerId: user.id,
       service,
-      resultSkill: input.resultSkill,
+      resultSkill: input.resultSkill??SERVICE_ONLY,
       city,
     };
+    // Existing records are never silently re-enabled by a duplicate submission.
     await this.db.customerResultDemand.createMany({
       data: {
         ...scope,
@@ -123,7 +125,7 @@ export class CustomerResultDemandService {
       select: { service: true, city: true, resultSkill: true },
     });
     if (!request) throw new NotFoundException("Demand not found");
-    return this.matchRequest(id, request);
+    return this.matchRequest(id, request, undefined,user.id);
   }
 
   // This is a platform-owned in-app inbox, not a business notification.
@@ -176,6 +178,17 @@ export class CustomerResultDemandService {
     return { id };
   }
 
+  async remove(user:AuthenticatedUser,id:string){
+    this.authorize(user);
+    await this.db.$transaction(async(tx:PrismaService)=>{
+      await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))::text","customer-demand:"+id);
+      const deleted=await tx.customerResultDemand.deleteMany({where:{id,ownerId:user.id}});
+      if(deleted.count!==1)throw new NotFoundException("Demand not found");
+      await tx.marketplaceDemandSignal.deleteMany({where:{sourceEntityType:"CUSTOMER_RESULT_DEMAND",sourceEntityId:id}});
+    },{isolationLevel:"Serializable"});
+    return {id,removed:true};
+  }
+
   async processAutoCheck() {
     const [claim] = (await this.db.$queryRawUnsafe(
       `UPDATE "CustomerResultDemand" SET "autoCheckAt" = NOW() + INTERVAL '24 hours',
@@ -203,12 +216,13 @@ export class CustomerResultDemandService {
     id: string,
     request: { service: string; city: string; resultSkill: string },
     claim?: { ownerId: string; attempt: number },
+    manualOwner?:string,
   ) {
     const result = await this.discovery.match({
       source: "TEXT",
       service: request.service,
       city: request.city,
-      verifiedResultSkill: request.resultSkill,
+      ...(request.resultSkill===SERVICE_ONLY?{entityType:"SERVICE" as const}:{verifiedResultSkill:request.resultSkill}),
       limit: 10,
     });
     const eligible = result.items.filter(
@@ -239,9 +253,16 @@ export class CustomerResultDemandService {
       })),
     };
     if (!claim) {
-      await this.db.marketplaceDemandSignal.createMany(signalData);
+      if(!manualOwner)throw new ForbiddenException("Demand owner required");
+      await this.db.$transaction(async(tx:PrismaService)=>{
+        await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))::text","customer-demand:"+id);
+        const own=await tx.customerResultDemand.findFirst({where:{id,ownerId:manualOwner},select:{id:true}});
+        if(!own)throw new NotFoundException("Demand not found");
+        await tx.marketplaceDemandSignal.createMany(signalData);
+      },{isolationLevel:"Serializable"});
     } else {
       await this.db.$transaction(async (tx: PrismaService) => {
+        await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))::text","customer-demand:"+id);
         const updated = await tx.customerResultDemand.updateMany({
           where: {
             id,
@@ -279,6 +300,7 @@ export class CustomerResultDemandController {
   }
 
   @Get()
+  @Header("Cache-Control","no-store")
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.demands.list(user);
   }
@@ -305,6 +327,10 @@ export class CustomerResultDemandController {
   ) {
     return this.demands.stopAutoCheck(user, id);
   }
+
+  @Post(":id/remove")
+  @Header("Cache-Control","no-store")
+  remove(@CurrentUser() user:AuthenticatedUser,@Param("id",ResourceIdPipe) id:string){return this.demands.remove(user,id);}
 
   @Post(":id/check")
   check(@CurrentUser() user: AuthenticatedUser, @Param("id", ResourceIdPipe) id: string) {

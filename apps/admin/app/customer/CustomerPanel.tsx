@@ -1,5 +1,6 @@
 "use client";
 import {useRef,useState} from "react";
+import {CustomerDemands} from "./CustomerDemands";
 import {ApiError,MvpApiClient,campaignLinks,customerPanel as c,parsePassportPage,appendPassportPage,type MvpResult} from "@beauty-platform/types";
 const labels={PENDING:"İşletme onayı bekleniyor",CONFIRMED:"Onaylandı",CHECKED_IN:"Giriş yapıldı",IN_PROGRESS:"Hizmet devam ediyor",COMPLETED:"Tamamlandı",CANCELLED:"İptal edildi",NO_SHOW:"Gelmedi"};
 const outcomes={SATISFIED:"Memnun kaldım",UNSATISFIED:"Memnun kalmadım",UNSURE:"Kararsızım"} as const;
@@ -19,6 +20,7 @@ export function CustomerPanel({apiBase}:{apiBase:string}){
  <label>E-posta<input type="email" required autoComplete="username" value={email} disabled={busy} onChange={e=>setEmail(e.target.value)}/></label><label>Parola<input type="password" required minLength={mode==="register"?12:1} autoComplete={mode==="register"?"new-password":"current-password"} value={password} disabled={busy} onChange={e=>setPassword(e.target.value)}/></label><button disabled={busy}>{mode==="login"?"Giriş yap":"Hesap oluştur"}</button><button type="button" disabled={busy} onClick={()=>{setMode(mode==="login"?"register":"login");setPassword("");}}>{mode==="login"?"Yeni müşteri hesabı":"Mevcut hesabımla giriş"}</button></form>:<>
  <p>Bu oturumda yalnızca kendi hizmet kayıtlarınız görüntülenir. Sayfa yenilendiğinde tekrar giriş gerekir.</p>
  {btn("Çıkış yap",async()=>{clear();await api.logout();})}<p><a href="/discover">Yeni hizmet keşfet</a></p>
+ <CustomerDemands key={actor} api={api} busy={busy} run={run}/>
  <h2>Randevularım</h2>{btn("Randevularımı yükle",()=>loadBookings())}
  {bookings?.items.length===0&&<p>Randevu kaydı yok.</p>}
  {bookings?.items.map(b=><article key={b.id}><h3>{b.serviceName} · {b.businessName}</h3><p>{new Date(b.startsAt).toLocaleString("tr-TR",{timeZone:b.timezone})} · {b.locationName??"Konum bilgisi yok"} · {b.price} {b.currency}</p><p>{labels[b.status]} · {b.timezone}</p>

@@ -323,3 +323,6 @@ export {parsePassportPage,appendPassportPage} from "./passport-page.js";
 export * as customerPanel from "./customer-panel.js";
 
 export * as campaignLinks from "./growth/campaign-link.js";
+
+export * from "./demand-notices.js";
+export * as customerDemand from "./customer-demand.js";
