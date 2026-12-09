@@ -22,7 +22,9 @@ export function parseComparison(raw:unknown,b:string,scope:Scope,expectedEvidenc
  const sufficient=r.coverage==="COMPLETE"&&r.basis==="GROSS_TRANSACTIONS";
  const c=BigInt(r.observedCollectedMinor)-BigInt(r.ledgerCollectedMinor),f=BigInt(r.observedRefundedMinor)-BigInt(r.ledgerRefundedMinor);
  const status=!sufficient?"INSUFFICIENT_EVIDENCE":c===0n&&f===0n?"TOTALS_MATCH":"REVIEW_REQUIRED";
- const variances=sufficient?[c.toString(),f.toString(),(c-f).toString()]:[null,null,null];
+ const variances: [string | null, string | null, string | null] = sufficient
+   ? [c.toString(), f.toString(), (c-f).toString()]
+   : [null, null, null];
  if(r.status!==status||r.collectionVarianceMinor!==variances[0]||r.refundVarianceMinor!==variances[1]||r.netVarianceMinor!==variances[2])throw new Error("Inconsistent comparison");
  return {status,timezone:r.timezone,signerId:r.signerId,evidenceId:expectedEvidenceId,issuedAt:r.issuedAt,comparedAt:r.comparedAt,ledgerCollectedMinor:r.ledgerCollectedMinor,ledgerRefundedMinor:r.ledgerRefundedMinor,observedCollectedMinor:r.observedCollectedMinor,observedRefundedMinor:r.observedRefundedMinor,collectionVarianceMinor:variances[0],refundVarianceMinor:variances[1],netVarianceMinor:variances[2]};
 }

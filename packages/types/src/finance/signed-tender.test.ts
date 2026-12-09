@@ -5,5 +5,10 @@ const r={businessId:"b",...scope,currency:"TRY",timezone:"UTC",evidenceId:"e",si
 describe("signed tender comparison receipt",()=>{
  it("recomputes signed differences and refuses transaction verification claims",()=>{expect(parseComparison(r,"b",scope,"e").netVarianceMinor).toBe("15");expect(()=>parseComparison({...r,netVarianceMinor:"5"},"b",scope,"e")).toThrow();expect(()=>parseComparison({...r,transactionLevelVerified:true},"b",scope,"e")).toThrow();});
  it("does not treat net settlement or partial coverage as gross reconciliation",()=>{expect(parseComparison({...r,basis:"NET_SETTLEMENT",status:"INSUFFICIENT_EVIDENCE",collectionVarianceMinor:null,refundVarianceMinor:null,netVarianceMinor:null},"b",scope,"e").status).toBe("INSUFFICIENT_EVIDENCE");expect(()=>parseComparison({...r,coverage:"PARTIAL"},"b",scope,"e")).toThrow();});
+ it("returns exactly three null differences for insufficient evidence and rejects omitted fields",()=>{
+  const partial={...r,coverage:"PARTIAL",status:"INSUFFICIENT_EVIDENCE",collectionVarianceMinor:null,refundVarianceMinor:null,netVarianceMinor:null};
+  expect(parseComparison(partial,"b",scope,"e")).toMatchObject({collectionVarianceMinor:null,refundVarianceMinor:null,netVarianceMinor:null});
+  expect(()=>parseComparison({...partial,collectionVarianceMinor:undefined},"b",scope,"e")).toThrow("Inconsistent comparison");
+ });
  it("does not send another tenant evidence",async()=>{const request=vi.fn();await expect(compareSignedTender({request},"b",scope,JSON.stringify({businessId:"other",method:"POS",evidenceId:"e"}))).rejects.toThrow();expect(request).not.toHaveBeenCalled();});
 });
