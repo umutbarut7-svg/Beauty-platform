@@ -92,11 +92,16 @@ export class GrowthController {
     @Param("referralId", ResourceIdPipe) referralId: string,
     @Body() dto: GrantRewardDto,
   ) {
-    const reward = await this.service.grantReward(user, businessId, referralId, {
-      ...dto,
-      amountMinor: BigInt(dto.amountMinor),
-      expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
-    });
+    const reward = await this.service.grantReward(
+      user,
+      businessId,
+      referralId,
+      {
+        ...dto,
+        amountMinor: BigInt(dto.amountMinor),
+        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
+      },
+    );
     return { ...reward, amountMinor: reward.amountMinor?.toString() ?? null };
   }
   @Post("businesses/:businessId/growth/rewards/:rewardId/reverse")
