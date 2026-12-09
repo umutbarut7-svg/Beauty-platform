@@ -31,6 +31,10 @@ def aws(*args):
     )
     if result.returncode:
         raise RuntimeError("Read-only AWS check failed: " + " ".join(args[:2]))
+    # An unversioned bucket may yield no JSON on a successful CLI call.
+    # Do not accept empty output for other operations or failed commands.
+    if args[:2] == ("s3api", "get-bucket-versioning") and not result.stdout.strip():
+        return {}
     return json.loads(result.stdout)
 
 

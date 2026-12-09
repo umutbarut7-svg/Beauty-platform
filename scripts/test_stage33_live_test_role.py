@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
     "preflight", Path(__file__).with_name("check-stage33-live-test-role.py")
@@ -83,6 +84,24 @@ class PreflightTest(unittest.TestCase):
         })
         with self.assertRaisesRegex(RuntimeError, "versioning"):
             preflight.check(read)
+
+
+    @patch.object(preflight.subprocess, "run")
+    def test_successful_empty_versioning_response(self, run):
+        run.return_value = preflight.subprocess.CompletedProcess(
+            [], 0, stdout="", stderr=""
+        )
+        self.assertEqual(preflight.aws("s3api", "get-bucket-versioning"), {})
+        with self.assertRaises(ValueError):
+            preflight.aws("s3api", "get-bucket-encryption")
+
+    @patch.object(preflight.subprocess, "run")
+    def test_failed_versioning_response_is_not_empty_success(self, run):
+        run.return_value = preflight.subprocess.CompletedProcess(
+            [], 1, stdout="", stderr="AccessDenied"
+        )
+        with self.assertRaisesRegex(RuntimeError, "Read-only AWS check failed"):
+            preflight.aws("s3api", "get-bucket-versioning")
 
 
 if __name__ == "__main__":
