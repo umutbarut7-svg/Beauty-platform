@@ -10,6 +10,14 @@ describe("RequestContextMiddleware", () => {
     });
     expect(header).toHaveBeenCalledWith("x-request-id", "req-safe_123");
   });
+  it("supports the raw Node response passed by Fastify middleware", () => {
+    const setHeader = vi.fn();
+    const request = { headers: { "x-request-id": "raw-request" } };
+    new RequestContextMiddleware().use(request, { setHeader }, () => {
+      expect(requestContext.get()?.requestId).toBe("raw-request");
+    });
+    expect(setHeader).toHaveBeenCalledWith("x-request-id", "raw-request");
+  });
   it("replaces invalid identifiers instead of reflecting them", () => {
     const request = { headers: { "x-request-id": "bad\nheader" } };
     const header = vi.fn();

@@ -146,7 +146,11 @@ it("uses the full application module for three authenticated assistants and cust
     );
     await app.listen(0, "127.0.0.1");
     const base = await app.getUrl();
-    const live = await fetch(base + "/health");
+    const live = await fetch(base + "/health", {
+      headers: { "x-request-id": "ci-health-probe" },
+      signal: AbortSignal.timeout(5000),
+    });
+    expect(live.headers.get("x-request-id")).toBe("ci-health-probe");
     expect(live.status).toBe(200);
     expect(await live.json()).toEqual({ service: "api", status: "ok" });
     const ready = await fetch(base + "/health/ready");
