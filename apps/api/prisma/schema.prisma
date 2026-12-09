@@ -351,12 +351,11 @@ model User {
   mvpPhotos                    MvpPhoto[]
   mvpAnalyses                  MvpPhotoAnalysis[]
   mvpPrivacyEvents             MvpPrivacyEvent[]
-
 }
 
 model Business {
-  externalTenderLinks ExternalTenderLink[]
-  cashRecoveryOperations CashRecoveryOperation[]
+  externalTenderLinks              ExternalTenderLink[]
+  cashRecoveryOperations           CashRecoveryOperation[]
   id                               String                            @id @default(cuid())
   name                             String
   slug                             String                            @unique
@@ -488,25 +487,25 @@ model Business {
   resources                        PlatformResource[]
   resourceTypes                    PlatformResourceType[]
 
-  cashShifts                       CashShift[]
-  tickets                          AppointmentTicket[]
+  cashShifts CashShift[]
+  tickets    AppointmentTicket[]
 
-  mvpCatalogVectors                MvpCatalogVector[]
-  mvpVerificationRequests          MvpVerificationRequest[]
+  mvpCatalogVectors       MvpCatalogVector[]
+  mvpVerificationRequests MvpVerificationRequest[]
 
-  aiProviderCalls AIProviderCall[]
+  aiProviderCalls     AIProviderCall[]
+  supplierProfile     SupplierProfile?
+  b2bBuyerQuotes      B2BQuoteRequest[]    @relation("B2BBuyer")
+  b2bSupplierQuotes   B2BQuoteRequest[]    @relation("B2BSupplier")
+  catalogProducts     CatalogProduct[]
+  inventoryMovements  InventoryMovement[]
+  inventoryOperations InventoryOperation[]
+  crmCreateReceipts   CrmCreateReceipt[]
 
   @@index([isPublic, status, city, district])
   @@index([isPublic, isVerified])
   @@index([isPublic, status, name])
   @@index([isPublic, status, latitude, longitude])
-  supplierProfile                  SupplierProfile?
-  b2bBuyerQuotes                   B2BQuoteRequest[]                 @relation("B2BBuyer")
-  b2bSupplierQuotes                B2BQuoteRequest[]                 @relation("B2BSupplier")
-  catalogProducts                  CatalogProduct[]
-  inventoryMovements               InventoryMovement[]
-  inventoryOperations              InventoryOperation[]
-  crmCreateReceipts                 CrmCreateReceipt[]
 }
 
 enum BackgroundJobStatus {
@@ -780,7 +779,7 @@ model BusinessCustomer {
   mergedInto              BusinessCustomer?           @relation("CustomerMerge", fields: [businessId, mergedIntoId], references: [businessId, id], onDelete: Restrict)
   mergedCustomers         BusinessCustomer[]          @relation("CustomerMerge")
 
-  salesTickets            AppointmentTicket[]
+  salesTickets AppointmentTicket[]
 
   @@unique([businessId, id])
   @@unique([businessId, phone])
@@ -1211,7 +1210,7 @@ model Staff {
   serviceTypeAssignments ProfessionalServiceTypeAssignment[]
 
   commissionRates StaffCommissionRate[]
-  staffEarnings StaffEarning[]
+  staffEarnings   StaffEarning[]
 
   @@unique([businessId, userId])
   @@unique([businessId, id])
@@ -1250,9 +1249,9 @@ model Service {
   attributeValues       ServiceAttributeValue[]
   resourceRequirements  ServiceResourceRequirement[]
 
-  campaignReferences    GrowthCampaignReference[]
+  campaignReferences GrowthCampaignReference[]
 
-  mvpCatalogVectors     MvpCatalogVector[]
+  mvpCatalogVectors MvpCatalogVector[]
 
   @@unique([businessId, id])
   @@unique([businessId, slug])
@@ -1405,10 +1404,10 @@ model Appointment {
   statusHistory         AppointmentStatusHistory[]
   notifications         Notification[]
 
-  campaignBooking       GrowthCampaignBooking?
-  beautyJobResult       BeautyJobResult?
-  ticket                AppointmentTicket?
-  staffEarning StaffEarning?
+  campaignBooking GrowthCampaignBooking?
+  beautyJobResult BeautyJobResult?
+  ticket          AppointmentTicket?
+  staffEarning    StaffEarning?
 
   @@unique([businessId, id])
   @@index([businessId, startsAt, status])
@@ -3254,35 +3253,35 @@ model PromotionRedemption {
 }
 
 model FinancialLedgerEntry {
-  id             String                   @id @default(cuid())
-  businessId     String
-  type           FinancialLedgerEntryType
-  amountMinor    BigInt
-  currency       String                   @db.Char(3)
-  revenueStream  String?
-  sourceType     String
-  sourceId       String
-  idempotencyKey String
-  reason         String
-  actorId        String?
-  correlationId  String?
-  reversalOfId   String?
-  createdAt      DateTime                 @default(now())
-  business       Business                 @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  reversalOf     FinancialLedgerEntry?    @relation("LedgerReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
-  reversals      FinancialLedgerEntry[]   @relation("LedgerReversal")
-  refunds        RefundRecord[]
+  id                  String                   @id @default(cuid())
+  businessId          String
+  type                FinancialLedgerEntryType
+  amountMinor         BigInt
+  currency            String                   @db.Char(3)
+  revenueStream       String?
+  sourceType          String
+  sourceId            String
+  idempotencyKey      String
+  reason              String
+  actorId             String?
+  correlationId       String?
+  reversalOfId        String?
+  createdAt           DateTime                 @default(now())
+  business            Business                 @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  reversalOf          FinancialLedgerEntry?    @relation("LedgerReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversals           FinancialLedgerEntry[]   @relation("LedgerReversal")
+  refunds             RefundRecord[]
   externalTenderLinks ExternalTenderLink[]
 
-  tenderMethod   LedgerTenderMethod?
-  cashShiftId    String?
-  cashShift      CashShift?               @relation(fields: [cashShiftId], references: [id], onDelete: Restrict)
+  tenderMethod LedgerTenderMethod?
+  cashShiftId  String?
+  cashShift    CashShift?          @relation(fields: [cashShiftId], references: [id], onDelete: Restrict)
 
   @@unique([businessId, idempotencyKey])
+  @@unique([businessId, id])
   @@index([businessId, type, createdAt])
   @@index([sourceType, sourceId])
   @@index([cashShiftId])
-  @@unique([businessId, id])
 }
 
 model RefundRecord {
@@ -3416,7 +3415,7 @@ model AICostConfiguration {
   status                MonetizationStatus @default(DRAFT)
   market                Market             @relation(fields: [marketId], references: [id], onDelete: Restrict)
 
-  receipts AICostReceipt[]
+  receipts      AICostReceipt[]
   providerCalls AIProviderCall[]
 
   @@unique([marketId, provider, model, version])
@@ -3711,7 +3710,6 @@ model GrowthCampaign {
   attributedBookings GrowthCampaignBooking[]
 
   @@unique([businessId, id])
-
   @@index([businessId, marketId, status, startsAt, endsAt])
 }
 
@@ -4711,36 +4709,36 @@ enum AIProviderCallState {
 }
 
 model AIProviderBudget {
-  provider          String           @id
-  currency          String           @db.Char(3)
-  limitMicroMinor   BigInt
-  enabled           Boolean          @default(false)
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
-  calls             AIProviderCall[]
+  provider        String           @id
+  currency        String           @db.Char(3)
+  limitMicroMinor BigInt
+  enabled         Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  calls           AIProviderCall[]
 }
 
 model AIProviderCall {
-  id                     String              @id @default(uuid())
-  eventId                String              @unique @db.VarChar(128)
-  provider               String
-  model                  String
-  configurationId        String
-  businessId             String?
-  actorKey               String              @db.VarChar(64)
-  currency               String              @db.Char(3)
-  state                  AIProviderCallState @default(RESERVED)
-  inputPerMillionMinor   BigInt
-  outputPerMillionMinor  BigInt
-  estimatedMicroMinor    BigInt
-  actualMicroMinor       BigInt?
-  inputTokens            BigInt?
-  outputTokens           BigInt?
-  createdAt              DateTime            @default(now())
-  updatedAt              DateTime            @updatedAt
-  budget                 AIProviderBudget    @relation(fields: [provider], references: [provider], onDelete: Restrict)
-  configuration          AICostConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
-  business               Business?           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  id                    String              @id @default(uuid())
+  eventId               String              @unique @db.VarChar(128)
+  provider              String
+  model                 String
+  configurationId       String
+  businessId            String?
+  actorKey              String              @db.VarChar(64)
+  currency              String              @db.Char(3)
+  state                 AIProviderCallState @default(RESERVED)
+  inputPerMillionMinor  BigInt
+  outputPerMillionMinor BigInt
+  estimatedMicroMinor   BigInt
+  actualMicroMinor      BigInt?
+  inputTokens           BigInt?
+  outputTokens          BigInt?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  budget                AIProviderBudget    @relation(fields: [provider], references: [provider], onDelete: Restrict)
+  configuration         AICostConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+  business              Business?           @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
   @@index([provider, state])
   @@index([businessId, createdAt])
@@ -4765,24 +4763,24 @@ model CashRecoveryOperation {
 }
 
 model ExternalTenderLink {
-  id             String @id @default(cuid())
-  businessId     String
-  ledgerEntryId  String
-  actorId        String
-  requestId      String
-  referenceHash  String
-  method         LedgerTenderMethod
-  currency       String @db.Char(3)
-  type           FinancialLedgerEntryType
-  amountMinor    BigInt
-  day            String @db.Char(10)
-  timezone       String
-  status         String @default("ACTIVE")
-  createdAt      DateTime @default(now())
-  revokedAt      DateTime?
-  revokedById    String?
-  business       Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  ledgerEntry    FinancialLedgerEntry @relation(fields: [businessId, ledgerEntryId], references: [businessId, id], onDelete: Restrict)
+  id            String                   @id @default(cuid())
+  businessId    String
+  ledgerEntryId String
+  actorId       String
+  requestId     String
+  referenceHash String
+  method        LedgerTenderMethod
+  currency      String                   @db.Char(3)
+  type          FinancialLedgerEntryType
+  amountMinor   BigInt
+  day           String                   @db.Char(10)
+  timezone      String
+  status        String                   @default("ACTIVE")
+  createdAt     DateTime                 @default(now())
+  revokedAt     DateTime?
+  revokedById   String?
+  business      Business                 @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  ledgerEntry   FinancialLedgerEntry     @relation(fields: [businessId, ledgerEntryId], references: [businessId, id], onDelete: Restrict)
 
   @@unique([businessId, requestId])
   @@index([businessId, day, method, currency, status])
@@ -4803,21 +4801,22 @@ model CrmCreateReceipt {
 
 // Optional, consented first-party link association; never a paid conversion.
 model GrowthCampaignBooking {
-  appointmentId String @id
-  businessId String
-  campaignId String
+  appointmentId  String         @id
+  businessId     String
+  campaignId     String
   consentVersion String
-  createdAt DateTime @default(now())
-  appointment Appointment @relation(fields:[businessId,appointmentId],references:[businessId,id],onDelete:Cascade)
-  campaign GrowthCampaign @relation(fields:[businessId,campaignId],references:[businessId,id],onDelete:Restrict)
-  @@unique([businessId,appointmentId])
-  @@index([businessId,campaignId,createdAt])
+  createdAt      DateTime       @default(now())
+  appointment    Appointment    @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Cascade)
+  campaign       GrowthCampaign @relation(fields: [businessId, campaignId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([businessId, appointmentId])
+  @@index([businessId, campaignId, createdAt])
 }
 
 // Platform-level launch interest, not marketing consent or a reservation.
 model LaunchInterest {
-  ownerId String @id
+  ownerId        String   @id
   consentVersion String
-  createdAt DateTime @default(now())
-  owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade)
+  createdAt      DateTime @default(now())
+  owner          User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 }
