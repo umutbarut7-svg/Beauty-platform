@@ -1,7 +1,6 @@
 import { Module } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
-import { AppController } from "./app.controller.js";
 import { AuthModule } from "./auth/auth.module.js";
 import { AuthGuard } from "./auth/auth.guard.js";
 import { RolesGuard } from "./auth/roles.guard.js";
@@ -69,7 +68,6 @@ import { B2BModule } from "./b2b/b2b.module.js";
       },
     }),
   ],
-  controllers: [AppController],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
