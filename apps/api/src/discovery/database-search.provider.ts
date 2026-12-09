@@ -58,6 +58,7 @@ export class DatabaseSearchProvider implements SearchProvider {
     const serviceWhere: Record<string, unknown> = {
       isActive: true,
       isBookable: true,
+      category: { isActive: true },
       ...(q.serviceId ? { id: q.serviceId } : {}),
       ...(q.currency ? { currency: q.currency.toUpperCase() } : {}),
       ...(q.subcategoryId ? { platformSubcategoryId: q.subcategoryId } : {}),
@@ -120,6 +121,7 @@ export class DatabaseSearchProvider implements SearchProvider {
           }
         : {}),
       ...(q.serviceId ||
+      (q.service && q.entityType === "SERVICE") ||
       q.verifiedResultSkill ||
       (q.professionalSkill && needsServiceFilter)
         ? { services: { some: { isActive: true, service: serviceWhere } } }
@@ -395,7 +397,8 @@ export class DatabaseSearchProvider implements SearchProvider {
         availableStaffIds: [],
       }))
       .filter(
-        (candidate) => !q.verifiedResultSkill || candidate.services.length > 0,
+        (candidate) => (!q.verifiedResultSkill || candidate.services.length > 0) &&
+          (!(q.service && q.entityType === "SERVICE") || candidate.services.length > 0),
       );
   }
 }

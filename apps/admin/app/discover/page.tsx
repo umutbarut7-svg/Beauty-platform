@@ -1,0 +1,11 @@
+import type {Metadata} from "next";
+import {publicApiBase} from "./service/published-service";
+import {ServiceMatchPanel} from "./ServiceMatchPanel";
+export const dynamic="force-dynamic";
+export const metadata:Metadata={title:"ORZELL · Hizmet ve uzman keşfi",robots:{index:false,follow:false}};
+export default function DiscoverPage(){
+ const apiBase=publicApiBase(process.env.ORZELL_PUBLIC_API_ORIGIN,process.env.ORZELL_PUBLIC_API_PATH_PREFIX??"");
+ return <main><div className="brand" role="img" aria-label="ORZELL"><span className="brand-emblem" aria-hidden="true"/><span className="brand-letters" aria-hidden="true">RZELL</span></div>
+ <h1>Hizmet ve uzman keşfi</h1><p>İhtiyacınız olan hizmeti arayın, güncel hizmeti ve uzmanları inceleyin.</p>
+ {process.env.ORZELL_WEB_DISCOVERY_ENABLED==="true"&&apiBase?<ServiceMatchPanel apiBase={apiBase}/>:<p>Web keşif şu anda kullanılamıyor.</p>}</main>;
+}
