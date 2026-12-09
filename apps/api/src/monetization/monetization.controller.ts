@@ -105,6 +105,7 @@ export class MonetizationController {
       businessId,
       dto.amountMinor,
       dto.currency,
+      dto.requestId,
     );
   }
   @Post("cash-shift/:shiftId/close") closeCashShift(

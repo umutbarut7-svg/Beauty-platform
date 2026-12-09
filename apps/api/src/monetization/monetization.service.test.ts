@@ -1521,3 +1521,25 @@ describe("period revenue and manual tender comparison", () => {
     expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
   });
 });
+
+describe("idempotent cash opening", () => {
+  it("returns the original closed shift without creating a new one", async () => {
+    const { service, db } = fixture();
+    const prior = { id: "old-shift", businessId: "a", openingMinor: 100n, currency: "TRY", openedById: user.id, openingRequestId: "open-1", closedAt: new Date() };
+    const create = vi.fn(), findUnique = vi.fn().mockResolvedValue(prior);
+    db.cashShift = { create, findUnique };
+    await expect(service.openCashShift(user, "a", "100", "TRY", "open-1")).resolves.toMatchObject({ id: "old-shift", openingRequestId: "open-1", closedAt: prior.closedAt });
+    expect(findUnique).toHaveBeenCalledExactlyOnceWith({ where: { businessId_openingRequestId: { businessId: "a", openingRequestId: "open-1" } } });
+    expect(create).not.toHaveBeenCalled();
+    await expect(service.openCashShift(user, "a", "101", "TRY", "open-1")).rejects.toThrow("already used");
+    await expect(service.openCashShift({ ...user, id: "other" }, "a", "100", "TRY", "open-1")).rejects.toThrow("already used");
+  });
+  it("stores the key atomically on the new shift", async () => {
+    const { service, db } = fixture();
+    db.business = { findUnique: vi.fn().mockResolvedValue({ currency: "TRY" }) };
+    const create = vi.fn().mockImplementation(({ data }) => ({ id: "shift", ...data }));
+    db.cashShift = { create, findUnique: vi.fn().mockResolvedValue(null) };
+    await service.openCashShift(user, "a", "100", "TRY", "open-1");
+    expect(create).toHaveBeenCalledExactlyOnceWith({ data: { businessId: "a", openBusinessId: "a", openingMinor: 100n, currency: "TRY", openedById: user.id, openingRequestId: "open-1" } });
+  });
+});

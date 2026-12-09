@@ -45,6 +45,7 @@ export class ForecastDto {
 }
 
 export class OpenCashShiftDto {
+  @IsOptional() @IsString() @Matches(ID) requestId?: string;
   @IsString() @Matches(/^(?:0|[1-9]\d{0,17})$/) amountMinor!: string;
   @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
 }

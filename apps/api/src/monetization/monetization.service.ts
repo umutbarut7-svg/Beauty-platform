@@ -1152,37 +1152,44 @@ export class MonetizationService {
     businessId: string,
     amountMinor: string,
     currency: string,
+    requestId?: string,
   ) {
-    await this.permissions.assertBusinessAccess(
-      user,
-      businessId,
-      "financial:manage",
-    );
+    await this.permissions.assertBusinessAccess(user, businessId, "financial:manage");
     const amount = this.cashCount(amountMinor);
-    const business = await this.db.business.findUnique({
-      where: { id: businessId },
-      select: { currency: true },
-    });
-    if (!business) throw new NotFoundException("Business not found");
-    if (currency !== business.currency)
-      throw new ConflictException("Business currency changed");
-    this.globalization.money(amount, currency);
-    try {
-      const shift = await this.db.cashShift.create({
-        data: {
-          businessId,
-          openBusinessId: businessId,
-          openingMinor: amount,
-          currency,
-          openedById: user.id,
-        },
+    if (requestId !== undefined && (typeof requestId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId)))
+      throw new BadRequestException("Invalid cash opening request");
+    const create = async (tx: PrismaService) => {
+      if (requestId !== undefined) {
+        await tx.$queryRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+          JSON.stringify(["cash-open", businessId, requestId]),
+        );
+        const prior = await tx.cashShift.findUnique({
+          where: { businessId_openingRequestId: { businessId, openingRequestId: requestId } },
+        });
+        if (prior) {
+          if (prior.openedById !== user.id || prior.currency !== currency || prior.openingMinor !== amount)
+            throw new ConflictException("Cash opening request already used");
+          // Return the original shift even if it is now closed. Never reopen it.
+          return this.cashShiftReceipt(prior);
+        }
+      }
+      const business = await tx.business.findUnique({ where: { id: businessId }, select: { currency: true } });
+      if (!business) throw new NotFoundException("Business not found");
+      if (currency !== business.currency) throw new ConflictException("Business currency changed");
+      this.globalization.money(amount, currency);
+      const shift = await tx.cashShift.create({
+        data: { businessId, openBusinessId: businessId, openingMinor: amount, currency, openedById: user.id,
+          ...(requestId !== undefined ? { openingRequestId: requestId } : {}) },
       });
       return this.cashShiftReceipt(shift);
+    };
+    try {
+      // Legacy callers retain the existing unique-open-shift constraint.
+      return requestId === undefined ? await create(this.db) :
+        await this.db.$transaction(create, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      )
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
         throw new ConflictException("Cash shift is already open");
       throw error;
     }
@@ -1688,6 +1695,7 @@ export class MonetizationService {
       businessId: shift.businessId,
       currency: shift.currency,
       openingMinor: shift.openingMinor.toString(),
+      openingRequestId: shift.openingRequestId ?? null,
       countedClosingMinor: shift.countedClosingMinor?.toString() ?? null,
       expectedClosingMinor: shift.expectedClosingMinor?.toString() ?? null,
       closingVarianceMinor: shift.closingVarianceMinor?.toString() ?? null,

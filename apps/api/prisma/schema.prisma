@@ -4392,6 +4392,7 @@ model CashShift {
   id                    String    @id @default(cuid())
   businessId            String
   openBusinessId        String?   @unique
+  openingRequestId      String?
   currency              String    @db.Char(3)
   openingMinor          BigInt
   expectedClosingMinor  BigInt?
@@ -4408,6 +4409,7 @@ model CashShift {
   movements   CashDrawerMovement[]
 
   @@unique([businessId, id, currency])
+  @@unique([businessId, openingRequestId])
   @@index([businessId, openedAt])
   @@index([businessId, closedAt])
 }
