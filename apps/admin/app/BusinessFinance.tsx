@@ -1,12 +1,12 @@
 "use client";
 import {useState} from "react";
-import {financialCash,dailyClose,financialReconciliation,financialForecast,staffFinance,tenderLinks,recoveryReview,formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
-type Props={api:MvpApiClient;businessId:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
+import {BusinessCashDesk} from "./BusinessCashDesk";
+import {dailyClose,financialReconciliation,financialForecast,staffFinance,tenderLinks,recoveryReview,formatMinorUnits,type MvpApiClient} from "@beauty-platform/types";
+type Props={api:MvpApiClient;businessId:string;actorId:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
 const money=(v:string|null|undefined,currency:string)=>v==null?"—":currency==="TRY"?formatMinorUnits(v,currency):v+" "+currency+" (alt birim)";
 const tenderName=(v:string|null)=>v==="CASH"?"Nakit":v==="POS"?"POS":v==="BANK_TRANSFER"?"Havale":"Bilinmiyor";
-export function BusinessFinance({api,businessId,busy,run}:Props){
+export function BusinessFinance({api,businessId,actorId,busy,run}:Props){
  const [summary,setSummary]=useState<financialReconciliation.RevenueSummary|null>(null);
- const [cash,setCash]=useState<financialCash.CashSnapshot|null>(null);
  const [day,setDay]=useState(""),[daily,setDaily]=useState<dailyClose.DailyReport|null>(null);
  const [horizon,setHorizon]=useState<financialForecast.ForecastHorizon>(30),[forecast,setForecast]=useState<financialForecast.Forecast|null>(null);
  const [month,setMonth]=useState(""),[staff,setStaff]=useState<staffFinance.StaffReport|null>(null);
@@ -36,12 +36,7 @@ export function BusinessFinance({api,businessId,busy,run}:Props){
     {summary.totals.map(t=><dl key={t.currency}><dt>Brüt tahsilat</dt><dd>{money(t.grossRevenueMinor,t.currency)}</dd><dt>İadeler</dt><dd>{money(t.refundsMinor,t.currency)}</dd><dt>Komisyon</dt><dd>{money(t.commissionMinor,t.currency)}</dd><dt>Platform ücreti</dt><dd>{money(t.platformFeeMinor,t.currency)}</dd><dt>Net kayıtlı gelir</dt><dd>{money(t.netRevenueMinor,t.currency)}</dd></dl>)}
    </>}
   </section>
-  <section><h3>Kasa durumu</h3>{btn("Kasa kayıtlarını yükle",async()=>{setCash(null);setCash(await financialCash.readCashDesk(api,businessId));})}
-   {cash&&<><p>{cash.current?"Kasa açık":"Açık kasa yok"}</p>{cash.current&&<dl><dt>Açılış</dt><dd>{money(cash.current.openingMinor,cash.current.currency)}</dd><dt>Beklenen nakit</dt><dd>{money(cash.current.expectedClosingMinor,cash.current.currency)}</dd></dl>}
-    {cash.lastClosed&&<dl><dt>Son kapanış sayımı</dt><dd>{money(cash.lastClosed.countedClosingMinor,cash.lastClosed.currency)}</dd><dt>Kasa farkı</dt><dd>{money(cash.lastClosed.closingVarianceMinor,cash.lastClosed.currency)}</dd></dl>}
-    <h4>Son hareketler</h4>{cash.movements.map(m=><p key={m.id}>{m.direction==="IN"?"Giriş":"Çıkış"} · {money(m.amountMinor,(cash.current??cash.lastClosed)?.currency??cash.currency)} · {m.reason}</p>)}
-   </>}
-  </section>
+  <BusinessCashDesk api={api} businessId={businessId} actorId={actorId} busy={busy} run={run}/>
   <section><h3>Gün sonu</h3><label>İşletme günü<input type="date" value={day} disabled={busy} onChange={e=>{setDay(e.target.value);setDaily(null);}}/></label>
    {btn("Gün sonunu yükle",async()=>{setDaily(null);setDaily(await dailyClose.readDailyClose(api,businessId,day||undefined));})}
    {daily&&<><p>{daily.day} · {daily.timezone}</p>{!daily.totals.length&&<p>Bu gün finans kaydı yok.</p>}

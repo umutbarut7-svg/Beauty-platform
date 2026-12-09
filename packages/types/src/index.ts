@@ -286,3 +286,5 @@ export * as businessAppointments from "./business-appointments.js";
 export { parseProductRows } from "./product-import.js";
 
 export * as businessSchedule from "./business-schedule.js";
+
+export * as cashRecovery from "./finance/cash-recovery.js";
