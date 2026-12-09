@@ -22,9 +22,11 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
  const [detail,setDetail]=useState<crm.CustomerDetail|null>(null);
  const [activity,setActivity]=useState<{section:crm.CustomerActivitySection;items:crm.CustomerActivityItem[];nextCursor:string|null}|null>(null);
  const [notes,setNotes]=useState<Awaited<ReturnType<typeof crm.readCustomerNotes>>|null>(null);
+ const [edit,setEdit]=useState<{id:string;draft:string}|null>(null);
+ const [notice,setNotice]=useState("");
  const [appointment,setAppointment]=useState<crm.CustomerAppointment|null>(null);
  const btn=(title:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{title}</button>;
- function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);}
+ function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);setEdit(null);setNotice("");}
  async function load(query:string,n=1){
   clearDetail();setPage(null);setApplied(query);
   setPage(await crm.listBusinessCustomers(api,businessId,query,n));
@@ -62,8 +64,20 @@ export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
    {!!detail.customer.tags?.length&&<p>Etiketler: {detail.customer.tags.map(t=>t.tag.name).join(", ")}</p>}
    {detail.customer.notes&&<p>Profil notu: {detail.customer.notes}</p>}
    {detail.summary.completedValuesByCurrency?.map(v=><p key={v.currency}>Tamamlanan randevu değeri (tahsilat değil): {v.completedAppointmentValue??"—"} {v.currency}</p>)}
-   {btn("Müşteri notlarını yükle",async()=>{setNotes(null);setNotes(await crm.readCustomerNotes(api,businessId,detail.customer.id));})}
-   {notes&&<>{!notes.length&&<p>Not bulunamadı.</p>}{notes.map(n=><article key={n.id}><p>{n.content}</p><small>{time(n.createdAt,timezone)}</small></article>)}</>}
+   {btn("Müşteri notlarını yükle",async()=>{setNotes(null);setEdit(null);setNotice("");setNotes(await crm.readCustomerNotes(api,businessId,detail.customer.id));})}
+   {notice&&<p role="status">{notice}</p>}
+   {notes&&<>{!notes.length&&<p>Not bulunamadı.</p>}{notes.map(n=><article key={n.id}><p>{n.content}</p><small>{time(n.createdAt,timezone)}</small>
+    {n.updatedAt&&<button type="button" disabled={busy} onClick={()=>{setNotice("");setEdit({id:n.id,draft:n.content});}}>Notu düzenle</button>}
+    {edit?.id===n.id&&<><label>Yeni not<textarea maxLength={2000} disabled={busy} value={edit.draft} onChange={e=>setEdit({id:n.id,draft:e.target.value})}/></label>
+     <button type="button" disabled={busy} onClick={()=>setEdit(null)}>Vazgeç</button>
+     <button type="button" disabled={busy||!edit.draft.trim()||edit.draft.trim()===n.content} onClick={()=>{
+      const draft=edit.draft;const customerId=detail.customer.id;
+      if(!window.confirm("Seçili müşterinin bu notu değiştirilsin mi?"))return;
+      void run(async()=>{setEdit(null);setNotes(null);setNotice("Sonuç doğrulanana kadar notları yeniden yükleyin; otomatik tekrar yapılmaz.");
+       await crm.reviseCustomerNote(api,businessId,customerId,n,draft);
+       setNotice("Not değişikliği kaydedildi.");setNotes(await crm.readCustomerNotes(api,businessId,customerId));});
+     }}>Değişikliği onayla ve kaydet</button></>}
+   </article>)}</>}
    {page&&crm.hasCustomerActivity(page)?sections.filter(([key])=>key!=="retail"||page.retailActivityVersion===1).map(([key,title])=><button key={key} type="button" disabled={busy} aria-pressed={activity?.section===key} onClick={()=>void run(()=>history(key))}>{title}</button>):<><h4>Son randevular</h4>{detail.recentAppointments?.map(r=><p key={r.id}>{r.service.name} · {status(r.status)} · {time(r.startsAt,timezone)}</p>)}</>}
    {activity&&<>
     {!activity.items.length&&<p>Bu geçmişte kayıt bulunamadı.</p>}

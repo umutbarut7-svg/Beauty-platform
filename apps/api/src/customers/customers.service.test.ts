@@ -89,7 +89,7 @@ function fixture() {
     },
     customerNote: {
       create: async ({ data }: any) => {
-        const note = { id: "note", ...data };
+        const note = { id: "note", updatedAt: new Date("2026-12-09T10:00:00Z"), ...data };
         notes.push(note);
         return note;
       },
@@ -105,9 +105,11 @@ function fixture() {
             (note) =>
               note.id === where.id &&
               note.businessId === where.businessId &&
-              note.customerId === where.customerId,
+              note.customerId === where.customerId &&
+              (where.updatedAt === undefined || note.updatedAt.getTime() === where.updatedAt.getTime()) &&
+              (where.content === undefined || note.content === where.content),
           )
-          .map((note) => Object.assign(note, data)),
+          .map((note) => Object.assign(note, data, { updatedAt: new Date(note.updatedAt.getTime() + 1) })),
       deleteMany: async ({ where }: any) => {
         const index = notes.findIndex(
           (note) =>
@@ -408,6 +410,14 @@ describe("CustomersService", () => {
     await expect(
       service.deleteNote(owner, "a", "customer-a", note.id),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it("rejects stale or foreign note revisions and applies only the confirmed content", async () => {
+    const { service } = fixture();
+    const note = await service.addNote(owner, "a", "customer-a", { content: "Original" });
+    const dto = { content: "Revised", expectedContent: "Original", expectedUpdatedAt: note.updatedAt.toISOString() };
+    await expect(service.reviseNote(owner, "b", "customer-a", note.id, dto)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.reviseNote(owner, "a", "customer-a", note.id, dto)).resolves.toMatchObject({ content: "Revised" });
+    await expect(service.reviseNote(owner, "a", "customer-a", note.id, dto)).rejects.toBeInstanceOf(ConflictException);
   });
   it("manages tenant-scoped tags and assignments", async () => {
     const { service } = fixture();

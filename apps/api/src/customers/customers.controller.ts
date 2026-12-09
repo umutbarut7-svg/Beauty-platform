@@ -20,6 +20,7 @@ import {
   CustomerActivityQueryDto,
   UpdateBusinessCustomerDto,
   UpdateCustomerNoteDto,
+  RevisionCustomerNoteDto,
   CreateCustomerTagDto,
   UpdateCustomerTagDto,
 } from "./customer.dto.js";
@@ -131,6 +132,15 @@ export class CustomersController {
     @Body() dto: UpdateCustomerNoteDto,
   ) {
     return this.customers.updateNote(user, businessId, customerId, noteId, dto);
+  }
+  @Patch(":customerId/notes/:noteId/revision") reviseNote(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Param("noteId", ResourceIdPipe) noteId: string,
+    @Body() dto: RevisionCustomerNoteDto,
+  ) {
+    return this.customers.reviseNote(user, businessId, customerId, noteId, dto);
   }
   @Delete(":customerId/notes/:noteId") deleteNote(
     @CurrentUser() user: AuthenticatedUser,

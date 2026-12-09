@@ -9,11 +9,13 @@ function date(value:string,zone:string){try{return new Intl.DateTimeFormat("tr-T
 export function BusinessInventory({api,businessId,timezone,busy,run}:Props){
  const [page,setPage]=useState<Awaited<ReturnType<typeof inventory.readProducts>>|null>(null);
  const [selected,setSelected]=useState<CatalogProduct|null>(null);
+ const [edit,setEdit]=useState<inventory.ProductEdit|null>(null);
+ const [notice,setNotice]=useState("");
  const [history,setHistory]=useState<Awaited<ReturnType<typeof inventory.readMovements>>|null>(null);
  const btn=(title:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{title}</button>;
  async function load(more=false){
   if(more&&!page?.nextCursor)return;
-  const prior=more?page:null;setPage(null);setSelected(null);setHistory(null);
+  const prior=more?page:null;setPage(null);setSelected(null);setHistory(null);setEdit(null);
   const next=await inventory.readProducts(api,businessId,prior?.nextCursor??undefined);
   const seen=new Set(prior?.items.map(p=>p.id)??[]);
   setPage({items:[...(prior?.items??[]),...next.items.filter(p=>!seen.has(p.id))],nextCursor:next.nextCursor});
@@ -26,18 +28,33 @@ export function BusinessInventory({api,businessId,timezone,busy,run}:Props){
   setHistory({items:[...(prior?.items??[]),...next.items.filter(m=>!seen.has(m.id))],nextCursor:next.nextCursor});
  }
  return <section aria-label="Ürün ve stok yönetimi">
-  <h3>Ürünler ve stok</h3><p>Mevcut ürün ve hareket kayıtlarını işletme kapsamında görüntüleyin. Stok değişiklikleri bu aşamada mobil işletme ekranından yapılır.</p>
-  {btn("Ürünleri ve stokları yükle",()=>load())}
+  <h3>Ürünler ve stok</h3><p>Ürün bilgilerini ve hareket geçmişini işletme kapsamında yönetin. Fiziksel stok giriş ve çıkışları şimdilik mobil işletme ekranından yapılır.</p>
+  {btn("Ürünleri ve stokları yükle",async()=>{setNotice("");await load();})}
+  {notice&&<p role="status">{notice}</p>}
   {page&&<>
    {!page.items.length&&<p>Ürün bulunamadı.</p>}
    {page.items.map(p=><article key={p.id}>
     <h4>{p.name}</h4><p>{p.brand?p.brand+" · ":""}{p.sku}</p><p>{p.price} {p.currency}</p>
     <p>Stok: {p.stockQuantity} {units[p.unit]} · Uyarı eşiği: {p.lowStockThreshold} {units[p.unit]}</p>
     <p>{!p.isActive?"Pasif":scaled(p.stockQuantity)===0n?"Stok tükendi":scaled(p.stockQuantity)<=scaled(p.lowStockThreshold)?"Düşük stok":"Stok mevcut"} · {p.isPublic?"Müşteriye açık":"İşletmeye özel"}</p>
-    <button type="button" aria-pressed={selected?.id===p.id} disabled={busy} onClick={()=>{setSelected(p);setHistory(null);}}>Hareket geçmişini seç</button>
+    <button type="button" aria-pressed={selected?.id===p.id} disabled={busy} onClick={()=>{setSelected(p);setHistory(null);setEdit(null);}}>Hareket geçmişini seç</button>
+    <button type="button" disabled={busy} onClick={()=>{setSelected(p);setHistory(null);setNotice("");setEdit({name:p.name,price:p.price,lowStockThreshold:p.lowStockThreshold,isPublic:p.isPublic,isActive:p.isActive});}}>Ürün bilgilerini düzenle</button>
    </article>)}
    {page.nextCursor&&btn("Diğer ürünleri yükle",()=>load(true))}
   </>}
+  {selected&&edit&&<article><h4>{selected.name} · Ürün düzenleme</h4>
+   <label>Ürün adı<input maxLength={120} disabled={busy} value={edit.name} onChange={e=>setEdit({...edit,name:e.target.value})}/></label>
+   <label>Fiyat ({selected.currency})<input inputMode="decimal" disabled={busy} value={edit.price} onChange={e=>setEdit({...edit,price:e.target.value})}/></label>
+   <label>Düşük stok eşiği ({units[selected.unit]})<input inputMode="decimal" disabled={busy} value={edit.lowStockThreshold} onChange={e=>setEdit({...edit,lowStockThreshold:e.target.value})}/></label>
+   <label><input type="checkbox" disabled={busy} checked={edit.isPublic} onChange={e=>setEdit({...edit,isPublic:e.target.checked})}/>Müşteri kataloğunda göster</label>
+   <label><input type="checkbox" disabled={busy} checked={edit.isActive} onChange={e=>setEdit({...edit,isActive:e.target.checked})}/>Aktif ürün</label>
+   <button type="button" disabled={busy} onClick={()=>setEdit(null)}>Vazgeç</button>
+   <button type="button" disabled={busy} onClick={()=>{const product=selected,draft=edit;
+    if(!window.confirm("Ürün bilgileri, fiyat ve görünürlük değişikliği kaydedilsin mi?"))return;
+    void run(async()=>{setPage(null);setSelected(null);setEdit(null);setHistory(null);setNotice("Sonuç doğrulanana kadar ürün listesini yeniden yükleyin; otomatik tekrar yapılmaz.");
+     await inventory.editProduct(api,businessId,product,draft);setNotice("Ürün bilgileri kaydedildi.");await load();});
+   }}>Değişikliği onayla ve kaydet</button>
+  </article>}
   {selected&&<><h4>{selected.name} · Stok hareketleri</h4>{btn("Hareket geçmişini yükle",()=>movements())}
    {history&&<>{!history.items.length&&<p>Hareket bulunamadı.</p>}
     {history.items.map(m=><article key={m.id}><p>{m.direction==="IN"?"Giriş":"Çıkış"} · {m.quantity} {units[selected.unit]} · Sonraki stok {m.quantityAfter} · {m.reason}</p><p>{date(m.createdAt,timezone)}{m.serviceName?" · "+m.serviceName:""}</p></article>)}

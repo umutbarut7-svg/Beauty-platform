@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -19,6 +20,7 @@ import type {
   CustomerActivityQueryDto,
   UpdateBusinessCustomerDto,
   UpdateCustomerNoteDto,
+  RevisionCustomerNoteDto,
   CreateCustomerTagDto,
   UpdateCustomerTagDto,
 } from "./customer.dto.js";
@@ -405,6 +407,26 @@ export class CustomersService {
       data: { content: dto.content.trim() },
     });
     if (!note) throw new NotFoundException("Customer note not found");
+    return note;
+  }
+
+  async reviseNote(
+    user: AuthenticatedUser,
+    businessId: string,
+    customerId: string,
+    noteId: string,
+    dto: RevisionCustomerNoteDto,
+  ) {
+    await this.permissions.assertBusinessAccess(user, businessId, "customer:manage");
+    const content = dto.content.trim();
+    const expectedUpdatedAt = new Date(dto.expectedUpdatedAt);
+    if (!content || !Number.isFinite(expectedUpdatedAt.getTime()))
+      throw new BadRequestException("Invalid note revision");
+    const [note] = await this.prisma.customerNote.updateManyAndReturn({
+      where: { id: noteId, businessId, customerId, updatedAt: expectedUpdatedAt, content: dto.expectedContent },
+      data: { content },
+    });
+    if (!note) throw new ConflictException("Note unavailable or changed; reload before editing");
     return note;
   }
 

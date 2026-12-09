@@ -44,3 +44,17 @@ export async function readMovements(api:Api,businessId:string,productId:string,a
  if(!resourceId(productId)||(after!==undefined&&!resourceId(after)))throw new Error("Invalid movement scope");
  return page(await api.request<unknown>(base(businessId)+"/"+productId+"/movements/page"+(after?"?after="+after:"")),after,v=>parseMovement(v,businessId,productId));
 }
+
+export type ProductEdit={name:string;price:string;lowStockThreshold:string;isPublic:boolean;isActive:boolean};
+export async function editProduct(api:Api,businessId:string,product:CatalogProduct,draft:ProductEdit){
+ const path=base(businessId);
+ const name=draft.name.trim(),price=draft.price.trim().replace(",","."),lowStockThreshold=draft.lowStockThreshold.trim().replace(",",".");
+ if(!resourceId(product.id)||!Number.isInteger(product.revision)||product.revision<0||product.revision>2147483646||
+    !name||name.length>120||!/^\d{1,10}(?:\.\d{1,2})?$/.test(price)||
+    !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(lowStockThreshold)||
+    (product.unit==="UNIT"&&/\.\d*[1-9]/.test(lowStockThreshold))||
+    typeof draft.isPublic!=="boolean"||typeof draft.isActive!=="boolean")throw new Error("Invalid product edit");
+ const r=object(await api.request<unknown>(path+"/"+product.id,"PATCH",{expectedRevision:product.revision,name,price,lowStockThreshold,isPublic:draft.isPublic,isActive:draft.isActive}));
+ if(r.id!==product.id)throw new Error("Product edit receipt mismatch");
+ return {id:product.id};
+}

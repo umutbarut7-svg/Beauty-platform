@@ -71,6 +71,10 @@ export class CreateCustomerNoteDto {
 export class UpdateCustomerNoteDto {
   @IsString() @MinLength(1) @MaxLength(2000) content!: string;
 }
+export class RevisionCustomerNoteDto extends UpdateCustomerNoteDto {
+  @IsDateString({ strict: true }) expectedUpdatedAt!: string;
+  @IsString() @MaxLength(2000) expectedContent!: string;
+}
 export class CreateCustomerTagDto {
   @IsString() @MinLength(1) @MaxLength(80) name!: string;
   @IsOptional()

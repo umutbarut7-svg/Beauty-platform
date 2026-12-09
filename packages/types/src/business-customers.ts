@@ -268,8 +268,21 @@ export async function readCustomerNotes(api:Pick<MvpApiClient,"request">,busines
   const n=object(v);
   if(n.businessId!==businessId||n.customerId!==customerId||!resourceId(n.id)||typeof n.content!=="string"||n.content.length>2000||
      typeof n.createdAt!=="string"||!Number.isFinite(Date.parse(n.createdAt)))throw new Error("Customer note scope mismatch");
-  return {id:n.id,content:n.content,createdAt:n.createdAt};
+  const updatedAt=typeof n.updatedAt==="string"&&Number.isFinite(Date.parse(n.updatedAt))?n.updatedAt:null;
+  return {id:n.id,content:n.content,createdAt:n.createdAt,updatedAt};
  });
  if(new Set(notes.map(n=>n.id)).size!==notes.length)throw new Error("Duplicate customer note");
  return notes;
+}
+
+export async function reviseCustomerNote(api:Pick<MvpApiClient,"request">,businessId:string,customerId:string,note:{id:string;content:string;updatedAt:string|null},draft:string){
+ const content=draft.trim();
+ if(!resourceId(businessId)||!resourceId(customerId)||!resourceId(note.id)||!note.updatedAt||
+    !Number.isFinite(Date.parse(note.updatedAt))||note.content.length>2000||!content||content.length>2000||content===note.content)
+  throw new Error("Invalid note revision");
+ const r=object(await api.request<unknown>(customerPath(businessId,customerId)+"/notes/"+note.id+"/revision","PATCH",
+   {content,expectedContent:note.content,expectedUpdatedAt:note.updatedAt}));
+ if(r.businessId!==businessId||r.customerId!==customerId||r.id!==note.id||r.content!==content||
+    typeof r.updatedAt!=="string"||!Number.isFinite(Date.parse(r.updatedAt)))throw new Error("Note revision receipt mismatch");
+ return {id:note.id,content,updatedAt:r.updatedAt};
 }
