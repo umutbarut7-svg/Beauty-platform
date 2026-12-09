@@ -43,7 +43,7 @@ export class SemanticService implements OnModuleInit {
     assertMvpEnabled();
     if (process.env.MVP_SEMANTIC_ENABLED !== "true")
       throw new ServiceUnavailableException("SEMANTIC_MATCH_UNAVAILABLE");
-    if (!this.ai.canRequest())
+    if (!this.ai.canRequest("embeddings"))
       throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
     return embeddingModel();
   }

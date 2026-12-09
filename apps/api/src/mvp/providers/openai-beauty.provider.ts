@@ -114,44 +114,100 @@ export class OpenAiBeautyProvider {
     @Inject(AIProviderBudgetService)
     private readonly budget?: AIProviderBudgetService,
   ) {}
-  canRequest() {
+  private testTransportEnabled() {
     return (
       aiConfigured() &&
       process.env.NODE_ENV === "test" &&
       Boolean(this.transport)
     );
   }
+
+  private liveEmbeddingEnabled() {
+    return (
+      aiConfigured() &&
+      process.env.NODE_ENV === "production" &&
+      !this.transport &&
+      Boolean(this.budget) &&
+      process.env.MVP_AI_LIVE_EMBEDDING_PILOT_ENABLED === "true" &&
+      process.env.OPENAI_EMBEDDING_MODEL === "text-embedding-3-small" &&
+      process.env.MVP_AI_EMBEDDING_MAX_INPUT_TOKENS === "8192" &&
+      /^[A-Za-z0-9_-]{1,128}$/.test(
+        process.env.MVP_AI_LIVE_EMBEDDING_PILOT_BUSINESS_ID ?? "",
+      ) &&
+      /^[A-Za-z0-9_-]{1,128}$/.test(
+        process.env.MVP_AI_TENANT_EMBEDDING_COST_CONFIGURATION_ID ?? "",
+      )
+    );
+  }
+
+  canRequest(resource: "responses" | "embeddings" = "responses") {
+    return (
+      this.testTransportEnabled() ||
+      (resource === "embeddings" && this.liveEmbeddingEnabled())
+    );
+  }
+
+  private liveContextAllowed(
+    resource: "responses" | "embeddings",
+    context?: ProviderCostContext,
+  ) {
+    return (
+      resource === "embeddings" &&
+      this.liveEmbeddingEnabled() &&
+      Boolean(context?.businessId) &&
+      context?.businessId ===
+        process.env.MVP_AI_LIVE_EMBEDDING_PILOT_BUSINESS_ID &&
+      context?.configurationId ===
+        process.env.MVP_AI_TENANT_EMBEDDING_COST_CONFIGURATION_ID &&
+      context?.provider === "OPENAI" &&
+      context?.model === "text-embedding-3-small" &&
+      context?.maxInputTokens === 8192n &&
+      context?.maxOutputTokens === 0n
+    );
+  }
+
   private async post(
     resource: "responses" | "embeddings",
     body: unknown,
     context?: ProviderCostContext,
   ) {
-    // This integration path remains restricted to injected test transport until
-    // provider bounds, DB settlement and release acceptance are verified.
     if (context) {
-      if (!this.canRequest() || !this.budget)
+      if (
+        !this.budget ||
+        !(
+          this.testTransportEnabled() ||
+          this.liveContextAllowed(resource, context)
+        )
+      )
         throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
       return runCostedProviderCall(
         this.budget,
         context,
-        () => this.request(resource, body),
+        () => this.request(resource, body, context),
         resource,
       );
     }
-    if (!this.canRequest())
+    if (!this.testTransportEnabled())
       throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
     return this.request(resource, body);
   }
 
-  private async request(resource: "responses" | "embeddings", body: unknown) {
+  private async request(
+    resource: "responses" | "embeddings",
+    body: unknown,
+    context?: ProviderCostContext,
+  ) {
     if (!aiConfigured())
       throw new ServiceUnavailableException("AI_PROVIDER_UNAVAILABLE");
-    // No paid external call until durable, tenant/account-scoped budget
-    // reservation and settlement are wired. Only injected test doubles are allowed.
-    if (process.env.NODE_ENV !== "test" || !this.transport)
+    const transport = this.testTransportEnabled()
+      ? this.transport
+      : this.liveContextAllowed(resource, context)
+        ? globalThis.fetch
+        : undefined;
+    if (!transport)
       throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
     try {
-      const response = await this.transport(
+      const response = await transport(
         `https://api.openai.com/v1/${resource}`,
         {
           method: "POST",
@@ -191,12 +247,12 @@ export class OpenAiBeautyProvider {
     }
   }
   // Application paths must use these scoped wrappers. The low-level methods
-  // remain available for injected test contracts, never live transport.
+  // remain available without a cost context only for injected test contracts.
   async embedForActor(text: string, actor: ProviderActor) {
-    if (!this.canRequest() || !this.budget)
+    if (!this.canRequest("embeddings") || !this.budget)
       throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
     const context = providerCostContext("embeddings", embeddingModel(), actor);
-    // Conservative UTF-8 byte ceiling for the text-only pilot; no live claim.
+    // Reject excessive text before reserving the full model input limit.
     if (BigInt(Buffer.byteLength(text, "utf8")) > context.maxInputTokens)
       throw new ServiceUnavailableException("AI_INPUT_BUDGET_EXCEEDED");
     return this.embed(text, context);
@@ -218,6 +274,11 @@ export class OpenAiBeautyProvider {
     const model = embeddingModel();
     if (context && context.model !== model)
       throw new ServiceUnavailableException("AI_COST_MODEL_MISMATCH");
+    if (
+      context &&
+      BigInt(Buffer.byteLength(text, "utf8")) > context.maxInputTokens
+    )
+      throw new ServiceUnavailableException("AI_INPUT_BUDGET_EXCEEDED");
     const response = await this.post(
       "embeddings",
       {
