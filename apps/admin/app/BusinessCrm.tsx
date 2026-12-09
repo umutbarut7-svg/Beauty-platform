@@ -1,0 +1,76 @@
+"use client";
+import {useState} from "react";
+import {businessCustomers as crm,type MvpApiClient} from "@beauty-platform/types";
+type Props={api:MvpApiClient;businessId:string;timezone:string;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>};
+const sections:Array<[crm.CustomerActivitySection,string]>=[["appointments","Randevular"],["services","Alınan hizmetler"],["payments","Tahsilat ve iadeler"],["retail","Perakende satış"],["operations","Durum geçmişi"]];
+const states:Record<string,string>={PENDING:"Bekliyor",CONFIRMED:"Onaylandı",CHECKED_IN:"Geldi",IN_PROGRESS:"İşlemde",COMPLETED:"Tamamlandı",CANCELLED:"İptal",NO_SHOW:"Gelmedi"};
+const status=(v:string)=>states[v]??"Bilinmeyen durum";
+const label=(c:crm.BusinessCustomer)=>[c.firstName,c.lastName].filter(Boolean).join(" ")||c.phone||c.email||c.accountEmail||c.alternateEmail||"Müşteri profili";
+function time(value:string,zone:string){
+ try{return new Intl.DateTimeFormat("tr-TR",{dateStyle:"short",timeStyle:"short",timeZone:zone}).format(new Date(value));}
+ catch{return "Tarih doğrulanamadı";}
+}
+function describe(item:crm.CustomerActivityItem,zone:string){
+ if("ticketId" in item)return (item.type==="SALE"?"Adisyon brüt değeri (tahsilat değil)":item.type==="CHARGE"?"Perakende tahsilat":"Perakende iade")+" · "+crm.customerPaymentAmount(item)+" · "+time(item.createdAt,zone);
+ if("appointment" in item)return item.appointment.service.name+" · "+(item.fromStatus?status(item.fromStatus)+" → ":"")+status(item.toStatus)+" · "+time(item.changedAt,zone);
+ if("appointmentId" in item)return item.serviceName+" · "+(item.type==="REFUND"?"İade":"Tahsilat")+" · "+crm.customerPaymentAmount(item)+" · "+time(item.createdAt,zone);
+ return item.service.name+" · "+status(item.status)+" · "+time(item.startsAt,zone);
+}
+export function BusinessCrm({api,businessId,timezone,busy,run}:Props){
+ const [search,setSearch]=useState(""),[applied,setApplied]=useState("");
+ const [page,setPage]=useState<Awaited<ReturnType<typeof crm.listBusinessCustomers>>|null>(null);
+ const [detail,setDetail]=useState<crm.CustomerDetail|null>(null);
+ const [activity,setActivity]=useState<{section:crm.CustomerActivitySection;items:crm.CustomerActivityItem[];nextCursor:string|null}|null>(null);
+ const [notes,setNotes]=useState<Awaited<ReturnType<typeof crm.readCustomerNotes>>|null>(null);
+ const [appointment,setAppointment]=useState<crm.CustomerAppointment|null>(null);
+ const btn=(title:string,action:()=>Promise<void>)=><button type="button" disabled={busy} onClick={()=>void run(action)}>{title}</button>;
+ function clearDetail(){setDetail(null);setActivity(null);setNotes(null);setAppointment(null);}
+ async function load(query:string,n=1){
+  clearDetail();setPage(null);setApplied(query);
+  setPage(await crm.listBusinessCustomers(api,businessId,query,n));
+ }
+ async function open(id:string){
+  clearDetail();setDetail(await crm.readBusinessCustomer(api,businessId,id));
+ }
+ async function history(section:crm.CustomerActivitySection,more=false){
+  if(!detail||(more&&(!activity?.nextCursor||activity.section!==section)))return;
+  const prior=more?activity:null;setActivity(null);setAppointment(null);
+  const result=await crm.readCustomerActivity(api,businessId,detail.customer.id,section,prior?.nextCursor??undefined);
+  const seen=new Set(prior?.items.map(v=>v.id)??[]);
+  setActivity({section,items:[...(prior?.items??[]),...result.items.filter(v=>!seen.has(v.id))],nextCursor:result.nextCursor});
+ }
+ return <section aria-label="Müşteri yönetimi">
+  <h3>Müşteriler ve 360° müşteri kartı</h3>
+  <p>Yalnızca seçilen işletmeye ait kayıtlar. Finans ve işlem geçmişi sunucudaki ek yetkilere tabidir.</p>
+  <label>Ad, soyad, telefon veya e-posta<input maxLength={100} value={search} disabled={busy} onChange={e=>{setSearch(e.target.value);setPage(null);clearDetail();}}/></label>
+  {btn("Müşterileri listele",()=>load(search.trim()))}
+  {page&&!detail&&<>
+   {!page.items.length&&<p>Müşteri bulunamadı.</p>}
+   {page.items.map(c=><article key={c.id}><h4>{label(c)}</h4>{c.phone&&<p>{c.phone}</p>}{btn("Müşteri kartını aç",()=>open(c.id))}</article>)}
+   <p>Sayfa {page.page} / {Math.max(page.pages,1)}</p>
+   {page.page>1&&btn("Önceki sayfa",()=>load(applied,page.page-1))}
+   {page.page<page.pages&&btn("Sonraki sayfa",()=>load(applied,page.page+1))}
+  </>}
+  {detail&&<>
+   <button type="button" disabled={busy} onClick={clearDetail}>Müşteri listesine dön</button>
+   <h4>{label(detail.customer)}</h4>
+   <dl><dt>Telefon</dt><dd>{detail.customer.phone??"—"}</dd><dt>E-posta</dt><dd>{detail.customer.email??"—"}</dd><dt>Hesap e-postası</dt><dd>{detail.customer.accountEmail??"—"}</dd><dt>Alternatif e-posta</dt><dd>{detail.customer.alternateEmail??"—"}</dd>
+    <dt>Tamamlanan randevu</dt><dd>{detail.summary.completedAppointments}</dd><dt>Yaklaşan randevu</dt><dd>{detail.summary.upcomingAppointments}</dd>
+    {detail.summary.lastVisitAt&&<><dt>Son ziyaret</dt><dd>{time(detail.summary.lastVisitAt,timezone)}</dd></>}
+    {detail.summary.nextAppointmentAt&&<><dt>Sonraki randevu</dt><dd>{time(detail.summary.nextAppointmentAt,timezone)}</dd></>}
+   </dl>
+   {!!detail.customer.tags?.length&&<p>Etiketler: {detail.customer.tags.map(t=>t.tag.name).join(", ")}</p>}
+   {detail.customer.notes&&<p>Profil notu: {detail.customer.notes}</p>}
+   {detail.summary.completedValuesByCurrency?.map(v=><p key={v.currency}>Tamamlanan randevu değeri (tahsilat değil): {v.completedAppointmentValue??"—"} {v.currency}</p>)}
+   {btn("Müşteri notlarını yükle",async()=>{setNotes(null);setNotes(await crm.readCustomerNotes(api,businessId,detail.customer.id));})}
+   {notes&&<>{!notes.length&&<p>Not bulunamadı.</p>}{notes.map(n=><article key={n.id}><p>{n.content}</p><small>{time(n.createdAt,timezone)}</small></article>)}</>}
+   {page&&crm.hasCustomerActivity(page)?sections.filter(([key])=>key!=="retail"||page.retailActivityVersion===1).map(([key,title])=><button key={key} type="button" disabled={busy} aria-pressed={activity?.section===key} onClick={()=>void run(()=>history(key))}>{title}</button>):<><h4>Son randevular</h4>{detail.recentAppointments?.map(r=><p key={r.id}>{r.service.name} · {status(r.status)} · {time(r.startsAt,timezone)}</p>)}</>}
+   {activity&&<>
+    {!activity.items.length&&<p>Bu geçmişte kayıt bulunamadı.</p>}
+    {activity.items.map(item=><article key={item.id}><p>{describe(item,timezone)}</p>{"ticketId" in item?null:btn("Randevu ayrıntısını aç",async()=>{setAppointment(null);const id="appointment" in item?item.appointment.id:"appointmentId" in item?item.appointmentId:item.id;setAppointment(await crm.readCustomerAppointment(api,businessId,detail.customer.id,id));})}</article>)}
+    {activity.nextCursor&&btn("Daha eski kayıtlar",()=>history(activity.section,true))}
+   </>}
+   {appointment&&<article><h4>{appointment.service.name}</h4><p>{status(appointment.status)} · {time(appointment.startsAt,timezone)} – {time(appointment.endsAt,timezone)}</p><p>{appointment.location?.name??"Konum belirtilmedi"} · {appointment.staff?.displayName??"Uzman belirtilmedi"}</p><p>Randevu bedeli: {appointment.price} {appointment.currency}</p><button type="button" disabled={busy} onClick={()=>setAppointment(null)}>Ayrıntıyı kapat</button></article>}
+  </>}
+ </section>;
+}
