@@ -346,6 +346,7 @@ model User {
   preferredCurrency            String?                    @db.Char(3)
   preferredTimezone            String?
   resultDemands                CustomerResultDemand[]
+  launchInterest               LaunchInterest?
   mvpPhotoConsents             MvpPhotoConsent[]
   mvpPhotos                    MvpPhoto[]
   mvpAnalyses                  MvpPhotoAnalysis[]
@@ -4811,4 +4812,12 @@ model GrowthCampaignBooking {
   campaign GrowthCampaign @relation(fields:[businessId,campaignId],references:[businessId,id],onDelete:Restrict)
   @@unique([businessId,appointmentId])
   @@index([businessId,campaignId,createdAt])
+}
+
+// Platform-level launch interest, not marketing consent or a reservation.
+model LaunchInterest {
+  ownerId String @id
+  consentVersion String
+  createdAt DateTime @default(now())
+  owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade)
 }

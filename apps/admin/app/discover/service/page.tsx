@@ -5,6 +5,7 @@ import {
   sharedBookingEnabled,
   createOrzellShareLink,
   campaignLinks,
+  launchGrowth,
 } from "@beauty-platform/types";
 import { SharedBooking } from "./SharedBooking";
 import { publicApiBase, resolvePublishedService } from "./published-service";
@@ -49,9 +50,8 @@ const loadService = cache(async (query: string) => {
 export async function generateMetadata({
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const { origin, target, published } = await loadService(
-    encodeQuery(await searchParams),
-  );
+  const query=encodeQuery(await searchParams);
+  const { origin, target, published } = await loadService(query);
   const defaults = {
     title: "ORZELL · Hizmet keşfi",
     description: "ORZELL hizmet paylaşımı",
@@ -68,6 +68,7 @@ export async function generateMetadata({
   };
   return {
     ...defaults,
+    robots:{index:launchGrowth.seoAllowed(process.env.ORZELL_PUBLIC_SEO_ENABLED,!new URLSearchParams(query).has("campaign")&&!target.professionalId&&!target.resultId),follow:launchGrowth.seoAllowed(process.env.ORZELL_PUBLIC_SEO_ENABLED,!new URLSearchParams(query).has("campaign")&&!target.professionalId&&!target.resultId)},
     alternates:{canonical:createOrzellShareLink(origin,target)},
     referrer:"no-referrer",
     title,

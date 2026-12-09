@@ -5,13 +5,14 @@ import { GlobalizationModule } from "../globalization/globalization.module.js";
 import { MonetizationModule } from "../monetization/monetization.module.js";
 import { CampaignReferenceService } from "./campaign-reference.service.js";
 import { CampaignLinksController } from "./campaign-links.controller.js";
+import { LaunchGrowthController,LaunchGrowthService } from "./launch-growth.js";
 import { GrowthController } from "./growth.controller.js";
 import { GrowthEngine } from "./growth-engine.service.js";
 import { GrowthService } from "./growth.service.js";
 @Module({
   imports: [AuthModule, GlobalizationModule, MonetizationModule],
-  controllers: [GrowthController,CampaignLinksController],
-  providers: [GrowthEngine, GrowthService, CampaignReferenceService, ResourceIdPipe],
+  controllers: [GrowthController,CampaignLinksController,LaunchGrowthController],
+  providers: [GrowthEngine, GrowthService, CampaignReferenceService, ResourceIdPipe, LaunchGrowthService],
   exports: [GrowthEngine, GrowthService, CampaignReferenceService],
 })
 export class GrowthModule {}

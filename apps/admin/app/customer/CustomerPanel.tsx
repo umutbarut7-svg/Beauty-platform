@@ -2,6 +2,7 @@
 import {useRef,useState} from "react";
 import {CustomerDemands} from "./CustomerDemands";
 import {CustomerAssistant} from "./CustomerAssistant";
+import {LaunchInterestPanel} from "./LaunchInterestPanel";
 import {ApiError,MvpApiClient,campaignLinks,customerPanel as c,parsePassportPage,appendPassportPage,type MvpResult} from "@beauty-platform/types";
 const labels={PENDING:"İşletme onayı bekleniyor",CONFIRMED:"Onaylandı",CHECKED_IN:"Giriş yapıldı",IN_PROGRESS:"Hizmet devam ediyor",COMPLETED:"Tamamlandı",CANCELLED:"İptal edildi",NO_SHOW:"Gelmedi"};
 const outcomes={SATISFIED:"Memnun kaldım",UNSATISFIED:"Memnun kalmadım",UNSURE:"Kararsızım"} as const;
@@ -21,6 +22,7 @@ export function CustomerPanel({apiBase}:{apiBase:string}){
  <label>E-posta<input type="email" required autoComplete="username" value={email} disabled={busy} onChange={e=>setEmail(e.target.value)}/></label><label>Parola<input type="password" required minLength={mode==="register"?12:1} autoComplete={mode==="register"?"new-password":"current-password"} value={password} disabled={busy} onChange={e=>setPassword(e.target.value)}/></label><button disabled={busy}>{mode==="login"?"Giriş yap":"Hesap oluştur"}</button><button type="button" disabled={busy} onClick={()=>{setMode(mode==="login"?"register":"login");setPassword("");}}>{mode==="login"?"Yeni müşteri hesabı":"Mevcut hesabımla giriş"}</button></form>:<>
  <p>Bu oturumda yalnızca kendi hizmet kayıtlarınız görüntülenir. Sayfa yenilendiğinde tekrar giriş gerekir.</p>
  {btn("Çıkış yap",async()=>{clear();await api.logout();})}<p><a href="/discover">Yeni hizmet keşfet</a></p>
+ <LaunchInterestPanel key={actor+":launch"} api={api} actorId={actor} busy={busy} run={run} showReferrals/>
  <CustomerDemands key={actor} api={api} busy={busy} run={run}/>
  <CustomerAssistant key={actor} api={api} actorId={actor} bookings={bookings?.items??[]} busy={busy} run={run}/>
  <h2>Randevularım</h2>{btn("Randevularımı yükle",()=>loadBookings())}
