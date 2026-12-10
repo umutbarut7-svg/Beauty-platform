@@ -9,6 +9,24 @@ import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { evaluateAICostBudget } from "./ai-cost-budget.js";
 
+// The OpenAI transport times out after 20 seconds. Allow extra time for
+// settlement before treating a dispatched call as potentially interrupted.
+const DISPATCH_SETTLEMENT_GRACE_MS = 5 * 60 * 1000;
+
+function unsafeProviderCalls(provider: string, currency: string, now: Date) {
+  return {
+    provider,
+    OR: [
+      { NOT: { currency } },
+      { state: "UNKNOWN" as const },
+      {
+        state: "DISPATCHED" as const,
+        updatedAt: { lte: new Date(now.getTime() - DISPATCH_SETTLEMENT_GRACE_MS) },
+      },
+    ],
+  };
+}
+
 const MAX = 9_223_372_036_854_775_807n;
 const valid = (n: bigint) => typeof n === "bigint" && n >= 0n && n <= MAX;
 const deny = () =>
@@ -95,10 +113,7 @@ export class AIProviderBudgetService {
       // A single provider-wide lock prevents concurrent oversubscription across
       // customer and business callers. No currency conversion or floating point.
       const invalid = await tx.aIProviderCall.findFirst({
-        where: {
-          provider: input.provider,
-          OR: [{ NOT: { currency: budget.currency } }, { state: "UNKNOWN" }],
-        },
+        where: unsafeProviderCalls(input.provider, budget.currency, now),
         select: { id: true },
       });
       if (invalid) throw deny();
@@ -168,10 +183,7 @@ export class AIProviderBudgetService {
         )
           throw deny();
         const invalid = await tx.aIProviderCall.findFirst({
-          where: {
-            provider,
-            OR: [{ NOT: { currency: budget.currency } }, { state: "UNKNOWN" }],
-          },
+          where: unsafeProviderCalls(provider, budget.currency, new Date()),
           select: { id: true },
         });
         if (invalid) throw deny();
