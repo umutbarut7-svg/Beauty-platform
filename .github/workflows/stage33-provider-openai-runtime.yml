@@ -1,5 +1,5 @@
 name: Stage 33 single synthetic live embedding acceptance
- runtime
+  runtime
 
 on:
   workflow_call:
