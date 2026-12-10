@@ -21,7 +21,9 @@ function unsafeProviderCalls(provider: string, currency: string, now: Date) {
       { state: "UNKNOWN" as const },
       {
         state: "DISPATCHED" as const,
-        updatedAt: { lte: new Date(now.getTime() - DISPATCH_SETTLEMENT_GRACE_MS) },
+        updatedAt: {
+          lte: new Date(now.getTime() - DISPATCH_SETTLEMENT_GRACE_MS),
+        },
       },
     ],
   };
