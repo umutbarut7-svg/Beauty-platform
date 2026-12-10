@@ -1,0 +1,170 @@
+name: Stage 33 live storage erasure acceptance
+  runtime
+
+on:
+  workflow_call:
+    inputs:
+      approved:
+        required: true
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: stage33-live-storage
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true && github.run_attempt == 1 && github.workflow_ref == 'umutbarut7-svg/Beauty-platform/.github/workflows/stage33-live-storage.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.bundle.outputs.artifact-id }}
+      node-version: ${{ steps.node.outputs.node-version }}
+      bundle-sha256: ${{ steps.package.outputs.sha256 }}
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+      DATABASE_URL: postgresql://unused:unused@127.0.0.1:5432/not_connected
+    steps:
+      - name: Check out reviewed application revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          # Explicit reviewed Stage 33 head; never accept an arbitrary ref input.
+          ref: 8e70d98ebe25e125369c8013fe1574973a5844f5
+          path: application
+          persist-credentials: false
+
+      - name: Verify exact reviewed candidate before build or provider access
+        working-directory: application
+        run: test "$(git rev-parse HEAD)" = "8e70d98ebe25e125369c8013fe1574973a5844f5"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 10.28.1
+          run_install: false
+          package_json_file: application/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        id: node
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: application/pnpm-lock.yaml
+
+      - name: Build the reviewed application without provider access
+        working-directory: application
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @beauty-platform/api prisma:generate
+          pnpm --filter @beauty-platform/types build
+          pnpm --filter @beauty-platform/api build
+      - name: Package build for this run
+        id: package
+        run: |
+          tar --exclude=application/.git -cf "$RUNNER_TEMP/application.tar" application
+          sha256sum "$RUNNER_TEMP/application.tar" | awk '{print "sha256=" $1}' >> "$GITHUB_OUTPUT"
+      - name: Upload same-run runtime bundle
+        id: bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage33-adapters-runtime
+          path: ${{ runner.temp }}/application.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+
+  adapters:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true && github.run_attempt == 1 && github.workflow_ref == 'umutbarut7-svg/Beauty-platform/.github/workflows/stage33-live-storage.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+      DATABASE_URL: postgresql://unused:unused@127.0.0.1:5432/not_connected
+    steps:
+      - name: Check out trusted test harness
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 8e70d98ebe25e125369c8013fe1574973a5844f5
+          path: harness
+          persist-credentials: false
+
+      - name: Use the same Node.js version as the build
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ needs.build.outputs.node-version }}
+      - name: Download the build artifact from this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/stage33-runtime
+      - name: Verify the bundle checksum and unpack it
+        env:
+          BUNDLE_SHA256: ${{ needs.build.outputs.bundle-sha256 }}
+        run: |
+          bundle="$RUNNER_TEMP/stage33-runtime/application.tar"
+          printf '%s  %s\n' "$BUNDLE_SHA256" "$bundle" | sha256sum --check --strict -
+          tar -xf "$bundle"
+          install -m 0644 harness/scripts/stage33-live-storage.cjs application/apps/api/stage33-live-storage.cjs
+      - name: Generate a single synthetic object identity
+        id: fixture
+        run: |
+          python3 - <<'PY'
+          import os, uuid
+          key = "private/mvp/f33f33f3-" + str(uuid.uuid4())[9:]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("key=" + key + "\n")
+          PY
+
+      - name: Assume narrowly scoped synthetic-test role
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: arn:aws:iam::926642724499:role/BeautyPlatformLiveAdapterTest
+          aws-region: eu-north-1
+          role-session-name: stage33-adapters-${{ github.run_id }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+              {"Effect":"Allow","Action":["s3:GetBucketVersioning","s3:GetBucketPublicAccessBlock"],"Resource":"arn:aws:s3:::beautyplatform-private-photos-dev"},
+              {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::beautyplatform-private-photos-dev","Condition":{"StringEquals":{"s3:prefix":"${{ steps.fixture.outputs.key }}"}}},
+              {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::beautyplatform-private-photos-dev/${{ steps.fixture.outputs.key }}"},
+              {"Effect":"Deny","Action":["s3:GetObject*","s3:PutObject*","s3:DeleteObject*"],"NotResource":"arn:aws:s3:::beautyplatform-private-photos-dev/${{ steps.fixture.outputs.key }}"},
+              {"Effect":"Deny","Action":["ssm:GetParameter*","ssm:GetParameters*"],"Resource":"*"}
+            ]}
+
+      - name: Verify assumed AWS account and role before accessing data
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import json, subprocess
+          result = subprocess.run(
+              ["aws", "sts", "get-caller-identity", "--output", "json", "--no-cli-pager",
+               "--cli-connect-timeout", "5", "--cli-read-timeout", "20"],
+              capture_output=True, text=True, timeout=35, check=True,
+          )
+          identity = json.loads(result.stdout)
+          expected = "arn:aws:sts::926642724499:assumed-role/BeautyPlatformLiveAdapterTest/"
+          if identity.get("Account") != "926642724499" or not identity.get("Arn", "").startswith(expected):
+              raise SystemExit("AWS test identity rejected; provider access blocked")
+          print("Expected synthetic-test account and role verified")
+          PYTHON
+
+      - name: Verify synthetic storage without provider credentials
+        working-directory: application/apps/api
+        env:
+          STAGE33_LIVE_STORAGE_TEST: confirmed
+          STAGE33_SYNTHETIC_OBJECT_KEY: ${{ steps.fixture.outputs.key }}
+          NODE_ENV: production
+          MVP_S3_ENABLED: "true"
+          MVP_S3_BUCKET: beautyplatform-private-photos-dev
+          MVP_AI_ENABLED: "false"
+        run: env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN node stage33-live-storage.cjs

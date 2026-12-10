@@ -15,10 +15,11 @@ const { MetricsService } = require("./dist/infrastructure/metrics.service.js");
 
 const database =
   "postgresql://postgres:postgres@127.0.0.1:5432/beauty_platform_live_ci?schema=public";
-const revision = "b84544e5d6ba807bf75b0994f953a1f643ee5b39";
+const revision = process.env.STAGE33_APPLICATION_SHA ?? "";
 
 async function main() {
   assert.equal(process.env.STAGE33_EMBEDDING_ACCEPTANCE, "confirmed");
+  assert.match(revision, /^[a-f0-9]{40}$/);
   assert.equal(process.env.DATABASE_URL, database);
   assert.equal(process.env.NODE_ENV, "production");
   assert.equal(process.env.GITHUB_RUN_ATTEMPT, "1");

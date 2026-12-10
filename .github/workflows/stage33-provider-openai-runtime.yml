@@ -1,0 +1,212 @@
+name: Stage 33 single synthetic live embedding acceptance
+  runtime
+
+on:
+  workflow_call:
+    inputs:
+      approved:
+        required: true
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: stage33-single-live-embedding
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true && github.run_attempt == 1 && github.workflow_ref == 'umutbarut7-svg/Beauty-platform/.github/workflows/stage33-single-live-embedding.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.bundle.outputs.artifact-id }}
+      node-version: ${{ steps.node.outputs.node-version }}
+      bundle-sha256: ${{ steps.package.outputs.sha256 }}
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/beauty_platform_live_ci?schema=public
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
+        env:
+          POSTGRES_DB: beauty_platform_live_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d beauty_platform_live_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Check out exact application candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 8e70d98ebe25e125369c8013fe1574973a5844f5
+          path: application
+          persist-credentials: false
+      - name: Verify reviewed application revision
+        working-directory: application
+        run: test "$(git rev-parse HEAD)" = 8e70d98ebe25e125369c8013fe1574973a5844f5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 10.28.1
+          run_install: false
+          package_json_file: application/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        id: node
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: application/pnpm-lock.yaml
+      - name: Build the reviewed application without provider access
+        working-directory: application
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @beauty-platform/api prisma:generate
+          pnpm --filter @beauty-platform/types build
+          pnpm --filter @beauty-platform/api build
+          pnpm --filter @beauty-platform/api prisma:migrate
+      - name: Export the empty acceptance database schema
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$POSTGRES_CONTAINER" pg_dump --schema-only --no-owner --no-privileges -U postgres beauty_platform_live_ci > "$RUNNER_TEMP/schema.sql"
+      - name: Package build for this run
+        id: package
+        run: |
+          tar --exclude=application/.git -cf "$RUNNER_TEMP/application.tar" application
+          tar -rf "$RUNNER_TEMP/application.tar" -C "$RUNNER_TEMP" schema.sql
+          sha256sum "$RUNNER_TEMP/application.tar" | awk '{print "sha256=" $1}' >> "$GITHUB_OUTPUT"
+      - name: Upload same-run runtime bundle
+        id: bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage33-embedding-runtime
+          path: ${{ runner.temp }}/application.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+
+  embedding:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true && github.run_attempt == 1 && github.workflow_ref == 'umutbarut7-svg/Beauty-platform/.github/workflows/stage33-single-live-embedding.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/beauty_platform_live_ci?schema=public
+      STAGE33_APPLICATION_SHA: 8e70d98ebe25e125369c8013fe1574973a5844f5
+      APPROVED_RATE_CENTS: "2"
+      APPROVED_MAX_MICROCENTS: "16384"
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
+        env:
+          POSTGRES_DB: beauty_platform_live_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d beauty_platform_live_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Validate explicit spending authorization before credentials
+        run: |
+          python3 - <<'PY'
+          import os, re
+          rate = os.environ["APPROVED_RATE_CENTS"]
+          cap = os.environ["APPROVED_MAX_MICROCENTS"]
+          if not re.fullmatch(r"[1-9][0-9]{0,3}", rate) or cap != str(int(rate) * 8192):
+              raise SystemExit("Approved input rate or cap mismatch")
+          PY
+      - name: Check out trusted harness
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 8e70d98ebe25e125369c8013fe1574973a5844f5
+          path: harness
+          persist-credentials: false
+      - name: Use the same Node.js version as the build
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ needs.build.outputs.node-version }}
+      - name: Download the build artifact from this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/stage33-runtime
+      - name: Verify the bundle checksum and unpack it
+        env:
+          BUNDLE_SHA256: ${{ needs.build.outputs.bundle-sha256 }}
+        run: |
+          bundle="$RUNNER_TEMP/stage33-runtime/application.tar"
+          printf '%s  %s\n' "$BUNDLE_SHA256" "$bundle" | sha256sum --check --strict -
+          tar -xf "$bundle"
+          install -m 0644 harness/scripts/stage33-single-live-embedding.cjs application/apps/api/stage33-single-live-embedding.cjs
+      - name: Restore the empty schema without running application migrations
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d beauty_platform_live_ci < schema.sql
+      - name: Assume existing synthetic acceptance role
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: arn:aws:iam::926642724499:role/BeautyPlatformLiveAdapterTest
+          aws-region: eu-north-1
+          role-session-name: stage33-embedding-${{ github.run_id }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+              {"Effect":"Allow","Action":"ssm:GetParameter","Resource":"arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key"},
+              {"Effect":"Allow","Action":"kms:Decrypt","Resource":"arn:aws:kms:eu-north-1:926642724499:key/*","Condition":{"StringEquals":{"kms:ViaService":"ssm.eu-north-1.amazonaws.com","kms:EncryptionContext:PARAMETER_ARN":"arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key"}}},
+              {"Effect":"Deny","Action":"ssm:GetParameter","NotResource":"arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key"},
+              {"Effect":"Deny","Action":["ssm:GetParameters","ssm:GetParametersByPath","ssm:GetParameterHistory","s3:*","secretsmanager:*"],"Resource":"*"},
+              {"Effect":"Deny","Action":"kms:Decrypt","Resource":"*","Condition":{"StringNotEquals":{"kms:EncryptionContext:PARAMETER_ARN":"arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key"}}},
+              {"Effect":"Deny","Action":"kms:Decrypt","Resource":"*","Condition":{"StringNotEquals":{"kms:ViaService":"ssm.eu-north-1.amazonaws.com"}}}
+            ]}
+      - name: Verify identity and run exactly one synthetic embedding
+        working-directory: application/apps/api
+        env:
+          STAGE33_EMBEDDING_ACCEPTANCE: confirmed
+          NODE_ENV: production
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          def aws(*args):
+              return json.loads(subprocess.run(["aws", *args, "--output", "json", "--no-cli-pager",
+                  "--cli-connect-timeout", "5", "--cli-read-timeout", "20"],
+                  capture_output=True, text=True, timeout=35, check=True).stdout)
+          try:
+              identity = aws("sts", "get-caller-identity")
+              if identity.get("Account") != "926642724499" or not identity.get("Arn", "").startswith("arn:aws:sts::926642724499:assumed-role/BeautyPlatformLiveAdapterTest/"):
+                  raise ValueError()
+              parameter = aws("ssm", "get-parameter", "--name", "/beauty-platform/dev/openai-api-key", "--with-decryption", "--region", "eu-north-1")["Parameter"]
+              secret = parameter["Value"].strip()
+              if parameter["ARN"] != "arn:aws:ssm:eu-north-1:926642724499:parameter/beauty-platform/dev/openai-api-key" or parameter["Type"] != "SecureString" or not secret or any(c.isspace() for c in secret) or not secret.startswith("sk-"):
+                  raise ValueError()
+          except Exception:
+              print("FAIL: scoped provider credential binding")
+              sys.exit(1)
+          print("::add-mask::" + secret, flush=True)
+          allowed = ("PATH", "HOME", "RUNNER_TEMP", "DATABASE_URL", "APPROVED_RATE_CENTS",
+              "APPROVED_MAX_MICROCENTS", "STAGE33_EMBEDDING_ACCEPTANCE", "NODE_ENV",
+              "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "STAGE33_APPLICATION_SHA")
+          env = {k: os.environ[k] for k in allowed if k in os.environ}
+          env["OPENAI_API_KEY"] = secret
+          sys.exit(subprocess.run(["node", "stage33-single-live-embedding.cjs"], env=env).returncode)
+          PY
+      - name: Preserve redacted cost evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: orzell-single-embedding-cost-evidence
+          path: ${{ runner.temp }}/orzell-embedding-evidence.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -174,4 +174,41 @@ describe("durable provider spend admission (unit doubles)", () => {
     );
     expect(db.aIProviderCall.update).not.toHaveBeenCalled();
   });
+  it("blocks new admission for a stale dispatch while preserving actual settlement", async () => {
+    const { service, db, row } = fixture();
+    const reserved = { ...row, id: "next-call", state: "RESERVED" };
+    db.aIProviderCall.findFirst.mockResolvedValueOnce(row);
+    await expect(service.reserve(request)).rejects.toThrow(
+      "AI_COST_ADMISSION_REQUIRED",
+    );
+    db.aIProviderCall.findFirst
+      .mockResolvedValueOnce(reserved)
+      .mockResolvedValueOnce(row);
+    await expect(service.dispatch("OPENAI", reserved.id)).rejects.toThrow(
+      "AI_COST_ADMISSION_REQUIRED",
+    );
+    const staleDispatchFilter = {
+      where: {
+        provider: "OPENAI",
+        OR: expect.arrayContaining([
+          { state: "DISPATCHED", updatedAt: { lte: expect.any(Date) } },
+        ]),
+      },
+      select: { id: true },
+    };
+    expect(db.aIProviderCall.findFirst).toHaveBeenNthCalledWith(
+      1,
+      staleDispatchFilter,
+    );
+    expect(db.aIProviderCall.findFirst).toHaveBeenNthCalledWith(
+      3,
+      staleDispatchFilter,
+    );
+    expect(db.aIProviderCall.create).not.toHaveBeenCalled();
+    expect(db.aIProviderCall.updateMany).not.toHaveBeenCalled();
+    await expect(
+      service.settle("OPENAI", row.id, 3n, 2n),
+    ).resolves.toBeUndefined();
+    expect(db.aIProviderCall.update).toHaveBeenCalledOnce();
+  });
 });
