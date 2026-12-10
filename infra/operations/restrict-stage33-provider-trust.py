@@ -8,6 +8,7 @@ import subprocess
 ACCOUNT = "926642724499"
 ROLE = "BeautyPlatformLiveAdapterTest"
 REPOSITORY = "umutbarut7-svg/Beauty-platform"
+REPOSITORY_OWNER_ID = "327211068"
 REPOSITORY_ID = "1363270994"
 RUNTIME_COMMIT = "6fab0fa973017cfe75b8005fa7f5d61c42927dc0"
 ISSUER = "token.actions.githubusercontent.com"
@@ -32,7 +33,12 @@ def statement(conditions):
 
 
 def policies():
-    baseline = {"aud": "sts.amazonaws.com", "sub": f"repo:{REPOSITORY}:ref:refs/heads/main"}
+    owner, repository = REPOSITORY.split("/")
+    subject = (
+        f"repo:{owner}@{REPOSITORY_OWNER_ID}/"
+        f"{repository}@{REPOSITORY_ID}:ref:refs/heads/main"
+    )
+    baseline = {"aud": "sts.amazonaws.com", "sub": subject}
     old = {"Version": "2012-10-17", "Statement": [statement(baseline)]}
     approved = [
         ("openai", "Stage 33 single synthetic live embedding acceptance"),

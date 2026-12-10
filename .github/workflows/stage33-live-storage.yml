@@ -19,4 +19,4 @@ jobs:
       id-token: write
     uses: umutbarut7-svg/Beauty-platform/.github/workflows/stage33-provider-s3-runtime.yml@6fab0fa973017cfe75b8005fa7f5d61c42927dc0
     with:
-      approved: ${ inputs.approved }
+      approved: ${{ inputs.approved }}
