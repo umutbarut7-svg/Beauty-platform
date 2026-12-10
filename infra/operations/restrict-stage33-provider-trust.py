@@ -9,7 +9,7 @@ ACCOUNT = "926642724499"
 ROLE = "BeautyPlatformLiveAdapterTest"
 REPOSITORY = "umutbarut7-svg/Beauty-platform"
 REPOSITORY_ID = "1363270994"
-RUNTIME_COMMIT = "87909a98a877700056f83fd091b28dadb35a4c70"
+RUNTIME_COMMIT = "6fab0fa973017cfe75b8005fa7f5d61c42927dc0"
 ISSUER = "token.actions.githubusercontent.com"
 
 

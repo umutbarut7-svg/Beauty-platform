@@ -17,6 +17,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: umutbarut7-svg/Beauty-platform/.github/workflows/stage33-provider-s3-runtime.yml@87909a98a877700056f83fd091b28dadb35a4c70
+    uses: umutbarut7-svg/Beauty-platform/.github/workflows/stage33-provider-s3-runtime.yml@6fab0fa973017cfe75b8005fa7f5d61c42927dc0
     with:
       approved: ${ inputs.approved }
