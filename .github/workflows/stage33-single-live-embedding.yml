@@ -1,0 +1,43 @@
+name: Stage 33 single synthetic live embedding acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved:
+        description: Reviewed exact candidate and authorized single provider test
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  claim:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true && github.run_attempt == 1 && github.actor_id == '327211068' && vars.STAGE33_PROVIDER_ACCEPTANCE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ACCEPTANCE_REF: refs/tags/orzell-provider-acceptance-v1-openai
+    steps:
+      - name: Claim the single authorized provider run
+        shell: bash
+        run: |
+          set -euo pipefail
+          created="$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            --raw-field "ref=$ACCEPTANCE_REF" --raw-field "sha=$GITHUB_SHA" \
+            --jq '.ref + " " + .object.sha')"
+          test "$created" = "$ACCEPTANCE_REF $GITHUB_SHA"
+          printf 'Consumed %s for run %s. No retries.\n' "$ACCEPTANCE_REF" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+
+  acceptance:
+    needs: claim
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true && github.run_attempt == 1
+    permissions:
+      contents: read
+      id-token: write
+    uses: umutbarut7-svg/Beauty-platform/.github/workflows/stage33-provider-openai-runtime.yml@6fab0fa973017cfe75b8005fa7f5d61c42927dc0
+    with:
+      approved: ${{ inputs.approved }}
