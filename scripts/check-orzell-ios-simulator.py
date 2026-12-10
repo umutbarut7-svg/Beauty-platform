@@ -14,7 +14,7 @@ import sys
 import time
 
 LOGO_SHA = '16ad3fabe252740fb9ec97316ac63a4b1c4c4648ef333e0a08027c3430bc0fa4'
-APPLICATION = 'b84544e5d6ba807bf75b0994f953a1f643ee5b39'
+APPLICATION = '8e70d98ebe25e125369c8013fe1574973a5844f5'
 BUNDLE = 'com.beautyplatform.stage33test'
 
 
