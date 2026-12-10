@@ -65,9 +65,9 @@ INSERT INTO "MvpPrivacyEvent" (id,"ownerId","resourceId",action,"correlationId",
 '''
 
 
-def command(args, **kwargs):
+def command(args, *, timeout=60, **kwargs):
     return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          timeout=60, check=True, **kwargs).stdout
+                          timeout=timeout, check=True, **kwargs).stdout
 
 
 def main():
@@ -172,6 +172,20 @@ def main():
             recipientCertificateSha256=context["expected_recipient"], signingPublicKeySha256=context["expected_signer"],
             schemaReferenceSha256=expected, snapshotBoundary="SYNTHETIC_ONLY",
             backupCreatedNotBefore=context["not_before"], backupCreatedNotAfter=context["not_after"])
+        local_report = json.loads(command([
+            "python3", str(Path(__file__).with_name("restore-local-rehearsal.py")),
+            "--package", str(context["package"]), "--public-key", str(context["public_key"]),
+            "--certificate", str(context["certificate"]), "--private-key", str(context["private_key"]),
+            "--expected-signer", context["expected_signer"], "--expected-recipient", context["expected_recipient"],
+            "--backup-id", context["backup_id"], "--application-sha", APPLICATION,
+            "--not-before", context["not_before"], "--not-after", context["not_after"],
+            "--expected-schema", expected, "--acknowledge-access-invalidation",
+        ], timeout=240))
+        if local_report != {
+            "status": "LOCAL_SYNTHETIC_RESTORE_PASSED", "temporaryDatabaseRemoved": True,
+            "domainIntegrityChecked": True, "productionRestoreVerified": False,
+        }:
+            raise ValueError("LOCAL_SYNTHETIC_RESTORE_NOT_VERIFIED")
         # Generated private material travels only on stdin to actual Node Web Crypto.
         # It never becomes a subprocess argument or a Docker input.
         wrap_program = '''
@@ -250,6 +264,7 @@ process.stdout.write(Buffer.from(capsule));
         if remaining.strip():
             raise ValueError("FAILED_TARGET_WAS_NOT_REMOVED")
         report.update(status="SYNTHETIC_SIGNED_ISOLATED_RESTORE_PASSED", schemaReferenceSha256=expected,
+                      localRestoreWithoutCloudHandoffPassed=True,
                       ownerReceiptNonContentSaved=True,
                       domainMismatchRejected=True, domainDriftProbes=list(domain_probes),
                       schemaMismatchRejected=True, schemaDriftProbes=list(schema_probes), sourceUnchanged=True, privateKeyRead=False, productionDataRead=False,
