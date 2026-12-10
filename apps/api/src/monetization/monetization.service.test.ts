@@ -606,7 +606,7 @@ describe("MonetizationService", () => {
 });
 
 it("opens one currency-bound cash shift and closes only the authorized active record", async () => {
-  const { service, db, permissions } = fixture();
+  const { service, db, permissions, audit } = fixture();
   const open = {
     id: "shift-1",
     businessId: "a",
@@ -705,6 +705,34 @@ it("opens one currency-bound cash shift and closes only the authorized active re
     service.closeCashShift(user, "b", "shift-1", "2350"),
   ).rejects.toThrow("Forbidden");
   expect(update).toHaveBeenCalledOnce();
+  expect(audit.record).toHaveBeenCalledTimes(2);
+  expect(audit.record).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      action: "financial.cash_shift_opened",
+      businessId: "a",
+      actorId: user.id,
+      resourceId: "shift-1",
+      metadata: { currency: "TRY", openingMinor: "1250" },
+    }),
+    db,
+  );
+  expect(audit.record).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      action: "financial.cash_shift_closed",
+      businessId: "a",
+      actorId: user.id,
+      resourceId: "shift-1",
+      metadata: {
+        currency: "TRY",
+        expectedClosingMinor: "2950",
+        countedClosingMinor: "2350",
+        closingVarianceMinor: "-600",
+      },
+    }),
+    db,
+  );
 });
 
 it("links a single exact collection to the completed appointment and reuses identical retries", async () => {
@@ -1348,7 +1376,7 @@ it("cancels unpaid retail without a refund entry and prevents collecting the can
 });
 
 it("replays an identical close for the same cashier without updating the historical count", async () => {
-  const { service, db } = fixture();
+  const { service, db, audit } = fixture();
   const closed = {
     id: "shift-a",
     businessId: "a",
@@ -1391,6 +1419,7 @@ it("replays an identical close for the same cashier without updating the histori
     ),
   ).rejects.toThrow("already closed");
   expect(update).not.toHaveBeenCalled();
+  expect(audit.record).not.toHaveBeenCalled();
 });
 
 it("pages historical movements only inside the authorized shift and refuses a foreign cursor", async () => {
