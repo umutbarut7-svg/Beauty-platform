@@ -14,6 +14,8 @@ import {
   cashRecovery,
   financialCash,
   salesRecovery,
+  salesTicket,
+  ticketReturn,
   businessAppointments,
   businessCustomers,
   staffFinance,
@@ -29,6 +31,8 @@ import { ResourceIdPipe } from "../src/businesses/resource-id.pipe.js";
 import type { PrismaService } from "../src/database/prisma.service.js";
 import { GlobalizationEngine } from "../src/globalization/globalization-engine.service.js";
 import { AuditService } from "../src/infrastructure/audit.service.js";
+import { InventoryController } from "../src/inventory/inventory.controller.js";
+import { InventoryService } from "../src/inventory/inventory.service.js";
 import { AppointmentsController } from "../src/appointments/appointments.controller.js";
 import { AppointmentsService } from "../src/appointments/appointments.service.js";
 import { AvailabilityService } from "../src/appointments/availability.service.js";
@@ -57,7 +61,7 @@ const db = new PrismaClient({ datasourceUrl: databaseUrl });
 const prisma = db as unknown as PrismaService;
 afterAll(() => db.$disconnect());
 
-it("connects confirmed CRM, booking lifecycle, service collection and staff earnings through authenticated HTTP", async () => {
+it("reconciles the synthetic Restart Hair Design pilot through authenticated HTTP", async () => {
   const key = randomUUID();
   const makeActor = (prefix: string): AuthenticatedUser => ({
     id: prefix + "-" + key,
@@ -83,7 +87,7 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       {
         id: businessId,
         slug: businessId,
-        name: "Synthetic salon",
+        name: "Synthetic Restart Hair Design pilot",
         status: "ACTIVE",
         timezone: "UTC",
       },
@@ -121,9 +125,20 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       categoryId: category.id,
       name: "CI haircut",
       slug: "ci-haircut",
-      price: "100",
+      price: "1000",
       durationMinutes: 30,
       currency: "TRY",
+    },
+  });
+  const product = await db.catalogProduct.create({
+    data: {
+      businessId,
+      sku: "PILOT-PRODUCT",
+      name: "Synthetic pilot product",
+      price: "200",
+      currency: "TRY",
+      unit: "UNIT",
+      stockQuantity: "5",
     },
   });
   const location = await db.location.create({
@@ -183,6 +198,7 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       AuthController,
       AppointmentsController,
       CustomersController,
+      InventoryController,
       StaffEarningsController,
       StaffPerformanceController,
       MonetizationController,
@@ -203,6 +219,10 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       {
         provide: CustomersService,
         useValue: new CustomersService(prisma, permissions),
+      },
+      {
+        provide: InventoryService,
+        useValue: new InventoryService(prisma, permissions),
       },
       { provide: StaffEarningsService, useValue: earnings },
       { provide: StaffPerformanceService, useValue: performance },
@@ -231,6 +251,7 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
   vi.stubEnv("JWT_ACCESS_TTL", "15m");
   vi.stubEnv("JWT_REFRESH_TTL", "30d");
   vi.stubEnv("ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID", businessId);
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
   try {
     await app.listen(0, "127.0.0.1");
     const base = await app.getUrl();
@@ -351,7 +372,7 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       },
       "UTC",
     );
-    expect(quote).toMatchObject({ price: "100.00", currency: "TRY" });
+    expect(quote).toMatchObject({ price: "1000.00", currency: "TRY" });
     const slot = quote.slots[0];
     if (!slot) throw new Error("Missing booking slot");
     expect(() =>
@@ -460,11 +481,12 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       businessId,
       owner.id,
       randomUUID(),
-      { kind: "open", amountMinor: "10000" },
+      { kind: "open", amountMinor: "100000" },
     );
     await cashRecovery.executeRecovery(api, businessId, owner.id, open);
     const shift = (await financialCash.readCashDesk(api, businessId)).current;
     if (!shift) throw new Error("Missing cash shift");
+    expect(shift.expectedClosingMinor).toBe("100000");
     const ticket = await salesRecovery.createRecoveredTicket(
       api,
       businessId,
@@ -473,14 +495,14 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       { requestId: randomUUID(), products: [] },
     );
     expect(ticket.lines).toEqual([
-      expect.objectContaining({ kind: "SERVICE", unitAmountMinor: "10000" }),
+      expect.objectContaining({ kind: "SERVICE", unitAmountMinor: "100000" }),
     ]);
     const payment = {
       kind: "collection" as const,
       saleId: appointment.id,
       retail: false,
       method: "CASH" as const,
-      amountMinor: "10000",
+      amountMinor: "40000",
     };
     const paymentKey = randomUUID();
     const charged = await salesRecovery.submitSalesRecovery(
@@ -499,6 +521,18 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
         payment,
       ),
     ).toEqual(charged);
+    for (const [method, amountMinor] of [
+      ["POS", "40000"],
+      ["BANK_TRANSFER", "20000"],
+    ] as const) {
+      await salesRecovery.submitSalesRecovery(
+        api,
+        businessId,
+        owner.id,
+        randomUUID(),
+        { ...payment, method, amountMinor },
+      );
+    }
     expect(
       await appointmentCollection.readAppointmentCollection(api, {
         businessId,
@@ -511,14 +545,95 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       customer.id,
       "payments",
     );
-    expect(payments.items).toEqual([
-      expect.objectContaining({
-        appointmentId: appointment.id,
-        amountMinor: "10000",
-        currency: "TRY",
-        type: "CHARGE",
-      }),
-    ]);
+    expect(
+      payments.items
+        .map((item) => ("amountMinor" in item ? item.amountMinor : null))
+        .sort(),
+    ).toEqual(["20000", "40000", "40000"]);
+    expect(payments.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          appointmentId: appointment.id,
+          currency: "TRY",
+          type: "CHARGE",
+        }),
+      ]),
+    );
+
+    const catalogue = await salesTicket.readSaleProducts(api, businessId);
+    const productQuote = catalogue.products.find(
+      (row) => row.productId === product.id,
+    );
+    if (!productQuote) throw new Error("Missing pilot product quote");
+    const retailDraft = {
+      requestId: randomUUID(),
+      businessCustomerId: customer.id,
+      products: [salesTicket.selectProduct(productQuote, "1")],
+    };
+    const retail = await salesRecovery.createRecoveredTicket(
+      api,
+      businessId,
+      owner.id,
+      null,
+      retailDraft,
+    );
+    expect(
+      await salesRecovery.createRecoveredTicket(
+        api,
+        businessId,
+        owner.id,
+        null,
+        retailDraft,
+      ),
+    ).toEqual(retail);
+    const stock = () =>
+      db.catalogProduct.findUniqueOrThrow({ where: { id: product.id } });
+    expect((await stock()).stockQuantity.toString()).toBe("4");
+    await salesRecovery.submitSalesRecovery(
+      api,
+      businessId,
+      owner.id,
+      randomUUID(),
+      { ...payment, saleId: retail.id, retail: true, amountMinor: "20000" },
+    );
+
+    const refundEvidence = await ticketReturn.readRefundEvidence(
+      api,
+      { businessId, ticketId: retail.id, retail: true },
+      retail.id,
+    );
+    const original = refundEvidence.charges.find(
+      (charge) => charge.method === "CASH",
+    );
+    if (!original) throw new Error("Missing pilot cash charge");
+    const refund = {
+      kind: "return" as const,
+      ticketId: retail.id,
+      position: 1,
+      quantity: 1,
+      restock: true,
+      reason: "Synthetic pilot product return",
+      allocations: [{ originalEntryId: original.id, amountMinor: "20000" }],
+      waivedMinor: "0",
+    };
+    const refundKey = randomUUID();
+    const returned = await salesRecovery.submitSalesRecovery(
+      api,
+      businessId,
+      owner.id,
+      refundKey,
+      refund,
+    );
+    expect(
+      await salesRecovery.submitSalesRecovery(
+        api,
+        businessId,
+        owner.id,
+        refundKey,
+        refund,
+      ),
+    ).toEqual(returned);
+    expect((await stock()).stockQuantity.toString()).toBe("5");
 
     const commissionKey = randomUUID();
     const commission = {
@@ -552,7 +667,7 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
     );
     if (!earning) throw new Error("Missing posted commission");
     expect(earning).toMatchObject({
-      amountMinor: "2000",
+      amountMinor: "20000",
       currency: "TRY",
       appointmentId: appointment.id,
       payment: null,
@@ -561,8 +676,8 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       kind: "staff-payment" as const,
       staffId: staff.id,
       earningId: earning.id,
-      amountMinor: "2000",
-      method: "CASH" as const,
+      amountMinor: "20000",
+      method: "BANK_TRANSFER" as const,
       reference: "CI-" + key.toUpperCase(),
     };
     const staffPaymentKey = randomUUID();
@@ -587,7 +702,7 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       expect.objectContaining({
         id: earning.id,
         payment: expect.objectContaining({
-          method: "CASH",
+          method: "BANK_TRANSFER",
           reference: staffPayment.reference,
         }),
       }),
@@ -599,8 +714,8 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       posted: [
         expect.objectContaining({
           currency: "TRY",
-          accruedMinor: "2000",
-          paidMinor: "2000",
+          accruedMinor: "20000",
+          paidMinor: "20000",
           unpaidMinor: "0",
         }),
       ],
@@ -609,7 +724,7 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       staffFinance.readEarnings(foreign, businessId, staff.id),
     ).rejects.toMatchObject({ status: 403 });
     const desk = await financialCash.readCashDesk(api, businessId);
-    expect(desk.current?.expectedClosingMinor).toBe("18000");
+    expect(desk.current?.expectedClosingMinor).toBe("140000");
     const close = await cashRecovery.prepareRecovery(
       api,
       businessId,
@@ -618,7 +733,7 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
       {
         kind: "close",
         shiftId: shift.id,
-        countedMinor: "18000",
+        countedMinor: "140000",
         varianceReason: "",
       },
     );
@@ -626,10 +741,64 @@ it("connects confirmed CRM, booking lifecycle, service collection and staff earn
     expect(
       (await financialCash.readCashDesk(api, businessId)).lastClosed,
     ).toMatchObject({
-      expectedClosingMinor: "18000",
-      countedClosingMinor: "18000",
+      expectedClosingMinor: "140000",
+      countedClosingMinor: "140000",
       closingVarianceMinor: "0",
     });
+    const ledger = await db.financialLedgerEntry.findMany({
+      where: { businessId, type: { in: ["CHARGE", "REFUND"] } },
+      select: {
+        type: true,
+        tenderMethod: true,
+        currency: true,
+        amountMinor: true,
+      },
+    });
+    expect(ledger).toHaveLength(5);
+    expect(ledger).toEqual(
+      expect.arrayContaining([
+        {
+          type: "CHARGE",
+          tenderMethod: "CASH",
+          currency: "TRY",
+          amountMinor: 40000n,
+        },
+        {
+          type: "CHARGE",
+          tenderMethod: "POS",
+          currency: "TRY",
+          amountMinor: 40000n,
+        },
+        {
+          type: "CHARGE",
+          tenderMethod: "BANK_TRANSFER",
+          currency: "TRY",
+          amountMinor: 20000n,
+        },
+        {
+          type: "CHARGE",
+          tenderMethod: "CASH",
+          currency: "TRY",
+          amountMinor: 20000n,
+        },
+        {
+          type: "REFUND",
+          tenderMethod: "CASH",
+          currency: "TRY",
+          amountMinor: 20000n,
+        },
+      ]),
+    );
+    expect(
+      ledger.reduce(
+        (net, entry) =>
+          net +
+          (entry.type === "REFUND" ? -entry.amountMinor : entry.amountMinor),
+        0n,
+      ),
+    ).toBe(100000n);
+    expect(await db.refundRecord.count({ where: { businessId } })).toBe(1);
+    expect(await db.inventoryMovement.count({ where: { businessId } })).toBe(2);
     await api.logout();
     await foreign.logout();
   } finally {
