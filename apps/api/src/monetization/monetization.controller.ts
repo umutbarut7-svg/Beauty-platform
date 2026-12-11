@@ -1,5 +1,13 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -296,6 +304,17 @@ export class MonetizationController {
   ) {
     return this.service.credits(user, businessId);
   }
+  @Get("accounting-export")
+  @Header("Cache-Control", "no-store")
+  accountingExport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("from") from: string,
+    @Query("through") through: string,
+  ) {
+    return this.service.accountingExport(user, businessId, from, through);
+  }
+
   @Get("ledger-forecast") ledgerForecast(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
