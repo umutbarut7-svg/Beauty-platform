@@ -1,0 +1,41 @@
+name: ORZELL fixture integration
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/orzell-fixture-integration.yml"
+      - "infra/acceptance218/bootstrap.sh"
+      - "infra/acceptance218/verify-fixture-local.sh"
+      - "infra/acceptance218/verify-fixture-result.cjs"
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Check out fixture harness
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Check out exact application candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: aa98097a0b7d6fbee2fe79a0a58d25e13be7e0a4
+          path: application
+          persist-credentials: false
+      - name: Build just the candidate API for fixture verification
+        run: |
+          set -euo pipefail
+          candidate=aa98097a0b7d6fbee2fe79a0a58d25e13be7e0a4
+          test "$(git -C application rev-parse HEAD)" = "$candidate"
+          awk '/^FROM node:24-bookworm-slim$/{p=1} p && /pnpm --filter @beauty-platform\/api build/{sub(/ \\$/, ""); print; found=1; exit} p{print} END{if(!found)exit 1}' \
+            harness/infra/acceptance218/bootstrap.sh > "$RUNNER_TEMP/fixture.Dockerfile"
+          docker build --label "org.opencontainers.image.revision=$candidate" \
+            -t orzell-fixture-api -f "$RUNNER_TEMP/fixture.Dockerfile" application
+          docker pull pgvector/pgvector:0.8.7-pg17-trixie
+      - name: Verify actual HTTP and PostgreSQL fixture
+        run: bash harness/infra/acceptance218/verify-fixture-local.sh orzell-fixture-api
