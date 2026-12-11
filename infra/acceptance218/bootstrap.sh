@@ -156,7 +156,23 @@ async function main() {
   const service = await call("catalog-service", b + "/services", owner, { categoryId: category.id, name: "Sentetik Hizmet", durationMinutes: 30, price: "100.00", currency: "TRY" });
   const location = await call("location", b + "/locations", owner, { name: "Kabul A", address: "Sentetik Adres", city: "Test" });
   await call("staff-membership", b + "/members", owner, { email: syntheticEmail("staff"), role: "STAFF" });
-  const staff = await call("staff-profile", b + "/staff", owner, { userId: accounts.staff.user.id, firstName: "Kabul", lastName: "Personeli", displayName: "Kabul Personeli", locationIds: [location.id] });
+  const staffFields = { firstName: "Kabul", lastName: "Personeli", displayName: "Kabul Personeli" };
+  if (process.env.VERIFY_LEGACY_STAFF_CREATE === "true") {
+    let rejected = false;
+    try {
+      await call("legacy-staff-profile", b + "/staff", owner, { ...staffFields, locationIds: [location.id] });
+    } catch (error) {
+      if (httpStatus !== 500) throw error;
+      rejected = true;
+    }
+    if (!rejected || await db.staff.count({ where: { businessId: business.id } }) !== 0)
+      throw Error("Expected the legacy nested creation to fail without a partial staff record");
+    console.error("FIXTURE_LEGACY_STAFF_CREATE=HTTP_500_NO_WRITE");
+  }
+  // The fixed candidate's create endpoint fails for nested location inserts.
+  // Its update endpoint manages the composite staff/location relation transactionally.
+  const staff = await call("staff-profile", b + "/staff", owner, { ...staffFields, userId: accounts.staff.user.id });
+  await call("staff-location", b + "/staff/" + staff.id, owner, { locationIds: [location.id] }, "PATCH");
   await call("staff-service", b + "/staff/" + staff.id + "/services/" + service.id, owner, {});
   const days = "MONDAY TUESDAY WEDNESDAY THURSDAY FRIDAY SATURDAY SUNDAY".split(" ");
   await call("business-hours", b + "/working-hours", owner, { hours: days.map(dayOfWeek => ({ dayOfWeek, isOpen: true, openTime: "08:00", closeTime: "18:00" })) }, "PUT");
@@ -211,6 +227,7 @@ async function main() {
   checkpoint("proof");
   console.log(JSON.stringify({ candidate: process.env.CANDIDATE, database: "synthetic-only",
     businessId: business.id, serviceId: service.id, customerCardId: card.id, historyRows: 205,
+    staffId: staff.id, locationId: location.id, categoryId: category.id,
     signerId, publicKey: publicKey.export({ format: "der", type: "spki" }).toString("base64"),
     finance: { day: new Date(+end - 1).toISOString().slice(0, 10), evidence } }));
 }

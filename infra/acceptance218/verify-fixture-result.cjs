@@ -26,7 +26,72 @@ async function request(
 async function main() {
   assert.equal(proof.candidate, process.env.CANDIDATE);
   assert.equal(proof.database, "synthetic-only");
-  const { businessId, serviceId, customerCardId } = proof;
+  const {
+    businessId,
+    serviceId,
+    customerCardId,
+    staffId,
+    locationId,
+    categoryId,
+  } = proof;
+  assert.equal(
+    await db.business.count({ where: { id: businessId, isPublic: true } }),
+    1,
+  );
+  assert.equal(
+    await db.businessSettings.count({
+      where: { businessId, bookingEnabled: true },
+    }),
+    1,
+  );
+  assert.equal(
+    await db.service.count({
+      where: { id: serviceId, businessId, categoryId },
+    }),
+    1,
+  );
+  assert.equal(
+    await db.location.count({ where: { id: locationId, businessId } }),
+    1,
+  );
+  assert.equal(
+    await db.businessMember.count({
+      where: {
+        businessId,
+        role: "STAFF",
+        user: { email: "staff@acceptance218.example.test" },
+      },
+    }),
+    1,
+  );
+  assert.equal(
+    await db.staffLocation.count({
+      where: { businessId, staffId, locationId },
+    }),
+    1,
+  );
+  assert.equal(
+    await db.staffProfileService.count({
+      where: { businessId, staffId, serviceId },
+    }),
+    1,
+  );
+  assert.equal(
+    await db.workingHour.count({ where: { businessId, isOpen: true } }),
+    7,
+  );
+  assert.equal(
+    await db.staffWorkingHour.count({
+      where: { businessId, staffId, isActive: true },
+    }),
+    7,
+  );
+  assert.equal(
+    await db.businessCustomer.count({
+      where: { id: customerCardId, businessId, bookingProfile: true },
+    }),
+    1,
+  );
   assert.equal(await db.user.count(), 4);
   assert.equal(await db.business.count(), 2);
   assert.equal(
