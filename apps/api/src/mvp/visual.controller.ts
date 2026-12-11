@@ -166,20 +166,26 @@ export class VisualController {
   @Get("verification/policy") verificationPolicy() {
     return this.verification.policy();
   }
-  @Get("businesses/:businessId/verification") verificationRequests(
+  @Get("businesses/:businessId/verification")
+  @Header("Cache-Control", "no-store")
+  verificationRequests(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
   ) {
     return this.verification.list(user, b);
   }
-  @Post("businesses/:businessId/verification") submit(
+  @Post("businesses/:businessId/verification")
+  @Header("Cache-Control", "no-store")
+  submit(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Body() dto: VerificationSubmitDto,
   ) {
     return this.verification.submit(user, b, dto.policyVersion, dto.answers);
   }
-  @Post("businesses/:businessId/verification/:requestId/review") review(
+  @Post("businesses/:businessId/verification/:requestId/review")
+  @Header("Cache-Control", "no-store")
+  review(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("requestId", ResourceIdPipe) id: string,
@@ -187,7 +193,9 @@ export class VisualController {
   ) {
     return this.verification.decide(user, b, id, dto.decision, dto.note);
   }
-  @Post("businesses/:businessId/verification/:requestId/cancel") cancel(
+  @Post("businesses/:businessId/verification/:requestId/cancel")
+  @Header("Cache-Control", "no-store")
+  cancel(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("requestId", ResourceIdPipe) id: string,

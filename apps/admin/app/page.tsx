@@ -12,6 +12,7 @@ import { BusinessInventory } from "./BusinessInventory";
 import { BusinessAppointments } from "./BusinessAppointments";
 import { BusinessSchedule } from "./BusinessSchedule";
 import { BusinessAssistants } from "./BusinessAssistants";
+import { BusinessVerification } from "./BusinessVerification";
 import { BusinessGrowth } from "./BusinessGrowth";
 function configuredApi() {
   const url =
@@ -72,7 +73,6 @@ export default function HomePage() {
       </div>
       <p className="eyebrow">ORZELL · İŞLETME YÖNETİMİ</p>
       <h1>İşletme paneli</h1>
-      <p>Yetkili olduğunuz işletmelerin kayda dayalı finansal görünümü.</p>
       {!api && (
         <p role="alert">API adresi yapılandırılmadı. Giriş devre dışı.</p>
       )}
@@ -212,6 +212,13 @@ export default function HomePage() {
                   run={run}
                 />
                 <BusinessAssistants
+                  api={api}
+                  businessId={selected.id}
+                  role={user.role}
+                  busy={busy}
+                  run={run}
+                />
+                <BusinessVerification
                   api={api}
                   businessId={selected.id}
                   role={user.role}
