@@ -272,7 +272,9 @@ export class MonetizationController {
     );
   }
 
-  @Get("refund-reconciliation") refundReconciliation(
+  @Get("refund-reconciliation")
+  @Header("Cache-Control", "no-store")
+  refundReconciliation(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query("days") days?: string,
@@ -283,7 +285,9 @@ export class MonetizationController {
       days === undefined ? 30 : Number(days),
     );
   }
-  @Get("staff-payment-integrity") staffPaymentIntegrity(
+  @Get("staff-payment-integrity")
+  @Header("Cache-Control", "no-store")
+  staffPaymentIntegrity(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query("days") days?: string,

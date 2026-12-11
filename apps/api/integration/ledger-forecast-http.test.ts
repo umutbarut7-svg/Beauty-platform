@@ -9,6 +9,7 @@ import { PrismaClient } from "@prisma/client";
 import {
   accountingExport,
   aiCostOverview,
+  financeIntegrity,
   financialForecast,
   dailyClose,
   MvpApiClient,
@@ -577,6 +578,39 @@ it("projects isolated historical ledger receipts through the full authenticated 
       .find((line) => line.startsWith('"STAFF_PAYMENT","' + bankEarning));
     expect(bankPaymentCsv).toContain('"BANK_TRANSFER","18"');
     expect(withStaff.csv).not.toContain("Private");
+    await expect(
+      financeIntegrity.readFinanceIntegrity(foreign, business.id, 30),
+    ).rejects.toMatchObject({ status: 403 });
+    const integrity = await financeIntegrity.readFinanceIntegrity(
+      manager,
+      business.id,
+      30,
+    );
+    expect(integrity.refunds.status).toBe("REVIEW_REQUIRED");
+    expect(integrity.refunds.findings.map((row) => row.count)).toEqual([
+      "0",
+      "1",
+      "0",
+    ]);
+    expect(integrity.staff.currencies).toEqual([
+      expect.objectContaining({
+        currency: "TRY",
+        earningCount: "2",
+        status: "REVIEW_REQUIRED",
+        findings: [
+          expect.objectContaining({ count: "0" }),
+          expect.objectContaining({ count: "1" }),
+          expect.objectContaining({ count: "0" }),
+        ],
+      }),
+    ]);
+    const emptyIntegrity = await financeIntegrity.readFinanceIntegrity(
+      manager,
+      newcomer.id,
+      7,
+    );
+    expect(emptyIntegrity.refunds.status).toBe("INSUFFICIENT_DATA");
+    expect(emptyIntegrity.staff.currencies).toEqual([]);
     const syntheticProvider = "CI-" + key;
     const market = await db.market.create({
       data: { key: syntheticProvider, countryCode: "TR" },

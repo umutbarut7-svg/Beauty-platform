@@ -39,6 +39,7 @@ import { CustomerAssistantResult } from "./CustomerAssistantResult";
 import { BusinessAssistantResult } from "./BusinessAssistantResult";
 import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
 import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
+import { FinanceIntegrity } from "./FinanceIntegrity";
 import { AICostOverview } from "./AICostOverview";
 import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
@@ -1509,6 +1510,15 @@ export default function App() {
                     <View style={styles.card}>
                       <FinancialReconciliation
                         authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
+                    </View>
+                    <View style={styles.card}>
+                      <FinanceIntegrity
+                        key={user.id + ":" + business.id}
                         api={api}
                         businessId={business.id}
                         busy={busy}
