@@ -17,15 +17,16 @@ type Hour = {
   openTime?: string;
   closeTime?: string;
 };
-const days = [
-  "MONDAY",
-  "TUESDAY",
-  "WEDNESDAY",
-  "THURSDAY",
-  "FRIDAY",
-  "SATURDAY",
-  "SUNDAY",
-];
+const weekdayLabels: Record<string, string> = {
+  MONDAY: "Pazartesi",
+  TUESDAY: "Salı",
+  WEDNESDAY: "Çarşamba",
+  THURSDAY: "Perşembe",
+  FRIDAY: "Cuma",
+  SATURDAY: "Cumartesi",
+  SUNDAY: "Pazar",
+};
+const days = Object.keys(weekdayLabels);
 export function BusinessSetup({
   api,
   businessId,
@@ -281,7 +282,7 @@ export function BusinessSetup({
         Günü ve saatleri açıkça seçin. Diğer günlerin kayıtları korunur.
       </Text>
       {days.map((d) =>
-        button(`${d}${d === day ? " ✓" : ""}`, async () => {
+        button(`${weekdayLabels[d]}${d === day ? " ✓" : ""}`, async () => {
           setDay(d);
         }),
       )}
@@ -293,7 +294,8 @@ export function BusinessSetup({
       })}
       {hours.map((h) => (
         <Text key={h.dayOfWeek}>
-          {h.dayOfWeek}: {h.isOpen ? `${h.openTime}–${h.closeTime}` : "Kapalı"}
+          {weekdayLabels[h.dayOfWeek] ?? h.dayOfWeek}:{" "}
+          {h.isOpen ? `${h.openTime}–${h.closeTime}` : "Kapalı"}
         </Text>
       ))}
       {hours.length > 0 &&
@@ -342,7 +344,8 @@ export function BusinessSetup({
           })}
           {staffHours.map((h, i) => (
             <Text key={i}>
-              {h.dayOfWeek}: {h.startTime}–{h.endTime}
+              {weekdayLabels[h.dayOfWeek] ?? h.dayOfWeek}: {h.startTime}–
+              {h.endTime}
             </Text>
           ))}
           {button("Seçilen profesyonel gününü kaydet", async () => {

@@ -11,17 +11,20 @@ export function OrzellBrand({ compact = false }: { compact?: boolean }) {
       accessibilityRole="image"
       accessibilityLabel="ORZELL"
     >
-      <View style={[styles.wordmark, compact && styles.compactWordmark]}>
-        <View style={styles.emblem}>
+      <View style={styles.wordmark}>
+        <View style={[styles.emblem, compact && styles.compactEmblem]}>
           <Image
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             source={require("./assets/orzell-original-reference.jpg")}
             accessible={false}
             resizeMode="stretch"
-            style={styles.reference}
+            style={[styles.reference, compact && styles.compactReference]}
           />
         </View>
-        <Text style={styles.letters} allowFontScaling={false}>
+        <Text
+          style={[styles.letters, compact && styles.compactLetters]}
+          allowFontScaling={false}
+        >
           RZELL
         </Text>
       </View>
@@ -30,14 +33,15 @@ export function OrzellBrand({ compact = false }: { compact?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  compactBand: {
-    padding: 0,
-    height: 44,
-    width: 158,
-    justifyContent: "center",
-    overflow: "hidden",
+  compactBand: { padding: 0, minHeight: 44, justifyContent: "center" },
+  compactEmblem: { width: 64 * 0.64, height: 510 * scale * 0.64 },
+  compactReference: {
+    width: 1254 * scale * 0.64,
+    height: 1254 * scale * 0.64,
+    left: -340 * scale * 0.64,
+    top: -65 * scale * 0.64,
   },
-  compactWordmark: { transform: [{ scale: 0.64 }] },
+  compactLetters: { fontSize: 30 * 0.64, letterSpacing: 4 * 0.64 },
   band: {
     backgroundColor: "#000000",
     padding: 16,
