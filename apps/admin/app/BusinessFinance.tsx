@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { FinanceIntegrity } from "./FinanceIntegrity";
 import { AICostOverview } from "./AICostOverview";
 import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
@@ -388,6 +389,13 @@ export function BusinessFinance({
           </>
         )}
       </section>
+      <FinanceIntegrity
+        key={actorId + ":" + businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       <SignedTenderComparison
         api={api}
         businessId={businessId}
