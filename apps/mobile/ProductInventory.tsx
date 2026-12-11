@@ -9,7 +9,7 @@ import type {
 } from "@beauty-platform/types";
 import { AppText as Text, formatPrice, palette } from "./ui";
 import { parseProductRows } from "./product-import";
-import { ApiError } from "@beauty-platform/types";
+import { ApiError, businessInventory } from "@beauty-platform/types";
 export const unitLabel = { UNIT: "adet", ML: "ml", G: "g" };
 
 export function ProductInventory({
@@ -32,7 +32,10 @@ export function ProductInventory({
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState("");
   const [direction, setDirection] = useState<"IN" | "OUT">("IN");
-  const [history, setHistory] = useState<StockMovement[]>([]);
+  const [history, setHistory] = useState<ProductPage<StockMovement> | null>(
+    null,
+  );
+  const [movementNotice, setMovementNotice] = useState("");
   const [message, setMessage] = useState("");
   const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("");
@@ -96,7 +99,7 @@ export function ProductInventory({
         setEditPrice(current.price);
         setEditThreshold(current.lowStockThreshold);
       }
-      setHistory([]);
+      setHistory(null);
     }
   }
   async function refreshProduct(productId: string) {
@@ -112,12 +115,30 @@ export function ProductInventory({
         : items.filter((product) => product.id !== productId),
     );
     setSelected(current ?? null);
-    setHistory([]);
+    setHistory(null);
     if (current) {
       setEditName(current.name);
       setEditPrice(current.price);
       setEditThreshold(current.lowStockThreshold);
     }
+  }
+  async function loadMovements(more = false) {
+    if (!selected || (more && !history?.nextCursor)) return;
+    const prior = more ? history : null;
+    const next = await businessInventory.readMovements(
+      api,
+      businessId,
+      selected.id,
+      prior?.nextCursor ?? undefined,
+    );
+    const known = new Set(prior?.items.map((move) => move.id));
+    setHistory({
+      items: [
+        ...(prior?.items ?? []),
+        ...next.items.filter((move) => !known.has(move.id)),
+      ],
+      nextCursor: next.nextCursor,
+    });
   }
   return (
     <View style={styles.panel}>
@@ -156,12 +177,13 @@ export function ProductInventory({
               ]}
               onPress={() => {
                 setSelected(product);
+                setMovementNotice("");
                 setEditName(product.name);
                 setEditPrice(product.price);
                 setEditThreshold(product.lowStockThreshold);
                 setQuantity("");
                 setReason("");
-                setHistory([]);
+                setHistory(null);
                 setMessage("");
               }}
             >
@@ -237,6 +259,7 @@ export function ProductInventory({
               )}
               {field("Stok hareketi açıklaması", reason, setReason)}
               {button("Stok hareketini kaydet", async () => {
+                setMovementNotice("");
                 const amount = quantity.trim().replace(",", ".");
                 if (
                   !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(amount) ||
@@ -245,7 +268,7 @@ export function ProductInventory({
                     !Number.isInteger(Number(amount))) ||
                   !reason.trim()
                 ) {
-                  setMessage(
+                  setMovementNotice(
                     "Pozitif miktar ve açıklama gir. Adet biriminde tam sayı kullan.",
                   );
                   return;
@@ -269,10 +292,16 @@ export function ProductInventory({
                   );
                 } catch (error) {
                   if (error instanceof ApiError && error.status === 409) {
-                    await refreshProduct(selected.id);
-                    setMessage(
-                      "Stok değişmiş veya çıkış miktarı yetersiz olabilir. Güncel stok miktarını kontrol et.",
+                    setMovementNotice(
+                      "Stok hareketi kaydedilmedi. Çıkış miktarını ve güncel stoğu kontrol edin.",
                     );
+                    try {
+                      await refreshProduct(selected.id);
+                    } catch {
+                      setMovementNotice(
+                        "Stok hareketi kaydedilmedi. Güncel stok alınamadı; ürün listesini yenileyin.",
+                      );
+                    }
                     return;
                   }
                   throw error;
@@ -280,10 +309,24 @@ export function ProductInventory({
                 keys.current.delete(JSON.stringify(payload));
                 setQuantity("");
                 setReason("");
-                setMessage("Stok hareketi kaydedildi.");
-                await refreshProduct(selected.id);
-                setMessage("Stok hareketi kaydedildi.");
+                setMovementNotice("Stok hareketi kaydedildi.");
+                try {
+                  await refreshProduct(selected.id);
+                } catch {
+                  setMovementNotice(
+                    "Stok hareketi kaydedildi. Güncel miktar için ürün listesini yenileyin.",
+                  );
+                }
               })}
+              {!!movementNotice && (
+                <Text
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                  style={styles.body}
+                >
+                  {movementNotice}
+                </Text>
+              )}
               {button(
                 selected.isPublic
                   ? "Ürünü müşterilerden gizle"
@@ -308,14 +351,11 @@ export function ProductInventory({
                   setMessage("Ürün durumu kaydedildi.");
                 },
               )}
-              {button("Son stok hareketlerini yükle", async () =>
-                setHistory(
-                  await api.request<StockMovement[]>(
-                    `${base}/${selected.id}/movements`,
-                  ),
-                ),
+              {button("Stok geçmişini yükle", () => loadMovements())}
+              {history && !history.items.length && (
+                <Text style={styles.body}>Henüz stok hareketi yok.</Text>
               )}
-              {history.map((item) => (
+              {history?.items.map((item) => (
                 <Text key={item.id} style={styles.body}>
                   {item.serviceName
                     ? `${item.serviceName} · Randevu sarfı · `
@@ -326,6 +366,10 @@ export function ProductInventory({
                   {item.quantityAfter}
                 </Text>
               ))}
+              {!!history?.nextCursor &&
+                button("Daha eski hareketleri göster", () =>
+                  loadMovements(true),
+                )}
             </View>
           )}
           {selected &&

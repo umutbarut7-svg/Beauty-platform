@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import {
   ApiError,
@@ -290,12 +290,42 @@ export function BusinessCustomers({
   >(null);
   const activityAvailable = result !== null && hasCustomerActivity(result);
   const [message, setMessage] = useState("");
+  const requestVersion = useRef(0);
+  const [loadingList, setLoadingList] = useState(true);
+  useEffect(() => {
+    const version = ++requestVersion.current;
+    listBusinessCustomers(api, businessId, "", 1)
+      .then((value) => {
+        if (version === requestVersion.current) setResult(value);
+      })
+      .catch(() => {
+        if (version === requestVersion.current)
+          setMessage("Müşteri listesi yüklenemedi. Yeniden deneyin.");
+      })
+      .finally(() => {
+        if (version === requestVersion.current) setLoadingList(false);
+      });
+    return () => {
+      requestVersion.current += 1;
+    };
+  }, [api, businessId]);
+
   async function load(query: string, page = 1) {
+    const version = ++requestVersion.current;
     setMessage("");
-    const value = await listBusinessCustomers(api, businessId, query, page);
-    setApplied(query);
-    setLegacy(null);
-    setResult(value);
+    setLoadingList(true);
+    try {
+      const value = await listBusinessCustomers(api, businessId, query, page);
+      if (version !== requestVersion.current) return;
+      setApplied(query);
+      setLegacy(null);
+      setResult(value);
+    } catch {
+      if (version === requestVersion.current)
+        setMessage("Müşteri listesi yüklenemedi. Yeniden deneyin.");
+    } finally {
+      if (version === requestVersion.current) setLoadingList(false);
+    }
   }
 
   if (legacyCustomer)
@@ -333,14 +363,20 @@ export function BusinessCustomers({
       {input("Ad, soyad, cep telefonu veya e-posta", search, (value) =>
         setSearch(value.slice(0, 100)),
       )}
-      {button("Müşterileri listele", async () => {
-        const query = search.trim();
-        if (query.length === 1) {
-          setMessage("Arama için en az iki karakter girin.");
-          return;
-        }
-        await load(query);
-      })}
+      {button(
+        search.trim() ? "Müşteri ara" : "Müşteri listesini yenile",
+        async () => {
+          const query = search.trim();
+          if (query.length === 1) {
+            setMessage("Arama için en az iki karakter girin.");
+            return;
+          }
+          await load(query);
+        },
+      )}
+      {loadingList && (
+        <Text accessibilityLiveRegion="polite">Müşteriler yükleniyor…</Text>
+      )}
       {!!message && <Text accessibilityRole="alert">{message}</Text>}
       {result && !result.items.length && (
         <Text style={{ color: palette.muted }}>Müşteri kaydı bulunamadı.</Text>
