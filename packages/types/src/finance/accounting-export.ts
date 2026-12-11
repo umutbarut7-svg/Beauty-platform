@@ -112,6 +112,7 @@ export function accountingCsv(input: unknown, scope: Scope) {
       "variance_minor",
       "expense_effective_day",
       "related_drawer_movement_id",
+      "original_charge_id",
     ],
   ];
   const append = (
@@ -130,6 +131,13 @@ export function accountingCsv(input: unknown, scope: Scope) {
       columns.push(
         group === "STAFF_PAYMENT" && entry.drawerId !== null
           ? id(entry.drawerId)
+          : "",
+      );
+      columns.push(
+        group === "LEDGER" &&
+          entry.type === "REFUND" &&
+          entry.originalChargeId != null
+          ? id(entry.originalChargeId)
           : "",
       );
       rows.push([group, recordId, ...columns]);
@@ -167,7 +175,7 @@ export function accountingCsv(input: unknown, scope: Scope) {
     "CLOSED",
     "CASH",
     "",
-    "",
+    id(row.id),
     "",
     minor(row.openingMinor),
     numeric(row.expectedClosingMinor),
@@ -256,7 +264,7 @@ export function accountingCsv(input: unknown, scope: Scope) {
           .map((value, column) =>
             cell(
               index > 0 &&
-                [1, 7, 8, 14].includes(column) &&
+                [1, 7, 8, 14, 15].includes(column) &&
                 /^[-+=@]/.test(value)
                 ? "'" + value
                 : value,

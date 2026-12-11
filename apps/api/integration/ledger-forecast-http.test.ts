@@ -246,6 +246,25 @@ it("projects isolated historical ledger receipts through the full authenticated 
         createdAt: date(15),
       },
     });
+    const charge = await db.financialLedgerEntry.findFirstOrThrow({
+      where: { businessId: business.id, idempotencyKey: key + "-0" },
+    });
+    const refund = await db.financialLedgerEntry.findFirstOrThrow({
+      where: { businessId: business.id, idempotencyKey: key + "-2" },
+    });
+    await db.refundRecord.create({
+      data: {
+        businessId: business.id,
+        originalEntryId: charge.id,
+        ledgerEntryId: refund.id,
+        currency: refund.currency,
+        amountMinor: refund.amountMinor,
+        idempotencyKey: key,
+        reason: "Private refund reason",
+        actorId: owner.id,
+        createdAt: refund.createdAt,
+      },
+    });
     const exportScope = {
       businessId: business.id,
       from: exportedDay,
@@ -260,7 +279,16 @@ it("projects isolated historical ledger receipts through the full authenticated 
     );
     expect(report.rowCount).toBe(7);
     expect(report.csv).toContain('"DRAWER"');
-    expect(report.csv).toContain('"CLOSED_SHIFT"');
+    const exportedRows = report.csv.split("\r\n");
+    const close = exportedRows.find((row) =>
+      row.startsWith(`"CLOSED_SHIFT","${shift.id}"`),
+    );
+    expect(close?.split(",")[7]).toBe(`"${shift.id}"`);
+    const refundRow = exportedRows.find((row) =>
+      row.startsWith(`"LEDGER","${refund.id}"`),
+    );
+    expect(refundRow?.split(",")[15]).toBe(`"${charge.id}"`);
+    expect(report.csv).not.toContain("Private refund reason");
     expect(report.csv).toContain('"-1"');
     expect(report.csv).toContain('"USD"');
     expect(report.csv).not.toContain("900000");
