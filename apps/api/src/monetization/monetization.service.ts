@@ -1771,6 +1771,154 @@ export class MonetizationService {
     );
   }
 
+  async accountingExport(
+    user: AuthenticatedUser,
+    businessId: string,
+    from: string,
+    through: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    if (
+      ![from, through].every(
+        (day) => typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day),
+      )
+    )
+      throw new BadRequestException("Invalid accounting export dates");
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        const tenant = await tx.business.findUnique({
+          where: { id: businessId },
+          select: { timezone: true },
+        });
+        if (!tenant) throw new NotFoundException("Business not found");
+        const start = DateTime.fromISO(from, { zone: tenant.timezone }).startOf(
+          "day",
+        );
+        const last = DateTime.fromISO(through, {
+          zone: tenant.timezone,
+        }).startOf("day");
+        const end = last.plus({ days: 1 });
+        if (
+          start.toISODate() !== from ||
+          last.toISODate() !== through ||
+          start > last ||
+          end > start.plus({ days: 31 }) ||
+          end > DateTime.now().setZone(tenant.timezone).startOf("day")
+        )
+          throw new BadRequestException(
+            "Select up to 31 completed business days",
+          );
+        const period = { gte: start.toJSDate(), lt: end.toJSDate() };
+        const maxRows = 2000;
+        const [ledger, movements, closedShifts] = await Promise.all([
+          tx.financialLedgerEntry.findMany({
+            where: { businessId, createdAt: period },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: maxRows + 1,
+            select: {
+              id: true,
+              createdAt: true,
+              type: true,
+              amountMinor: true,
+              currency: true,
+              tenderMethod: true,
+              cashShiftId: true,
+              reversalOfId: true,
+            },
+          }),
+          tx.cashDrawerMovement.findMany({
+            where: { businessId, createdAt: period },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: maxRows + 1,
+            select: {
+              id: true,
+              createdAt: true,
+              direction: true,
+              amountMinor: true,
+              currency: true,
+              shiftId: true,
+            },
+          }),
+          tx.cashShift.findMany({
+            where: { businessId, closedAt: period },
+            orderBy: [{ closedAt: "asc" }, { id: "asc" }],
+            take: maxRows + 1,
+            select: {
+              id: true,
+              closedAt: true,
+              currency: true,
+              openingMinor: true,
+              expectedClosingMinor: true,
+              countedClosingMinor: true,
+              closingVarianceMinor: true,
+            },
+          }),
+        ]);
+        const rowCount = ledger.length + movements.length + closedShifts.length;
+        if (rowCount > maxRows)
+          throw new BadRequestException(
+            "Too many accounting rows; select a shorter period",
+          );
+        await this.audit.record(
+          {
+            businessId,
+            actorId: user.id,
+            actorType: user.role,
+            action: "financial.accounting_export",
+            resourceType: "Business",
+            resourceId: businessId,
+            metadata: { from, through, rowCount },
+            result: "SUCCEEDED",
+          },
+          tx,
+        );
+        return {
+          version: "ORZELL_ACCOUNTING_V1",
+          basis: "INTERNAL_RECORDS_ONLY",
+          businessId,
+          timezone: tenant.timezone,
+          from,
+          through,
+          ledger: ledger.map(
+            (
+              row: Prisma.FinancialLedgerEntryGetPayload<{
+                select: {
+                  id: true;
+                  createdAt: true;
+                  type: true;
+                  amountMinor: true;
+                  currency: true;
+                  tenderMethod: true;
+                  cashShiftId: true;
+                  reversalOfId: true;
+                };
+              }>,
+            ) => ({
+              ...row,
+              amountMinor: row.amountMinor.toString(),
+            }),
+          ),
+          movements: movements.map((row) => ({
+            ...row,
+            amountMinor: row.amountMinor.toString(),
+          })),
+          closedShifts: closedShifts.map((row) => ({
+            ...row,
+            openingMinor: row.openingMinor.toString(),
+            expectedClosingMinor: row.expectedClosingMinor?.toString() ?? null,
+            countedClosingMinor: row.countedClosingMinor?.toString() ?? null,
+            closingVarianceMinor: row.closingVarianceMinor?.toString() ?? null,
+          })),
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   async dailyClose(user: AuthenticatedUser, businessId: string, day?: string) {
     await this.permissions.assertBusinessAccess(
       user,

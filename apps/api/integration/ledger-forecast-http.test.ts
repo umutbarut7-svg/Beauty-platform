@@ -6,7 +6,11 @@ import {
 } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
-import { financialForecast, MvpApiClient } from "@beauty-platform/types";
+import {
+  accountingExport,
+  financialForecast,
+  MvpApiClient,
+} from "@beauty-platform/types";
 import { hash } from "bcryptjs";
 import { DateTime } from "luxon";
 import { afterAll, expect, it, vi } from "vitest";
@@ -208,6 +212,71 @@ it("projects isolated historical ledger receipts through the full authenticated 
         where: { businessId: business.id },
       }),
     ).toBe(count);
+    const exportedDay = today.minus({ days: 15 }).toISODate()!;
+    const shift = await db.cashShift.create({
+      data: {
+        businessId: business.id,
+        currency: "TRY",
+        openingMinor: 1000n,
+        expectedClosingMinor: 1100n,
+        countedClosingMinor: 1099n,
+        closingVarianceMinor: -1n,
+        closingVarianceReason: "Synthetic count difference",
+        openedAt: date(15),
+        closedAt: date(15),
+        openedById: owner.id,
+        closedById: owner.id,
+      },
+    });
+    await db.cashDrawerMovement.create({
+      data: {
+        businessId: business.id,
+        shiftId: shift.id,
+        currency: "TRY",
+        direction: "IN",
+        amountMinor: 100n,
+        actorId: owner.id,
+        requestId: key,
+        reason: "Private fixture text",
+        createdAt: date(15),
+      },
+    });
+    const exportScope = {
+      businessId: business.id,
+      from: exportedDay,
+      through: exportedDay,
+    };
+    await expect(
+      accountingExport.readAccountingExport(foreign, exportScope),
+    ).rejects.toMatchObject({ status: 403 });
+    const report = await accountingExport.readAccountingExport(
+      manager,
+      exportScope,
+    );
+    expect(report.rowCount).toBe(7);
+    expect(report.csv).toContain('"DRAWER"');
+    expect(report.csv).toContain('"CLOSED_SHIFT"');
+    expect(report.csv).toContain('"-1"');
+    expect(report.csv).toContain('"USD"');
+    expect(report.csv).not.toContain("900000");
+    expect(report.csv).not.toContain("Private fixture text");
+    expect(
+      await db.auditLog.count({
+        where: {
+          businessId: business.id,
+          actorId: owner.id,
+          action: "financial.accounting_export",
+        },
+      }),
+    ).toBe(1);
+    const incompleteDay = today.toISODate()!;
+    await expect(
+      accountingExport.readAccountingExport(manager, {
+        businessId: business.id,
+        from: incompleteDay,
+        through: incompleteDay,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
     await manager.logout();
     await foreign.logout();
   } finally {
