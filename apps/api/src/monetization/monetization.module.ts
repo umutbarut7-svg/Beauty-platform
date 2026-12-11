@@ -16,6 +16,10 @@ import {
   SignedTenderService,
 } from "./signed-tender.service.js";
 import { TenderLinkController } from "./tender-link.controller.js";
+import {
+  OperatingExpensesController,
+  OperatingExpensesService,
+} from "./operating-expenses.js";
 import { MonetizationController } from "./monetization.controller.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import { MonetizationService } from "./monetization.service.js";
@@ -34,6 +38,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     RecoveryReviewController,
     TenderLinkController,
     SignedTenderController,
+    OperatingExpensesController,
   ],
   providers: [
     MonetizationEngine,
@@ -47,6 +52,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     RecoveryReviewService,
     TenderLinkService,
     SignedTenderService,
+    OperatingExpensesService,
     ResourceIdPipe,
   ],
   exports: [

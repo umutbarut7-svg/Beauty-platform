@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { AccountingExport } from "./AccountingExport";
+import { OperatingExpenses } from "./OperatingExpenses";
 import { BusinessCashDesk } from "./BusinessCashDesk";
 import { BusinessSales } from "./BusinessSales";
 import { SignedTenderComparison } from "./SignedTenderComparison";
@@ -148,6 +149,13 @@ export function BusinessFinance({
         )}
       </section>
       <AccountingExport
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
+      <OperatingExpenses
+        key={businessId}
         api={api}
         businessId={businessId}
         busy={busy}

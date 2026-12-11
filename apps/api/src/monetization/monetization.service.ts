@@ -1814,7 +1814,7 @@ export class MonetizationService {
           );
         const period = { gte: start.toJSDate(), lt: end.toJSDate() };
         const maxRows = 2000;
-        const [ledger, movements, closedShifts] = await Promise.all([
+        const [ledger, movements, closedShifts, expenses] = await Promise.all([
           tx.financialLedgerEntry.findMany({
             where: { businessId, createdAt: period },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -1857,8 +1857,26 @@ export class MonetizationService {
               closingVarianceMinor: true,
             },
           }),
+          tx.operatingExpense.findMany({
+            where: { businessId, day: { gte: from, lte: through } },
+            orderBy: [{ day: "asc" }, { id: "asc" }],
+            take: maxRows + 1,
+            select: {
+              id: true,
+              day: true,
+              createdAt: true,
+              category: true,
+              currency: true,
+              amountMinor: true,
+              reversalOfId: true,
+            },
+          }),
         ]);
-        const rowCount = ledger.length + movements.length + closedShifts.length;
+        const rowCount =
+          ledger.length +
+          movements.length +
+          closedShifts.length +
+          expenses.length;
         if (rowCount > maxRows)
           throw new BadRequestException(
             "Too many accounting rows; select a shorter period",
@@ -1903,6 +1921,10 @@ export class MonetizationService {
             }),
           ),
           movements: movements.map((row) => ({
+            ...row,
+            amountMinor: row.amountMinor.toString(),
+          })),
+          expenses: expenses.map((row) => ({
             ...row,
             amountMinor: row.amountMinor.toString(),
           })),

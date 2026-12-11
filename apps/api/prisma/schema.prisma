@@ -487,8 +487,9 @@ model Business {
   resources                        PlatformResource[]
   resourceTypes                    PlatformResourceType[]
 
-  cashShifts CashShift[]
-  tickets    AppointmentTicket[]
+  cashShifts        CashShift[]
+  operatingExpenses OperatingExpense[]
+  tickets           AppointmentTicket[]
 
   mvpCatalogVectors       MvpCatalogVector[]
   mvpVerificationRequests MvpVerificationRequest[]
@@ -4819,4 +4820,26 @@ model LaunchInterest {
   consentVersion String
   createdAt      DateTime @default(now())
   owner          User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+}
+
+model OperatingExpense {
+  id           String             @id @default(cuid())
+  businessId   String
+  requestId    String
+  category     String
+  day          String             @db.Char(10)
+  amountMinor  BigInt
+  currency     String             @db.Char(3)
+  memo         String
+  actorId      String
+  createdAt    DateTime           @default(now())
+  reversalOfId String?
+  business     Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  reversalOf   OperatingExpense?  @relation("OperatingExpenseReversal", fields: [businessId, reversalOfId, currency], references: [businessId, id, currency], onDelete: Restrict)
+  reversals    OperatingExpense[] @relation("OperatingExpenseReversal")
+
+  @@unique([businessId, requestId])
+  @@unique([businessId, id, currency])
+  @@unique([businessId, reversalOfId])
+  @@index([businessId, day, id])
 }

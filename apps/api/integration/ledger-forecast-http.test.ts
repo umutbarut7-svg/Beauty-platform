@@ -277,6 +277,96 @@ it("projects isolated historical ledger receipts through the full authenticated 
         through: incompleteDay,
       }),
     ).rejects.toMatchObject({ status: 400 });
+    const expenseRoute =
+      "/businesses/" + business.id + "/financial/operating-expenses";
+    const expense = {
+      requestId: randomUUID(),
+      category: "SUPPLIES",
+      day: exportedDay,
+      amountMinor: "12345",
+      memo: "Private synthetic expense",
+    };
+    await expect(
+      foreign.request(expenseRoute, "POST", expense),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(manager.request(expenseRoute)).rejects.toMatchObject({
+      status: 400,
+    });
+    const [firstExpense, replayedExpense] = await Promise.all([
+      manager.request<{ id: string }>(expenseRoute, "POST", expense),
+      manager.request(expenseRoute, "POST", expense),
+    ]);
+    expect(replayedExpense).toEqual(firstExpense);
+    await expect(
+      manager.request(expenseRoute, "POST", {
+        ...expense,
+        amountMinor: "12346",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const reverse = "/" + firstExpense.id + "/reverse";
+    const reversal = { requestId: randomUUID(), memo: "Synthetic correction" };
+    await expect(
+      manager.request(
+        "/businesses/" +
+          newcomer.id +
+          "/financial/operating-expenses" +
+          reverse,
+        "POST",
+        reversal,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    const reversed = await manager.request(
+      expenseRoute + reverse,
+      "POST",
+      reversal,
+    );
+    expect(reversed).toMatchObject({
+      reversalOfId: firstExpense.id,
+      amountMinor: "12345",
+      day: incompleteDay,
+    });
+    expect(
+      await manager.request(expenseRoute + reverse, "POST", reversal),
+    ).toEqual(reversed);
+    await expect(
+      manager.request(expenseRoute + reverse, "POST", {
+        ...reversal,
+        requestId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      await manager.request(expenseRoute + "?day=" + exportedDay),
+    ).toMatchObject({
+      records: [{ id: firstExpense.id, reversed: true }],
+      nextCursor: null,
+    });
+    await expect(
+      db.operatingExpense.update({
+        where: { id: firstExpense.id },
+        data: { memo: "Changed" },
+      }),
+    ).rejects.toThrow(/append-only/);
+    expect(
+      await db.auditLog.count({
+        where: { businessId: business.id, resourceType: "OperatingExpense" },
+      }),
+    ).toBe(2);
+    expect(
+      await db.financialLedgerEntry.count({
+        where: { businessId: business.id },
+      }),
+    ).toBe(count);
+    expect(
+      await db.cashDrawerMovement.count({ where: { businessId: business.id } }),
+    ).toBe(1);
+    const withExpenses = await accountingExport.readAccountingExport(
+      manager,
+      exportScope,
+    );
+    expect(withExpenses.rowCount).toBe(8);
+    expect(withExpenses.csv).toContain('"EXPENSE"');
+    expect(withExpenses.csv).toContain('"12345"');
+    expect(withExpenses.csv).not.toContain(expense.memo);
     await manager.logout();
     await foreign.logout();
   } finally {
