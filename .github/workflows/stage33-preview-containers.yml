@@ -42,13 +42,13 @@ jobs:
       - name: Checkout reviewed application
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 3fea81bd1c2c2f92738260d81c87908e08626f20
+          ref: aa98097a0b7d6fbee2fe79a0a58d25e13be7e0a4
           path: application
           persist-credentials: false
 
       - name: Verify exact reviewed candidate before build or provider access
         working-directory: application
-        run: test "$(git rev-parse HEAD)" = "3fea81bd1c2c2f92738260d81c87908e08626f20"
+        run: test "$(git rev-parse HEAD)" = "aa98097a0b7d6fbee2fe79a0a58d25e13be7e0a4"
       - name: Copy preview package and lint foundation
         run: |
           mkdir -p infra
