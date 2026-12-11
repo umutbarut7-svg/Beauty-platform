@@ -82,3 +82,39 @@ it("exports the expense effective day and signs a compensating entry", () => {
     ),
   ).toThrow();
 });
+
+it("links personnel cash settlement to its drawer entry without exporting references", () => {
+  const createdAt = "2026-12-10T08:00:00.000Z";
+  const drawer = {
+    id: "drawer-a",
+    shiftId: "shift-a",
+    createdAt,
+    currency: "TRY",
+    direction: "OUT",
+    amountMinor: "250",
+  };
+  const payment = {
+    id: "earning-a",
+    createdAt,
+    currency: "TRY",
+    method: "CASH",
+    amountMinor: "250",
+    drawerId: drawer.id,
+    reference: "Bank reference private",
+  };
+  const data = { ...receipt, movements: [drawer], staffPayments: [payment] };
+  const result = accountingCsv(data, scope);
+  const columns = result.csv
+    .split("\r\n")
+    .find((row) => row.startsWith('"STAFF_PAYMENT"'))
+    ?.split(",");
+  expect(columns?.[14]).toBe('"drawer-a"');
+  expect(result.rowCount).toBe(3);
+  expect(result.csv).not.toContain(payment.reference);
+  expect(() =>
+    accountingCsv(
+      { ...data, staffPayments: [{ ...payment, amountMinor: "251" }] },
+      scope,
+    ),
+  ).toThrow();
+});

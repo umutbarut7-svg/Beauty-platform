@@ -502,6 +502,81 @@ it("projects isolated historical ledger receipts through the full authenticated 
         today.plus({ days: 1 }).toISODate()!,
       ),
     ).rejects.toMatchObject({ status: 400 });
+    const earningStaff = await db.staff.create({
+      data: {
+        businessId: business.id,
+        firstName: "Private",
+        lastName: "Name",
+        displayName: "Private Staff Name",
+      },
+    });
+    const cashEarning = "earning-" + randomUUID();
+    const bankEarning = "earning-" + randomUUID();
+    await db.staffEarning.createMany({
+      data: [
+        { id: cashEarning, amountMinor: 15n, createdAt: date(15) },
+        { id: bankEarning, amountMinor: 18n, createdAt: date(20) },
+      ].map((entry) => ({
+        ...entry,
+        businessId: business.id,
+        staffId: earningStaff.id,
+        currency: "TRY",
+        actorId: owner.id,
+        reason: "Private accrual reason",
+        requestId: randomUUID(),
+      })),
+    });
+    const staffCashDrawer = await db.cashDrawerMovement.create({
+      data: {
+        businessId: business.id,
+        shiftId: shift.id,
+        currency: "TRY",
+        direction: "OUT",
+        amountMinor: 15n,
+        actorId: owner.id,
+        requestId: randomUUID(),
+        reason: "Private movement reason",
+        createdAt: date(15),
+      },
+    });
+    await db.staffEarningPayment.createMany({
+      data: [
+        {
+          earningId: cashEarning,
+          method: "CASH",
+          drawerId: staffCashDrawer.id,
+          reference: "Private cash receipt",
+        },
+        {
+          earningId: bankEarning,
+          method: "BANK_TRANSFER",
+          drawerId: null,
+          reference: "Private bank receipt",
+        },
+      ].map((entry) => ({
+        ...entry,
+        businessId: business.id,
+        actorId: owner.id,
+        createdAt: date(15),
+      })),
+    });
+    const withStaff = await accountingExport.readAccountingExport(
+      manager,
+      exportScope,
+    );
+    expect(withStaff.rowCount).toBe(12);
+    expect(withStaff.csv).toContain('"STAFF_ACCRUAL","' + cashEarning);
+    expect(withStaff.csv).not.toContain('"STAFF_ACCRUAL","' + bankEarning);
+    const cashPaymentCsv = withStaff.csv
+      .split("\r\n")
+      .find((line) => line.startsWith('"STAFF_PAYMENT","' + cashEarning));
+    expect(cashPaymentCsv).toContain('"CASH","15"');
+    expect(cashPaymentCsv).toContain('"' + staffCashDrawer.id + '"');
+    const bankPaymentCsv = withStaff.csv
+      .split("\r\n")
+      .find((line) => line.startsWith('"STAFF_PAYMENT","' + bankEarning));
+    expect(bankPaymentCsv).toContain('"BANK_TRANSFER","18"');
+    expect(withStaff.csv).not.toContain("Private");
     const syntheticProvider = "CI-" + key;
     const market = await db.market.create({
       data: { key: syntheticProvider, countryCode: "TR" },
