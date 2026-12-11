@@ -1956,7 +1956,9 @@ export class MonetizationService {
           throw new BadRequestException(
             "Too many accounting rows; select a shorter period",
           );
-        const refundIds = ledger
+        const exportLedger: Pick<FinancialLedgerEntry, "id" | "type">[] =
+          ledger;
+        const refundIds = exportLedger
           .filter((row) => row.type === "REFUND")
           .map((row) => row.id);
         const refunds: Array<{
