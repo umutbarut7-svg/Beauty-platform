@@ -118,9 +118,32 @@ function Panel({ businessId, api, busy, run }: Props) {
                 {formatMinorUnits(row.feesMinor, row.currency)}
               </Text>
               <Text>
-                Net tahmini gelir:{" "}
+                Gider öncesi tahmini net gelir:{" "}
                 {formatMinorUnits(row.netRevenueMinor, row.currency)}
               </Text>
+              {row.operatingExpenseProjection && (
+                <>
+                  <Text>
+                    Tahmini kayıtlı işletme gideri:{" "}
+                    {formatMinorUnits(
+                      row.operatingExpenseProjection.expenseMinor,
+                      row.currency,
+                    )}
+                  </Text>
+                  <Text>
+                    Kayıtlı gider sonrası tahmini gelir:{" "}
+                    {formatMinorUnits(
+                      row.operatingExpenseProjection.netAfterExpenseMinor,
+                      row.currency,
+                    )}
+                  </Text>
+                </>
+              )}
+              {row.operatingExpenseProjection === null && (
+                <Text>
+                  Gider tahmini için her iki geçmiş dönemde de kayıt gerekiyor.
+                </Text>
+              )}
             </>
           ) : (
             <Text>Yeterli veri yok.</Text>
