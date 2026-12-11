@@ -38,6 +38,31 @@ async function post(path, data, expected) {
   assert.equal(r.status, expected, `${path} status`);
   return r.json();
 }
+async function verifyClosedCustomerSurfaces(accessToken) {
+  for (const path of [
+    "/api/mvp/v1/customer/bookings",
+    "/api/mvp/v1/passport",
+    "/api/mvp/v1/customer/assistant-businesses",
+  ]) {
+    const anonymous = await fetch(base + path, {
+      signal: AbortSignal.timeout(10000),
+    });
+    assert.equal(anonymous.status, 401, `${path} anonymous status`);
+    await anonymous.body?.cancel();
+
+    const authenticated = await fetch(base + path, {
+      headers: { authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    assert.equal(authenticated.status, 503, `${path} closed rollout status`);
+    const result = await authenticated.json();
+    assert.equal(
+      result.message,
+      "MVP_FEATURE_DISABLED",
+      `${path} closed rollout reason`,
+    );
+  }
+}
 async function main() {
   assert.equal(process.env.PREVIEW_CI_FIXTURE, "true");
   assert.equal(process.env.PREVIEW_NODE_ENV, "test");
@@ -84,7 +109,10 @@ async function main() {
   assert.equal(r.status, 200);
   const caps = await r.json();
   assert.equal(caps.enabled, false);
-  console.log("PASS: real registration/login with rollout closed");
+  await verifyClosedCustomerSurfaces(login.accessToken);
+  console.log(
+    "PASS: gateway enforces authentication and closed customer rollout",
+  );
   compose("restart", "prepare-secrets");
   compose("stop", "gateway", "api", "worker", "postgres", "prepare-secrets");
   compose("up", "-d");
