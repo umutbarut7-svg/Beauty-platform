@@ -4,12 +4,12 @@ Application: `3fea81bd1c2c2f92738260d81c87908e08626f20`. Dependency lock SHA-256
 
 The pinned preview and iOS simulator workflows are manual review gates. The iOS workflow produces simulator evidence only. TestFlight 1241 remains the installed reference for earlier confirmed cases. Do not attribute 1241 observations to this candidate or distribute a new build without the required device and distribution approval.
 
-| Surface | Focused acceptance on an isolated test tenant |
-| --- | --- |
-| Web and desktop | Sign-in, business switch, create and cancel a test reservation, CRM history, stock movement, Beauty Passport history and access denial from a second tenant. |
-| Physical iPhone | Record model, OS, exact signed build and API target. Cold launch, repeat the same critical journey once and confirm persistence after restart. |
+| Surface           | Focused acceptance on an isolated test tenant                                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web and desktop   | Sign-in, business switch, create and cancel a test reservation, CRM history, stock movement, Beauty Passport history and access denial from a second tenant.    |
+| Physical iPhone   | Record model, OS, exact signed build and API target. Cold launch, repeat the same critical journey once and confirm persistence after restart.                  |
 | Synthetic finance | Verify split cash, POS and transfer, product return, commission, drawer expected/count variance and single audit entry on replay. No real statement or payment. |
-| AI | Verify closed and unavailable states from both panels. Keep live provider calls gated separately. |
+| AI                | Verify closed and unavailable states from both panels. Keep live provider calls gated separately.                                                               |
 
 Record PASS, FAIL or BLOCKED with the exact application revision and independent evidence. Publish no supplier or customer data. Garanti BBVA and Beko merchant reconciliation starts during the controlled Restart Hair Design pilot. Real users follow actual device and recovery acceptance. Android remains last.
 
