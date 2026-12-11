@@ -1956,6 +1956,30 @@ export class MonetizationService {
           throw new BadRequestException(
             "Too many accounting rows; select a shorter period",
           );
+        const exportLedger: Pick<FinancialLedgerEntry, "id" | "type">[] =
+          ledger;
+        const refundIds = exportLedger
+          .filter((row) => row.type === "REFUND")
+          .map((row) => row.id);
+        const refunds: Array<{
+          ledgerEntryId: string;
+          originalEntryId: string;
+        }> = refundIds.length
+          ? await tx.refundRecord.findMany({
+              where: {
+                businessId,
+                ledgerEntryId: { in: refundIds },
+                originalEntry: { businessId },
+              },
+              select: { ledgerEntryId: true, originalEntryId: true },
+            })
+          : [];
+        const originalByRefund = new Map(
+          refunds.map((refund) => [
+            refund.ledgerEntryId,
+            refund.originalEntryId,
+          ]),
+        );
         await this.audit.record(
           {
             businessId,
@@ -1995,6 +2019,7 @@ export class MonetizationService {
             ) => ({
               ...row,
               amountMinor: row.amountMinor.toString(),
+              originalChargeId: originalByRefund.get(row.id) ?? null,
             }),
           ),
           movements: movements.map((row) => ({
