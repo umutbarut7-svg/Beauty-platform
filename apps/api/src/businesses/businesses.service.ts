@@ -164,19 +164,22 @@ export class BusinessesService {
     const { locationIds = [], userId, ...data } = dto;
     await this.assertLocations(businessId, locationIds);
     if (userId) await this.assertStaffUser(businessId, userId);
-    return this.prisma.staff.create({
-      data: {
-        ...data,
-        userId,
-        businessId,
-        locations: {
-          create: [...new Set(locationIds)].map((locationId) => ({
-            businessId,
-            locationId,
-          })),
-        },
-      },
-      include: { locations: true },
+    return this.prisma.$transaction(async (tx: PrismaService) => {
+      const staff = await tx.staff.create({
+        data: { ...data, userId, businessId },
+      });
+      if (!locationIds.length) return { ...staff, locations: [] };
+      await tx.staffLocation.createMany({
+        data: [...new Set(locationIds)].map((locationId) => ({
+          businessId,
+          staffId: staff.id,
+          locationId,
+        })),
+      });
+      return tx.staff.findUniqueOrThrow({
+        where: { id: staff.id },
+        include: { locations: true },
+      });
     });
   }
   async listStaff(user: AuthenticatedUser, businessId: string) {

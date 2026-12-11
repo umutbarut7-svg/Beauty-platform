@@ -27,6 +27,8 @@ import { AuthService } from "../src/auth/auth.service.js";
 import type { AuthenticatedUser } from "../src/auth/auth.types.js";
 import { RolesGuard } from "../src/auth/roles.guard.js";
 import { PermissionsService } from "../src/auth/permissions.service.js";
+import { StaffController } from "../src/businesses/businesses.controller.js";
+import { BusinessesService } from "../src/businesses/businesses.service.js";
 import { ResourceIdPipe } from "../src/businesses/resource-id.pipe.js";
 import type { PrismaService } from "../src/database/prisma.service.js";
 import { GlobalizationEngine } from "../src/globalization/globalization-engine.service.js";
@@ -144,27 +146,12 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
   const location = await db.location.create({
     data: { businessId, name: "CI salon", address: "CI only", city: "Test" },
   });
-  const staff = await db.staff.create({
+  const foreignLocation = await db.location.create({
     data: {
-      businessId,
-      firstName: "CI",
-      lastName: "Staff",
-      displayName: "CI Staff",
-    },
-  });
-  await db.staffLocation.create({
-    data: { businessId, staffId: staff.id, locationId: location.id },
-  });
-  await db.staffProfileService.create({
-    data: { businessId, staffId: staff.id, serviceId: service.id },
-  });
-  await db.staffWorkingHour.create({
-    data: {
-      businessId,
-      staffId: staff.id,
-      dayOfWeek: "MONDAY",
-      startTime: "09:00",
-      endTime: "12:00",
+      businessId: foreignId,
+      name: "Foreign salon",
+      address: "CI only",
+      city: "Test",
     },
   });
   const permissions = new PermissionsService(prisma);
@@ -198,6 +185,7 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
       AuthController,
       AppointmentsController,
       CustomersController,
+      StaffController,
       InventoryController,
       StaffEarningsController,
       StaffPerformanceController,
@@ -207,6 +195,10 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
     ],
     providers: [
       ResourceIdPipe,
+      {
+        provide: BusinessesService,
+        useValue: new BusinessesService(prisma, permissions),
+      },
       { provide: AuthService, useValue: new AuthService(prisma, jwt) },
       {
         provide: AppointmentsService,
@@ -259,6 +251,52 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
     const foreign = new MvpApiClient(base);
     await api.signIn("login", owner.email, password);
     await foreign.signIn("login", outsider.email, password);
+
+    const staffPath = `/businesses/${businessId}/staff`;
+    const staffFields = {
+      firstName: "CI",
+      lastName: "Staff",
+      displayName: "CI Staff",
+    };
+    await expect(
+      api.request(staffPath, "POST", {
+        ...staffFields,
+        locationIds: [location.id, foreignLocation.id],
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      foreign.request(staffPath, "POST", {
+        ...staffFields,
+        locationIds: [location.id],
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await db.staff.count({ where: { businessId } })).toBe(0);
+    const staff = await api.request<{
+      id: string;
+      locations: Array<{
+        businessId: string;
+        locationId: string;
+        staffId: string;
+      }>;
+    }>(staffPath, "POST", {
+      ...staffFields,
+      locationIds: [location.id, location.id],
+    });
+    expect(staff.locations).toMatchObject([
+      { businessId, staffId: staff.id, locationId: location.id },
+    ]);
+    await db.staffProfileService.create({
+      data: { businessId, staffId: staff.id, serviceId: service.id },
+    });
+    await db.staffWorkingHour.create({
+      data: {
+        businessId,
+        staffId: staff.id,
+        dayOfWeek: "MONDAY",
+        startTime: "09:00",
+        endTime: "12:00",
+      },
+    });
 
     const crm = businessCustomers.prepareCustomerCreate(
       businessId,
