@@ -1,6 +1,22 @@
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId } from "./financial-cash.js";
 import { validDay } from "./daily-close.js";
+export const evidenceFields = [
+  "version",
+  "evidenceId",
+  "signerId",
+  "businessId",
+  "method",
+  "currency",
+  "start",
+  "end",
+  "issuedAt",
+  "coverage",
+  "basis",
+  "collectedMinor",
+  "refundedMinor",
+  "signature",
+] as const;
 type Api = Pick<MvpApiClient, "request">;
 type Scope = { day: string; method: "POS" | "BANK_TRANSFER" };
 const unsigned = (v: unknown): v is string =>
@@ -105,6 +121,15 @@ export async function compareSignedTender(
   )
     throw new Error("Invalid comparison input");
   const evidence = object(JSON.parse(json));
+  if (
+    Object.keys(evidence).length !== evidenceFields.length ||
+    evidenceFields.some(
+      (field) =>
+        !Object.prototype.hasOwnProperty.call(evidence, field) ||
+        typeof evidence[field] !== "string",
+    )
+  )
+    throw new Error("Invalid evidence fields");
   if (
     !resourceId(evidence.evidenceId) ||
     evidence.businessId !== b ||

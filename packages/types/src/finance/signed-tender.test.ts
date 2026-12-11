@@ -97,3 +97,40 @@ describe("signed tender comparison receipt", () => {
     expect(request).not.toHaveBeenCalled();
   });
 });
+
+it("sends only the canonical summary shape and rejects extra bank details before transport", async () => {
+  const request = vi.fn().mockResolvedValue(r);
+  const evidence = {
+    version: "ORZELL_TENDER_TOTALS_V1",
+    evidenceId: r.evidenceId,
+    signerId: r.signerId,
+    businessId: r.businessId,
+    method: r.method,
+    currency: r.currency,
+    start: r.start,
+    end: r.end,
+    issuedAt: r.issuedAt,
+    coverage: r.coverage,
+    basis: r.basis,
+    collectedMinor: "110",
+    refundedMinor: "5",
+    signature: "A".repeat(86),
+  };
+  for (const invalid of [
+    { ...evidence, bankStatement: "must stay local" },
+    { ...evidence, collectedMinor: { privateDetail: "must stay local" } },
+  ]) {
+    await expect(
+      compareSignedTender({ request }, "b", scope, JSON.stringify(invalid)),
+    ).rejects.toThrow("Invalid evidence fields");
+  }
+  expect(request).not.toHaveBeenCalled();
+  await expect(
+    compareSignedTender({ request }, "b", scope, JSON.stringify(evidence)),
+  ).resolves.toMatchObject({ netVarianceMinor: "15" });
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    "/businesses/b/financial/signed-tender/compare",
+    "POST",
+    { ...scope, evidence },
+  );
+});
