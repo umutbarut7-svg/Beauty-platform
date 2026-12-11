@@ -1424,15 +1424,25 @@ export class MonetizationService {
           ...(requestId !== undefined ? { openingRequestId: requestId } : {}),
         },
       });
+      await this.audit.record(
+        {
+          businessId,
+          actorId: user.id,
+          actorType: user.role,
+          action: "financial.cash_shift_opened",
+          resourceType: "CashShift",
+          resourceId: shift.id,
+          result: "SUCCEEDED",
+          metadata: { currency, openingMinor: amount.toString() },
+        },
+        tx,
+      );
       return this.cashShiftReceipt(shift);
     };
     try {
-      // Legacy callers retain the existing unique-open-shift constraint.
-      return requestId === undefined
-        ? await create(this.db)
-        : await this.db.$transaction(create, {
-            isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-          });
+      return await this.db.$transaction(create, {
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      });
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -1498,6 +1508,24 @@ export class MonetizationService {
             closingVarianceReason: variance === 0n ? null : reason,
           },
         });
+        await this.audit.record(
+          {
+            businessId,
+            actorId: user.id,
+            actorType: user.role,
+            action: "financial.cash_shift_closed",
+            resourceType: "CashShift",
+            resourceId: finalized.id,
+            result: "SUCCEEDED",
+            metadata: {
+              currency: shift.currency,
+              expectedClosingMinor: expected.toString(),
+              countedClosingMinor: counted.toString(),
+              closingVarianceMinor: variance.toString(),
+            },
+          },
+          tx,
+        );
         return this.cashShiftReceipt(finalized);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -1607,20 +1635,37 @@ export class MonetizationService {
           throw new ConflictException(
             "Cash payout exceeds expected drawer cash",
           );
-        return this.cashMovementReceipt(
-          await tx.cashDrawerMovement.create({
-            data: {
-              businessId,
+        const movement = await tx.cashDrawerMovement.create({
+          data: {
+            businessId,
+            shiftId,
+            currency: shift.currency,
+            actorId: user.id,
+            amountMinor: amount,
+            direction: input.direction,
+            reason,
+            requestId: input.requestId,
+          },
+        });
+        await this.audit.record(
+          {
+            businessId,
+            actorId: user.id,
+            actorType: user.role,
+            action: "financial.cash_drawer_movement_created",
+            resourceType: "CashDrawerMovement",
+            resourceId: movement.id,
+            result: "SUCCEEDED",
+            metadata: {
               shiftId,
               currency: shift.currency,
-              actorId: user.id,
-              amountMinor: amount,
               direction: input.direction,
-              reason,
-              requestId: input.requestId,
+              amountMinor: amount.toString(),
             },
-          }),
+          },
+          tx,
         );
+        return this.cashMovementReceipt(movement);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
