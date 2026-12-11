@@ -22,8 +22,8 @@ export function AccountingExport({
     <section aria-label="Muhasebe dışa aktarımı">
       <h3>Muhasebe dışa aktarımı</h3>
       <p>
-        İşletmenin kapanmış günlerinden iç finans ve kasa kayıtlarını CSV olarak
-        indirin.
+        Geçmiş işletme günlerinin finans, kasa, gider ve personel hakedişlerini
+        CSV olarak indirin.
       </p>
       <form
         onSubmit={(event) => {

@@ -1857,7 +1857,14 @@ export class MonetizationService {
           );
         const period = { gte: start.toJSDate(), lt: end.toJSDate() };
         const maxRows = 2000;
-        const [ledger, movements, closedShifts, expenses] = await Promise.all([
+        const [
+          ledger,
+          movements,
+          closedShifts,
+          expenses,
+          staffAccruals,
+          staffPayments,
+        ] = await Promise.all([
           tx.financialLedgerEntry.findMany({
             where: { businessId, createdAt: period },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -1914,12 +1921,37 @@ export class MonetizationService {
               reversalOfId: true,
             },
           }),
+          tx.$queryRawUnsafe(
+            `SELECT id, "createdAt", currency, "amountMinor"::text AS "amountMinor",
+                    CASE WHEN "appointmentId" IS NULL THEN 'BONUS' ELSE 'COMMISSION' END AS type
+               FROM "StaffEarning"
+              WHERE "businessId" = $1 AND "createdAt" >= $2 AND "createdAt" < $3
+              ORDER BY "createdAt", id LIMIT $4`,
+            businessId,
+            period.gte,
+            period.lt,
+            maxRows + 1,
+          ),
+          tx.$queryRawUnsafe(
+            `SELECT p."earningId" AS id, p."createdAt", p.method, p."drawerId",
+                    e.currency, e."amountMinor"::text AS "amountMinor"
+               FROM "StaffEarningPayment" p
+               JOIN "StaffEarning" e ON e."businessId" = p."businessId" AND e.id = p."earningId"
+              WHERE p."businessId" = $1 AND p."createdAt" >= $2 AND p."createdAt" < $3
+              ORDER BY p."createdAt", p."earningId" LIMIT $4`,
+            businessId,
+            period.gte,
+            period.lt,
+            maxRows + 1,
+          ),
         ]);
         const rowCount =
           ledger.length +
           movements.length +
           closedShifts.length +
-          expenses.length;
+          expenses.length +
+          staffAccruals.length +
+          staffPayments.length;
         if (rowCount > maxRows)
           throw new BadRequestException(
             "Too many accounting rows; select a shorter period",
@@ -1944,6 +1976,8 @@ export class MonetizationService {
           timezone: tenant.timezone,
           from,
           through,
+          staffAccruals,
+          staffPayments,
           ledger: ledger.map(
             (
               row: Prisma.FinancialLedgerEntryGetPayload<{

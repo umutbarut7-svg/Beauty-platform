@@ -32,7 +32,8 @@ export function AccountingExport({
     <View style={styles.panel}>
       <Text style={styles.title}>Muhasebe dışa aktarımı</Text>
       <Text>
-        İşletmenin kapanmış günlerine ait iç finans ve kasa kayıtları.
+        Geçmiş işletme günlerinin finans, kasa, gider ve personel hakediş
+        kayıtları.
       </Text>
       {(
         [

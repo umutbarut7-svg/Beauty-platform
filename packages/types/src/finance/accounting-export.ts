@@ -51,6 +51,10 @@ export function accountingCsv(input: unknown, scope: Scope) {
   range(scope);
   const data = object(input);
   const expenses = data.expenses === undefined ? [] : data.expenses;
+  const staffAccruals =
+    data.staffAccruals === undefined ? [] : data.staffAccruals;
+  const staffPayments =
+    data.staffPayments === undefined ? [] : data.staffPayments;
   if (
     data.version !== "ORZELL_ACCOUNTING_V1" ||
     data.basis !== "INTERNAL_RECORDS_ONLY" ||
@@ -62,10 +66,14 @@ export function accountingCsv(input: unknown, scope: Scope) {
     !Array.isArray(data.movements) ||
     !Array.isArray(data.closedShifts) ||
     !Array.isArray(expenses) ||
+    !Array.isArray(staffAccruals) ||
+    !Array.isArray(staffPayments) ||
     data.ledger.length +
       data.movements.length +
       data.closedShifts.length +
-      expenses.length >
+      expenses.length +
+      staffAccruals.length +
+      staffPayments.length >
       2000
   )
     throw new Error("Invalid accounting export");
@@ -103,6 +111,7 @@ export function accountingCsv(input: unknown, scope: Scope) {
       "counted_closing_minor",
       "variance_minor",
       "expense_effective_day",
+      "related_drawer_movement_id",
     ],
   ];
   const append = (
@@ -118,6 +127,11 @@ export function accountingCsv(input: unknown, scope: Scope) {
       seen.add(recordId);
       const columns = fields(entry);
       if (group !== "EXPENSE") columns.push("");
+      columns.push(
+        group === "STAFF_PAYMENT" && entry.drawerId !== null
+          ? id(entry.drawerId)
+          : "",
+      );
       rows.push([group, recordId, ...columns]);
     }
   };
@@ -187,6 +201,52 @@ export function accountingCsv(input: unknown, scope: Scope) {
       day,
     ];
   });
+  append("STAFF_ACCRUAL", staffAccruals, (row) => [
+    rowTime(row.createdAt),
+    currencyCode(row.currency),
+    enumValue(row.type, ["COMMISSION", "BONUS"]),
+    "",
+    minor(row.amountMinor),
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+  ]);
+  const drawerById = new Map(
+    data.movements.map((item: unknown) => {
+      const row = object(item);
+      return [id(row.id), row] as const;
+    }),
+  );
+  append("STAFF_PAYMENT", staffPayments, (row) => {
+    const method = enumValue(row.method, ["CASH", "BANK_TRANSFER"]);
+    const drawerId = row.drawerId === null ? null : id(row.drawerId);
+    if ((method === "CASH") !== Boolean(drawerId))
+      throw new Error("Staff payment tender does not match the drawer link");
+    const drawer = drawerId ? drawerById.get(drawerId) : null;
+    if (
+      drawer &&
+      (drawer.direction !== "OUT" ||
+        drawer.currency !== row.currency ||
+        drawer.amountMinor !== row.amountMinor)
+    )
+      throw new Error("Staff payment and cash movement do not reconcile");
+    return [
+      rowTime(row.createdAt),
+      currencyCode(row.currency),
+      "PAYMENT",
+      method,
+      minor(row.amountMinor),
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ];
+  });
   // Identifiers can start with a hyphen; protect spreadsheet formula parsing without changing amounts.
   const cell = (value: string) => '"' + value.replace(/"/g, '""') + '"';
   const csv =
@@ -195,7 +255,9 @@ export function accountingCsv(input: unknown, scope: Scope) {
         row
           .map((value, column) =>
             cell(
-              index > 0 && [1, 7, 8].includes(column) && /^[-+=@]/.test(value)
+              index > 0 &&
+                [1, 7, 8, 14].includes(column) &&
+                /^[-+=@]/.test(value)
                 ? "'" + value
                 : value,
             ),
