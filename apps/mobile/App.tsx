@@ -40,6 +40,7 @@ import { BusinessAssistantResult } from "./BusinessAssistantResult";
 import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
 import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
 import { AccountingExport } from "./AccountingExport";
+import { OperatingExpenses } from "./OperatingExpenses";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
 import { DailyClose } from "./DailyClose";
@@ -1534,6 +1535,15 @@ export default function App() {
                     <View style={styles.card}>
                       <AccountingExport
                         key={business.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
+                    </View>
+                    <View style={styles.card}>
+                      <OperatingExpenses
+                        key={user.id + ":" + business.id}
                         api={api}
                         businessId={business.id}
                         busy={busy}

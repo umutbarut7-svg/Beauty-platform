@@ -56,3 +56,29 @@ it("rejects foreign scope, duplicate rows and records outside the local day", ()
     ),
   ).toThrow();
 });
+
+it("exports the expense effective day and signs a compensating entry", () => {
+  const expenses = [
+    {
+      id: "reversal-1",
+      category: "SUPPLIES",
+      currency: "TRY",
+      amountMinor: "12345",
+      day: scope.from,
+      createdAt: "2026-12-11T10:00:00.000Z",
+      reversalOfId: "expense-1",
+      memo: "Private expense text",
+    },
+  ];
+  const { csv, rowCount } = accountingCsv({ ...receipt, expenses }, scope);
+  expect(rowCount).toBe(2);
+  expect(csv).toContain('"EXPENSE","reversal-1"');
+  expect(csv).toContain('"-12345"');
+  expect(csv).not.toContain(expenses[0]!.memo);
+  expect(() =>
+    accountingCsv(
+      { ...receipt, expenses: [{ ...expenses[0], day: "2026-12-11" }] },
+      scope,
+    ),
+  ).toThrow();
+});

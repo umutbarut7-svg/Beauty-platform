@@ -50,6 +50,7 @@ function range(scope: Scope) {
 export function accountingCsv(input: unknown, scope: Scope) {
   range(scope);
   const data = object(input);
+  const expenses = data.expenses === undefined ? [] : data.expenses;
   if (
     data.version !== "ORZELL_ACCOUNTING_V1" ||
     data.basis !== "INTERNAL_RECORDS_ONLY" ||
@@ -60,7 +61,12 @@ export function accountingCsv(input: unknown, scope: Scope) {
     !Array.isArray(data.ledger) ||
     !Array.isArray(data.movements) ||
     !Array.isArray(data.closedShifts) ||
-    data.ledger.length + data.movements.length + data.closedShifts.length > 2000
+    !Array.isArray(expenses) ||
+    data.ledger.length +
+      data.movements.length +
+      data.closedShifts.length +
+      expenses.length >
+      2000
   )
     throw new Error("Invalid accounting export");
   const localDay = new Intl.DateTimeFormat("en", {
@@ -96,6 +102,7 @@ export function accountingCsv(input: unknown, scope: Scope) {
       "expected_closing_minor",
       "counted_closing_minor",
       "variance_minor",
+      "expense_effective_day",
     ],
   ];
   const append = (
@@ -109,7 +116,9 @@ export function accountingCsv(input: unknown, scope: Scope) {
       const recordId = id(entry.id);
       if (seen.has(recordId)) throw new Error("Duplicate accounting record");
       seen.add(recordId);
-      rows.push([group, recordId, ...fields(entry)]);
+      const columns = fields(entry);
+      if (group !== "EXPENSE") columns.push("");
+      rows.push([group, recordId, ...columns]);
     }
   };
   append("LEDGER", data.ledger, (row) => [
@@ -151,6 +160,33 @@ export function accountingCsv(input: unknown, scope: Scope) {
     numeric(row.countedClosingMinor),
     numeric(row.closingVarianceMinor, true),
   ]);
+  append("EXPENSE", expenses, (row) => {
+    const day = row.day;
+    if (!validDay(day) || day < scope.from || day > scope.through)
+      throw new Error("Expense outside the selected period");
+    const reversal = row.reversalOfId === null ? "" : id(row.reversalOfId);
+    const amount = minor(row.amountMinor);
+    return [
+      timestamp(row.createdAt),
+      enumValue(row.currency, ["TRY"]),
+      enumValue(row.category, [
+        "RENT",
+        "UTILITIES",
+        "SUPPLIES",
+        "SERVICES",
+        "OTHER",
+      ]),
+      "",
+      reversal ? "-" + amount : amount,
+      "",
+      reversal,
+      "",
+      "",
+      "",
+      "",
+      day,
+    ];
+  });
   // Identifiers can start with a hyphen; protect spreadsheet formula parsing without changing amounts.
   const cell = (value: string) => '"' + value.replace(/"/g, '""') + '"';
   const csv =
