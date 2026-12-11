@@ -8,6 +8,10 @@ type Available = {
   refundsMinor: string;
   feesMinor: string;
   netRevenueMinor: string;
+  operatingExpenseProjection?: {
+    expenseMinor: string;
+    netAfterExpenseMinor: string;
+  } | null;
 };
 type Insufficient = { currency: string; status: "INSUFFICIENT_DATA" };
 export type Forecast = {
@@ -77,13 +81,32 @@ export function parseForecast(
         !r.fullHistoryPossible
       )
         throw new Error("Invalid forecast evidence");
+      const netRevenueMinor = minor(item.netRevenueMinor, true);
+      const rawExpense = item.operatingExpenseProjection;
+      let operatingExpenseProjection;
+      if (rawExpense === null) {
+        operatingExpenseProjection = null;
+      } else if (rawExpense !== undefined) {
+        const expense = record(rawExpense);
+        const expenseMinor = minor(expense.expenseMinor, true);
+        const netAfterExpenseMinor = minor(expense.netAfterExpenseMinor, true);
+        if (
+          BigInt(netRevenueMinor) - BigInt(expenseMinor) !==
+          BigInt(netAfterExpenseMinor)
+        )
+          throw new Error("Inconsistent operating expense projection");
+        operatingExpenseProjection = { expenseMinor, netAfterExpenseMinor };
+      }
       return {
         currency: item.currency,
         status: item.status,
         grossRevenueMinor: minor(item.grossRevenueMinor),
         refundsMinor: minor(item.refundsMinor),
         feesMinor: minor(item.feesMinor),
-        netRevenueMinor: minor(item.netRevenueMinor, true),
+        netRevenueMinor,
+        ...(operatingExpenseProjection !== undefined
+          ? { operatingExpenseProjection }
+          : {}),
       };
     },
   );

@@ -179,6 +179,7 @@ it("projects isolated historical ledger receipts through the full authenticated 
           refundsMinor: String(horizon * 100),
           feesMinor: String(horizon * 50),
           netRevenueMinor: String(horizon * 850),
+          operatingExpenseProjection: null,
         },
         {
           currency: "USD",
@@ -187,6 +188,7 @@ it("projects isolated historical ledger receipts through the full authenticated 
           refundsMinor: "0",
           feesMinor: "0",
           netRevenueMinor: String(horizon * 200),
+          operatingExpenseProjection: null,
         },
       ]);
     }
@@ -383,6 +385,59 @@ it("projects isolated historical ledger receipts through the full authenticated 
     expect(withExpenses.csv).toContain('"EXPENSE"');
     expect(withExpenses.csv).toContain('"12345"');
     expect(withExpenses.csv).not.toContain(expense.memo);
+    const oldExpense = await manager.request<{ id: string }>(
+      expenseRoute,
+      "POST",
+      {
+        ...expense,
+        day: today.minus({ days: 45 }).toISODate(),
+        requestId: randomUUID(),
+        amountMinor: "6000",
+      },
+    );
+    await db.operatingExpense.create({
+      data: {
+        businessId: business.id,
+        requestId: randomUUID(),
+        actorId: owner.id,
+        currency: "TRY",
+        day: today.minus({ days: 42 }).toISODate()!,
+        category: "SUPPLIES",
+        amountMinor: 6000n,
+        memo: "Historical synthetic correction",
+        reversalOfId: oldExpense.id,
+      },
+    });
+    await foreign.request(
+      "/businesses/" + other.id + "/financial/operating-expenses",
+      "POST",
+      {
+        ...expense,
+        requestId: randomUUID(),
+        amountMinor: "900000",
+      },
+    );
+    const expenseForecast = await financialForecast.readForecast(
+      manager,
+      business.id,
+      30,
+    );
+    expect(expenseForecast.forecasts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          currency: "TRY",
+          netRevenueMinor: "25500",
+          operatingExpenseProjection: {
+            expenseMinor: "6172",
+            netAfterExpenseMinor: "19328",
+          },
+        }),
+        expect.objectContaining({
+          currency: "USD",
+          operatingExpenseProjection: null,
+        }),
+      ]),
+    );
     const syntheticProvider = "CI-" + key;
     const market = await db.market.create({
       data: { key: syntheticProvider, countryCode: "TR" },

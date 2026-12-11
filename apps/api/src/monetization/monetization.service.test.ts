@@ -119,6 +119,11 @@ describe("MonetizationService", () => {
       { currency: "EUR", type: "CHARGE", _sum: { amountMinor: 6000n } },
     ]);
     Object.assign(db.financialLedgerEntry as object, { groupBy });
+    db.$queryRawUnsafe = vi
+      .fn()
+      .mockResolvedValue([
+        { currency: "GBP", olderMinor: "100", recentMinor: "50" },
+      ]);
     const result = await service.ledgerForecast(user, "a", 90);
     expect(result).toMatchObject({
       businessId: "a",
@@ -137,6 +142,10 @@ describe("MonetizationService", () => {
           refundsMinor: "900",
           feesMinor: "450",
           netRevenueMinor: "7650",
+          operatingExpenseProjection: {
+            expenseMinor: "225",
+            netAfterExpenseMinor: "7425",
+          },
         },
       ],
     });
@@ -167,6 +176,7 @@ describe("MonetizationService", () => {
       ])
       .mockResolvedValueOnce([]);
     Object.assign(db.financialLedgerEntry as object, { groupBy });
+    db.$queryRawUnsafe = vi.fn().mockResolvedValue([]);
     expect(await service.ledgerForecast(user, "a", 30)).toMatchObject({
       status: "INSUFFICIENT_DATA",
       forecasts: [

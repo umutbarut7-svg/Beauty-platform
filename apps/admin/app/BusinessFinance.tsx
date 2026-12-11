@@ -298,8 +298,34 @@ export function BusinessFinance({
                     <dd>{money(t.refundsMinor, t.currency)}</dd>
                     <dt>Tahmini kesintiler</dt>
                     <dd>{money(t.feesMinor, t.currency)}</dd>
-                    <dt>Tahmini net</dt>
+                    <dt>Gider öncesi tahmini net gelir</dt>
                     <dd>{money(t.netRevenueMinor, t.currency)}</dd>
+                    {t.operatingExpenseProjection && (
+                      <>
+                        <dt>Tahmini kayıtlı işletme gideri</dt>
+                        <dd>
+                          {money(
+                            t.operatingExpenseProjection.expenseMinor,
+                            t.currency,
+                          )}
+                        </dd>
+                        <dt>Kayıtlı gider sonrası tahmini gelir</dt>
+                        <dd>
+                          {money(
+                            t.operatingExpenseProjection.netAfterExpenseMinor,
+                            t.currency,
+                          )}
+                        </dd>
+                      </>
+                    )}
+                    {t.operatingExpenseProjection === null && (
+                      <>
+                        <dt>İşletme gideri tahmini</dt>
+                        <dd>
+                          Her iki geçmiş dönemde de gider kaydı gerekiyor.
+                        </dd>
+                      </>
+                    )}
                   </dl>
                 ) : (
                   <p>Yeterli veri yok.</p>

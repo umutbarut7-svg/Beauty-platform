@@ -1125,10 +1125,16 @@ export class MonetizationService {
     const {
       calendar,
       periods,
+      expenses,
       fullHistoryPossible,
     }: {
       calendar: ReturnType<typeof forecastCalendar>;
       periods: Row[][];
+      expenses: {
+        currency: string;
+        olderMinor: string | null;
+        recentMinor: string | null;
+      }[];
       fullHistoryPossible: boolean;
     } = await this.db.$transaction(
       async (tx: PrismaService) => {
@@ -1143,24 +1149,44 @@ export class MonetizationService {
           { gte: calendar.start, lt: calendar.middle },
           { gte: calendar.middle, lt: calendar.end },
         ];
-        const periods: Row[][] = fullHistoryPossible
-          ? await Promise.all(
-              windows.map((createdAt) =>
-                tx.financialLedgerEntry.groupBy({
-                  by: ["currency", "type"],
-                  where: {
-                    businessId,
-                    createdAt,
-                    type: {
-                      in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
-                    },
+        if (!fullHistoryPossible)
+          return { calendar, periods: [], expenses: [], fullHistoryPossible };
+        const localDay = (date: Date) =>
+          DateTime.fromJSDate(date, { zone: calendar.timezone }).toISODate();
+        const [periods, expenses] = await Promise.all([
+          Promise.all(
+            windows.map((createdAt) =>
+              tx.financialLedgerEntry.groupBy({
+                by: ["currency", "type"],
+                where: {
+                  businessId,
+                  createdAt,
+                  type: {
+                    in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
                   },
-                  _sum: { amountMinor: true },
-                }),
-              ),
-            )
-          : [];
-        return { calendar, periods, fullHistoryPossible };
+                },
+                _sum: { amountMinor: true },
+              }),
+            ),
+          ),
+          tx.$queryRawUnsafe(
+            `WITH entries AS (
+                SELECT currency, day, CASE WHEN "reversalOfId" IS NULL
+                  THEN "amountMinor"::numeric ELSE -"amountMinor"::numeric END AS amount
+                FROM "OperatingExpense"
+                WHERE "businessId" = $1 AND day >= $2 AND day < $4
+              )
+              SELECT currency,
+                (SUM(amount) FILTER (WHERE day < $3))::text AS "olderMinor",
+                (SUM(amount) FILTER (WHERE day >= $3))::text AS "recentMinor"
+              FROM entries GROUP BY currency`,
+            businessId,
+            localDay(calendar.start),
+            localDay(calendar.middle),
+            localDay(calendar.end),
+          ),
+        ]);
+        return { calendar, periods, expenses, fullHistoryPossible };
       },
       { isolationLevel: "RepeatableRead" },
     );
@@ -1195,13 +1221,30 @@ export class MonetizationService {
       const fees = amount(["COMMISSION", "PLATFORM_FEE"]);
       const project = (value: bigint) =>
         ((value * BigInt(horizonDays)) / 60n).toString();
+      const net = project(gross - refunds - fees);
+      const expense = expenses.find((row) => row.currency === currency);
+      let operatingExpenseProjection = null;
+      if (
+        expense &&
+        expense.olderMinor !== null &&
+        expense.recentMinor !== null
+      ) {
+        const expenseMinor = project(
+          BigInt(expense.olderMinor) + BigInt(expense.recentMinor),
+        );
+        operatingExpenseProjection = {
+          expenseMinor,
+          netAfterExpenseMinor: (BigInt(net) - BigInt(expenseMinor)).toString(),
+        };
+      }
       return {
         ...base,
         status: "AVAILABLE" as const,
         grossRevenueMinor: project(gross),
         refundsMinor: project(refunds),
         feesMinor: project(fees),
-        netRevenueMinor: project(gross - refunds - fees),
+        netRevenueMinor: net,
+        operatingExpenseProjection,
       };
     });
     return {
