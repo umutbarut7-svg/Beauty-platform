@@ -1883,10 +1883,25 @@ export class MonetizationService {
           timezone: tenant.timezone,
           from,
           through,
-          ledger: ledger.map((row) => ({
-            ...row,
-            amountMinor: row.amountMinor.toString(),
-          })),
+          ledger: ledger.map(
+            (
+              row: Prisma.FinancialLedgerEntryGetPayload<{
+                select: {
+                  id: true;
+                  createdAt: true;
+                  type: true;
+                  amountMinor: true;
+                  currency: true;
+                  tenderMethod: true;
+                  cashShiftId: true;
+                  reversalOfId: true;
+                };
+              }>,
+            ) => ({
+              ...row,
+              amountMinor: row.amountMinor.toString(),
+            }),
+          ),
           movements: movements.map((row) => ({
             ...row,
             amountMinor: row.amountMinor.toString(),
