@@ -1,3 +1,4 @@
+import { signedTender } from "@beauty-platform/types";
 import { createPublicKey, verify } from "node:crypto";
 import {
   BadRequestException,
@@ -19,22 +20,6 @@ export type SignedTenderEvidence = {
   refundedMinor: string;
   signature: string;
 };
-const keys = [
-  "version",
-  "evidenceId",
-  "signerId",
-  "businessId",
-  "method",
-  "currency",
-  "start",
-  "end",
-  "issuedAt",
-  "coverage",
-  "basis",
-  "collectedMinor",
-  "refundedMinor",
-  "signature",
-];
 const id = (v: unknown): v is string =>
   typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const instant = (v: unknown): v is string =>
@@ -120,8 +105,10 @@ export function verifyTenderEvidence(
     !raw ||
     typeof raw !== "object" ||
     Array.isArray(raw) ||
-    Object.keys(raw).length !== keys.length ||
-    keys.some((k) => !Object.prototype.hasOwnProperty.call(raw, k))
+    Object.keys(raw).length !== signedTender.evidenceFields.length ||
+    signedTender.evidenceFields.some(
+      (k) => !Object.prototype.hasOwnProperty.call(raw, k),
+    )
   )
     throw fail();
   const e = raw as SignedTenderEvidence;

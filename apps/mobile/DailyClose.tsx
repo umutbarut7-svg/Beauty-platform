@@ -3,6 +3,7 @@ import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { readDailyClose, type DailyReport } from "./daily-close";
+import { SignedTenderComparison } from "./SignedTenderComparison";
 type Props = {
   api: MvpApiClient;
   authScopeKey: string;
@@ -192,6 +193,18 @@ function Panel({ api, businessId, busy, run }: Props) {
             </View>
           ))}
         </>
+      )}
+      {/^\d{4}-\d{2}-\d{2}$/.test(day.trim()) ? (
+        <SignedTenderComparison
+          key={day.trim()}
+          api={api}
+          businessId={businessId}
+          day={day.trim()}
+          busy={busy}
+          run={run}
+        />
+      ) : (
+        <Text>İmzalı ekstre karşılaştırması için rapor tarihi gir.</Text>
       )}
       <Text>
         Bu rapor banka/POS ekstresi ile eşleştirilmiş mutabakat veya işletme
