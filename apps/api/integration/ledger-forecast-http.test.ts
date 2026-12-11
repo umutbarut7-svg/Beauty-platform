@@ -8,6 +8,7 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import {
   accountingExport,
+  aiCostOverview,
   financialForecast,
   MvpApiClient,
 } from "@beauty-platform/types";
@@ -382,6 +383,102 @@ it("projects isolated historical ledger receipts through the full authenticated 
     expect(withExpenses.csv).toContain('"EXPENSE"');
     expect(withExpenses.csv).toContain('"12345"');
     expect(withExpenses.csv).not.toContain(expense.memo);
+    const syntheticProvider = "CI-" + key;
+    const market = await db.market.create({
+      data: { key: syntheticProvider, countryCode: "TR" },
+    });
+    const rate = await db.aICostConfiguration.create({
+      data: {
+        marketId: market.id,
+        provider: syntheticProvider,
+        model: "synthetic",
+        version: 1,
+        currency: "USD",
+        inputPerMillionMinor: 2n,
+        outputPerMillionMinor: 0n,
+        toolExecutionMinor: 0n,
+        effectiveFrom: date(90),
+      },
+    });
+    await db.aIProviderBudget.create({
+      data: {
+        provider: syntheticProvider,
+        currency: "USD",
+        limitMicroMinor: 50000n,
+      },
+    });
+    await db.aICostReceipt.createMany({
+      data: [
+        { businessId: business.id, day: 1, tokens: 12n },
+        { businessId: business.id, day: 32, tokens: 4000n },
+        { businessId: other.id, day: 1, tokens: 5000n },
+      ].map((row) => ({
+        businessId: row.businessId,
+        eventId: randomUUID(),
+        currency: "USD",
+        configurationId: rate.id,
+        inputTokens: row.tokens,
+        outputTokens: 0n,
+        toolExecutions: 0n,
+        occurredAt: date(row.day),
+        inputPerMillionMinor: 2n,
+        outputPerMillionMinor: 0n,
+        toolExecutionMinor: 0n,
+        costMicroMinor: row.tokens * 2n,
+      })),
+    });
+    await db.aIProviderCall.createMany({
+      data: [
+        { tenant: business.id, state: "UNKNOWN", amount: 16384n },
+        { tenant: business.id, state: "RESERVED", amount: 81n },
+        { tenant: business.id, state: "CANCELLED", amount: 999n },
+        { tenant: other.id, state: "UNKNOWN", amount: 40000n },
+        { tenant: null, state: "UNKNOWN", amount: 1234n },
+      ].map(({ tenant, state, amount }) => ({
+        businessId: tenant,
+        state: state as "UNKNOWN" | "RESERVED" | "CANCELLED",
+        eventId: randomUUID(),
+        provider: syntheticProvider,
+        currency: "USD",
+        configurationId: rate.id,
+        model: "synthetic",
+        actorKey: "a".repeat(64),
+        inputPerMillionMinor: 2n,
+        outputPerMillionMinor: 0n,
+        estimatedMicroMinor: amount,
+        createdAt: date(40),
+      })),
+    });
+    await expect(
+      aiCostOverview.readAICostOverview(foreign, business.id),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      aiCostOverview.readAICostOverview(anonymous, business.id),
+    ).rejects.toMatchObject({ status: 401 });
+    const aiReport = await aiCostOverview.readAICostOverview(
+      manager,
+      business.id,
+    );
+    expect(aiReport.costs).toEqual([
+      { currency: "USD", costMicroMinor: "24", receiptCount: "1" },
+    ]);
+    expect(aiReport.pending).toEqual([
+      {
+        currency: "USD",
+        state: "RESERVED",
+        estimatedMicroMinor: "81",
+        callCount: "1",
+      },
+      {
+        currency: "USD",
+        state: "UNKNOWN",
+        estimatedMicroMinor: "16384",
+        callCount: "1",
+      },
+    ]);
+    expect(
+      aiCostOverview.formatCost(aiReport.costs[0]!.costMicroMinor, "USD"),
+    ).toBe("0,00000024 USD");
     await manager.logout();
     await foreign.logout();
   } finally {

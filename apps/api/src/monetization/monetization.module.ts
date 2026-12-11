@@ -3,6 +3,7 @@ import { AuthModule } from "../auth/auth.module.js";
 import { GlobalizationModule } from "../globalization/globalization.module.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { AIProviderBudgetService } from "./ai-provider-budget.service.js";
+import { AICostOverviewController } from "./ai-cost-overview.controller.js";
 import { AICostReceiptService } from "./ai-cost-receipt.service.js";
 import { CashRecoveryController } from "./cash-recovery.controller.js";
 import { CashRecoveryService } from "./cash-recovery.service.js";
@@ -31,6 +32,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
   imports: [AuthModule, GlobalizationModule],
   controllers: [
     MonetizationController,
+    AICostOverviewController,
     StaffPerformanceController,
     StaffEarningsController,
     CashRecoveryController,

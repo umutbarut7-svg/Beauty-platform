@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { AICostOverview } from "./AICostOverview";
 import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
 import { BusinessCashDesk } from "./BusinessCashDesk";
@@ -148,6 +149,13 @@ export function BusinessFinance({
           </>
         )}
       </section>
+      <AICostOverview
+        key={actorId + ":" + businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       <AccountingExport
         api={api}
         businessId={businessId}

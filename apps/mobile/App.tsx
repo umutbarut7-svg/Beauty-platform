@@ -39,6 +39,7 @@ import { CustomerAssistantResult } from "./CustomerAssistantResult";
 import { BusinessAssistantResult } from "./BusinessAssistantResult";
 import { ProfessionalAssistantResult } from "./ProfessionalAssistantResult";
 import { BusinessGrowthSummary } from "./BusinessGrowthSummary";
+import { AICostOverview } from "./AICostOverview";
 import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
 import { FinancialForecast } from "./FinancialForecast";
@@ -1526,6 +1527,15 @@ export default function App() {
                     <View style={styles.card}>
                       <StaffFinance
                         authScopeKey={user.id}
+                        api={api}
+                        businessId={business.id}
+                        busy={busy}
+                        run={run}
+                      />
+                    </View>
+                    <View style={styles.card}>
+                      <AICostOverview
+                        key={user.id + ":" + business.id}
                         api={api}
                         businessId={business.id}
                         busy={busy}
