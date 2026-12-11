@@ -738,6 +738,7 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
       },
     );
     await cashRecovery.executeRecovery(api, businessId, owner.id, close);
+    await cashRecovery.executeRecovery(api, businessId, owner.id, close);
     expect(
       (await financialCash.readCashDesk(api, businessId)).lastClosed,
     ).toMatchObject({
@@ -745,6 +746,27 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
       countedClosingMinor: "140000",
       closingVarianceMinor: "0",
     });
+    const cashAudit = await db.auditLog.findMany({
+      where: {
+        businessId,
+        resourceType: "CashShift",
+        resourceId: shift.id,
+      },
+      select: { action: true, actorId: true, result: true },
+      orderBy: { action: "asc" },
+    });
+    expect(cashAudit).toEqual([
+      {
+        action: "financial.cash_shift_closed",
+        actorId: owner.id,
+        result: "SUCCEEDED",
+      },
+      {
+        action: "financial.cash_shift_opened",
+        actorId: owner.id,
+        result: "SUCCEEDED",
+      },
+    ]);
     const ledger = await db.financialLedgerEntry.findMany({
       where: { businessId, type: { in: ["CHARGE", "REFUND"] } },
       select: {
