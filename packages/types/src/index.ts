@@ -341,3 +341,4 @@ export * as launchGrowth from "./growth/launch-growth.js";
 
 export * as signedTender from "./finance/signed-tender.js";
 export * as operatingExpenses from "./finance/operating-expenses.js";
+export * as aiCostOverview from "./finance/ai-cost-overview.js";
