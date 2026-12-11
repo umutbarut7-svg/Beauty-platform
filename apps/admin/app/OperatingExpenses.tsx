@@ -1,29 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  formatMinorUnits,
+  operatingExpenses,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 
-type Expense = {
-  id: string;
-  category: string;
-  amountMinor: string;
-  memo: string;
-  reversalOfId: string | null;
-  reversed: boolean;
-};
-type Page = {
-  businessId: string;
-  day: string;
-  records: Expense[];
-  nextCursor: string | null;
-};
-const categories = {
-  RENT: "Kira",
-  UTILITIES: "Faturalar",
-  SUPPLIES: "Sarf malzemeleri",
-  SERVICES: "Dış hizmetler",
-  OTHER: "Diğer",
-};
+const { categories, expenseAmount, expenseRoute, readExpenses } =
+  operatingExpenses;
 
 export function OperatingExpenses({
   api,
@@ -41,21 +26,16 @@ export function OperatingExpenses({
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [reason, setReason] = useState("");
-  const [reverse, setReverse] = useState<Expense | null>(null);
-  const [page, setPage] = useState<Page | null>(null);
+  const [reverse, setReverse] = useState<operatingExpenses.Expense | null>(
+    null,
+  );
+  const [page, setPage] = useState<operatingExpenses.Page | null>(null);
   const [notice, setNotice] = useState("");
   const pending = useRef(new Map<string, string>());
-  const route =
-    "/businesses/" +
-    encodeURIComponent(businessId) +
-    "/financial/operating-expenses";
+  const route = expenseRoute(businessId);
 
   async function load(after?: string) {
-    const query = new URLSearchParams({ day });
-    if (after) query.set("after", after);
-    const next = await api.request<Page>(route + "?" + query);
-    if (next.businessId !== businessId || next.day !== day)
-      throw new Error("Gider kayıtlarının işletmesi veya tarihi eşleşmiyor.");
+    const next = await readExpenses(api, businessId, day, after);
     setPage((previous) =>
       after && previous?.day === day
         ? { ...next, records: [...previous.records, ...next.records] }
@@ -103,9 +83,8 @@ export function OperatingExpenses({
           <ul>
             {page.records.map((row) => (
               <li key={row.id}>
-                {categories[row.category as keyof typeof categories] ??
-                  row.category}{" "}
-                · {formatMinorUnits(row.amountMinor, "TRY")} · {row.memo}
+                {categories[row.category]} ·{" "}
+                {formatMinorUnits(row.amountMinor, "TRY")} · {row.memo}
                 {row.reversalOfId ? (
                   " · Ters kayıt"
                 ) : row.reversed ? (
@@ -184,15 +163,7 @@ export function OperatingExpenses({
           event.preventDefault();
           setNotice("");
           void run(async () => {
-            const parts = /^(\d{1,12})(?:[,.](\d{1,2}))?$/.exec(amount.trim());
-            if (
-              !parts ||
-              BigInt(parts[1] + (parts[2] ?? "").padEnd(2, "0")) === 0n
-            )
-              throw new Error("Geçerli bir TL tutarı girin.");
-            const amountMinor = BigInt(
-              parts[1] + (parts[2] ?? "").padEnd(2, "0"),
-            ).toString();
+            const amountMinor = expenseAmount(amount);
             await write(route, {
               category,
               day,

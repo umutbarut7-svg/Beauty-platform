@@ -340,3 +340,4 @@ export * as customerAssistant from "./assistant/customer-assistant.js";
 export * as launchGrowth from "./growth/launch-growth.js";
 
 export * as signedTender from "./finance/signed-tender.js";
+export * as operatingExpenses from "./finance/operating-expenses.js";

@@ -303,6 +303,21 @@ it("projects isolated historical ledger receipts through the full authenticated 
         amountMinor: "12346",
       }),
     ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      db.operatingExpense.create({
+        data: {
+          businessId: business.id,
+          currency: "TRY",
+          day: incompleteDay,
+          category: "SUPPLIES",
+          reversalOfId: firstExpense.id,
+          requestId: randomUUID(),
+          actorId: owner.id,
+          memo: "Invalid direct reversal",
+          amountMinor: 1n,
+        },
+      }),
+    ).rejects.toThrow(/reversal must match its original/);
     const reverse = "/" + firstExpense.id + "/reverse";
     const reversal = { requestId: randomUUID(), memo: "Synthetic correction" };
     await expect(

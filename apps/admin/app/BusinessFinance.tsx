@@ -155,7 +155,7 @@ export function BusinessFinance({
         run={run}
       />
       <OperatingExpenses
-        key={businessId}
+        key={actorId + ":" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
