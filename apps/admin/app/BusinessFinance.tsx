@@ -239,7 +239,8 @@ export function BusinessFinance({
             ))}
             {daily.shifts.map((s) => (
               <p key={s.id}>
-                {s.closed ? "Kapalı" : "Açık"} kasa · {s.id} · Fark{" "}
+                {s.carriedIn ? "Önceki günden devreden · " : ""}
+                {s.closed ? "Kapalı" : "Gün sonunda açık"} kasa · {s.id} · Fark{" "}
                 {money(s.closingVarianceMinor, s.currency)}
               </p>
             ))}

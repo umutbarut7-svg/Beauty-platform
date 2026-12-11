@@ -166,13 +166,16 @@ function Panel({ api, businessId, busy, run }: Props) {
           ))}
           <Text style={{ fontWeight: "600" }}>Kasa vardiyaları</Text>
           {!report.shifts.length && (
-            <Text>Bu tarihte açılan veya kapanan vardiya kaydı yok.</Text>
+            <Text>Bu güne ait kasa vardiyası yok.</Text>
           )}
           {report.shifts.map((s) => (
             <View key={s.id} style={{ gap: 3 }}>
               <Text>
-                {s.closed ? "Kapalı" : "Açık"} ·{" "}
-                {new Date(s.openedAt).toLocaleString("tr-TR")}
+                {s.carriedIn ? "Önceki günden devreden · " : ""}
+                {s.closed ? "Kapalı" : "Gün sonunda açık"} ·{" "}
+                {new Date(s.openedAt).toLocaleString("tr-TR", {
+                  timeZone: report.timezone,
+                })}
               </Text>
               <Text>
                 Açılış: {money(s.openingMinor, s.currency)} ·{" "}

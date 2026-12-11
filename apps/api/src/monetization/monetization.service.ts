@@ -2010,6 +2010,8 @@ export class MonetizationService {
             "Invalid closing day or business timezone",
           );
         const start = local.startOf("day");
+        if (start > DateTime.now().setZone(tenant.timezone).startOf("day"))
+          throw new BadRequestException("Closing day is in the future");
         const period = {
           gte: start.toJSDate(),
           lt: start.plus({ days: 1 }).toJSDate(),
@@ -2054,7 +2056,8 @@ export class MonetizationService {
             tx.cashShift.findMany({
               where: {
                 businessId,
-                OR: [{ openedAt: period }, { closedAt: period }],
+                openedAt: { lt: period.lt },
+                OR: [{ closedAt: null }, { closedAt: { gte: period.gte } }],
               },
               orderBy: [{ openedAt: "asc" }, { id: "asc" }],
             }),
@@ -2092,11 +2095,33 @@ export class MonetizationService {
           businessId,
           day: start.toISODate(),
           timezone: tenant.timezone as string,
-          shifts: shifts.map((shift) => ({
-            ...this.cashShiftReceipt(shift),
-            openedByName: staffNames.get(shift.openedById) ?? null,
-            closedByName: staffNames.get(shift.closedById) ?? null,
-          })),
+          shifts: shifts.map((shift) => {
+            const receipt = this.cashShiftReceipt(shift);
+            const closedInDay =
+              shift.closedAt !== null && shift.closedAt < period.lt;
+            return {
+              ...receipt,
+              carriedIn: shift.openedAt < period.gte,
+              closedAt: closedInDay ? receipt.closedAt : null,
+              closedById: closedInDay ? receipt.closedById : null,
+              expectedClosingMinor: closedInDay
+                ? receipt.expectedClosingMinor
+                : null,
+              countedClosingMinor: closedInDay
+                ? receipt.countedClosingMinor
+                : null,
+              closingVarianceMinor: closedInDay
+                ? receipt.closingVarianceMinor
+                : null,
+              closingVarianceReason: closedInDay
+                ? receipt.closingVarianceReason
+                : null,
+              openedByName: staffNames.get(shift.openedById) ?? null,
+              closedByName: closedInDay
+                ? (staffNames.get(shift.closedById) ?? null)
+                : null,
+            };
+          }),
           totals: [...currencies].sort().map((currency) => {
             const ledger = entries.filter((row) => row.currency === currency);
             const cash = drawer.filter((row) => row.currency === currency);

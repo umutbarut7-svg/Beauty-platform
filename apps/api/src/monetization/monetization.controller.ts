@@ -148,7 +148,9 @@ export class MonetizationController {
     return this.service.moveCashDrawer(user, businessId, shiftId, dto);
   }
 
-  @Get("daily-close") dailyClose(
+  @Get("daily-close")
+  @Header("Cache-Control", "no-store")
+  dailyClose(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query("day") day?: string,
