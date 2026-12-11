@@ -168,6 +168,30 @@ async function main() {
     if (!rejected || await db.staff.count({ where: { businessId: business.id } }) !== 0)
       throw Error("Expected the legacy nested creation to fail without a partial staff record");
     console.error("FIXTURE_LEGACY_STAFF_CREATE=HTTP_500_NO_WRITE");
+    // Replay the API's exact nested Prisma operation on the disposable database.
+    checkpoint("legacy-staff-prisma");
+    try {
+      await db.staff.create({
+        data: { ...staffFields, businessId: business.id, userId: undefined,
+          locations: { create: [{ businessId: business.id, locationId: location.id }] } },
+        include: { locations: true },
+      });
+      throw Error("Expected nested Prisma location creation to fail");
+    } catch (error) {
+      if (["P2003", "P2011"].includes(error?.code))
+        console.error("FIXTURE_LEGACY_STAFF_CREATE_CAUSE=PRISMA_" + error.code);
+      else if (error?.name === "PrismaClientValidationError" &&
+               /Unknown argument .?(businessId|locationId)/.test(error.message))
+        console.error("FIXTURE_LEGACY_STAFF_CREATE_CAUSE=INVALID_NESTED_STAFF_LOCATION_ARGUMENT");
+      else if (error?.name === "PrismaClientValidationError" &&
+               /Argument .?location.? is missing/.test(error.message))
+        console.error("FIXTURE_LEGACY_STAFF_CREATE_CAUSE=MISSING_NESTED_LOCATION_RELATION");
+      else {
+        const name = /^PrismaClient[A-Za-z]+Error$/.test(error?.name) ? error.name : "UNKNOWN";
+        console.error("FIXTURE_LEGACY_STAFF_CREATE_CAUSE=UNCLASSIFIED TYPE=" + name);
+        throw error;
+      }
+    }
   }
   // The fixed candidate's create endpoint fails for nested location inserts.
   // Its update endpoint manages the composite staff/location relation transactionally.

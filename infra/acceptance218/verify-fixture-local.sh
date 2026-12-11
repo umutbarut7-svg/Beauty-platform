@@ -39,17 +39,6 @@ docker exec "$API" node -e 'fetch("http://127.0.0.1:3001/health/ready").then(r=>
 }
 start_api
 docker run --rm --network "$NET" --env-file "$DIR/api.env" --env-file "$DIR/fixture.env" --env "CANDIDATE=$CANDIDATE" --env VERIFY_LEGACY_STAFF_CREATE=true --mount "type=bind,src=$DIR/fixture.cjs,dst=/repo/apps/api/fixture.cjs,readonly" -w /repo/apps/api "$IMAGE" node fixture.cjs > "$DIR/proof.json"
-# Match only known Prisma diagnostics; never print raw API logs or fixture data.
-docker logs "$API" >"$DIR/api.log" 2>&1
-grep -q PrismaClientValidationError "$DIR/api.log"
-if grep -qE 'Unknown argument .?(businessId|locationId)' "$DIR/api.log"; then
-  echo FIXTURE_LEGACY_STAFF_CREATE_CAUSE=INVALID_NESTED_STAFF_LOCATION_ARGUMENT
-elif grep -qE 'Argument .?location.? is missing' "$DIR/api.log"; then
-  echo FIXTURE_LEGACY_STAFF_CREATE_CAUSE=MISSING_NESTED_LOCATION_RELATION
-else
-  echo FIXTURE_LEGACY_STAFF_CREATE_CAUSE=PRISMA_VALIDATION_UNCLASSIFIED >&2
-  exit 1
-fi
 # Mirror the AWS handoff, restarting the API with only the fixture public signer.
 node - "$DIR/proof.json" "$CANDIDATE" <<'NODE' >> "$DIR/api.env"
 const p = require(process.argv[2]);
