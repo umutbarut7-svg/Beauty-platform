@@ -146,6 +146,9 @@ export function parseDailyClose(
       throw new Error("Invalid closing shift");
     shiftIds.add(s.id);
     const currency = currencyCode(s.currency);
+    if (s.carriedIn !== undefined && typeof s.carriedIn !== "boolean")
+      throw new Error("Invalid cash shift carryover");
+    const carriedIn = s.carriedIn === true;
     const openedByName = name(s.openedByName),
       closedByName = name(s.closedByName);
     if (s.closedAt === null) {
@@ -162,6 +165,7 @@ export function parseDailyClose(
         currency,
         openedAt: s.openedAt,
         closed: false as const,
+        carriedIn,
         openingMinor: minor(s.openingMinor),
         expectedClosingMinor: null,
         countedClosingMinor: null,
@@ -173,6 +177,7 @@ export function parseDailyClose(
     return {
       ...parseCashShift(s, businessId, true),
       closed: true as const,
+      carriedIn,
       openedByName,
       closedByName,
     };

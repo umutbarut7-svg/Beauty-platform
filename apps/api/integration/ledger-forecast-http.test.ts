@@ -10,6 +10,7 @@ import {
   accountingExport,
   aiCostOverview,
   financialForecast,
+  dailyClose,
   MvpApiClient,
 } from "@beauty-platform/types";
 import { hash } from "bcryptjs";
@@ -438,6 +439,69 @@ it("projects isolated historical ledger receipts through the full authenticated 
         }),
       ]),
     );
+    const overnightShift = await db.cashShift.create({
+      data: {
+        businessId: business.id,
+        currency: "TRY",
+        openingMinor: 500n,
+        expectedClosingMinor: 515n,
+        countedClosingMinor: 515n,
+        closingVarianceMinor: 0n,
+        openedAt: date(18),
+        closedAt: today.minus({ days: 16 }).toJSDate(),
+        openedById: owner.id,
+        closedById: owner.id,
+      },
+    });
+    await db.cashShift.create({
+      data: {
+        businessId: other.id,
+        currency: "TRY",
+        openingMinor: 400n,
+        expectedClosingMinor: 400n,
+        countedClosingMinor: 400n,
+        closingVarianceMinor: 0n,
+        openedAt: date(18),
+        closedAt: date(16),
+        openedById: outsider.id,
+        closedById: outsider.id,
+      },
+    });
+    const overlapping = await dailyClose.readDailyClose(
+      manager,
+      business.id,
+      today.minus({ days: 17 }).toISODate()!,
+    );
+    expect(overlapping.shifts).toEqual([
+      expect.objectContaining({
+        id: overnightShift.id,
+        carriedIn: true,
+        closed: false,
+        countedClosingMinor: null,
+        closedByName: null,
+      }),
+    ]);
+    const closesAtMidnight = await dailyClose.readDailyClose(
+      manager,
+      business.id,
+      today.minus({ days: 16 }).toISODate()!,
+    );
+    expect(closesAtMidnight.shifts).toEqual([
+      expect.objectContaining({
+        id: overnightShift.id,
+        carriedIn: true,
+        closed: true,
+        countedClosingMinor: "515",
+        closingVarianceMinor: "0",
+      }),
+    ]);
+    await expect(
+      dailyClose.readDailyClose(
+        manager,
+        business.id,
+        today.plus({ days: 1 }).toISODate()!,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
     const syntheticProvider = "CI-" + key;
     const market = await db.market.create({
       data: { key: syntheticProvider, countryCode: "TR" },
