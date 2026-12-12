@@ -43,11 +43,6 @@ export default function DiscoverPage() {
           <a href="/waitlist">Yayın bekleme listesi</a>
         </p>
       )}
-      {process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true" && (
-        <p>
-          <a href="/customer">Hesabım</a>
-        </p>
-      )}
       {process.env.ORZELL_WEB_DISCOVERY_ENABLED === "true" && apiBase ? (
         <ServiceMatchPanel
           apiBase={apiBase}

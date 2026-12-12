@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   campaignShareLink,
+  campaignLinkExpiry,
+  issueCampaignLink,
   parseCampaignLink,
   campaignBookingFields,
   withdrawCampaignMeasurement,
@@ -22,6 +24,25 @@ describe("campaign sharing and explicit measurement", () => {
       campaignConsent: "CAMPAIGN_MEASUREMENT_V1",
     });
     expect(() => campaignBookingFields(null, true)).toThrow();
+  });
+  it("bounds expiry and checks the public origin before issuing a link", async () => {
+    const now = Date.parse("2026-12-12T10:00:00Z");
+    const sooner = "2026-12-13T10:00:00.000Z";
+    expect(campaignLinkExpiry(sooner, now)).toBe(sooner);
+    expect(campaignLinkExpiry(null, now)).toBe("2026-12-19T10:00:00.000Z");
+    expect(() => campaignLinkExpiry("2026-12-12T10:00:00Z", now)).toThrow();
+    const request = vi.fn();
+    await expect(
+      issueCampaignLink(
+        { request },
+        "b",
+        "c",
+        "s",
+        sooner,
+        "http://untrusted.test",
+      ),
+    ).rejects.toThrow("HTTPS");
+    expect(request).not.toHaveBeenCalled();
   });
   it("requires exact own withdrawal receipt", async () => {
     const request = vi.fn().mockResolvedValue({

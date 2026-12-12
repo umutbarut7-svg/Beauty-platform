@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ServiceQr } from "./discover/service/ServiceQr";
 import { CampaignLinksPanel } from "./CampaignLinksPanel";
 import { businessGrowth as g, type MvpApiClient } from "@beauty-platform/types";
 type Props = {
@@ -27,6 +28,12 @@ export function BusinessGrowth({
     [approved, setApproved] = useState(false),
     [verified, setVerified] = useState(false),
     [notice, setNotice] = useState("");
+  const [professionalId, setProfessionalId] = useState("");
+  const [professionals, setProfessionals] = useState<
+    NonNullable<typeof draft>["published"]["professionals"]
+  >([]);
+  const [channelId, setChannelId] = useState("");
+  const channel = g.connectChannel(channelId);
   const [window, setWindow] = useState<g.DemandWindow>("ROLLING_30_DAYS"),
     [demand, setDemand] = useState<g.DemandDashboard | null>(null);
   const date = (v: string) =>
@@ -43,13 +50,17 @@ export function BusinessGrowth({
     setVerified(false);
     setNotice("");
   }
-  async function prepare() {
+  async function prepare(nextProfessionalId = professionalId) {
     clearShare();
     if (!origin || !services?.some((s) => s.id === serviceId))
       throw new Error("Share origin or service unavailable");
-    setDraft(
-      await g.prepareServiceShare(api, origin, { businessId, serviceId }),
-    );
+    const next = await g.prepareServiceShare(api, origin, {
+      businessId,
+      serviceId,
+      ...(nextProfessionalId ? { professionalId: nextProfessionalId } : {}),
+    });
+    if (!nextProfessionalId) setProfessionals(next.published.professionals);
+    setDraft(next);
   }
   return (
     <section aria-label="Müşteri edinimi ve büyüme">
@@ -231,7 +242,7 @@ export function BusinessGrowth({
         busy={busy}
         run={run}
       />
-      <h4>Hizmet paylaşım bağlantısı</h4>
+      <h4>ORZELL Connect</h4>
       <p>
         Yalnızca yayında olduğu sunucudan doğrulanmış hizmetler paylaşılabilir.
         Müşteri verisi veya sonuç fotoğrafı içermez.
@@ -243,6 +254,8 @@ export function BusinessGrowth({
           {btn("Hizmetleri yükle", async () => {
             clearShare();
             setServiceId("");
+            setProfessionalId("");
+            setProfessionals([]);
             setServices(null);
             setServices(await g.readShareCandidates(api, businessId));
           })}
@@ -255,6 +268,8 @@ export function BusinessGrowth({
                 onChange={(e) => {
                   clearShare();
                   setServiceId(e.target.value);
+                  setProfessionalId("");
+                  setProfessionals([]);
                 }}
               >
                 <option value="">Seçin</option>
@@ -266,7 +281,54 @@ export function BusinessGrowth({
               </select>
             </label>
           )}
-          {serviceId && btn("Paylaşım bağlantısını hazırla", prepare)}
+          <label>
+            Paylaşım kanalı
+            <select
+              disabled={busy}
+              value={channelId}
+              onChange={(e) => {
+                setChannelId(e.target.value);
+                setApproved(false);
+                setVerified(false);
+                setNotice("");
+              }}
+            >
+              <option value="">Genel bağlantı</option>
+              {g.connectChannels.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {channel && (
+            <p>
+              Elle paylaşım · {channel.placements.join(" · ")}.{" "}
+              {channel.guidance}
+            </p>
+          )}
+          {professionals.length > 0 && (
+            <label>
+              Uzman
+              <select
+                disabled={busy}
+                value={professionalId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setProfessionalId(id);
+                  void run(() => prepare(id));
+                }}
+              >
+                <option value="">Hizmete açık uzmanlar</option>
+                {professionals.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {serviceId && btn("Paylaşım bağlantısını hazırla", () => prepare())}
           {draft && (
             <article>
               <p>
@@ -294,10 +356,20 @@ export function BusinessGrowth({
                 Bu herkese açık hizmet bağlantısını paylaşmayı onaylıyorum.
               </label>
               {approved && verified && (
-                <label>
-                  Doğrulanmış bağlantı
-                  <input value={draft.url} readOnly />
-                </label>
+                <>
+                  <label>
+                    Doğrulanmış bağlantı
+                    <input value={draft.url} readOnly />
+                  </label>
+                  <ServiceQr url={draft.url} />
+                  <label>
+                    Web sitesine eklemek için bağlantı kodu
+                    <textarea
+                      readOnly
+                      value={g.serviceShareWebsiteLink(origin, draft.url)}
+                    />
+                  </label>
+                </>
               )}
               <button
                 type="button"
@@ -308,12 +380,11 @@ export function BusinessGrowth({
                     const current = await g.prepareServiceShare(api, origin, {
                       businessId,
                       serviceId,
+                      ...(professionalId ? { professionalId } : {}),
                     });
-                    if (
-                      current.url !== draft.url ||
-                      JSON.stringify(current.published) !==
-                        JSON.stringify(draft.published)
-                    ) {
+                    if (!g.sameServiceShare(draft, current)) {
+                      if (!professionalId)
+                        setProfessionals(current.published.professionals);
                       setDraft(current);
                       setNotice("Yayın bilgileri değişti. Yeniden onaylayın.");
                       return;

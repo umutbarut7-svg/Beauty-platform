@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { socialTouchSummary } from "./social-growth-summary";
+import { CampaignLinks } from "./CampaignLinks";
 import { GrowthBookingSummary } from "./GrowthBookingSummary";
 import { GrowthRetentionSummary } from "./GrowthRetentionSummary";
 import { GrowthReferralSummary } from "./GrowthReferralSummary";
@@ -132,6 +133,7 @@ function GrowthSummary({
           </Text>
         </>
       )}
+      <CampaignLinks api={api} businessId={businessId} busy={busy} run={run} />
       <GrowthBookingSummary
         api={api}
         businessId={businessId}

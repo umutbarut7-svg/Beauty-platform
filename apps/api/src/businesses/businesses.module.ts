@@ -5,6 +5,7 @@ import {
   LocationsController,
   StaffController,
 } from "./businesses.controller.js";
+import { BusinessConnectionsController } from "./business-connections.controller.js";
 import { BusinessesService } from "./businesses.service.js";
 import {
   BranchesController,
@@ -24,6 +25,7 @@ import { ResourceIdPipe } from "./resource-id.pipe.js";
   imports: [AuthModule],
   controllers: [
     BusinessesController,
+    BusinessConnectionsController,
     LocationsController,
     StaffController,
     ServiceCategoriesController,

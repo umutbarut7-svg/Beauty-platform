@@ -353,3 +353,5 @@ export * as financeIntegrity from "./finance/finance-integrity.js";
 export * as businessManagement from "./business-management.js";
 
 export * from "./customer-notifications.js";
+
+export * as businessConnections from "./business-connections.js";

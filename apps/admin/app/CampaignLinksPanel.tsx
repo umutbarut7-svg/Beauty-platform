@@ -28,6 +28,7 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
       ReturnType<typeof g.readCampaignSummary>
     > | null>(null),
     [notice, setNotice] = useState("");
+  const [uncertain, setUncertain] = useState(false);
   const origin = process.env.NEXT_PUBLIC_ORZELL_SHARE_ORIGIN;
   const btn = (label: string, fn: () => Promise<void>) => (
     <button type="button" disabled={busy} onClick={() => void run(fn)}>
@@ -54,6 +55,7 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
       {origin && (
         <>
           {!issued &&
+            !uncertain &&
             btn("Aktif kampanya ve hizmetleri yükle", async () => {
               setOptions(null);
               setServices(null);
@@ -66,7 +68,7 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
               setOptions(a);
               setServices(b);
             })}
-          {options && services && !issued && (
+          {options && services && !issued && !uncertain && (
             <>
               <label>
                 Kampanya
@@ -104,12 +106,7 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
                   const option = options.find((x) => x.id === campaign);
                   if (!option || !services.some((x) => x.id === service))
                     throw new Error("Invalid selection");
-                  const expiry = new Date(
-                    Math.min(
-                      Date.now() + 7 * 86400000,
-                      option.endsAt ? Date.parse(option.endsAt) : Infinity,
-                    ),
-                  ).toISOString();
+                  const expiry = g.campaignLinkExpiry(option.endsAt);
                   if (
                     !window.confirm(
                       "En fazla 7 gün geçerli herkese açık kampanya bağlantısı oluşturulsun mu?",
@@ -119,6 +116,7 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
                   setNotice(
                     "Sonuç belirsizse yeni bağlantı oluşturmadan işletme yöneticisiyle kontrol edin.",
                   );
+                  setUncertain(true);
                   setIssued(
                     await g.issueCampaignLink(
                       api,
@@ -129,6 +127,7 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
                       origin,
                     ),
                   );
+                  setUncertain(false);
                   setNotice(
                     "Bağlantıyı kopyalayın; kod tekrar görüntülenemez.",
                   );
