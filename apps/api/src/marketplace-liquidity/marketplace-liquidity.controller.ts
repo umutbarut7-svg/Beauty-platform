@@ -63,7 +63,9 @@ export class MarketplaceLiquidityController {
           observedAt: s.observedAt,
           dataState: s.dataState,
           review:
-            s.sourceEntityType === "CUSTOMER_RESULT_DEMAND"
+            s.sourceEntityType === "CUSTOMER_RESULT_DEMAND" &&
+            s.signalType === "UNFULFILLED_DEMAND" &&
+            s.source === "OBSERVED"
               ? s.reviewedAt
                 ? "REVIEWED"
                 : "PENDING"
