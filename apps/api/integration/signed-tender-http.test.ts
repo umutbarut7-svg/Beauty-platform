@@ -74,7 +74,7 @@ it("verifies tenant-bound signed POS and bank totals through the full authentica
   const charge = (
     businessId: string,
     day: number,
-    tenderMethod: "POS" | "BANK_TRANSFER",
+    tenderMethod: "POS" | "BANK_TRANSFER" | null,
     amountMinor: bigint,
   ) =>
     db.financialLedgerEntry.create({
@@ -95,6 +95,8 @@ it("verifies tenant-bound signed POS and bank totals through the full authentica
   const bank = await charge(business.id, 1, "BANK_TRANSFER", 9000n);
   await charge(business.id, 2, "POS", 99999n);
   await charge(other.id, 1, "POS", 99999n);
+  await charge(other.id, 1, null, 100n);
+  await charge(business.id, 2, null, 100n);
   await db.financialLedgerEntry.createMany({
     data: [
       { entry: pos, amountMinor: 1500n },
@@ -234,13 +236,22 @@ it("verifies tenant-bound signed POS and bank totals through the full authentica
     await expect(
       compare({ ...original, collectedMinor: "10001" }),
     ).rejects.toMatchObject({ status: 400 });
+    await charge(business.id, 1, null, 100n);
+    expect(await compare(original)).toMatchObject({
+      status: "INSUFFICIENT_EVIDENCE",
+      unknownTenderCount: "1",
+      ledgerCollectedMinor: "10000",
+      collectionVarianceMinor: null,
+      refundVarianceMinor: null,
+      netVarianceMinor: null,
+    });
     vi.stubEnv("ORZELL_SIGNED_TENDER_PUBLIC_KEY_DER_BASE64", "invalid");
     await expect(compare(original)).rejects.toMatchObject({ status: 503 });
     expect(
       await db.financialLedgerEntry.count({
         where: { businessId: business.id },
       }),
-    ).toBe(count);
+    ).toBe(count + 1);
   } finally {
     await app?.close();
     vi.unstubAllEnvs();

@@ -21,6 +21,10 @@ import {
   OperatingExpensesController,
   OperatingExpensesService,
 } from "./operating-expenses.js";
+import {
+  InvoiceHandoffController,
+  InvoiceHandoffService,
+} from "./invoice-handoff.js";
 import { MonetizationController } from "./monetization.controller.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import { MonetizationService } from "./monetization.service.js";
@@ -41,6 +45,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     TenderLinkController,
     SignedTenderController,
     OperatingExpensesController,
+    InvoiceHandoffController,
   ],
   providers: [
     MonetizationEngine,
@@ -55,6 +60,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     TenderLinkService,
     SignedTenderService,
     OperatingExpensesService,
+    InvoiceHandoffService,
     ResourceIdPipe,
   ],
   exports: [

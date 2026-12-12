@@ -14,9 +14,9 @@ type Props = {
 const money = (v: string | null) =>
   v === null ? "—" : formatMinorUnits(v, "TRY");
 export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
-  const [enabled, setEnabled] = useState<boolean | null>(null),
+  const [methods, setMethods] = useState<s.TenderMethod[] | null>(null),
     [day, setDay] = useState(""),
-    [method, setMethod] = useState<"POS" | "BANK_TRANSFER">("POS"),
+    [method, setMethod] = useState<s.TenderMethod>("POS"),
     [json, setJson] = useState("");
   const [result, setResult] = useState<Awaited<
     ReturnType<typeof s.compareSignedTender>
@@ -34,19 +34,21 @@ export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
         disabled={busy}
         onClick={() =>
           void run(async () => {
-            setEnabled(null);
+            setMethods(null);
             setResult(null);
             setJson("");
-            setEnabled(await s.signedTenderAvailable(api, businessId));
+            const available = await s.signedTenderMethods(api, businessId);
+            setMethods(available);
+            setMethod(available[0] ?? "POS");
           })
         }
       >
         Kanıt doğrulama erişimini kontrol et
       </button>
-      {enabled === false && (
+      {methods?.length === 0 && (
         <p>Bu işletmede imzalı kanıt doğrulaması etkin değil.</p>
       )}
-      {enabled === true && (
+      {methods && methods.length > 0 && (
         <>
           <label>
             İşletme günü
@@ -72,8 +74,11 @@ export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
                 setMethod(e.target.value === "POS" ? "POS" : "BANK_TRANSFER");
               }}
             >
-              <option value="POS">POS</option>
-              <option value="BANK_TRANSFER">Havale</option>
+              {methods.map((candidate) => (
+                <option key={candidate} value={candidate}>
+                  {candidate === "POS" ? "POS" : "Havale"}
+                </option>
+              ))}
             </select>
           </label>
           <label>
@@ -119,7 +124,10 @@ export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
                   ? "İmzalı brüt toplamlar eşleşiyor"
                   : result.status === "REVIEW_REQUIRED"
                     ? "Toplam farkı var; inceleme gerekli"
-                    : "Kapsam veya hesaplama temeli yetersiz"}
+                    : result.unknownTenderCount &&
+                        result.unknownTenderCount !== "0"
+                      ? "Ödeme yöntemi belirtilmemiş kayıtlar var"
+                      : "Kapsam veya hesaplama temeli yetersiz"}
               </p>
               <p>
                 Yapılandırılmış imzalayıcı: {result.signerId} · Kanıt:{" "}

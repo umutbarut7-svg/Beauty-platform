@@ -23,7 +23,7 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import {
-  signedTenderConfigured,
+  configuredTenderMethods,
   verifyTenderEvidence,
 } from "./signed-tender-evidence.js";
 import { reconcileExternalTender } from "./external-tender-reconciliation.js";
@@ -44,10 +44,8 @@ export class SignedTenderService {
       businessId,
       "financial:read",
     );
-    return {
-      businessId,
-      enabled: signedTenderConfigured(businessId),
-    };
+    const methods = configuredTenderMethods(businessId);
+    return { businessId, enabled: methods.length > 0, methods };
   }
   async compare(
     user: AuthenticatedUser,
@@ -134,6 +132,16 @@ export class SignedTenderService {
           collectedMinor: BigInt(evidence.collectedMinor),
           refundedMinor: BigInt(evidence.refundedMinor),
         };
+        // Legacy charges and refunds without a tender may belong to either method.
+        const unknownTenderCount = await tx.financialLedgerEntry.count({
+          where: {
+            businessId,
+            currency: scope.currency,
+            tenderMethod: null,
+            type: { in: ["CHARGE", "REFUND"] },
+            createdAt: { gte: start, lt: end },
+          },
+        });
         const result = reconcileExternalTender(ledger, observed);
         return {
           businessId,
@@ -156,11 +164,17 @@ export class SignedTenderService {
           ledgerRefundedMinor: ledger.refundedMinor.toString(),
           observedCollectedMinor: evidence.collectedMinor,
           observedRefundedMinor: evidence.refundedMinor,
-          status: result.status,
-          collectionVarianceMinor:
-            result.collectionVarianceMinor?.toString() ?? null,
-          refundVarianceMinor: result.refundVarianceMinor?.toString() ?? null,
-          netVarianceMinor: result.netVarianceMinor?.toString() ?? null,
+          unknownTenderCount: String(unknownTenderCount),
+          status: unknownTenderCount ? "INSUFFICIENT_EVIDENCE" : result.status,
+          collectionVarianceMinor: unknownTenderCount
+            ? null
+            : (result.collectionVarianceMinor?.toString() ?? null),
+          refundVarianceMinor: unknownTenderCount
+            ? null
+            : (result.refundVarianceMinor?.toString() ?? null),
+          netVarianceMinor: unknownTenderCount
+            ? null
+            : (result.netVarianceMinor?.toString() ?? null),
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
