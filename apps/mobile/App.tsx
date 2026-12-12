@@ -43,6 +43,7 @@ import { BusinessDemand } from "./BusinessDemand";
 import { CustomerNotifications } from "./CustomerNotifications";
 import { DemandNotices } from "./DemandNotices";
 import { CustomerBusinesses } from "./CustomerBusinesses";
+import { LaunchInterestPanel } from "./LaunchInterestPanel";
 import { AssistantPanel } from "./AssistantPanel";
 import { CustomerAssistantResult } from "./CustomerAssistantResult";
 import { BusinessAssistantResult } from "./BusinessAssistantResult";
@@ -2221,8 +2222,18 @@ export default function App() {
                     )}
                   </View>
                 )}
+                {mode === "customer" && user.role === "CUSTOMER" && (
+                  <View style={styles.card}>
+                    <LaunchInterestPanel
+                      key={user.id}
+                      api={api}
+                      actorId={user.id}
+                      busy={busy}
+                      run={run}
+                    />
+                  </View>
+                )}
                 <View style={styles.card}>
-                  <Text style={styles.heading}>ORZELL · Erken erişim</Text>
                   <Text style={styles.body}>
                     Hesabın kişiseldir. Ortak kullanılan cihazlardan ayrılırken
                     çıkış yap.
