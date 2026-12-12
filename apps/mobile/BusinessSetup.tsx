@@ -1,16 +1,12 @@
 import { AppText as Text, palette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
-import type { MvpApiClient } from "@beauty-platform/types";
+import {
+  businessManagement as m,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { ServiceShare } from "./ServiceShare";
 import { ServiceChoice } from "./ServiceChoice";
-type Named = { id: string; name: string };
-type ManagedService = Named & {
-  price: string;
-  currency: string;
-  durationMinutes?: number;
-};
-type Professional = { id: string; displayName: string };
 type Hour = {
   dayOfWeek: string;
   isOpen: boolean;
@@ -38,10 +34,10 @@ export function BusinessSetup({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
-  const [locations, setLocations] = useState<Named[]>([]);
-  const [categories, setCategories] = useState<Named[]>([]);
-  const [staff, setStaff] = useState<Professional[]>([]);
-  const [services, setServices] = useState<ManagedService[]>([]);
+  const [locations, setLocations] = useState<m.Location[]>([]);
+  const [categories, setCategories] = useState<m.Category[]>([]);
+  const [staff, setStaff] = useState<m.Staff[]>([]);
+  const [services, setServices] = useState<m.Service[]>([]);
   const [locationId, setLocationId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [staffId, setStaffId] = useState("");
@@ -100,19 +96,37 @@ export function BusinessSetup({
       <Text style={styles.white}>{label}</Text>
     </Pressable>
   );
+  const selectedLocation = locations.find((row) => row.id === locationId);
+  const selectedCategory = categories.find((row) => row.id === categoryId);
+  const selectedStaff = staff.find((row) => row.id === staffId);
+  const selectedService = services.find((row) => row.id === serviceId);
+
   async function load() {
-    const [l, c, p, s] = await Promise.all([
-      api.request<Named[]>(`${path}/locations`),
-      api.request<Named[]>(`${path}/service-categories`),
-      api.request<Professional[]>(`${path}/staff`),
-      api.request<ManagedService[]>(`${path}/services`),
-    ]);
-    setLocations(l);
-    setCategories(c);
-    setStaff(p);
-    setServices(s);
+    const records = await m.load(api, businessId);
+    setLocations(records.locations);
+    setCategories(records.categories);
+    setStaff(records.staff);
+    setServices(records.services);
     setMessage("İşletme kayıtları yüklendi.");
   }
+
+  async function updateStaff(record: m.Staff, changes: Partial<m.StaffFields>) {
+    await m.patchStaff(api, businessId, record.id, changes);
+    await load();
+  }
+
+  function serviceFields(record?: m.Service): m.ServiceFields {
+    return {
+      categoryId,
+      name: serviceName.trim(),
+      price,
+      currency,
+      durationMinutes: Number(duration),
+      isActive: record?.isActive ?? true,
+      isBookable: record?.isBookable ?? true,
+    };
+  }
+
   return (
     <View style={styles.container}>
       <Text style={styles.heading}>Profesyoneller, hizmetler ve uygunluk</Text>
@@ -122,20 +136,52 @@ export function BusinessSetup({
       {locations.map((l) =>
         button(`${l.name}${l.id === locationId ? " ✓" : ""}`, async () => {
           setLocationId(l.id);
+          setLocationName(l.name);
+          setAddress(l.address);
+          setCity(l.city);
         }),
       )}
       {field("Konum adı", locationName, setLocationName)}
       {field("Adres", address, setAddress)}
       {field("Şehir", city, setCity)}
       {button("Konum ekle", async () => {
-        const l = await api.request<Named>(`${path}/locations`, "POST", {
-          name: locationName,
-          address,
-          city,
+        const l = await m.saveLocation(api, businessId, undefined, {
+          name: locationName.trim(),
+          address: address.trim(),
+          city: city.trim(),
+          isActive: true,
         });
         setLocationId(l.id);
         await load();
       })}
+      {selectedLocation && (
+        <>
+          {button("Seçilen konumu kaydet", async () => {
+            await m.saveLocation(api, businessId, selectedLocation.id, {
+              name: locationName.trim(),
+              address: address.trim(),
+              city: city.trim(),
+              isActive: selectedLocation.isActive,
+            });
+            await load();
+          })}
+          {button(
+            selectedLocation.isActive
+              ? "Konumu pasife al"
+              : "Konumu etkinleştir",
+            async () => {
+              await api.request(
+                `${path}/locations/${selectedLocation.id}`,
+                "PATCH",
+                {
+                  isActive: !selectedLocation.isActive,
+                },
+              );
+              await load();
+            },
+          )}
+        </>
+      )}
       <Text style={styles.heading}>Profesyonel</Text>
       <Text>
         Profesyonel hesabı önceden kayıtlı olmalıdır. Üyelik vermek profil
@@ -175,6 +221,9 @@ export function BusinessSetup({
       {staff.map((p) =>
         button(`${p.displayName}${p.id === staffId ? " ✓" : ""}`, async () => {
           setStaffId(p.id);
+          setFirstName(p.firstName);
+          setLastName(p.lastName);
+          setDisplayName(p.displayName);
           setStaffHours([]);
         }),
       )}
@@ -182,31 +231,86 @@ export function BusinessSetup({
       {field("Soyad", lastName, setLastName)}
       {field("Görünen ad", displayName, setDisplayName)}
       {button("Profesyonel ekle", async () => {
-        const p = await api.request<Professional>(`${path}/staff`, "POST", {
-          firstName,
-          lastName,
-          displayName,
-          ...(locationId ? { locationIds: [locationId] } : {}),
+        const p = await m.saveStaff(api, businessId, undefined, {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          displayName: displayName.trim(),
+          isActive: true,
+          acceptsBookings: true,
+          locationIds: locationId ? [locationId] : [],
         });
         setStaffId(p.id);
         await load();
       })}
+      {selectedStaff && (
+        <>
+          {button("Personel profilini kaydet", () =>
+            updateStaff(selectedStaff, {
+              firstName: firstName.trim(),
+              lastName: lastName.trim(),
+              displayName: displayName.trim(),
+            }),
+          )}
+          {button(
+            selectedStaff.isActive
+              ? "Personeli pasife al"
+              : "Personeli etkinleştir",
+            () =>
+              updateStaff(selectedStaff, { isActive: !selectedStaff.isActive }),
+          )}
+          {button(
+            selectedStaff.acceptsBookings
+              ? "Personelin randevu kabulünü durdur"
+              : "Personeli randevuya aç",
+            () =>
+              updateStaff(selectedStaff, {
+                acceptsBookings: !selectedStaff.acceptsBookings,
+              }),
+          )}
+          {selectedLocation &&
+            (() => {
+              const locationIds = selectedStaff.locations.map(
+                (item) => item.locationId,
+              );
+              const assigned = locationIds.includes(selectedLocation.id);
+              return button(
+                assigned
+                  ? "Personelin konum atamasını kaldır"
+                  : "Personeli seçilen konuma ata",
+                () =>
+                  updateStaff(selectedStaff, {
+                    locationIds: assigned
+                      ? locationIds.filter((id) => id !== selectedLocation.id)
+                      : [...locationIds, selectedLocation.id],
+                  }),
+              );
+            })()}
+        </>
+      )}
       <Text style={styles.heading}>Kategori ve hizmet</Text>
       {categories.map((c) =>
         button(`${c.name}${c.id === categoryId ? " ✓" : ""}`, async () => {
           setCategoryId(c.id);
+          setCategoryName(c.name);
         }),
       )}
       {field("Kategori adı", categoryName, setCategoryName)}
       {button("Kategori ekle", async () => {
-        const c = await api.request<Named>(
-          `${path}/service-categories`,
-          "POST",
-          { name: categoryName },
-        );
+        const c = await m.saveCategory(api, businessId, undefined, {
+          name: categoryName.trim(),
+          isActive: true,
+        });
         setCategoryId(c.id);
         await load();
       })}
+      {selectedCategory &&
+        button("Seçilen kategoriyi kaydet", async () => {
+          await m.saveCategory(api, businessId, selectedCategory.id, {
+            name: categoryName.trim(),
+            isActive: selectedCategory.isActive,
+          });
+          await load();
+        })}
       {services.map((s) => (
         <ServiceChoice
           key={s.id}
@@ -220,6 +324,8 @@ export function BusinessSetup({
               setServiceName(s.name);
               setPrice(s.price);
               setCurrency(s.currency);
+              setDuration(String(s.durationMinutes));
+              setCategoryId(s.categoryId ?? "");
             })
           }
         />
@@ -233,34 +339,65 @@ export function BusinessSetup({
           setMessage("Hizmet eklemek için bir kategori seçin.");
           return;
         }
-        const s = await api.request<Named>(`${path}/services`, "POST", {
-          categoryId,
-          name: serviceName,
-          price,
-          currency,
-          durationMinutes: Number(duration),
-        });
+        const s = await m.saveService(
+          api,
+          businessId,
+          undefined,
+          serviceFields(),
+        );
         setServiceId(s.id);
         await load();
       })}
-      {serviceId &&
-        button("Hizmet fiyatını kaydet", async () => {
-          await api.request(`${path}/services/${serviceId}`, "PATCH", {
-            price,
-            currency,
-          });
-          await load();
-        })}
-      {staffId &&
-        serviceId &&
-        button("Hizmeti seçilen profesyonele ata", async () => {
-          await api.request(
-            `${path}/staff/${staffId}/services/${serviceId}`,
-            "POST",
-            {},
+      {selectedService && (
+        <>
+          {button("Hizmeti kaydet", async () => {
+            await m.saveService(
+              api,
+              businessId,
+              selectedService.id,
+              serviceFields(selectedService),
+            );
+            await load();
+          })}
+          {button(
+            selectedService.isBookable
+              ? "Hizmeti randevuya kapat"
+              : "Hizmeti randevuya aç",
+            async () => {
+              await api.request(
+                `${path}/services/${selectedService.id}`,
+                "PATCH",
+                {
+                  isBookable: !selectedService.isBookable,
+                },
+              );
+              await load();
+            },
+          )}
+        </>
+      )}
+      {selectedStaff &&
+        selectedService &&
+        (() => {
+          const assigned = selectedStaff.services.some(
+            (item) => item.serviceId === selectedService.id,
           );
-          setMessage("Hizmet ataması kaydedildi.");
-        })}
+          return button(
+            assigned
+              ? "Personelin hizmet atamasını kaldır"
+              : "Hizmeti seçilen profesyonele ata",
+            async () => {
+              await m.setStaffService(
+                api,
+                businessId,
+                selectedStaff.id,
+                selectedService.id,
+                !assigned,
+              );
+              await load();
+            },
+          );
+        })()}
       {process.env.EXPO_PUBLIC_ORZELL_EVERYWHERE_ENABLED === "true" &&
         process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN &&
         serviceId && (

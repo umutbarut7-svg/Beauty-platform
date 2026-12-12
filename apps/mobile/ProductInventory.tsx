@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import type {
-  CatalogProduct,
   MvpApiClient,
   ProductImportRow,
   ProductPage,
@@ -15,27 +14,39 @@ export const unitLabel = { UNIT: "adet", ML: "ml", G: "g" };
 export function ProductInventory({
   api,
   businessId,
+  authScopeKey,
+  pendingStore,
   busy,
   run,
 }: {
   api: MvpApiClient;
   businessId: string;
+  authScopeKey: string;
+  pendingStore: Map<string, businessInventory.ConfirmedStockMovement>;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
-  const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [products, setProducts] = useState<businessInventory.ScopedProduct[]>(
+    [],
+  );
   const [cursor, setCursor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState<ProductImportRow[]>([]);
-  const [selected, setSelected] = useState<CatalogProduct | null>(null);
+  const [selected, setSelected] =
+    useState<businessInventory.ScopedProduct | null>(null);
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState("");
   const [direction, setDirection] = useState<"IN" | "OUT">("IN");
   const [history, setHistory] = useState<ProductPage<StockMovement> | null>(
     null,
   );
+  const scope = JSON.stringify([authScopeKey, businessId]);
   const [movementNotice, setMovementNotice] = useState("");
+  const [pendingMovement, setPendingMovement] =
+    useState<businessInventory.ConfirmedStockMovement | null>(
+      () => pendingStore.get(scope) ?? null,
+    );
   const [message, setMessage] = useState("");
   const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("");
@@ -79,8 +90,10 @@ export function ProductInventory({
     />
   );
   async function load(more = false) {
-    const page = await api.request<ProductPage<CatalogProduct>>(
-      `${base}${more && cursor ? `?after=${encodeURIComponent(cursor)}` : ""}`,
+    const page = await businessInventory.readProducts(
+      api,
+      businessId,
+      more ? (cursor ?? undefined) : undefined,
     );
     const values = more
       ? [
@@ -105,8 +118,10 @@ export function ProductInventory({
   async function refreshProduct(productId: string) {
     const index = products.findIndex((product) => product.id === productId);
     const previous = products[index - 1];
-    const page = await api.request<ProductPage<CatalogProduct>>(
-      previous ? `${base}?after=${encodeURIComponent(previous.id)}` : base,
+    const page = await businessInventory.readProducts(
+      api,
+      businessId,
+      previous?.id,
     );
     const current = page.items.find((product) => product.id === productId);
     setProducts((items) =>
@@ -140,6 +155,45 @@ export function ProductInventory({
       nextCursor: next.nextCursor,
     });
   }
+  async function submitMovement(
+    command: businessInventory.ConfirmedStockMovement,
+  ) {
+    pendingStore.set(scope, command);
+    setPendingMovement(command);
+    setMovementNotice(
+      "Stok hareketinin sonucu doğrulanmadı. Aynı hareketi tekrar doğrulamak için bekleyen işlemi kullanın.",
+    );
+    try {
+      const receipt = await businessInventory.postStockMovement(
+        api,
+        businessId,
+        command,
+      );
+      pendingStore.delete(scope);
+      setPendingMovement(null);
+      setQuantity("");
+      setReason("");
+      setMovementNotice(
+        "Stok hareketi kaydedildi. İşlem sonrası stok: " +
+          receipt.quantityAfter,
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 409)) throw error;
+      pendingStore.delete(scope);
+      setPendingMovement(null);
+      setMovementNotice(
+        "Stok hareketi kaydedilmedi. Miktarı ve yenilenen stoğu kontrol edin.",
+      );
+    }
+    try {
+      await refreshProduct(command.productId);
+    } catch {
+      setSelected(null);
+      setMovementNotice(
+        (notice) => notice + " Güncel miktar için ürün listesini yenileyin.",
+      );
+    }
+  }
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>Ürünler ve stok</Text>
@@ -151,6 +205,19 @@ export function ProductInventory({
           {message}
         </Text>
       )}
+      {!!movementNotice && (
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={styles.body}
+        >
+          {movementNotice}
+        </Text>
+      )}
+      {pendingMovement &&
+        button("Bekleyen stok hareketini doğrula", () =>
+          submitMovement(pendingMovement),
+        )}
       {button("Ürün ve stok kayıtlarını yükle", async () => {
         await load();
         setMessage("Ürün kayıtları yüklendi.");
@@ -177,7 +244,7 @@ export function ProductInventory({
               ]}
               onPress={() => {
                 setSelected(product);
-                setMovementNotice("");
+                if (!pendingMovement) setMovementNotice("");
                 setEditName(product.name);
                 setEditPrice(product.price);
                 setEditThreshold(product.lowStockThreshold);
@@ -258,75 +325,23 @@ export function ProductInventory({
                 setQuantity,
               )}
               {field("Stok hareketi açıklaması", reason, setReason)}
-              {button("Stok hareketini kaydet", async () => {
-                setMovementNotice("");
-                const amount = quantity.trim().replace(",", ".");
-                if (
-                  !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(amount) ||
-                  Number(amount) <= 0 ||
-                  (selected.unit === "UNIT" &&
-                    !Number.isInteger(Number(amount))) ||
-                  !reason.trim()
-                ) {
-                  setMovementNotice(
-                    "Pozitif miktar ve açıklama gir. Adet biriminde tam sayı kullan.",
-                  );
-                  return;
-                }
-                const payload = {
-                  productId: selected.id,
-                  quantity: amount,
-                  direction,
-                  reason: reason.trim(),
-                };
-                try {
-                  await api.request(
-                    `${base}/${selected.id}/movements`,
-                    "POST",
-                    {
-                      quantity: amount,
-                      direction,
-                      reason: reason.trim(),
-                      idempotencyKey: key(payload),
-                    },
-                  );
-                } catch (error) {
-                  if (error instanceof ApiError && error.status === 409) {
-                    setMovementNotice(
-                      "Stok hareketi kaydedilmedi. Çıkış miktarını ve güncel stoğu kontrol edin.",
+              {!pendingMovement &&
+                button("Stok hareketini kaydet", async () => {
+                  let command: businessInventory.ConfirmedStockMovement;
+                  try {
+                    command = businessInventory.prepareStockMovement(
+                      businessId,
+                      selected,
+                      { direction, quantity, reason },
                     );
-                    try {
-                      await refreshProduct(selected.id);
-                    } catch {
-                      setMovementNotice(
-                        "Stok hareketi kaydedilmedi. Güncel stok alınamadı; ürün listesini yenileyin.",
-                      );
-                    }
+                  } catch {
+                    setMovementNotice(
+                      "Miktarı, açıklamayı ve işlemin ardından kalacak stok miktarını kontrol edin.",
+                    );
                     return;
                   }
-                  throw error;
-                }
-                keys.current.delete(JSON.stringify(payload));
-                setQuantity("");
-                setReason("");
-                setMovementNotice("Stok hareketi kaydedildi.");
-                try {
-                  await refreshProduct(selected.id);
-                } catch {
-                  setMovementNotice(
-                    "Stok hareketi kaydedildi. Güncel miktar için ürün listesini yenileyin.",
-                  );
-                }
-              })}
-              {!!movementNotice && (
-                <Text
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
-                  style={styles.body}
-                >
-                  {movementNotice}
-                </Text>
-              )}
+                  await submitMovement(command);
+                })}
               {button(
                 selected.isPublic
                   ? "Ürünü müşterilerden gizle"

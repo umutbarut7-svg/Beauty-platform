@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import {
   ApiError,
+  type businessInventory,
   MvpApiClient,
   type DiscoverySearchResponse,
   type MvpBooking,
@@ -164,7 +165,9 @@ export default function App() {
   const [resultRead, setResultRead] = useState<
     "idle" | "loading" | "ready" | "error"
   >("idle");
-  const [passport, setPassport] = useState<MvpResult[]>([]);
+  const [passport, setPassport] = useState<
+    ReturnType<typeof parsePassportPage>["items"]
+  >([]);
   const [passportCursor, setPassportCursor] = useState<string | null>(null);
   const [passportReady, setPassportReady] = useState(false);
   const passportEpoch = useRef(0);
@@ -184,6 +187,9 @@ export default function App() {
   const pendingCollections = useRef(new Map<string, CollectionCommand>());
   const pendingReturns = useRef(new Map<string, PendingReturn>());
   const pendingTickets = useRef(new Map<string, TicketDraft>());
+  const pendingStock = useRef(
+    new Map<string, businessInventory.ConfirmedStockMovement>(),
+  );
   const reset = () => {
     setMode("customer");
     setScreen("discover");
@@ -1171,9 +1177,21 @@ export default function App() {
                 )}
                 {passport.map((item) => (
                   <View key={item.id} style={styles.card}>
+                    {item.appointment && (
+                      <Text style={styles.heading}>
+                        {item.appointment.service.name} ·{" "}
+                        {item.appointment.business.name}
+                      </Text>
+                    )}
                     <Text style={styles.small}>
-                      Sonucun kaydedildiği tarih:{" "}
-                      {new Date(item.createdAt).toLocaleDateString("tr-TR", {
+                      {item.appointment
+                        ? "Hizmet tarihi: "
+                        : "Sonucun kaydedildiği tarih: "}
+                      {new Date(
+                        item.appointment?.completedAt ??
+                          item.appointment?.startsAt ??
+                          item.createdAt,
+                      ).toLocaleDateString("tr-TR", {
                         day: "numeric",
                         month: "long",
                         year: "numeric",
@@ -1366,9 +1384,11 @@ export default function App() {
                 </View>
                 <View style={styles.card}>
                   <ProductInventory
-                    key={business.id}
+                    key={JSON.stringify([user.id, business.id])}
                     api={api}
                     businessId={business.id}
+                    authScopeKey={user.id}
+                    pendingStore={pendingStock.current}
                     busy={busy}
                     run={run}
                   />

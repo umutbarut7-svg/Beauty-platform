@@ -446,6 +446,11 @@ it("uses the full application module for three authenticated assistants and cust
         id: result.id,
         appointmentId: appointment.id,
         summary: input.summary,
+        appointment: expect.objectContaining({
+          startsAt: expect.any(String),
+          service: { name: expect.any(String) },
+          business: { name: expect.any(String) },
+        }),
         satisfaction: { outcome: "SATISFIED" },
       }),
     ]);

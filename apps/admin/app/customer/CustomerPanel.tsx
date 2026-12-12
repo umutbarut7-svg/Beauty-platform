@@ -101,7 +101,6 @@ export function CustomerPanel({ apiBase }: { apiBase: string }) {
   async function loadPassport(more = false) {
     const prior = more ? passport : null;
     if (more && !prior?.nextCursor) return;
-    setPassport(null);
     const next = parsePassportPage(
       await api.request<unknown>(
         "/mvp/v1/passport" +
@@ -357,9 +356,18 @@ export function CustomerPanel({ apiBase }: { apiBase: string }) {
           {passport?.items.length === 0 && <p>Henüz yayımlanmış sonuç yok.</p>}
           {passport?.items.map((v) => (
             <article key={v.id}>
+              {v.appointment && (
+                <h3>
+                  {v.appointment.service.name} · {v.appointment.business.name}
+                </h3>
+              )}
               <p>
-                {new Date(v.createdAt).toLocaleDateString("tr-TR")} ·{" "}
-                {v.summary}
+                {new Date(
+                  v.appointment?.completedAt ??
+                    v.appointment?.startsAt ??
+                    v.createdAt,
+                ).toLocaleDateString("tr-TR")}{" "}
+                · {v.summary}
               </p>
               {v.satisfaction && (
                 <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>

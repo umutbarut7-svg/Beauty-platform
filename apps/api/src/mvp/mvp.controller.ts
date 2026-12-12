@@ -50,7 +50,9 @@ export class MvpController {
   @Get("bookings") bookings(@CurrentUser() user: AuthenticatedUser) {
     return this.service.bookings(user);
   }
-  @Get("passport") passport(
+  @Get("passport")
+  @Header("Cache-Control", "no-store")
+  passport(
     @CurrentUser() user: AuthenticatedUser,
     @Query("after") after?: string,
   ) {

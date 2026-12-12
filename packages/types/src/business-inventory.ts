@@ -57,6 +57,7 @@ export function parseProduct(
     !(p.unit === "UNIT" || p.unit === "ML" || p.unit === "G") ||
     typeof p.isActive !== "boolean" ||
     typeof p.isPublic !== "boolean" ||
+    (p.b2bAvailable !== undefined && typeof p.b2bAvailable !== "boolean") ||
     typeof p.revision !== "number" ||
     !Number.isSafeInteger(p.revision) ||
     p.revision < 0
@@ -76,6 +77,7 @@ export function parseProduct(
     lowStockThreshold: decimal(p.lowStockThreshold),
     isActive: p.isActive,
     isPublic: p.isPublic,
+    ...(p.b2bAvailable === undefined ? {} : { b2bAvailable: p.b2bAvailable }),
     revision: p.revision,
   };
 }
