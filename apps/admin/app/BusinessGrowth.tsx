@@ -200,11 +200,27 @@ export function BusinessGrowth({
             <p>Kayıtlı sinyal yok; talebin sıfır olduğu sonucuna varılamaz.</p>
           )}
           {demand.signals.map((s) => (
-            <p key={s.id}>
-              {g.demandNames[s.signalType]} · {s.value} ·{" "}
-              {g.demandSources[s.source]} · {g.demandStates[s.dataState]} ·{" "}
-              {date(s.observedAt)}
-            </p>
+            <article key={s.id}>
+              <p>
+                {g.demandNames[s.signalType]} · {s.value} ·{" "}
+                {g.demandSources[s.source]} · {g.demandStates[s.dataState]} ·{" "}
+                {date(s.observedAt)}
+              </p>
+              {s.review && (
+                <p>
+                  Hizmet eşleşmesi talebi ·{" "}
+                  {s.review === "REVIEWED" ? "İncelendi" : "İnceleme bekliyor"}
+                </p>
+              )}
+              {s.review === "PENDING" &&
+                btn("İncelendi olarak işaretle", async () => {
+                  setDemand(null);
+                  await g.reviewDemandSignal(api, demand, s.id);
+                  setDemand(
+                    await g.readDemandDashboard(api, businessId, window),
+                  );
+                })}
+            </article>
           ))}
           <p>Tahminler gerçekleşmiş randevu, müşteri veya gelir değildir.</p>
         </>

@@ -14,6 +14,7 @@ import {
   MvpApiClient,
   type DiscoverySearchResponse,
   customerAssistant,
+  customerDemand,
   customerPanel,
   serviceMatch,
   type MvpBooking,
@@ -43,6 +44,7 @@ import { BusinessB2B } from "./BusinessB2B";
 import { PublicProducts } from "./PublicProducts";
 import { BusinessDemand } from "./BusinessDemand";
 import { CustomerNotifications } from "./CustomerNotifications";
+import { CustomerDemandRequests } from "./CustomerDemandRequests";
 import { DemandNotices } from "./DemandNotices";
 import { CustomerBusinesses } from "./CustomerBusinesses";
 import { LaunchInterestPanel } from "./LaunchInterestPanel";
@@ -528,6 +530,18 @@ export default function App() {
     setDiscoveryCursor(response.nextCursor);
     setSearched(true);
   }
+  async function checkSavedDemand(id: string) {
+    const items = await customerDemand.checkDemand(api, id);
+    setCatalog(null);
+    setDiscoveryMode("smart");
+    setDiscoveryQuery("");
+    setMatchCity("");
+    setVerifiedMatchesOnly(false);
+    setDiscoveryCursor(null);
+    setMatches(items.map((item) => ({ ...item, professionals: [] })));
+    setSearched(true);
+    setScreen("discover");
+  }
   async function choose(
     b: Pick<Business, "id">,
     recommendedServiceId?: string,
@@ -940,6 +954,23 @@ export default function App() {
                         </Text>
                       </View>
                     )}
+                    {searched &&
+                      discoveryMode === "smart" &&
+                      discoveryQuery.trim().length >= 2 &&
+                      !matches.length &&
+                      user.role === "CUSTOMER" && (
+                        <View style={styles.card}>
+                          <CustomerDemandRequests
+                            key={user.id}
+                            api={api}
+                            busy={busy}
+                            run={run}
+                            onCheck={checkSavedDemand}
+                            initialService={discoveryQuery}
+                            initialCity={matchCity}
+                          />
+                        </View>
+                      )}
                     {matches.map((item) => (
                       <View key={item.businessId} style={styles.card}>
                         <View style={styles.row}>
@@ -2309,38 +2340,18 @@ export default function App() {
                 )}
                 {mode === "customer" && user.role === "CUSTOMER" && (
                   <View style={styles.card}>
+                    <CustomerDemandRequests
+                      key={user.id}
+                      api={api}
+                      busy={busy}
+                      run={run}
+                      onCheck={checkSavedDemand}
+                    />
                     <DemandNotices
                       api={api}
                       authScopeKey={user.id}
                       onError={report}
-                      onCheck={async (id) => {
-                        const value = await api.request<{
-                          id: string;
-                          status: string;
-                          items: DiscoverySearchResponse["items"];
-                        }>(
-                          "/discovery/result-demands/" +
-                            encodeURIComponent(id) +
-                            "/check",
-                          "POST",
-                        );
-                        if (
-                          value.id !== id ||
-                          !Array.isArray(value.items) ||
-                          value.items.length > 10 ||
-                          !["PENDING", "OPTIONS_AVAILABLE"].includes(
-                            value.status,
-                          )
-                        )
-                          throw new Error("Invalid demand response");
-                        setCatalog(null);
-                        setDiscoveryMode("service");
-                        setDiscoveryQuery("");
-                        setDiscoveryCursor(null);
-                        setMatches(value.items);
-                        setSearched(true);
-                        setScreen("discover");
-                      }}
+                      onCheck={checkSavedDemand}
                     />
                   </View>
                 )}

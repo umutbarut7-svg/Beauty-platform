@@ -1,60 +1,9 @@
 import { AppText as Text, palette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import type { MvpApiClient } from "@beauty-platform/types";
+import { businessGrowth as g, type MvpApiClient } from "@beauty-platform/types";
 
-const windows = [
-  ["ROLLING_7_DAYS", "Son 7 gün"],
-  ["ROLLING_30_DAYS", "Son 30 gün"],
-  ["ROLLING_90_DAYS", "Son 90 gün"],
-] as const;
-type Window = (typeof windows)[number][0];
-type Signal = {
-  id: string;
-  signalType: string;
-  source: string;
-  value: string;
-  timeWindow: string;
-  observedAt: string;
-  dataState: string;
-};
-type Overview = {
-  status: string;
-  snapshot: null | {
-    periodStart: string;
-    periodEnd: string;
-    observedAt: string;
-  };
-};
-const signalNames: Record<string, string> = {
-  SEARCH: "Arama",
-  DISCOVERY_IMPRESSION: "Keşfet gösterimi",
-  PROFILE_VIEW: "Profil görüntüleme",
-  SERVICE_VIEW: "Hizmet görüntüleme",
-  MATCH_REQUEST: "Eşleşme isteği",
-  BOOKING_INTENT: "Randevu niyeti",
-  BOOKING_ATTEMPT: "Randevu girişimi",
-  COMPLETED_BOOKING: "Tamamlanan randevu",
-  UNFULFILLED_DEMAND: "Karşılanamayan talep",
-  NO_MATCH: "Eşleşme bulunamadı",
-  AVAILABILITY_MISS: "Müsaitlik bulunamadı",
-  REPEAT_DEMAND: "Tekrarlanan talep",
-  PREDICTED_DEMAND: "Talep tahmini",
-};
-const states: Record<string, string> = {
-  ZERO: "Kayıtlı değer sıfır",
-  NO_DATA: "Veri yok",
-  INSUFFICIENT_DATA: "Yeterli veri yok",
-  AVAILABLE: "Veri mevcut",
-  NO_MATCH: "Eşleşme yok",
-  STALE_DATA: "Veri güncel değil",
-  INVALID_SCOPE: "Kapsam geçersiz",
-};
-const sources: Record<string, string> = {
-  OBSERVED: "Gözlem",
-  DERIVED: "Türetilmiş veri",
-  PREDICTED: "Tahmin; gerçekleşmiş talep değildir",
-};
+const windows = ["Son 7 gün", "Son 30 gün", "Son 90 gün"] as const;
 const timestamp = (value: string) => new Date(value).toLocaleString("tr-TR");
 
 export function BusinessDemand({
@@ -68,23 +17,17 @@ export function BusinessDemand({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
-  const [window, setWindow] = useState<Window>("ROLLING_30_DAYS");
-  const [data, setData] = useState<{
-    overview: Overview;
-    signals: Signal[];
-  } | null>(null);
+  const [window, setWindow] = useState<g.DemandWindow>("ROLLING_30_DAYS");
+  const [data, setData] = useState<g.DemandDashboard | null>(null);
   const [failed, setFailed] = useState(false);
-  async function load() {
-    // Clear earlier results before a refresh, including when authorization fails.
+  async function load(reviewId?: string) {
+    const current = data;
     setData(null);
     setFailed(false);
     try {
-      const path = `/businesses/${businessId}/marketplace`;
-      const [overview, signals] = await Promise.all([
-        api.request<Overview>(`${path}/liquidity?window=${window}`),
-        api.request<Signal[]>(`${path}/demand?window=${window}&limit=20`),
-      ]);
-      setData({ overview, signals });
+      if (reviewId && current)
+        await g.reviewDemandSignal(api, current, reviewId);
+      setData(await g.readDemandDashboard(api, businessId, window));
     } catch (error) {
       setFailed(true);
       throw error;
@@ -98,11 +41,11 @@ export function BusinessDemand({
         temsil edebilir; benzersiz müşteri veya toplam talep sayısı değildir.
       </Text>
       <View style={styles.row}>
-        {windows.map(([value, label]) => (
+        {g.demandWindows.map((value, index) => (
           <Pressable
             key={value}
             accessibilityRole="button"
-            accessibilityLabel={`Talep dönemi: ${label}`}
+            accessibilityLabel={`Talep dönemi: ${windows[index]}`}
             accessibilityState={{ selected: window === value }}
             disabled={busy}
             style={styles.button}
@@ -113,7 +56,7 @@ export function BusinessDemand({
             }}
           >
             <Text style={styles.white}>
-              {label}
+              {windows[index]}
               {window === value ? " ✓" : ""}
             </Text>
           </Pressable>
@@ -137,15 +80,12 @@ export function BusinessDemand({
         <Text>Seçilen dönem için talep verilerini yükleyin.</Text>
       ) : (
         <>
-          <Text>
-            Talep özeti:{" "}
-            {states[data.overview.status] ?? "Durum değerlendirilemiyor"}
-          </Text>
-          {data.overview.snapshot && (
+          <Text>Talep özeti: {g.demandStates[data.status]}</Text>
+          {data.snapshot && (
             <Text>
-              Özet dönemi: {timestamp(data.overview.snapshot.periodStart)} –{" "}
-              {timestamp(data.overview.snapshot.periodEnd)}. Son hesaplama:{" "}
-              {timestamp(data.overview.snapshot.observedAt)}.
+              Özet dönemi: {timestamp(data.snapshot.periodStart)} –{" "}
+              {timestamp(data.snapshot.periodEnd)}. Son hesaplama:{" "}
+              {timestamp(data.snapshot.observedAt)}.
             </Text>
           )}
           {!data.signals.length ? (
@@ -157,16 +97,29 @@ export function BusinessDemand({
             data.signals.map((signal) => (
               <View key={signal.id} style={styles.signal}>
                 <Text>
-                  {signalNames[signal.signalType] ?? "Talep kaydı"}:{" "}
-                  {signal.value}
+                  {g.demandNames[signal.signalType]}: {signal.value}
                 </Text>
-                <Text>
-                  {sources[signal.source] ?? "Kaynak değerlendirilemiyor"}
-                </Text>
-                <Text>
-                  {states[signal.dataState] ?? "Durum değerlendirilemiyor"}
-                </Text>
+                <Text>{g.demandSources[signal.source]}</Text>
+                <Text>{g.demandStates[signal.dataState]}</Text>
                 <Text>Kayıt zamanı: {timestamp(signal.observedAt)}</Text>
+                {signal.review && (
+                  <Text>
+                    Hizmet eşleşmesi talebi ·{" "}
+                    {signal.review === "REVIEWED"
+                      ? "İncelendi"
+                      : "İnceleme bekliyor"}
+                  </Text>
+                )}
+                {signal.review === "PENDING" && (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    style={styles.button}
+                    onPress={() => void run(() => load(signal.id))}
+                  >
+                    <Text style={styles.white}>İncelendi olarak işaretle</Text>
+                  </Pressable>
+                )}
               </View>
             ))
           )}

@@ -145,9 +145,11 @@ export function CustomerDemands({ api, busy, run }: Props) {
             <article key={r.id}>
               <p>
                 {r.service} · {r.city} ·{" "}
-                {r.status === "PENDING"
-                  ? "Bekliyor"
-                  : "Daha önce seçenek gözlendi"}
+                {r.status === "REVIEWED"
+                  ? "İşletme tarafından incelendi"
+                  : r.status === "PENDING"
+                    ? "Bekliyor"
+                    : "Daha önce seçenek bulundu"}
               </p>
               {r.resultSkill !== "SERVICE_ONLY" && (
                 <p>Doğrulanmış beceri kriteri mevcut.</p>

@@ -192,6 +192,7 @@ export function parseDemandDashboard(
   const seen = new Set<string>();
   const signals = r.signals.map((v) => {
     const s = object(v);
+    const review = s.review ?? null;
     if (
       !resourceId(s.id) ||
       seen.has(s.id) ||
@@ -201,7 +202,11 @@ export function parseDemandDashboard(
       !own(demandStates, s.dataState) ||
       typeof s.value !== "string" ||
       !/^\d{1,12}(?:\.\d{1,4})?$/.test(s.value) ||
-      !date(s.observedAt)
+      !date(s.observedAt) ||
+      (review !== null &&
+        ((review !== "PENDING" && review !== "REVIEWED") ||
+          s.signalType !== "UNFULFILLED_DEMAND" ||
+          s.source !== "OBSERVED"))
     )
       throw new Error("Invalid demand observation");
     seen.add(s.id);
@@ -212,6 +217,7 @@ export function parseDemandDashboard(
       dataState: s.dataState,
       value: s.value,
       observedAt: s.observedAt,
+      review,
     };
   });
   return { businessId, window, status: r.status, snapshot, signals };
@@ -234,4 +240,25 @@ export async function readDemandDashboard(
     businessId,
     window,
   );
+}
+
+export async function reviewDemandSignal(
+  api: Pick<MvpApiClient, "request">,
+  dashboard: DemandDashboard,
+  signalId: string,
+) {
+  if (
+    !resourceId(dashboard.businessId) ||
+    !resourceId(signalId) ||
+    !dashboard.signals.some((s) => s.id === signalId && s.review === "PENDING")
+  )
+    throw new Error("Invalid demand review scope");
+  const receipt = object(
+    await api.request<unknown>(
+      `/businesses/${dashboard.businessId}/marketplace/demand/${signalId}/review`,
+      "POST",
+    ),
+  );
+  if (receipt.id !== signalId || receipt.status !== "REVIEWED")
+    throw new Error("Invalid demand review receipt");
 }
