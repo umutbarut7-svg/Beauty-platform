@@ -13,6 +13,7 @@ import {
   type businessInventory,
   MvpApiClient,
   type DiscoverySearchResponse,
+  customerPanel,
   type MvpBooking,
   type MvpCatalog,
   type MvpResult,
@@ -101,6 +102,12 @@ const transitions: Record<string, string[]> = {
   CHECKED_IN: ["IN_PROGRESS", "CANCELLED"],
   IN_PROGRESS: ["COMPLETED"],
 };
+type MobileBooking = MvpBooking & { own?: customerPanel.OwnBooking };
+
+function asMobileBooking(own: customerPanel.OwnBooking): MobileBooking {
+  return { ...own, own, service: { name: own.serviceName } };
+}
+
 const actionLabels: Record<string, string> = {
   CONFIRMED: "Randevuyu onayla",
   CHECKED_IN: "Müşteri geldi",
@@ -162,8 +169,9 @@ export default function App() {
   const [availabilityNotice, setAvailabilityNotice] = useState("");
   const [slots, setSlots] = useState<Slot[]>([]);
   const [pendingSlot, setPendingSlot] = useState<Slot | null>(null);
-  const [bookings, setBookings] = useState<MvpBooking[]>([]);
-  const [selected, setSelected] = useState<MvpBooking | null>(null);
+  const [bookings, setBookings] = useState<MobileBooking[]>([]);
+  const [bookingCursor, setBookingCursor] = useState<string | null>(null);
+  const [selected, setSelected] = useState<MobileBooking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
   const [result, setResult] = useState<MvpResult | null>(null);
   const [resultRead, setResultRead] = useState<
@@ -215,6 +223,7 @@ export default function App() {
     setSearched(false);
     setCatalog(null);
     setBookings([]);
+    setBookingCursor(null);
     setSelected(null);
     setResult(null);
     setResultRead("idle");
@@ -268,16 +277,19 @@ export default function App() {
       try {
         if (screen === "bookings") {
           setBookings([]);
-          const items =
-            mode === "customer"
-              ? (await api.request<{ items: MvpBooking[] }>("/mvp/v1/bookings"))
-                  .items
-              : business
-                ? await api.request<MvpBooking[]>(
-                    `/businesses/${business.id}/appointments`,
-                  )
-                : [];
-          if (current) setBookings(items);
+          setBookingCursor(null);
+          if (mode === "customer") {
+            const page = await customerPanel.readOwnBookings(api, user.id);
+            if (current) {
+              setBookings(page.items.map(asMobileBooking));
+              setBookingCursor(page.nextCursor);
+            }
+          } else if (business) {
+            const items = await api.request<MvpBooking[]>(
+              `/businesses/${business.id}/appointments`,
+            );
+            if (current) setBookings(items);
+          }
         } else if (screen === "passport" && mode === "customer") {
           passportEpoch.current += 1;
           setPassport([]);
@@ -466,18 +478,28 @@ export default function App() {
     if (value.locations.length === 1 && value.locations[0])
       setLocationId(value.locations[0].id);
   }
-  async function loadBookings() {
-    const items =
-      mode === "customer"
-        ? (await api.request<{ items: MvpBooking[] }>("/mvp/v1/bookings")).items
-        : business
-          ? await api.request<MvpBooking[]>(
-              `/businesses/${business.id}/appointments`,
-            )
-          : [];
-    setBookings(items);
+  async function loadBookings(after?: string) {
+    if (mode === "customer") {
+      if (!user) return;
+      const page = await customerPanel.readOwnBookings(api, user.id, after);
+      const items = page.items.map(asMobileBooking);
+      setBookings((previous) => {
+        if (!after) return items;
+        const seen = new Set(previous.map(({ id }) => id));
+        return [...previous, ...items.filter(({ id }) => !seen.has(id))];
+      });
+      setBookingCursor(page.nextCursor);
+      return;
+    }
+    setBookings(
+      business
+        ? await api.request<MvpBooking[]>(
+            `/businesses/${business.id}/appointments`,
+          )
+        : [],
+    );
   }
-  async function loadResult(item: MvpBooking) {
+  async function loadResult(item: MobileBooking) {
     setCancelTarget(null);
     setSelected(item);
     setSummary("");
@@ -497,28 +519,22 @@ export default function App() {
   async function cancelSelectedAppointment() {
     if (
       mode !== "customer" ||
-      !selected ||
+      !user ||
+      !selected?.own ||
       cancelTarget !== selected.id ||
-      !["PENDING", "CONFIRMED", "CHECKED_IN"].includes(selected.status) ||
+      !["PENDING", "CONFIRMED"].includes(selected.status) ||
       Date.parse(selected.startsAt) <= Date.now()
     )
       return;
-    const cancelled = await api.request<MvpBooking>(
-      `/businesses/${selected.businessId}/appointments/${selected.id}/cancel`,
-      "POST",
-      { reason: "Müşteri tarafından iptal edildi." },
-    );
-    if (cancelled.id !== selected.id || cancelled.status !== "CANCELLED")
-      throw new Error("Unexpected cancellation response");
-    setSelected(cancelled);
-    setBookings((values) =>
-      values.map((item) => (item.id === cancelled.id ? cancelled : item)),
-    );
+    const own = selected.own;
     setCancelTarget(null);
-    setAvailabilityNotice("");
-    setSlots([]);
-    setPendingSlot(null);
+    setSelected(null);
+    setResult(null);
+    setBookings([]);
+    setBookingCursor(null);
+    await customerPanel.cancelOwnBooking(api, user.id, own);
     setNotice("Randevunuz iptal edildi.");
+    await loadBookings();
   }
   async function changeStatus(status: string) {
     if (
@@ -1703,7 +1719,7 @@ export default function App() {
                       : "Randevuları takip et, işlem ve sonuçlarını yönet."}
                   </Text>
                 </View>
-                {button("Randevuları yenile", loadBookings, true)}
+                {button("Randevuları yenile", () => loadBookings(), true)}
                 {mode === "business" && !business && (
                   <Text style={styles.notice}>
                     İşletmem ekranından bir işletme seç.
@@ -1746,6 +1762,13 @@ export default function App() {
                     </Text>
                   </Pressable>
                 ))}
+                {mode === "customer" &&
+                  bookingCursor &&
+                  button(
+                    "Daha fazla randevu göster",
+                    () => loadBookings(bookingCursor),
+                    true,
+                  )}
                 {selected && (
                   <View style={styles.card}>
                     <Text style={styles.step}>RANDEVU DETAYI</Text>
@@ -1775,9 +1798,8 @@ export default function App() {
                       </>
                     )}
                     {mode === "customer" &&
-                      ["PENDING", "CONFIRMED", "CHECKED_IN"].includes(
-                        selected.status,
-                      ) &&
+                      selected.own &&
+                      ["PENDING", "CONFIRMED"].includes(selected.status) &&
                       Date.parse(selected.startsAt) > Date.now() &&
                       (cancelTarget === selected.id ? (
                         <>

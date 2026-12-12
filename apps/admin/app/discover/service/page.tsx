@@ -154,6 +154,29 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
       {process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true" && (
         <p>
           <a href="/customer">Hesabım ve randevularım</a>
+          {!campaign &&
+            sharedBookingEnabled(
+              process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED,
+              target,
+            ) && (
+              <>
+                {" · "}
+                <a
+                  href={
+                    "/customer?" +
+                    new URLSearchParams({
+                      businessId: target.businessId,
+                      serviceId: target.serviceId,
+                      ...(target.professionalId
+                        ? { professionalId: target.professionalId }
+                        : {}),
+                    })
+                  }
+                >
+                  Hesabımdan bu hizmete randevu al
+                </a>
+              </>
+            )}
         </p>
       )}
       {process.env.ORZELL_WEB_DISCOVERY_ENABLED === "true" && (
