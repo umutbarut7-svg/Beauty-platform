@@ -3,7 +3,6 @@ import { CustomerNotifications } from "./CustomerNotifications";
 import { CustomerBooking } from "./CustomerBooking";
 import { useRef, useState } from "react";
 import { CustomerDemands } from "./CustomerDemands";
-import { CustomerAssistant } from "./CustomerAssistant";
 import { LaunchInterestPanel } from "./LaunchInterestPanel";
 import {
   ApiError,
@@ -212,6 +211,7 @@ export function CustomerPanel({
             onExpired={clear}
             actorId={actor}
             bookingSetting={bookingSetting}
+            bookings={bookings?.items ?? []}
           />
           <LaunchInterestPanel
             key={actor + ":launch"}
@@ -228,14 +228,6 @@ export function CustomerPanel({
             run={run}
           />
           <CustomerDemands key={actor} api={api} busy={busy} run={run} />
-          <CustomerAssistant
-            key={actor}
-            api={api}
-            actorId={actor}
-            bookings={bookings?.items ?? []}
-            busy={busy}
-            run={run}
-          />
           <h2>Randevularım</h2>
           {btn("Randevularımı yükle", () => loadBookings())}
           {bookings?.items.length === 0 && <p>Randevu kaydı yok.</p>}

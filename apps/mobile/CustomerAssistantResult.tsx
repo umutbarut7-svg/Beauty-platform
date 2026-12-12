@@ -1,7 +1,10 @@
-import { View } from "react-native";
+import { Button, View } from "react-native";
 import { AppText as Text } from "./ui";
 import { beautyContextView } from "./beauty-assistant-results";
-import { careSuggestions } from "./assistant-care-suggestions";
+import {
+  careSuggestions,
+  type CareSuggestion,
+} from "./assistant-care-suggestions";
 import { completedServiceHistory } from "./assistant-service-history";
 
 type Kind =
@@ -14,6 +17,10 @@ type Props = {
   result: unknown;
   now: number;
   serviceNames: Readonly<Record<string, string>>;
+  busy: boolean;
+  onChooseService: (
+    suggestion: Extract<CareSuggestion, { kind: "service" }>,
+  ) => void;
 };
 // Parent must supply a completed, authorized own-customer response and its actual tool kind.
 // Never infer tool kind from arbitrary result fields or display private identifiers.
@@ -22,6 +29,8 @@ export function CustomerAssistantResult({
   result,
   now,
   serviceNames,
+  busy,
+  onChooseService,
 }: Props) {
   const name = (id: string) =>
     Object.prototype.hasOwnProperty.call(serviceNames, id) &&
@@ -82,7 +91,14 @@ export function CustomerAssistantResult({
       {!suggestions.length && <Text>Güncel öneri bulunamadı.</Text>}
       {suggestions.map((item) =>
         item.kind === "service" ? (
-          <Text key="service">{name(item.serviceId)}</Text>
+          <View key="service" style={{ gap: 4 }}>
+            <Text>{name(item.serviceId)}</Text>
+            <Button
+              title="Önerilen hizmetin randevu seçeneklerini gör"
+              disabled={busy}
+              onPress={() => onChooseService(item)}
+            />
+          </View>
         ) : (
           <Text key="maintenance">
             {new Date(item.windowStart).toLocaleDateString("tr-TR")} –{" "}
