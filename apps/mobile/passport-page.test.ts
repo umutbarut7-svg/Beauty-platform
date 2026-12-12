@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { appendPassportPage, parsePassportPage } from "./passport-page";
+import {
+  appendPassportPage,
+  parsePassportPage,
+  passportServiceName,
+} from "./passport-page";
 const row = {
   id: "record",
   businessId: "business",
@@ -70,5 +74,49 @@ describe("passport pagination", () => {
     expect(() =>
       appendPassportPage([row], { items: [row], nextCursor: null }, row.id),
     ).toThrow();
+  });
+});
+
+describe("passport assistant history", () => {
+  it("matches an appointment summary only within the selected business and recorded instant", () => {
+    const appointment = {
+      startsAt: row.createdAt,
+      completedAt: null,
+      service: { name: "Saç bakımı" },
+      business: { name: "Salon" },
+    };
+    const entries = [{ ...row, appointment }];
+    expect(
+      passportServiceName(
+        entries,
+        row.businessId,
+        row.appointmentId,
+        "2026-12-09T15:00:00+03:00",
+      ),
+    ).toBe("Saç bakımı");
+    expect(
+      passportServiceName(
+        entries,
+        "other-business",
+        row.appointmentId,
+        appointment.startsAt,
+      ),
+    ).toBeNull();
+    expect(
+      passportServiceName(
+        entries,
+        row.businessId,
+        "other-appointment",
+        appointment.startsAt,
+      ),
+    ).toBeNull();
+    expect(
+      passportServiceName(
+        entries,
+        row.businessId,
+        row.appointmentId,
+        "2026-12-09T14:00:00Z",
+      ),
+    ).toBeNull();
   });
 });

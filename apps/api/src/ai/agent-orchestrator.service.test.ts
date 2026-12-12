@@ -60,6 +60,22 @@ function setup(tool: AgentTool, result: unknown) {
     aiSafetyBlock: vi.fn(),
     aiRun: vi.fn(),
   };
+  const traces = {
+    start: vi.fn().mockResolvedValue({ id: "run" }),
+    event: vi.fn(),
+    incident: vi.fn(),
+    finish: vi.fn().mockResolvedValue({
+      latencyMs: 1,
+      estimatedCostMicros: 0,
+      expiresAt: new Date("2030-01-01"),
+    }),
+  };
+  const usage = {
+    limits: { maxContextSize: 100 },
+    assertElapsed: vi.fn(),
+    assertBudget: vi.fn(),
+  };
+  const executor = { execute: vi.fn().mockResolvedValue(result) };
   const service = new AgentOrchestrator(
     db as never,
     authorization as never,
@@ -73,12 +89,8 @@ function setup(tool: AgentTool, result: unknown) {
         code: "ok",
       }),
     } as never,
-    {
-      limits: { maxContextSize: 100 },
-      assertElapsed: vi.fn(),
-      assertBudget: vi.fn(),
-    } as never,
-    { execute: vi.fn().mockResolvedValue(result) } as never,
+    usage as never,
+    executor as never,
     confirmations as never,
     states as never,
     { record: vi.fn() } as never,
@@ -91,23 +103,66 @@ function setup(tool: AgentTool, result: unknown) {
         sanitized: result,
       }),
     } as never,
-    {
-      start: vi.fn().mockResolvedValue({ id: "run" }),
-      event: vi.fn(),
-      incident: vi.fn(),
-      finish: vi.fn().mockResolvedValue({
-        latencyMs: 1,
-        estimatedCostMicros: 0,
-        expiresAt: new Date("2030-01-01"),
-      }),
-    } as never,
+    traces as never,
     { evaluate: vi.fn() } as never,
     { assertEnabled: vi.fn() } as never,
     { consume: vi.fn() } as never,
   );
-  return { service, confirmations };
+  return { service, confirmations, states, traces, usage, executor };
 }
 describe("agent orchestrator", () => {
+  it("returns a completed read only to the caller without storing its result in the session or trace", async () => {
+    const tool = {
+      name: "discovery.search",
+      operationType: "READ",
+      requiresConfirmation: false,
+      enabled: true,
+    } as AgentTool;
+    const result = { items: [{ name: "Example private result" }] };
+    const { service, states, traces } = setup(tool, result);
+    const response = await service.message(identity, "session", {
+      source: "TEXT",
+      content: "Find options",
+    });
+    expect(response.result).toEqual(result);
+    expect(states.transition).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "session" }),
+      "COMPLETED",
+      { intent: "DISCOVER_SERVICE", activeGoal: "goal" },
+    );
+    expect(traces.event).toHaveBeenCalledWith(
+      "tenant",
+      "run",
+      "AI_TOOL_EXECUTED",
+      { toolName: "discovery.search" },
+    );
+  });
+  it("records a blocked budget attempt before dispatching any assistant tool", async () => {
+    const tool = {
+      name: "discovery.search",
+      operationType: "READ",
+      requiresConfirmation: false,
+      enabled: true,
+    } as AgentTool;
+    const { service, traces, usage, executor } = setup(tool, null);
+    const error = new Error("AI_BUDGET_EXCEEDED");
+    usage.assertBudget.mockImplementationOnce(() => {
+      throw error;
+    });
+    await expect(
+      service.message(identity, "session", {
+        source: "TEXT",
+        content: "Find options",
+      }),
+    ).rejects.toBe(error);
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(traces.finish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "BLOCKED",
+        errorCategory: "BUDGET_EXCEEDED",
+      }),
+    );
+  });
   it("propagates discovery NO_MATCH without invented options", async () => {
     const tool = {
       name: "discovery.search",

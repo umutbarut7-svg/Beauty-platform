@@ -1,1 +1,6 @@
-export { parsePassportPage, appendPassportPage } from "@beauty-platform/types";
+export {
+  parsePassportPage,
+  appendPassportPage,
+  passportServiceName,
+  type PassportEntry as PassportItem,
+} from "@beauty-platform/types";

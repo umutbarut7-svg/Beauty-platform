@@ -5,12 +5,16 @@ import {
   parsePublishedShareService,
   sharedBookingEnabled,
   type MvpApiClient,
+  type PassportEntry,
   type customerPanel,
   type OrzellShareTarget,
   type PublishedShareService,
 } from "@beauty-platform/types";
 import { SharedBooking } from "../discover/service/SharedBooking";
-import { CustomerAssistant } from "./CustomerAssistant";
+import {
+  CustomerAssistant,
+  type CustomerAssistantEntry,
+} from "./CustomerAssistant";
 import { CustomerBusinesses } from "./CustomerBusinesses";
 
 const resourceId = /^[A-Za-z0-9_-]{1,64}$/;
@@ -24,6 +28,8 @@ export function CustomerBooking({
   bookingSetting,
   actorId,
   bookings,
+  assistantEntry,
+  passport,
 }: {
   api: MvpApiClient;
   busy: boolean;
@@ -33,6 +39,8 @@ export function CustomerBooking({
   bookingSetting?: string;
   actorId: string;
   bookings: readonly customerPanel.OwnBooking[];
+  assistantEntry?: CustomerAssistantEntry;
+  passport: readonly PassportEntry[];
 }) {
   const [linkTarget, setLinkTarget] = useState<OrzellShareTarget | null>(null);
   const [publication, setPublication] = useState<{
@@ -95,6 +103,9 @@ export function CustomerBooking({
         bookingSetting={bookingSetting}
       />
       <CustomerAssistant
+        key={assistantEntry?.revision ?? 0}
+        entry={assistantEntry}
+        passport={passport}
         api={api}
         actorId={actorId}
         bookings={bookings}

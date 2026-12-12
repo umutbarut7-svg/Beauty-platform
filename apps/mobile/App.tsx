@@ -15,6 +15,7 @@ import {
   type DiscoverySearchResponse,
   customerAssistant,
   customerPanel,
+  serviceMatch,
   type MvpBooking,
   type MvpCatalog,
   type MvpResult,
@@ -67,6 +68,7 @@ import { SalesTicket } from "./SalesTicket";
 import type { TicketDraft } from "./sales-ticket";
 import type { CollectionCommand } from "./appointment-collection";
 import { parsePassportPage, appendPassportPage } from "./passport-page";
+import { PassportAssistant } from "./PassportAssistant";
 import { VisualJourney } from "./VisualJourney";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
 import {
@@ -95,8 +97,13 @@ const discoveryModes = {
   service: { path: "services", label: "Hizmet" },
   business: { path: "businesses", label: "İşletme" },
   professional: { path: "professionals", label: "Uzman" },
+  smart: { path: "match", label: "Akıllı eşleştirme" },
 };
 type DiscoveryMode = keyof typeof discoveryModes;
+type MobileDiscoveryMatch = Pick<
+  DiscoverySearchResponse["items"][number],
+  "businessId" | "name" | "verified" | "city" | "services" | "professionals"
+>;
 type Screen =
   | "discover"
   | "consultation"
@@ -180,7 +187,9 @@ export default function App() {
   const [target, setTarget] = useState("");
   const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>("service");
   const [discoveryQuery, setDiscoveryQuery] = useState("");
-  const [matches, setMatches] = useState<DiscoverySearchResponse["items"]>([]);
+  const [matchCity, setMatchCity] = useState("");
+  const [verifiedMatchesOnly, setVerifiedMatchesOnly] = useState(true);
+  const [matches, setMatches] = useState<MobileDiscoveryMatch[]>([]);
   const [discoveryCursor, setDiscoveryCursor] = useState<string | null>(null);
   const [preferredStaffId, setPreferredStaffId] = useState("");
   const [searched, setSearched] = useState(false);
@@ -244,6 +253,8 @@ export default function App() {
     setDate(todayIso());
     setDiscoveryMode("service");
     setDiscoveryQuery("");
+    setMatchCity("");
+    setVerifiedMatchesOnly(true);
     setDiscoveryCursor(null);
     setPreferredStaffId("");
     setMatches([]);
@@ -483,14 +494,27 @@ export default function App() {
       return;
     }
     if (!after) clearDiscoveryResults();
-    const query = new URLSearchParams({
-      [discoveryMode]: value,
-      limit: "20",
-    });
+    const query = new URLSearchParams({ [discoveryMode]: value, limit: "20" });
     if (after) query.set("cursor", after);
-    const response = await api.request<DiscoverySearchResponse>(
-      `/discovery/${discoveryModes[discoveryMode].path}?${query}`,
-    );
+    const response =
+      discoveryMode === "smart"
+        ? await serviceMatch
+            .readServiceMatches(
+              api,
+              {
+                service: value,
+                city: matchCity,
+                verifiedOnly: verifiedMatchesOnly,
+              },
+              after,
+            )
+            .then(({ items, nextCursor }) => ({
+              items: items.map((item) => ({ ...item, professionals: [] })),
+              nextCursor,
+            }))
+        : await api.request<DiscoverySearchResponse>(
+            `/discovery/${discoveryModes[discoveryMode].path}?${query}`,
+          );
     if (after && response.nextCursor === after)
       throw new Error("Discovery cursor did not advance");
     setMatches((previous) => {
@@ -788,12 +812,40 @@ export default function App() {
                       </Text>
                     </View>
                     <View style={styles.searchCard}>
+                      <View style={styles.row}>
+                        {(Object.keys(discoveryModes) as DiscoveryMode[]).map(
+                          (mode) => (
+                            <Pressable
+                              key={mode}
+                              accessibilityRole="button"
+                              accessibilityState={{
+                                selected: mode === discoveryMode,
+                              }}
+                              disabled={busy}
+                              style={[
+                                styles.choice,
+                                mode === discoveryMode && styles.choiceSelected,
+                              ]}
+                              onPress={() => {
+                                setDiscoveryMode(mode);
+                                clearDiscoveryResults();
+                              }}
+                            >
+                              <Text>{discoveryModes[mode].label}</Text>
+                            </Pressable>
+                          ),
+                        )}
+                      </View>
                       <TextInput
                         accessibilityLabel={
-                          discoveryModes[discoveryMode].label + " ara"
+                          discoveryMode === "smart"
+                            ? "Eşleştirilecek hizmet"
+                            : discoveryModes[discoveryMode].label + " ara"
                         }
                         placeholder={
-                          discoveryModes[discoveryMode].label + " adı"
+                          discoveryMode === "smart"
+                            ? "Hizmet adı"
+                            : discoveryModes[discoveryMode].label + " adı"
                         }
                         placeholderTextColor={palette.muted}
                         value={discoveryQuery}
@@ -807,7 +859,44 @@ export default function App() {
                         returnKeyType="search"
                         onSubmitEditing={() => void run(() => search())}
                       />
-                      {button("Ara", () => search())}
+                      {discoveryMode === "smart" && (
+                        <>
+                          <TextInput
+                            accessibilityLabel="Şehir"
+                            placeholder="Şehir (isteğe bağlı)"
+                            placeholderTextColor={palette.muted}
+                            value={matchCity}
+                            editable={!busy}
+                            maxLength={100}
+                            style={styles.searchInput}
+                            onChangeText={(value) => {
+                              setMatchCity(value);
+                              clearDiscoveryResults();
+                            }}
+                          />
+                          <Pressable
+                            accessibilityRole="checkbox"
+                            accessibilityState={{
+                              checked: verifiedMatchesOnly,
+                            }}
+                            disabled={busy}
+                            style={[
+                              styles.choice,
+                              verifiedMatchesOnly && styles.choiceSelected,
+                            ]}
+                            onPress={() => {
+                              setVerifiedMatchesOnly((value) => !value);
+                              clearDiscoveryResults();
+                            }}
+                          >
+                            <Text>Yalnızca doğrulanmış işletmeler</Text>
+                          </Pressable>
+                        </>
+                      )}
+                      {button(
+                        discoveryMode === "smart" ? "Eşleştir" : "Ara",
+                        () => search(),
+                      )}
                     </View>
                     <Pressable
                       accessibilityRole="button"
@@ -874,13 +963,38 @@ export default function App() {
                             )}
                           </View>
                         </View>
-                        {discoveryMode === "service" &&
+                        {(discoveryMode === "service" ||
+                          discoveryMode === "smart") &&
                           item.services.map((service) => (
                             <View key={service.id}>
                               {button(
                                 `${service.name} · ${formatPrice(service.price, service.currency)}`,
-                                () =>
-                                  choose({ id: item.businessId }, service.id),
+                                async () => {
+                                  if (discoveryMode === "smart") {
+                                    const publication =
+                                      await serviceMatch.readMatchPublication(
+                                        api,
+                                        {
+                                          ...item,
+                                          services: [...item.services],
+                                        },
+                                        service.id,
+                                      );
+                                    if (
+                                      !publication.locations.length ||
+                                      !publication.professionals.length
+                                    ) {
+                                      setNotice(
+                                        "Bu hizmet için güncel rezervasyon seçeneği bulunamadı.",
+                                      );
+                                      return;
+                                    }
+                                  }
+                                  await choose(
+                                    { id: item.businessId },
+                                    service.id,
+                                  );
+                                },
                                 true,
                               )}
                             </View>
@@ -1375,6 +1489,21 @@ export default function App() {
                 {passportReady &&
                   passportCursor &&
                   button("Daha eski bakım kayıtları", loadMorePassport, true)}
+                {user.role === "CUSTOMER" && (
+                  <View style={styles.card}>
+                    <PassportAssistant
+                      key={user.id}
+                      api={api}
+                      actorId={user.id}
+                      entries={passport}
+                      busy={busy}
+                      run={run}
+                      onBook={(businessId, serviceId) =>
+                        choose({ id: businessId }, serviceId)
+                      }
+                    />
+                  </View>
+                )}
               </>
             )}
             {mode === "business" && screen === "workspace" && (

@@ -103,3 +103,19 @@ export function appendPassportPage(
     nextCursor: page.nextCursor,
   };
 }
+
+export function passportServiceName(
+  entries: readonly PassportEntry[],
+  businessId: string,
+  appointmentId: string,
+  startsAt: string,
+) {
+  const entry = entries.find(
+    (item) =>
+      item.businessId === businessId &&
+      item.appointmentId === appointmentId &&
+      item.appointment &&
+      Date.parse(item.appointment.startsAt) === Date.parse(startsAt),
+  );
+  return entry?.appointment?.service.name.trim() || null;
+}
