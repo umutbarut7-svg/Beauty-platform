@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import { Linking, Platform, Pressable, View } from "react-native";
+import type { MvpApiClient } from "@beauty-platform/types";
 import {
-  type MvpApiClient,
-  type OrzellShareTarget,
-} from "@beauty-platform/types";
-import { subscribeServiceLinks } from "./incoming-links";
+  browserServiceLink,
+  subscribeServiceLinks,
+  type IncomingServiceLink,
+} from "./incoming-links";
 import { prepareServiceShare } from "./service-share";
 import { AppText, palette } from "./ui";
 
 export function IncomingService({ api }: { api: MvpApiClient }) {
   const origin = process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN;
-  const [target, setTarget] = useState<OrzellShareTarget | null>(null);
+  const [link, setLink] = useState<IncomingServiceLink | null>(null);
   useEffect(() => {
     if (
       Platform.OS === "web" ||
@@ -19,16 +20,16 @@ export function IncomingService({ api }: { api: MvpApiClient }) {
       !origin
     )
       return;
-    return subscribeServiceLinks(Linking, origin, setTarget);
+    return subscribeServiceLinks(Linking, origin, setLink);
   }, [origin]);
-  if (!target || !origin) return null;
+  if (!link || !origin) return null;
   return (
     <Preview
-      key={JSON.stringify(target)}
+      key={JSON.stringify(link)}
       api={api}
       origin={origin}
-      target={target}
-      dismiss={() => setTarget(null)}
+      link={link}
+      dismiss={() => setLink(null)}
     />
   );
 }
@@ -36,14 +37,15 @@ export function IncomingService({ api }: { api: MvpApiClient }) {
 function Preview({
   api,
   origin,
-  target,
+  link,
   dismiss,
 }: {
   api: MvpApiClient;
   origin: string;
-  target: OrzellShareTarget;
+  link: IncomingServiceLink;
   dismiss: () => void;
 }) {
+  const { target } = link;
   const [draft, setDraft] = useState<Awaited<
     ReturnType<typeof prepareServiceShare>
   > | null>(null);
@@ -81,9 +83,7 @@ function Preview({
           <Pressable
             accessibilityRole="link"
             onPress={() => {
-              const url = new URL(draft.url);
-              url.pathname = "/book/service";
-              void Linking.openURL(url.href).catch(() =>
+              void Linking.openURL(browserServiceLink(origin, link)).catch(() =>
                 setMessage("Tarayıcı açılamadı. Yeniden deneyin."),
               );
             }}

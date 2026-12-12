@@ -1,4 +1,5 @@
 "use client";
+import { CustomerNotifications } from "./CustomerNotifications";
 import { CustomerBooking } from "./CustomerBooking";
 import { useRef, useState } from "react";
 import { CustomerDemands } from "./CustomerDemands";
@@ -89,8 +90,6 @@ export function CustomerPanel({
   async function loadBookings(more = false) {
     const prior = more ? bookings : null;
     if (more && !prior?.nextCursor) return;
-    clearDetail();
-    setBookings(null);
     const next = await c.readOwnBookings(
       api,
       actor,
@@ -103,6 +102,7 @@ export function CustomerPanel({
         next.items.some((x) => ids.has(x.id)))
     )
       throw new Error("Booking list changed");
+    if (!more) clearDetail();
     setBookings({ ...next, items: [...(prior?.items ?? []), ...next.items] });
   }
   async function loadPassport(more = false) {
@@ -210,6 +210,7 @@ export function CustomerPanel({
             run={run}
             onBookingsChanged={() => run(() => loadBookings())}
             onExpired={clear}
+            actorId={actor}
             bookingSetting={bookingSetting}
           />
           <LaunchInterestPanel
@@ -219,6 +220,12 @@ export function CustomerPanel({
             busy={busy}
             run={run}
             showReferrals
+          />
+          <CustomerNotifications
+            key={actor + ":notifications"}
+            api={api}
+            busy={busy}
+            run={run}
           />
           <CustomerDemands key={actor} api={api} busy={busy} run={run} />
           <CustomerAssistant

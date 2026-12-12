@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { subscribeServiceLinks } from "../incoming-links";
+import { browserServiceLink, subscribeServiceLinks } from "../incoming-links";
 const origin = "https://share.example.test";
 const link = (service: string) =>
   origin +
@@ -32,7 +32,16 @@ it("retains the exact cold-start target after an unrelated event", async () => {
   f.start(link("color"));
   await f.ready;
   expect(f.open.mock.calls).toEqual([
-    [{ businessId: "salon", serviceId: "color", professionalId: "staff" }],
+    [
+      {
+        target: {
+          businessId: "salon",
+          serviceId: "color",
+          professionalId: "staff",
+        },
+        token: null,
+      },
+    ],
   ]);
 });
 it("prefers a warm link over a late launch URL and ignores events after cleanup", async () => {
@@ -44,6 +53,64 @@ it("prefers a warm link over a late launch URL and ignores events after cleanup"
   f.emit({ url: link("other") });
   expect(f.remove).toHaveBeenCalledOnce();
   expect(f.open.mock.calls).toEqual([
-    [{ businessId: "salon", serviceId: "cut", professionalId: "staff" }],
+    [
+      {
+        target: {
+          businessId: "salon",
+          serviceId: "cut",
+          professionalId: "staff",
+        },
+        token: null,
+      },
+    ],
   ]);
+});
+
+it("retains campaign attribution without accepting malformed or foreign links", async () => {
+  const f = fixture();
+  const token = "A".repeat(43);
+  const campaign = link("color") + "&campaign=" + token;
+  f.emit({ url: campaign + "&campaign=" + token });
+  f.emit({
+    url: campaign.replace("share.example.test", "foreign.example.test"),
+  });
+  f.emit({ url: link("color") + "&campaign=invalid" });
+  expect(f.open).not.toHaveBeenCalled();
+
+  f.start(campaign);
+  await f.ready;
+  expect(f.open.mock.calls).toEqual([
+    [
+      {
+        target: {
+          businessId: "salon",
+          serviceId: "color",
+          professionalId: "staff",
+        },
+        token,
+      },
+    ],
+  ]);
+});
+
+it("uses the browser-only booking route with the original campaign and service", () => {
+  const token = "A".repeat(43);
+  const url = new URL(
+    browserServiceLink(origin, {
+      target: {
+        businessId: "salon",
+        serviceId: "color",
+        professionalId: "staff",
+      },
+      token,
+    }),
+  );
+  expect(url.origin).toBe(origin);
+  expect(url.pathname).toBe("/book/service");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    businessId: "salon",
+    serviceId: "color",
+    professionalId: "staff",
+    campaign: token,
+  });
 });

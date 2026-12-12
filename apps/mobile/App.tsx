@@ -21,6 +21,7 @@ import {
 import {
   hasUnknownStaffLocations,
   locationLabel,
+  preferredStaffForBooking,
   staffForBooking,
 } from "./booking-options";
 import { IncomingService } from "./IncomingService";
@@ -39,7 +40,9 @@ import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
 import { PublicProducts } from "./PublicProducts";
 import { BusinessDemand } from "./BusinessDemand";
+import { CustomerNotifications } from "./CustomerNotifications";
 import { DemandNotices } from "./DemandNotices";
+import { CustomerBusinesses } from "./CustomerBusinesses";
 import { AssistantPanel } from "./AssistantPanel";
 import { CustomerAssistantResult } from "./CustomerAssistantResult";
 import { BusinessAssistantResult } from "./BusinessAssistantResult";
@@ -56,6 +59,7 @@ import { FinancialReconciliation } from "./FinancialReconciliation";
 import { StaffFinance } from "./StaffFinance";
 import { RecoveryReview } from "./RecoveryReview";
 import { AppointmentCollection } from "./AppointmentCollection";
+import { AppointmentReschedule } from "./AppointmentReschedule";
 import type { PendingReturn } from "./TicketReturn";
 import { SalesTicket } from "./SalesTicket";
 import type { TicketDraft } from "./sales-ticket";
@@ -82,8 +86,15 @@ type Business = {
   name: string;
   isVerified: boolean;
   description?: string;
+  timezone?: string;
 };
 type Slot = { startsAt: string; staffId: string };
+const discoveryModes = {
+  service: { path: "services", label: "Hizmet" },
+  business: { path: "businesses", label: "İşletme" },
+  professional: { path: "professionals", label: "Uzman" },
+};
+type DiscoveryMode = keyof typeof discoveryModes;
 type Screen =
   | "discover"
   | "consultation"
@@ -102,7 +113,13 @@ const transitions: Record<string, string[]> = {
   CHECKED_IN: ["IN_PROGRESS", "CANCELLED"],
   IN_PROGRESS: ["COMPLETED"],
 };
-type MobileBooking = MvpBooking & { own?: customerPanel.OwnBooking };
+type MobileBooking = MvpBooking & {
+  own?: customerPanel.OwnBooking;
+  endsAt?: string;
+  updatedAt?: string;
+  staffId?: string | null;
+  locationId?: string | null;
+};
 
 function asMobileBooking(own: customerPanel.OwnBooking): MobileBooking {
   return { ...own, own, service: { name: own.serviceName } };
@@ -159,7 +176,11 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const [intent, setIntent] = useState("");
   const [target, setTarget] = useState("");
+  const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>("service");
+  const [discoveryQuery, setDiscoveryQuery] = useState("");
   const [matches, setMatches] = useState<DiscoverySearchResponse["items"]>([]);
+  const [discoveryCursor, setDiscoveryCursor] = useState<string | null>(null);
+  const [preferredStaffId, setPreferredStaffId] = useState("");
   const [searched, setSearched] = useState(false);
   const [catalog, setCatalog] = useState<MvpCatalog | null>(null);
   const [serviceId, setServiceId] = useState("");
@@ -219,6 +240,10 @@ export default function App() {
     setSlots([]);
     setPendingSlot(null);
     setDate(todayIso());
+    setDiscoveryMode("service");
+    setDiscoveryQuery("");
+    setDiscoveryCursor(null);
+    setPreferredStaffId("");
     setMatches([]);
     setSearched(false);
     setCatalog(null);
@@ -444,17 +469,44 @@ export default function App() {
       throw error;
     }
   }
-  async function search() {
-    setCatalog(null);
+  function clearDiscoveryResults() {
     setMatches([]);
+    setDiscoveryCursor(null);
     setSearched(false);
+  }
+  async function search(after?: string) {
+    const value = discoveryQuery.trim();
+    if (!value) {
+      setNotice("Aramak istediğin adı yaz.");
+      return;
+    }
+    if (!after) clearDiscoveryResults();
+    const query = new URLSearchParams({
+      [discoveryMode]: value,
+      limit: "20",
+    });
+    if (after) query.set("cursor", after);
     const response = await api.request<DiscoverySearchResponse>(
-      `/discovery/search?query=${encodeURIComponent(intent.trim())}&limit=20`,
+      `/discovery/${discoveryModes[discoveryMode].path}?${query}`,
     );
-    setMatches(response.items);
+    if (after && response.nextCursor === after)
+      throw new Error("Discovery cursor did not advance");
+    setMatches((previous) => {
+      if (!after) return response.items;
+      const seen = new Set(previous.map(({ businessId }) => businessId));
+      return [
+        ...previous,
+        ...response.items.filter(({ businessId }) => !seen.has(businessId)),
+      ];
+    });
+    setDiscoveryCursor(response.nextCursor);
     setSearched(true);
   }
-  async function choose(b: Business, recommendedServiceId?: string) {
+  async function choose(
+    b: Pick<Business, "id">,
+    recommendedServiceId?: string,
+    recommendedStaffId?: string,
+  ) {
     setCatalog(null);
     setAvailabilityNotice("");
     setSlots([]);
@@ -463,20 +515,35 @@ export default function App() {
     setStaffId("");
     setLocationId("");
     const value = await api.request<MvpCatalog>(`/mvp/v1/catalog/${b.id}`);
-    setCatalog(value);
-    if (recommendedServiceId) {
-      const recommended = value.services.find(
-        (service) => service.id === recommendedServiceId,
-      );
-      if (recommended) setServiceId(recommended.id);
-      else
-        setNotice(
-          "Önerilen hizmet artık rezervasyona açık değil. Devam etmek için güncel hizmetlerden birini seç.",
+    if (value.id !== b.id) throw new Error("Catalog scope mismatch");
+    const expert = value.staff.find(({ id }) => id === recommendedStaffId);
+    const expertServices = expert
+      ? value.services.filter(({ id }) =>
+          expert.services.some(({ serviceId }) => serviceId === id),
+        )
+      : [];
+    const service = recommendedServiceId
+      ? value.services.find(({ id }) => id === recommendedServiceId)
+      : expertServices.length === 1
+        ? expertServices[0]
+        : undefined;
+    const branch =
+      value.locations.length === 1 ? value.locations[0] : undefined;
+    setPreferredStaffId(expertServices.length ? (expert?.id ?? "") : "");
+    if (recommendedServiceId && !service)
+      setNotice("Bu hizmet artık rezervasyona açık değil.");
+    if (recommendedStaffId && !expertServices.length)
+      setNotice("Bu uzmanın şu anda rezervasyona açık bir hizmeti yok.");
+    if (service) setServiceId(service.id);
+    if (branch) {
+      setLocationId(branch.id);
+      if (service && expert)
+        setStaffId(
+          preferredStaffForBooking(value, service.id, branch.id, expert.id),
         );
     }
+    setCatalog(value);
     setScreen("discover");
-    if (value.locations.length === 1 && value.locations[0])
-      setLocationId(value.locations[0].id);
   }
   async function loadBookings(after?: string) {
     if (mode === "customer") {
@@ -720,18 +787,25 @@ export default function App() {
                     </View>
                     <View style={styles.searchCard}>
                       <TextInput
-                        accessibilityLabel="Hizmet veya işletme ara"
-                        placeholder="Hizmet veya işletme ara"
+                        accessibilityLabel={
+                          discoveryModes[discoveryMode].label + " ara"
+                        }
+                        placeholder={
+                          discoveryModes[discoveryMode].label + " adı"
+                        }
                         placeholderTextColor={palette.muted}
-                        value={intent}
-                        onChangeText={setIntent}
+                        value={discoveryQuery}
+                        onChangeText={(value) => {
+                          setDiscoveryQuery(value);
+                          clearDiscoveryResults();
+                        }}
                         editable={!busy}
                         style={styles.searchInput}
                         maxLength={120}
                         returnKeyType="search"
-                        onSubmitEditing={() => void run(search)}
+                        onSubmitEditing={() => void run(() => search())}
                       />
-                      {button("Ara", search)}
+                      {button("Ara", () => search())}
                     </View>
                     <Pressable
                       accessibilityRole="button"
@@ -761,7 +835,7 @@ export default function App() {
                           Yeni bir görünüm, doğru bir başlangıç
                         </Text>
                         <Text style={styles.body}>
-                          Bir hizmet ya da işletme adıyla aramaya başla.
+                          Hizmet, işletme veya uzman adıyla aramaya başla.
                         </Text>
                       </View>
                     )}
@@ -771,7 +845,7 @@ export default function App() {
                           Henüz sonuç bulamadık
                         </Text>
                         <Text style={styles.body}>
-                          Başka bir hizmet veya işletme adı deneyebilirsin.
+                          Başka bir adla aramayı deneyebilirsin.
                         </Text>
                       </View>
                     )}
@@ -798,15 +872,43 @@ export default function App() {
                             )}
                           </View>
                         </View>
+                        {discoveryMode === "service" &&
+                          item.services.map((service) => (
+                            <View key={service.id}>
+                              {button(
+                                `${service.name} · ${formatPrice(service.price, service.currency)}`,
+                                () =>
+                                  choose({ id: item.businessId }, service.id),
+                                true,
+                              )}
+                            </View>
+                          ))}
+                        {discoveryMode === "professional" &&
+                          item.professionals.map((expert) => (
+                            <View key={expert.id}>
+                              {button(
+                                expert.displayName,
+                                () =>
+                                  choose(
+                                    { id: item.businessId },
+                                    undefined,
+                                    expert.id,
+                                  ),
+                                true,
+                              )}
+                            </View>
+                          ))}
                         {button(`${item.name} hizmetlerini gör`, () =>
-                          choose({
-                            id: item.businessId,
-                            name: item.name,
-                            isVerified: item.verified,
-                          }),
+                          choose({ id: item.businessId }),
                         )}
                       </View>
                     ))}
+                    {discoveryCursor &&
+                      button(
+                        "Daha fazla sonuç göster",
+                        () => search(discoveryCursor),
+                        true,
+                      )}
                   </>
                 ) : (
                   <>
@@ -843,7 +945,14 @@ export default function App() {
                           disabled={busy}
                           onPress={() => {
                             setServiceId(service.id);
-                            setStaffId("");
+                            setStaffId(
+                              preferredStaffForBooking(
+                                catalog,
+                                service.id,
+                                locationId,
+                                preferredStaffId,
+                              ),
+                            );
                             setAvailabilityNotice("");
                             setSlots([]);
                             setPendingSlot(null);
@@ -903,7 +1012,14 @@ export default function App() {
                             `${locationLabel(location, catalog.locations)}${locationId === location.id ? " ✓" : ""}`,
                             async () => {
                               setLocationId(location.id);
-                              setStaffId("");
+                              setStaffId(
+                                preferredStaffForBooking(
+                                  catalog,
+                                  serviceId,
+                                  location.id,
+                                  preferredStaffId,
+                                ),
+                              );
                               setAvailabilityNotice("");
                               setSlots([]);
                               setPendingSlot(null);
@@ -943,6 +1059,7 @@ export default function App() {
                                 `${staff.displayName}${staffId === staff.id ? " ✓" : ""}`,
                                 async () => {
                                   setStaffId(staff.id);
+                                  setPreferredStaffId(staff.id);
                                   setAvailabilityNotice("");
                                   setSlots([]);
                                   setPendingSlot(null);
@@ -1826,6 +1943,43 @@ export default function App() {
                       ))}
                     {mode === "business" && (
                       <>
+                        {business?.id === selected.businessId &&
+                          business.timezone &&
+                          selected.staffId &&
+                          selected.locationId &&
+                          selected.endsAt &&
+                          selected.updatedAt &&
+                          (selected.status === "PENDING" ||
+                            selected.status === "CONFIRMED") &&
+                          Date.parse(selected.startsAt) > Date.now() && (
+                            <AppointmentReschedule
+                              key={`${selected.businessId}:${selected.id}:${selected.updatedAt}`}
+                              api={api}
+                              item={{
+                                id: selected.id,
+                                businessId: selected.businessId,
+                                status: selected.status,
+                                startsAt: selected.startsAt,
+                                endsAt: selected.endsAt,
+                                updatedAt: selected.updatedAt,
+                              }}
+                              timezone={business.timezone}
+                              busy={busy}
+                              run={run}
+                              onChangeAttempt={async (action) => {
+                                setSelected(null);
+                                setResult(null);
+                                setCancelTarget(null);
+                                setBookings([]);
+                                try {
+                                  await action();
+                                } finally {
+                                  await loadBookings();
+                                }
+                                setNotice("Randevunun yeni saati kaydedildi.");
+                              }}
+                            />
+                          )}
                         {(transitions[selected.status] ?? []).map((status) =>
                           status === "CANCELLED" ? (
                             cancelTarget === selected.id ? (
@@ -1994,6 +2148,16 @@ export default function App() {
                 </View>
                 {mode === "customer" && user.role === "CUSTOMER" && (
                   <View style={styles.card}>
+                    <CustomerNotifications
+                      key={user.id}
+                      api={api}
+                      busy={busy}
+                      run={run}
+                    />
+                  </View>
+                )}
+                {mode === "customer" && user.role === "CUSTOMER" && (
+                  <View style={styles.card}>
                     <DemandNotices
                       api={api}
                       authScopeKey={user.id}
@@ -2019,10 +2183,25 @@ export default function App() {
                         )
                           throw new Error("Invalid demand response");
                         setCatalog(null);
+                        setDiscoveryMode("service");
+                        setDiscoveryQuery("");
+                        setDiscoveryCursor(null);
                         setMatches(value.items);
                         setSearched(true);
                         setScreen("discover");
                       }}
+                    />
+                  </View>
+                )}
+                {mode === "customer" && user.role === "CUSTOMER" && (
+                  <View style={styles.card}>
+                    <CustomerBusinesses
+                      key={user.id}
+                      api={api}
+                      actorId={user.id}
+                      busy={busy}
+                      run={run}
+                      onChoose={(id) => choose({ id })}
                     />
                   </View>
                 )}

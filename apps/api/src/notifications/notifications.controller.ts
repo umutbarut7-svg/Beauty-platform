@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -165,5 +166,25 @@ export class NotificationProviderConfigsController {
     @Body() d: ProviderConfigDto,
   ) {
     return this.s.setProviderConfig(u, b, d);
+  }
+}
+
+@Controller("mvp/v1/customer/notifications")
+export class CustomerNotificationsController {
+  constructor(private readonly s: NotificationsService) {}
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  list(@CurrentUser() u: AuthenticatedUser, @Query("after") after?: string) {
+    return this.s.customerInbox(u, after);
+  }
+
+  @Post(":id/read")
+  @Header("Cache-Control", "no-store")
+  read(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("id", ResourceIdPipe) id: string,
+  ) {
+    return this.s.readCustomerNotification(u, id);
   }
 }

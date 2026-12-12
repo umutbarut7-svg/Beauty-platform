@@ -1,7 +1,8 @@
-import {
-  parseOrzellShareLink,
-  type OrzellShareTarget,
-} from "@beauty-platform/types";
+import { campaignLinks, createOrzellShareLink } from "@beauty-platform/types";
+
+export type IncomingServiceLink = NonNullable<
+  ReturnType<typeof campaignLinks.parseCampaignLink>
+>;
 type LinkSource = {
   getInitialURL(): Promise<string | null>;
   addEventListener(
@@ -12,15 +13,15 @@ type LinkSource = {
 export function subscribeServiceLinks(
   source: LinkSource,
   origin: string,
-  open: (target: OrzellShareTarget) => void,
+  open: (link: IncomingServiceLink) => void,
 ) {
   let active = true;
   let received = false;
   function receive(url: string) {
-    const target = parseOrzellShareLink(url, origin);
-    if (target && active) {
+    const link = campaignLinks.parseCampaignLink(url, origin);
+    if (link && active) {
       received = true;
-      open(target);
+      open(link);
     }
   }
   const subscription = source.addEventListener("url", ({ url }) =>
@@ -36,4 +37,15 @@ export function subscribeServiceLinks(
     active = false;
     subscription.remove();
   };
+}
+
+export function browserServiceLink(origin: string, link: IncomingServiceLink) {
+  const { target, token } = link;
+  const url = new URL(
+    token
+      ? campaignLinks.campaignShareLink(origin, target, token)
+      : createOrzellShareLink(origin, target),
+  );
+  url.pathname = "/book/service";
+  return url.href;
 }

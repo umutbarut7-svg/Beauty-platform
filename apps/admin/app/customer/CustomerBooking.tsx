@@ -9,6 +9,7 @@ import {
   type PublishedShareService,
 } from "@beauty-platform/types";
 import { SharedBooking } from "../discover/service/SharedBooking";
+import { CustomerBusinesses } from "./CustomerBusinesses";
 
 const resourceId = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -19,6 +20,7 @@ export function CustomerBooking({
   onBookingsChanged,
   onExpired,
   bookingSetting,
+  actorId,
 }: {
   api: MvpApiClient;
   busy: boolean;
@@ -26,11 +28,14 @@ export function CustomerBooking({
   onBookingsChanged: () => Promise<void>;
   onExpired: () => void;
   bookingSetting?: string;
+  actorId: string;
 }) {
-  const [target, setTarget] = useState<OrzellShareTarget | null>(null);
-  const [published, setPublished] = useState<PublishedShareService | null>(
-    null,
-  );
+  const [linkTarget, setLinkTarget] = useState<OrzellShareTarget | null>(null);
+  const [publication, setPublication] = useState<{
+    target: OrzellShareTarget;
+    service: PublishedShareService;
+  } | null>(null);
+  const target = publication?.target ?? linkTarget;
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
@@ -42,7 +47,7 @@ export function CustomerBooking({
       resourceId.test(serviceId) &&
       (!professionalId || resourceId.test(professionalId))
     ) {
-      setTarget({
+      setLinkTarget({
         businessId,
         serviceId,
         ...(professionalId ? { professionalId } : {}),
@@ -51,6 +56,13 @@ export function CustomerBooking({
   }, []);
 
   async function load(choice: OrzellShareTarget) {
+    if (!sharedBookingEnabled(bookingSetting, choice)) return;
+    if (
+      publication?.target.businessId === choice.businessId &&
+      publication.target.serviceId === choice.serviceId &&
+      publication.target.professionalId === choice.professionalId
+    )
+      return;
     const query = new URLSearchParams({
       businessId: choice.businessId,
       serviceId: choice.serviceId,
@@ -63,37 +75,54 @@ export function CustomerBooking({
     );
     const service = parsePublishedShareService(raw, choice);
     if (!service) throw new Error("Hizmet bilgisi doğrulanamadı.");
-    setPublished(service);
+    setPublication({ target: choice, service });
   }
 
   const enabled = target && sharedBookingEnabled(bookingSetting, target);
 
   return (
-    <section aria-label="Yeni randevu">
-      <h2>Yeni randevu</h2>
-      <p>
-        <a href="/discover">Hizmet keşfet</a>
-      </p>
-      {target && !enabled && (
-        <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>
-      )}
-      {target && enabled && !published && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void run(() => load(target))}
-        >
-          Seçilen hizmetin randevu saatlerini aç
-        </button>
-      )}
-      {target && enabled && published && (
-        <SharedBooking
-          apiBase={api.baseUrl}
-          existingSession={{ api, onExpired, onBookingsChanged }}
-          target={target}
-          published={published}
-        />
-      )}
-    </section>
+    <>
+      <CustomerBusinesses
+        api={api}
+        actorId={actorId}
+        busy={busy}
+        run={run}
+        onBook={(choice) => void run(() => load(choice))}
+        bookingSetting={bookingSetting}
+      />
+      <section aria-label="Yeni randevu">
+        <h2>Yeni randevu</h2>
+        <p>
+          <a href="/discover">Hizmet keşfet</a>
+        </p>
+        {target && !enabled && (
+          <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>
+        )}
+        {target && enabled && !publication && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(() => load(target))}
+          >
+            Seçilen hizmetin randevu saatlerini aç
+          </button>
+        )}
+        {target && enabled && publication && (
+          <>
+            <p aria-live="polite">
+              {publication.service.business.name} ·{" "}
+              {publication.service.service.name}
+            </p>
+            <SharedBooking
+              key={JSON.stringify(target)}
+              apiBase={api.baseUrl}
+              existingSession={{ api, onExpired, onBookingsChanged }}
+              target={target}
+              published={publication.service}
+            />
+          </>
+        )}
+      </section>
+    </>
   );
 }

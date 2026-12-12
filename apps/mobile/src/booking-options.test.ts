@@ -3,6 +3,7 @@ import type { MvpCatalog } from "@beauty-platform/types";
 import {
   hasUnknownStaffLocations,
   locationLabel,
+  preferredStaffForBooking,
   staffForBooking,
 } from "../booking-options";
 
@@ -38,6 +39,21 @@ const catalog: MvpCatalog = {
 };
 
 describe("booking branch and service eligibility", () => {
+  it("carries a discovered expert into booking only after branch and service eligibility are confirmed", () => {
+    expect(preferredStaffForBooking(catalog, "hair", "", "assigned")).toBe("");
+    expect(
+      preferredStaffForBooking(catalog, "hair", "branch-first", "assigned"),
+    ).toBe("");
+    expect(
+      preferredStaffForBooking(catalog, "nails", "branch-second", "assigned"),
+    ).toBe("");
+    expect(
+      preferredStaffForBooking(catalog, "hair", "branch-second", "unassigned"),
+    ).toBe("");
+    expect(
+      preferredStaffForBooking(catalog, "hair", "branch-second", "assigned"),
+    ).toBe("assigned");
+  });
   it("does not offer a professional assigned only to the other identically named branch", () => {
     expect(staffForBooking(catalog, "hair", "branch-first")).toEqual([]);
     expect(

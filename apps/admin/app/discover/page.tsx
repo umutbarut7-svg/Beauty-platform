@@ -4,7 +4,7 @@ import { publicApiBase } from "./service/published-service";
 import { ServiceMatchPanel } from "./ServiceMatchPanel";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "ORZELL · Hizmet ve uzman keşfi",
+  title: "ORZELL · İşletme, hizmet ve uzman keşfi",
   robots: {
     index: launchGrowth.seoAllowed(
       process.env.ORZELL_PUBLIC_SEO_ENABLED,
@@ -37,7 +37,7 @@ export default function DiscoverPage() {
           RZELL
         </span>
       </div>
-      <h1>Hizmet ve uzman keşfi</h1>
+      <h1>İşletme, hizmet ve uzman keşfi</h1>
       {process.env.ORZELL_WEB_WAITLIST_ENABLED === "true" && (
         <p>
           <a href="/waitlist">Yayın bekleme listesi</a>
@@ -48,11 +48,11 @@ export default function DiscoverPage() {
           <a href="/customer">Hesabım</a>
         </p>
       )}
-      <p>
-        İhtiyacınız olan hizmeti arayın, güncel hizmeti ve uzmanları inceleyin.
-      </p>
       {process.env.ORZELL_WEB_DISCOVERY_ENABLED === "true" && apiBase ? (
-        <ServiceMatchPanel apiBase={apiBase} />
+        <ServiceMatchPanel
+          apiBase={apiBase}
+          customerEnabled={process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true"}
+        />
       ) : (
         <p>Web keşif şu anda kullanılamıyor.</p>
       )}
