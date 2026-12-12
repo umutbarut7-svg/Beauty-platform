@@ -1,0 +1,678 @@
+"use client";
+
+import { useState } from "react";
+import {
+  businessManagement as m,
+  type MvpApiClient,
+} from "@beauty-platform/types";
+
+type Props = {
+  api: MvpApiClient;
+  businessId: string;
+  currency: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+};
+
+const emptyLocation = {
+  name: "",
+  address: "",
+  city: "",
+  district: "",
+  isActive: true,
+};
+const emptyStaff: m.StaffFields = {
+  firstName: "",
+  lastName: "",
+  displayName: "",
+  title: "",
+  isActive: true,
+  acceptsBookings: true,
+  locationIds: [],
+};
+const emptyCategory = { name: "", isActive: true };
+const roleLabels = {
+  STAFF: "Personel",
+  MANAGER: "İşletme yöneticisi",
+  BUSINESS_ADMIN: "İşletme admini",
+  BUSINESS_OWNER: "İşletme sahibi",
+};
+
+export function BusinessManagement({
+  api,
+  businessId,
+  currency,
+  busy,
+  run,
+}: Props) {
+  const [records, setRecords] = useState<Awaited<ReturnType<typeof m.load>>>();
+  const [locationId, setLocationId] = useState("");
+  const [staffId, setStaffId] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [serviceId, setServiceId] = useState("");
+  const [location, setLocation] = useState(emptyLocation);
+  const [staff, setStaff] = useState(emptyStaff);
+  const [category, setCategory] = useState(emptyCategory);
+  const emptyService = {
+    categoryId: "",
+    name: "",
+    price: "",
+    currency,
+    durationMinutes: 30,
+    isActive: true,
+    isBookable: true,
+  };
+  const [service, setService] = useState(emptyService);
+  const [assignmentId, setAssignmentId] = useState("");
+  const [notice, setNotice] = useState("");
+  const [team, setTeam] = useState<Awaited<ReturnType<typeof m.loadTeam>>>();
+  const [teamEmail, setTeamEmail] = useState("");
+  const [teamRole, setTeamRole] = useState<m.TeamRole>("STAFF");
+  const [memberId, setMemberId] = useState("");
+  const [nextRole, setNextRole] = useState<m.TeamRole>("STAFF");
+  const [accountId, setAccountId] = useState("");
+  const selectedMember = team?.members.find((row) => row.id === memberId);
+
+  const selectedStaff = records?.staff.find((row) => row.id === staffId);
+
+  async function refresh() {
+    setRecords(await m.load(api, businessId));
+  }
+
+  async function refreshTeam() {
+    setTeam(await m.loadTeam(api, businessId));
+  }
+
+  async function save(action: () => Promise<void>) {
+    setNotice("");
+    await action();
+    setNotice("Kayıt kaydedildi.");
+    await refresh();
+  }
+
+  function select(
+    label: string,
+    value: string,
+    options: Array<{ id: string; name: string }>,
+    onChange: (id: string) => void,
+    placeholder = "Yeni kayıt",
+  ) {
+    return (
+      <label>
+        {label}
+        <select
+          disabled={busy}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">{placeholder}</option>
+          {options.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+
+  function field(
+    label: string,
+    value: string,
+    change: (value: string) => void,
+    maxLength: number,
+    minLength = 1,
+  ) {
+    return (
+      <label>
+        {label}
+        <input
+          disabled={busy}
+          value={value}
+          required={minLength > 0}
+          minLength={minLength}
+          maxLength={maxLength}
+          onChange={(event) => change(event.target.value)}
+        />
+      </label>
+    );
+  }
+
+  function flag(
+    label: string,
+    checked: boolean,
+    change: (checked: boolean) => void,
+  ) {
+    return (
+      <label>
+        <input
+          type="checkbox"
+          disabled={busy}
+          checked={checked}
+          onChange={(event) => change(event.target.checked)}
+        />
+        {label}
+      </label>
+    );
+  }
+
+  return (
+    <section aria-label="İşletme kayıtları">
+      <h3>İşletme kayıtları</h3>
+      <button type="button" disabled={busy} onClick={() => void run(refresh)}>
+        Yönetim kayıtlarını yükle
+      </button>
+      {notice && <p role="status">{notice}</p>}
+      <section aria-label="İşletme ekibi">
+        <h4>İşletme ekibi</h4>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void run(refreshTeam)}
+        >
+          Ekip üyelerini yükle
+        </button>
+        {team && (
+          <>
+            <ul>
+              {team.members.map((row) => (
+                <li key={row.id}>
+                  {row.user.email} · {roleLabels[row.role]}
+                </li>
+              ))}
+            </ul>
+            {team.canManage && (
+              <>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void run(async () => {
+                      await m.addTeamMember(
+                        api,
+                        businessId,
+                        teamEmail,
+                        teamRole,
+                      );
+                      setTeamEmail("");
+                      await refreshTeam();
+                    });
+                  }}
+                >
+                  <label>
+                    Kayıtlı hesap e-postası
+                    <input
+                      type="email"
+                      value={teamEmail}
+                      disabled={busy}
+                      required
+                      onChange={(event) => setTeamEmail(event.target.value)}
+                    />
+                  </label>
+                  {select(
+                    "Yeni üyenin rolü",
+                    teamRole,
+                    m.teamRoles.map((role) => ({
+                      id: role,
+                      name: roleLabels[role],
+                    })),
+                    (value) => {
+                      if (m.teamRoles.some((role) => role === value))
+                        setTeamRole(value as m.TeamRole);
+                    },
+                    "Rol seçin",
+                  )}
+                  <button disabled={busy}>Üyelik ver</button>
+                </form>
+                {select(
+                  "Rolü düzenlenecek üye",
+                  memberId,
+                  team.members
+                    .filter(
+                      (row) =>
+                        row.role !== "BUSINESS_OWNER" &&
+                        row.user.id !== team.actorId,
+                    )
+                    .map((row) => ({ id: row.id, name: row.user.email })),
+                  (id) => {
+                    setMemberId(id);
+                    const role = team.members.find(
+                      (row) => row.id === id,
+                    )?.role;
+                    if (role && role !== "BUSINESS_OWNER") setNextRole(role);
+                  },
+                  "Üye seçin",
+                )}
+                {selectedMember && (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void run(async () => {
+                        await m.updateTeamRole(
+                          api,
+                          businessId,
+                          selectedMember.id,
+                          nextRole,
+                        );
+                        await refreshTeam();
+                      });
+                    }}
+                  >
+                    {select(
+                      "Güncel işletme rolü",
+                      nextRole,
+                      m.teamRoles.map((role) => ({
+                        id: role,
+                        name: roleLabels[role],
+                      })),
+                      (value) => {
+                        if (m.teamRoles.some((role) => role === value))
+                          setNextRole(value as m.TeamRole);
+                      },
+                      "Rol seçin",
+                    )}
+                    <button disabled={busy || selectedMember.role === nextRole}>
+                      Rolü kaydet
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </section>
+
+      {records && (
+        <>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(() =>
+                save(async () => {
+                  const row = await m.saveLocation(
+                    api,
+                    businessId,
+                    locationId || undefined,
+                    {
+                      ...location,
+                      name: location.name.trim(),
+                      city: location.city.trim(),
+                      address: location.address.trim(),
+                    },
+                  );
+                  setLocationId(row.id);
+                }),
+              );
+            }}
+          >
+            <h4>Konumlar</h4>
+            {select("Konum", locationId, records.locations, (id) => {
+              const row = records.locations.find((item) => item.id === id);
+              setLocationId(id);
+              setLocation(
+                row
+                  ? {
+                      name: row.name,
+                      city: row.city,
+                      address: row.address,
+                      district: row.district ?? "",
+                      isActive: row.isActive,
+                    }
+                  : emptyLocation,
+              );
+            })}
+            {field(
+              "Konum adı",
+              location.name,
+              (name) => setLocation({ ...location, name }),
+              120,
+              2,
+            )}
+            {field(
+              "Adres",
+              location.address,
+              (address) => setLocation({ ...location, address }),
+              300,
+              3,
+            )}
+            {field(
+              "Şehir",
+              location.city,
+              (city) => setLocation({ ...location, city }),
+              100,
+              2,
+            )}
+            {field(
+              "İlçe",
+              location.district,
+              (district) => setLocation({ ...location, district }),
+              100,
+              0,
+            )}
+            {flag("Konum aktif", location.isActive, (isActive) =>
+              setLocation({ ...location, isActive }),
+            )}
+            <button disabled={busy}>
+              {locationId ? "Konumu kaydet" : "Konum ekle"}
+            </button>
+          </form>
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(() =>
+                save(async () => {
+                  const row = await m.saveStaff(
+                    api,
+                    businessId,
+                    staffId || undefined,
+                    {
+                      ...staff,
+                      firstName: staff.firstName.trim(),
+                      lastName: staff.lastName.trim(),
+                      displayName: staff.displayName.trim(),
+                    },
+                  );
+                  setStaffId(row.id);
+                }),
+              );
+            }}
+          >
+            <h4>Personel</h4>
+            {select(
+              "Personel profili",
+              staffId,
+              records.staff.map((row) => ({
+                id: row.id,
+                name: row.displayName,
+              })),
+              (id) => {
+                const row = records.staff.find((item) => item.id === id);
+                setStaffId(id);
+                setAssignmentId("");
+                setStaff(
+                  row
+                    ? {
+                        firstName: row.firstName,
+                        lastName: row.lastName,
+                        displayName: row.displayName,
+                        title: row.title ?? "",
+                        isActive: row.isActive,
+                        acceptsBookings: row.acceptsBookings,
+                        locationIds: row.locations.map(
+                          (item) => item.locationId,
+                        ),
+                      }
+                    : emptyStaff,
+                );
+              },
+            )}
+            {field(
+              "Ad",
+              staff.firstName,
+              (firstName) => setStaff({ ...staff, firstName }),
+              80,
+            )}
+            {field(
+              "Soyad",
+              staff.lastName,
+              (lastName) => setStaff({ ...staff, lastName }),
+              80,
+            )}
+            {field(
+              "Görünen ad",
+              staff.displayName,
+              (displayName) => setStaff({ ...staff, displayName }),
+              120,
+            )}
+            {field(
+              "Unvan",
+              staff.title ?? "",
+              (title) => setStaff({ ...staff, title }),
+              120,
+              0,
+            )}
+            {flag("Personel aktif", staff.isActive, (isActive) =>
+              setStaff({ ...staff, isActive }),
+            )}
+            {flag(
+              "Randevu kabul eder",
+              staff.acceptsBookings,
+              (acceptsBookings) => setStaff({ ...staff, acceptsBookings }),
+            )}
+            {!!records.locations.length && (
+              <fieldset>
+                <legend>Personel konumları</legend>
+                {records.locations.map((row) => (
+                  <div key={row.id}>
+                    {flag(
+                      row.name,
+                      staff.locationIds.includes(row.id),
+                      (checked) =>
+                        setStaff({
+                          ...staff,
+                          locationIds: checked
+                            ? [...staff.locationIds, row.id]
+                            : staff.locationIds.filter((id) => id !== row.id),
+                        }),
+                    )}
+                  </div>
+                ))}
+              </fieldset>
+            )}
+            <button disabled={busy}>
+              {staffId ? "Personeli kaydet" : "Personel ekle"}
+            </button>
+          </form>
+
+          {selectedStaff && (
+            <section aria-label="Personel hizmetleri">
+              <h4>Personel hizmetleri</h4>
+              {team && (
+                <>
+                  {selectedStaff.userId && (
+                    <p>
+                      Bağlı hesap:{" "}
+                      {team.members.find(
+                        (row) => row.user.id === selectedStaff.userId,
+                      )?.user.email ?? "İşletme üyesi"}
+                    </p>
+                  )}
+                  {select(
+                    "Personele bağlanacak hesap",
+                    accountId,
+                    team.members
+                      .filter((row) => row.role === "STAFF")
+                      .map((row) => ({
+                        id: row.user.id,
+                        name: row.user.email,
+                      })),
+                    setAccountId,
+                    "Hesap seçin",
+                  )}
+                  {accountId && accountId !== selectedStaff.userId && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() =>
+                          save(() =>
+                            m.linkStaffUser(
+                              api,
+                              businessId,
+                              selectedStaff.id,
+                              accountId,
+                            ),
+                          ),
+                        )
+                      }
+                    >
+                      Hesabı profile bağla
+                    </button>
+                  )}
+                </>
+              )}
+
+              {select(
+                "Atama yapılacak hizmet",
+                assignmentId,
+                records.services,
+                setAssignmentId,
+                "Hizmet seçin",
+              )}
+              {assignmentId &&
+                (() => {
+                  const assigned = selectedStaff.services.some(
+                    (row) => row.serviceId === assignmentId,
+                  );
+                  return (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() =>
+                          save(() =>
+                            m.setStaffService(
+                              api,
+                              businessId,
+                              selectedStaff.id,
+                              assignmentId,
+                              !assigned,
+                            ),
+                          ),
+                        )
+                      }
+                    >
+                      {assigned
+                        ? "Hizmet atamasını kaldır"
+                        : "Personeli hizmete ata"}
+                    </button>
+                  );
+                })()}
+            </section>
+          )}
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(() =>
+                save(async () => {
+                  const row = await m.saveCategory(
+                    api,
+                    businessId,
+                    categoryId || undefined,
+                    { ...category, name: category.name.trim() },
+                  );
+                  setCategoryId(row.id);
+                }),
+              );
+            }}
+          >
+            <h4>Hizmet kategorileri</h4>
+            {select("Kategori", categoryId, records.categories, (id) => {
+              const row = records.categories.find((item) => item.id === id);
+              setCategoryId(id);
+              setCategory(
+                row
+                  ? { name: row.name, isActive: row.isActive }
+                  : emptyCategory,
+              );
+            })}
+            {field(
+              "Kategori adı",
+              category.name,
+              (name) => setCategory({ ...category, name }),
+              120,
+            )}
+            {flag("Kategori aktif", category.isActive, (isActive) =>
+              setCategory({ ...category, isActive }),
+            )}
+            <button disabled={busy}>
+              {categoryId ? "Kategoriyi kaydet" : "Kategori ekle"}
+            </button>
+          </form>
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(() =>
+                save(async () => {
+                  const row = await m.saveService(
+                    api,
+                    businessId,
+                    serviceId || undefined,
+                    { ...service, name: service.name.trim() },
+                  );
+                  setServiceId(row.id);
+                }),
+              );
+            }}
+          >
+            <h4>Hizmetler</h4>
+            {select("Hizmet", serviceId, records.services, (id) => {
+              const row = records.services.find((item) => item.id === id);
+              setServiceId(id);
+              setService(
+                row
+                  ? {
+                      categoryId: row.categoryId ?? "",
+                      name: row.name,
+                      price: row.price,
+                      currency: row.currency,
+                      durationMinutes: row.durationMinutes,
+                      isActive: row.isActive,
+                      isBookable: row.isBookable,
+                    }
+                  : emptyService,
+              );
+            })}
+            {select(
+              "Hizmet kategorisi",
+              service.categoryId,
+              records.categories,
+              (categoryId) => setService({ ...service, categoryId }),
+              "Kategori seçin",
+            )}
+            {field(
+              "Hizmet adı",
+              service.name,
+              (name) => setService({ ...service, name }),
+              120,
+            )}
+            {field(
+              `Fiyat (${service.currency})`,
+              service.price,
+              (price) => setService({ ...service, price }),
+              13,
+            )}
+            <label>
+              Süre (dakika)
+              <input
+                type="number"
+                disabled={busy}
+                value={service.durationMinutes || ""}
+                min={1}
+                max={1440}
+                required
+                onChange={(event) =>
+                  setService({
+                    ...service,
+                    durationMinutes: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+            {flag("Hizmet aktif", service.isActive, (isActive) =>
+              setService({ ...service, isActive }),
+            )}
+            {flag("Randevuya açık", service.isBookable, (isBookable) =>
+              setService({ ...service, isBookable }),
+            )}
+            <button disabled={busy || !service.categoryId}>
+              {serviceId ? "Hizmeti kaydet" : "Hizmet ekle"}
+            </button>
+          </form>
+        </>
+      )}
+    </section>
+  );
+}

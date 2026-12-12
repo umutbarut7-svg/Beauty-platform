@@ -42,6 +42,15 @@ describe("shared scoped inventory and CRM notes", () => {
       parseProduct({ ...product, stockQuantity: 1.125 }, "a"),
     ).toThrow();
   });
+  it("preserves supplier visibility on scoped product reads", () => {
+    expect(
+      parseProduct({ ...product, b2bAvailable: true }, "a").b2bAvailable,
+    ).toBe(true);
+    expect(parseProduct(product, "a").b2bAvailable).toBeUndefined();
+    expect(() =>
+      parseProduct({ ...product, b2bAvailable: "true" }, "a"),
+    ).toThrow("scope");
+  });
   it("rejects repeated or malformed product cursors", async () => {
     const request = vi
       .fn()

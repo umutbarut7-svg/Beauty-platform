@@ -21,6 +21,29 @@ describe("passport pagination", () => {
       nextCursor: null,
     });
   });
+  it("preserves service context and strips unapproved nested fields", () => {
+    const appointment = {
+      startsAt: row.createdAt,
+      completedAt: null,
+      service: { name: "Saç bakımı" },
+      business: { name: "Salon" },
+    };
+    const result = parsePassportPage({
+      items: [
+        { ...row, appointment: { ...appointment, customerId: "private" } },
+      ],
+      nextCursor: null,
+    });
+    expect(result.items).toEqual([{ ...row, appointment }]);
+    expect(() =>
+      parsePassportPage({
+        items: [
+          { ...row, appointment: { ...appointment, startsAt: "invalid" } },
+        ],
+        nextCursor: null,
+      }),
+    ).toThrow("Invalid passport appointment");
+  });
   it("rejects duplicate, unsafe and inconsistent cursors", () => {
     expect(() =>
       parsePassportPage({ items: [row, row], nextCursor: null }),

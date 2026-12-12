@@ -1,7 +1,35 @@
 import type { MvpResult } from "./mvp-client.js";
 const id = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
-type Page = { items: MvpResult[]; nextCursor: string | null };
+export type PassportEntry = MvpResult & {
+  appointment?: {
+    startsAt: string;
+    completedAt: string | null;
+    service: { name: string };
+    business: { name: string };
+  };
+};
+type Page = { items: PassportEntry[]; nextCursor: string | null };
+const date = (value: unknown): value is string =>
+  typeof value === "string" && Number.isFinite(Date.parse(value));
+function context(input: unknown): NonNullable<PassportEntry["appointment"]> {
+  const row = record(input);
+  const service = record(row.service);
+  const business = record(row.business);
+  if (
+    !date(row.startsAt) ||
+    !(row.completedAt === null || date(row.completedAt)) ||
+    typeof service.name !== "string" ||
+    typeof business.name !== "string"
+  )
+    throw new Error("Invalid passport appointment");
+  return {
+    startsAt: row.startsAt,
+    completedAt: row.completedAt,
+    service: { name: service.name },
+    business: { name: business.name },
+  };
+}
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid passport page");
@@ -16,7 +44,7 @@ export function parsePassportPage(input: unknown): Page {
   )
     throw new Error("Invalid passport page");
   const seen = new Set<string>();
-  const items = value.items.map((input: unknown): MvpResult => {
+  const items = value.items.map((input: unknown): PassportEntry => {
     const row = record(input);
     if (
       !id(row.id) ||
@@ -44,6 +72,9 @@ export function parsePassportPage(input: unknown): Page {
       appointmentId: row.appointmentId,
       summary: row.summary,
       createdAt: row.createdAt,
+      ...(row.appointment === undefined
+        ? {}
+        : { appointment: context(row.appointment) }),
       satisfaction: satisfaction
         ? { outcome: satisfaction.outcome as string }
         : null,
@@ -57,7 +88,7 @@ export function parsePassportPage(input: unknown): Page {
   return { items, nextCursor: value.nextCursor };
 }
 export function appendPassportPage(
-  previous: MvpResult[],
+  previous: PassportEntry[],
   page: Page,
   requested: string,
 ): Page {

@@ -10,6 +10,7 @@ import { BusinessFinance } from "./BusinessFinance";
 import { BusinessCrm } from "./BusinessCrm";
 import { BusinessInventory } from "./BusinessInventory";
 import { BusinessAppointments } from "./BusinessAppointments";
+import { BusinessManagement } from "./BusinessManagement";
 import { BusinessSchedule } from "./BusinessSchedule";
 import { BusinessAssistants } from "./BusinessAssistants";
 import { BusinessVerification } from "./BusinessVerification";
@@ -201,6 +202,13 @@ export default function HomePage() {
                   api={api}
                   businessId={selected.id}
                   timezone={selected.timezone}
+                  busy={busy}
+                  run={run}
+                />
+                <BusinessManagement
+                  api={api}
+                  businessId={selected.id}
+                  currency={selected.currency}
                   busy={busy}
                   run={run}
                 />

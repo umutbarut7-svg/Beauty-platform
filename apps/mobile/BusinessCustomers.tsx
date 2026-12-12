@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { randomUUID } from "expo-crypto";
+import { TextInput, View } from "react-native";
 import {
   ApiError,
+  businessCustomers as crm,
   type MvpApiClient,
   type MvpBooking,
 } from "@beauty-platform/types";
@@ -20,6 +22,8 @@ import {
   type CustomerAppointment,
   type CustomerDetail,
 } from "./src/business-customers";
+
+export type NoteCreate = Extract<crm.CrmCreateCommand, { operation: "NOTE" }>;
 
 type ActionButton = (
   label: string,
@@ -90,6 +94,8 @@ function CustomerCard({
   back,
   activityAvailable,
   retailAvailable,
+  authScopeKey,
+  pendingNotes,
 }: {
   api: MvpApiClient;
   businessId: string;
@@ -98,6 +104,8 @@ function CustomerCard({
   back: () => void;
   activityAvailable: boolean;
   retailAvailable: boolean;
+  authScopeKey: string;
+  pendingNotes: Map<string, NoteCreate>;
 }) {
   const { customer, summary } = detail;
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
@@ -107,6 +115,81 @@ function CustomerCard({
     nextCursor: string | null;
   } | null>(null);
   const [message, setMessage] = useState("");
+  const [notes, setNotes] = useState<Awaited<
+    ReturnType<typeof crm.readCustomerNotes>
+  > | null>(null);
+  const [noteMessage, setNoteMessage] = useState("");
+  const [edit, setEdit] = useState<{ id: string; draft: string } | null>(null);
+  const [confirmation, setConfirmation] = useState(false);
+  const noteScope = JSON.stringify([authScopeKey, businessId, customer.id]);
+  const [newNote, setNewNote] = useState<string | null>(null);
+  const [newNoteConfirmed, setNewNoteConfirmed] = useState(false);
+  const pendingNote = pendingNotes.get(noteScope);
+
+  async function createNote(command: NoteCreate) {
+    pendingNotes.set(noteScope, command);
+    setNewNote(null);
+    setNewNoteConfirmed(false);
+    setNoteMessage(
+      "İşlem doğrulanana kadar yalnızca aynı not isteğini tekrar gönderin.",
+    );
+    try {
+      await crm.postCrmCreate(api, businessId, command);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        pendingNotes.delete(noteScope);
+        setNoteMessage("Müşteri notu ekleme yetkiniz yok.");
+        return;
+      }
+      throw error;
+    }
+    pendingNotes.delete(noteScope);
+    await loadNotes();
+  }
+
+  async function loadNotes() {
+    setNotes(null);
+    setEdit(null);
+    setConfirmation(false);
+    setNoteMessage("");
+    try {
+      setNotes(await crm.readCustomerNotes(api, businessId, customer.id));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setNoteMessage("Müşteri notlarını görüntüleme yetkiniz yok.");
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async function saveNote(
+    note: Awaited<ReturnType<typeof crm.readCustomerNotes>>[number],
+    draft: string,
+  ) {
+    setNotes(null);
+    setEdit(null);
+    setConfirmation(false);
+    setNoteMessage(
+      "Sonucu doğrulamak için müşteri notlarını yeniden yükleyin.",
+    );
+    try {
+      await crm.reviseCustomerNote(api, businessId, customer.id, note, draft);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setNoteMessage(
+          "Not değişmiş. Güncel notları yükleyip tekrar kontrol edin.",
+        );
+        return;
+      }
+      if (error instanceof ApiError && error.status === 403) {
+        setNoteMessage("Müşteri notlarını düzenleme yetkiniz yok.");
+        return;
+      }
+      throw error;
+    }
+    await loadNotes();
+  }
 
   async function load(section: CustomerActivitySection, cursor?: string) {
     setMessage("");
@@ -179,6 +262,111 @@ function CustomerCard({
         </Text>
       )}
       {customer.notes && <Text>Profil notu: {customer.notes}</Text>}
+      {button("Müşteri notlarını getir", loadNotes, true)}
+      {!!noteMessage && <Text accessibilityRole="alert">{noteMessage}</Text>}
+      {pendingNote
+        ? button("Aynı not isteğini yeniden gönder", () =>
+            createNote(pendingNote),
+          )
+        : newNote === null &&
+          button(
+            "Yeni not ekle",
+            async () => {
+              setNewNote("");
+              setNewNoteConfirmed(false);
+            },
+            true,
+          )}
+      {newNote !== null && !pendingNote && (
+        <>
+          <TextInput
+            accessibilityLabel="Yeni müşteri notu"
+            style={{ color: palette.text, backgroundColor: palette.field }}
+            value={newNote}
+            maxLength={2000}
+            multiline
+            editable={!newNoteConfirmed}
+            onChangeText={setNewNote}
+          />
+          {button(
+            "Vazgeç",
+            async () => {
+              setNewNote(null);
+              setNewNoteConfirmed(false);
+            },
+            true,
+          )}
+          {!!newNote.trim() &&
+            (newNoteConfirmed
+              ? button("Bu müşterinin notunu onayla ve ekle", async () => {
+                  const command = crm.prepareNoteCreate(
+                    businessId,
+                    customer.id,
+                    randomUUID(),
+                    newNote,
+                  );
+                  if (command.operation === "NOTE") await createNote(command);
+                })
+              : button("Yeni notu gözden geçir", async () =>
+                  setNewNoteConfirmed(true),
+                ))}
+        </>
+      )}
+      {notes && (
+        <>
+          {!notes.length && <Text>Müşteri notu bulunamadı.</Text>}
+          {notes.map((note) => (
+            <View key={note.id} style={{ gap: 8 }}>
+              <Text>{note.content}</Text>
+              <Text>{date(note.updatedAt ?? note.createdAt)}</Text>
+              {note.updatedAt &&
+                edit?.id !== note.id &&
+                button(
+                  "Notu düzenle",
+                  async () => {
+                    setEdit({ id: note.id, draft: note.content });
+                    setConfirmation(false);
+                  },
+                  true,
+                )}
+              {edit?.id === note.id && (
+                <>
+                  <TextInput
+                    accessibilityLabel="Müşteri notu"
+                    style={{
+                      color: palette.text,
+                      backgroundColor: palette.field,
+                    }}
+                    value={edit.draft}
+                    maxLength={2000}
+                    multiline
+                    editable={!confirmation}
+                    onChangeText={(draft) => setEdit({ id: note.id, draft })}
+                  />
+                  {button(
+                    "Vazgeç",
+                    async () => {
+                      setEdit(null);
+                      setConfirmation(false);
+                    },
+                    true,
+                  )}
+                  {edit.draft.trim() &&
+                    edit.draft.trim() !== note.content &&
+                    (confirmation
+                      ? button("Bu müşterinin not değişikliğini kaydet", () =>
+                          saveNote(note, edit.draft),
+                        )
+                      : button("Not değişikliğini gözden geçir", async () =>
+                          setConfirmation(true),
+                        ))}
+                </>
+              )}
+            </View>
+          ))}
+        </>
+      )}
+
       {summary.totalAppointments !== undefined && (
         <Text>Toplam randevu: {summary.totalAppointments}</Text>
       )}
@@ -265,11 +453,15 @@ function CustomerCard({
 export function BusinessCustomers({
   api,
   businessId,
+  authScopeKey,
+  pendingNotes,
   button,
   input,
 }: {
   api: MvpApiClient;
   businessId: string;
+  authScopeKey: string;
+  pendingNotes: Map<string, NoteCreate>;
   button: ActionButton;
   input: (
     label: string,
@@ -350,6 +542,8 @@ export function BusinessCustomers({
         api={api}
         businessId={businessId}
         detail={detail}
+        authScopeKey={authScopeKey}
+        pendingNotes={pendingNotes}
         activityAvailable={activityAvailable}
         retailAvailable={result?.retailActivityVersion === 1}
         button={button}
