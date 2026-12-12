@@ -1,0 +1,94 @@
+import { useState } from "react";
+import { Button, View } from "react-native";
+import {
+  markCustomerNotificationRead,
+  readCustomerNotifications,
+  type CustomerNotificationPage,
+  type MvpApiClient,
+} from "@beauty-platform/types";
+import { AppText as Text } from "./ui";
+
+export function CustomerNotifications({
+  api,
+  busy,
+  run,
+}: {
+  api: MvpApiClient;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const [page, setPage] = useState<CustomerNotificationPage | null>(null);
+
+  async function load(after?: string) {
+    const next = await readCustomerNotifications(api, after);
+    setPage((previous) =>
+      after && previous
+        ? { ...next, items: [...previous.items, ...next.items] }
+        : next,
+    );
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text accessibilityRole="header">Bildirimler</Text>
+      <Button
+        title={page ? "Bildirimleri yenile" : "Bildirimleri göster"}
+        disabled={busy}
+        onPress={() => void run(() => load())}
+      />
+      {page && (
+        <>
+          <Text accessibilityLiveRegion="polite">
+            Okunmamış bildirim: {page.unreadCount}
+          </Text>
+          {page.items.length === 0 && <Text>Henüz bildirim yok.</Text>}
+          {page.items.map((item) => (
+            <View key={item.id} style={{ gap: 4 }}>
+              <Text>{item.subject || item.business.name}</Text>
+              <Text>{item.body}</Text>
+              <Text>
+                {item.business.name} ·{" "}
+                {new Date(item.createdAt).toLocaleString("tr-TR")}
+              </Text>
+              {!item.readAt && (
+                <Button
+                  title="Okundu işaretle"
+                  accessibilityLabel={`${item.subject || item.business.name} bildirimini okundu işaretle`}
+                  disabled={busy}
+                  onPress={() =>
+                    void run(async () => {
+                      await markCustomerNotificationRead(api, item.id);
+                      setPage((current) =>
+                        current
+                          ? {
+                              ...current,
+                              unreadCount: Math.max(0, current.unreadCount - 1),
+                              items: current.items.map((notice) =>
+                                notice.id === item.id
+                                  ? {
+                                      ...notice,
+                                      readAt: new Date().toISOString(),
+                                    }
+                                  : notice,
+                              ),
+                            }
+                          : current,
+                      );
+                    })
+                  }
+                />
+              )}
+            </View>
+          ))}
+          {page.nextCursor && (
+            <Button
+              title="Daha eski bildirimler"
+              disabled={busy}
+              onPress={() => void run(() => load(page.nextCursor ?? undefined))}
+            />
+          )}
+        </>
+      )}
+    </View>
+  );
+}

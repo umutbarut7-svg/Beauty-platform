@@ -8,6 +8,7 @@ import {
 import { MessagingService } from "./messaging.service.js";
 import { PushDevicesService } from "./push-devices.service.js";
 import {
+  CustomerNotificationsController,
   NotificationPreferencesController,
   NotificationProviderConfigsController,
   NotificationsController,
@@ -18,6 +19,7 @@ import { TemplateRendererService } from "./template-renderer.service.js";
 @Module({
   imports: [AuthModule],
   controllers: [
+    CustomerNotificationsController,
     NotificationTemplatesController,
     NotificationsController,
     NotificationPreferencesController,

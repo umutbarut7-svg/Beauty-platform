@@ -197,11 +197,15 @@ export async function changeAppointmentStatus(
     throw new Error("Appointment status receipt mismatch");
 }
 
+export type RescheduleAppointment = Pick<
+  DayAppointment,
+  "id" | "businessId" | "status" | "startsAt" | "endsAt" | "updatedAt"
+>;
 export type RescheduleSlot = { startsAt: string; endsAt: string };
 export async function readRescheduleSlots(
   api: Api,
   businessId: string,
-  item: DayAppointment,
+  item: RescheduleAppointment,
   day: string,
   timezone: string,
 ) {
@@ -260,7 +264,7 @@ export async function readRescheduleSlots(
 export async function confirmReschedule(
   api: Api,
   businessId: string,
-  item: DayAppointment,
+  item: RescheduleAppointment,
   slot: RescheduleSlot,
   customerAgreed: boolean,
 ) {

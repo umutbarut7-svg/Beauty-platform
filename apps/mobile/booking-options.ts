@@ -16,6 +16,20 @@ export function staffForBooking(
   );
 }
 
+export function preferredStaffForBooking(
+  catalog: MvpCatalog,
+  serviceId: string,
+  locationId: string,
+  preferredStaffId: string,
+) {
+  if (!locationId || !preferredStaffId) return "";
+  return (
+    staffForBooking(catalog, serviceId, locationId).find(
+      ({ id }) => id === preferredStaffId,
+    )?.id ?? ""
+  );
+}
+
 export function hasUnknownStaffLocations(
   catalog: MvpCatalog,
   serviceId: string,

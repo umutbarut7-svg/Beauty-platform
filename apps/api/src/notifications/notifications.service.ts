@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -169,6 +170,89 @@ export class NotificationsService {
     } catch (e) {
       this.unique(e, "Notification idempotency key already exists");
     }
+  }
+  private customerInboxScope(
+    u: AuthenticatedUser,
+  ): Prisma.NotificationWhereInput {
+    if (u.role !== "CUSTOMER") throw new ForbiddenException();
+    const profile = {
+      archivedAt: null,
+      mergedIntoId: null,
+      userCustomer: { userId: u.id },
+    };
+    return {
+      userId: u.id,
+      channel: "IN_APP",
+      status: { in: ["SENT", "DELIVERED"] },
+      archivedAt: null,
+      business: { customers: { some: profile } },
+      AND: [
+        { OR: [{ customerId: null }, { customer: profile }] },
+        {
+          OR: [
+            { appointmentId: null },
+            { appointment: { customer: { userId: u.id } } },
+            { appointment: { customerId: null, businessCustomer: profile } },
+          ],
+        },
+      ],
+    };
+  }
+  async customerInbox(u: AuthenticatedUser, after?: string) {
+    const scope = this.customerInboxScope(u);
+    if (
+      after !== undefined &&
+      (typeof after !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(after))
+    )
+      throw new BadRequestException("Invalid notification cursor");
+    const cursor = after
+      ? await this.db.notification.findFirst({
+          where: { ...scope, id: after },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (after && !cursor) throw new NotFoundException("Notification not found");
+    const pageSize = 20;
+    const [rows, unreadCount] = await Promise.all([
+      this.db.notification.findMany({
+        where: {
+          ...scope,
+          ...(cursor && {
+            OR: [
+              { createdAt: { lt: cursor.createdAt } },
+              { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+            ],
+          }),
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: pageSize + 1,
+        select: {
+          id: true,
+          subject: true,
+          body: true,
+          createdAt: true,
+          readAt: true,
+          business: { select: { name: true } },
+        },
+      }),
+      this.db.notification.count({ where: { ...scope, readAt: null } }),
+    ]);
+    const items = rows.slice(0, pageSize);
+    return {
+      items,
+      unreadCount,
+      nextCursor: rows.length > pageSize ? (items.at(-1)?.id ?? null) : null,
+    };
+  }
+  async readCustomerNotification(u: AuthenticatedUser, id: string) {
+    const where = { ...this.customerInboxScope(u), id };
+    const updated = await this.db.notification.updateMany({
+      where: { ...where, readAt: null },
+      data: { readAt: new Date() },
+    });
+    if (!updated.count && !(await this.db.notification.count({ where })))
+      throw new NotFoundException("Notification not found");
+    return { id };
   }
   async list(u: AuthenticatedUser, b: string, q: NotificationListQueryDto) {
     await this.allow(u, b, "notification:read");
