@@ -6,6 +6,7 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { ServiceShare } from "./ServiceShare";
+import { PersonnelSchedule } from "./PersonnelSchedule";
 import { ServiceChoice } from "./ServiceChoice";
 type Hour = {
   dayOfWeek: string;
@@ -54,14 +55,6 @@ export function BusinessSetup({
   const [currency, setCurrency] = useState("");
   const [duration, setDuration] = useState("");
   const [hours, setHours] = useState<Hour[]>([]);
-  const [staffHours, setStaffHours] = useState<
-    Array<{
-      dayOfWeek: string;
-      startTime: string;
-      endTime: string;
-      isActive: boolean;
-    }>
-  >([]);
   const [day, setDay] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -224,7 +217,6 @@ export function BusinessSetup({
           setFirstName(p.firstName);
           setLastName(p.lastName);
           setDisplayName(p.displayName);
-          setStaffHours([]);
         }),
       )}
       {field("Ad", firstName, setFirstName)}
@@ -462,65 +454,14 @@ export function BusinessSetup({
           setMessage("İşletme saatleri kaydedildi.");
         })}
       {staffId && (
-        <>
-          {button("Profesyonel saatlerini yükle", async () => {
-            const values = await api.request<
-              Array<{
-                dayOfWeek: string;
-                startTime: string;
-                endTime: string;
-                isActive: boolean;
-              }>
-            >(`${path}/staff/${staffId}/working-hours`);
-            setStaffHours(values);
-            setMessage(
-              values.length
-                ? "Profesyonel saatleri yüklendi."
-                : "Kayıtlı profesyonel saati yok.",
-            );
-          })}
-          {staffHours.map((h, i) => (
-            <Text key={i}>
-              {weekdayLabels[h.dayOfWeek] ?? h.dayOfWeek}: {h.startTime}–
-              {h.endTime}
-            </Text>
-          ))}
-          {button("Seçilen profesyonel gününü kaydet", async () => {
-            if (!day) {
-              setMessage("Bir gün seçin.");
-              return;
-            }
-            const current = await api.request<
-              Array<{
-                dayOfWeek: string;
-                startTime: string;
-                endTime: string;
-                isActive: boolean;
-              }>
-            >(`${path}/staff/${staffId}/working-hours`);
-            const next = [
-              ...current
-                .filter((h) => h.dayOfWeek !== day)
-                .map((h) => ({
-                  dayOfWeek: h.dayOfWeek,
-                  startTime: h.startTime,
-                  endTime: h.endTime,
-                  isActive: h.isActive,
-                })),
-              {
-                dayOfWeek: day,
-                startTime: start,
-                endTime: end,
-                isActive: true,
-              },
-            ];
-            await api.request(`${path}/staff/${staffId}/working-hours`, "PUT", {
-              hours: next,
-            });
-            setStaffHours(next);
-            setMessage("Profesyonel saatleri kaydedildi.");
-          })}
-        </>
+        <PersonnelSchedule
+          key={staffId}
+          api={api}
+          businessId={businessId}
+          staffId={staffId}
+          busy={busy}
+          run={run}
+        />
       )}
     </View>
   );

@@ -26,7 +26,7 @@ import { IncomingService } from "./IncomingService";
 import { KeyboardScreen } from "./KeyboardScreen";
 import { OrzellBrand } from "./OrzellBrand";
 import { businessBookingEmail } from "./src/business-customers";
-import { BusinessCustomers } from "./BusinessCustomers";
+import { BusinessCustomers, type NoteCreate } from "./BusinessCustomers";
 import { BusinessSetup } from "./BusinessSetup";
 import { ServiceChoice } from "./ServiceChoice";
 import { ProductInventory } from "./ProductInventory";
@@ -187,6 +187,7 @@ export default function App() {
   const pendingCollections = useRef(new Map<string, CollectionCommand>());
   const pendingReturns = useRef(new Map<string, PendingReturn>());
   const pendingTickets = useRef(new Map<string, TicketDraft>());
+  const pendingNotes = useRef(new Map<string, NoteCreate>());
   const pendingStock = useRef(
     new Map<string, businessInventory.ConfirmedStockMovement>(),
   );
@@ -1340,9 +1341,11 @@ export default function App() {
                 <Text style={styles.title}>{business.name}</Text>
                 <View style={styles.card}>
                   <BusinessCustomers
-                    key={business.id}
+                    key={JSON.stringify([user.id, business.id])}
                     api={api}
                     businessId={business.id}
+                    authScopeKey={user.id}
+                    pendingNotes={pendingNotes.current}
                     button={button}
                     input={input}
                   />

@@ -23,7 +23,7 @@ import {
   type CustomerDetail,
 } from "./src/business-customers";
 
-type NoteCreate = Extract<crm.CrmCreateCommand, { operation: "NOTE" }>;
+export type NoteCreate = Extract<crm.CrmCreateCommand, { operation: "NOTE" }>;
 
 type ActionButton = (
   label: string,
@@ -94,6 +94,7 @@ function CustomerCard({
   back,
   activityAvailable,
   retailAvailable,
+  authScopeKey,
   pendingNotes,
 }: {
   api: MvpApiClient;
@@ -103,6 +104,7 @@ function CustomerCard({
   back: () => void;
   activityAvailable: boolean;
   retailAvailable: boolean;
+  authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
 }) {
   const { customer, summary } = detail;
@@ -119,7 +121,7 @@ function CustomerCard({
   const [noteMessage, setNoteMessage] = useState("");
   const [edit, setEdit] = useState<{ id: string; draft: string } | null>(null);
   const [confirmation, setConfirmation] = useState(false);
-  const noteScope = JSON.stringify([businessId, customer.id]);
+  const noteScope = JSON.stringify([authScopeKey, businessId, customer.id]);
   const [newNote, setNewNote] = useState<string | null>(null);
   const [newNoteConfirmed, setNewNoteConfirmed] = useState(false);
   const pendingNote = pendingNotes.get(noteScope);
@@ -451,11 +453,15 @@ function CustomerCard({
 export function BusinessCustomers({
   api,
   businessId,
+  authScopeKey,
+  pendingNotes,
   button,
   input,
 }: {
   api: MvpApiClient;
   businessId: string;
+  authScopeKey: string;
+  pendingNotes: Map<string, NoteCreate>;
   button: ActionButton;
   input: (
     label: string,
@@ -469,7 +475,6 @@ export function BusinessCustomers({
     ReturnType<typeof listBusinessCustomers>
   > | null>(null);
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
-  const pendingNotes = useRef(new Map<string, NoteCreate>());
   type LegacyCustomers = Awaited<ReturnType<typeof readAppointmentCustomers>>;
   const [legacy, setLegacy] = useState<LegacyCustomers | null>(null);
   const [legacyCustomer, setLegacyCustomer] = useState<
@@ -537,7 +542,8 @@ export function BusinessCustomers({
         api={api}
         businessId={businessId}
         detail={detail}
-        pendingNotes={pendingNotes.current}
+        authScopeKey={authScopeKey}
+        pendingNotes={pendingNotes}
         activityAvailable={activityAvailable}
         retailAvailable={result?.retailActivityVersion === 1}
         button={button}
