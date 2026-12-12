@@ -31,12 +31,6 @@ const emptyStaff: m.StaffFields = {
   locationIds: [],
 };
 const emptyCategory = { name: "", isActive: true };
-const roleLabels = {
-  STAFF: "Personel",
-  MANAGER: "İşletme yöneticisi",
-  BUSINESS_ADMIN: "İşletme admini",
-  BUSINESS_OWNER: "İşletme sahibi",
-};
 
 export function BusinessManagement({
   api,
@@ -71,7 +65,9 @@ export function BusinessManagement({
   const [memberId, setMemberId] = useState("");
   const [nextRole, setNextRole] = useState<m.TeamRole>("STAFF");
   const [accountId, setAccountId] = useState("");
-  const selectedMember = team?.members.find((row) => row.id === memberId);
+  const manageableMembers = team ? m.manageableTeamMembers(team) : [];
+  const selectedMember = manageableMembers.find((row) => row.id === memberId);
+  const [revoking, setRevoking] = useState(false);
 
   const selectedStaff = records?.staff.find((row) => row.id === staffId);
 
@@ -80,7 +76,14 @@ export function BusinessManagement({
   }
 
   async function refreshTeam() {
-    setTeam(await m.loadTeam(api, businessId));
+    const next = await m.loadTeam(api, businessId);
+    setTeam(next);
+    if (
+      !next.members.some(
+        (row) => row.user.id === accountId && row.role === "STAFF",
+      )
+    )
+      setAccountId("");
   }
 
   async function save(action: () => Promise<void>) {
@@ -177,7 +180,7 @@ export function BusinessManagement({
             <ul>
               {team.members.map((row) => (
                 <li key={row.id}>
-                  {row.user.email} · {roleLabels[row.role]}
+                  {row.user.email} · {m.roleLabels[row.role]}
                 </li>
               ))}
             </ul>
@@ -213,7 +216,7 @@ export function BusinessManagement({
                     teamRole,
                     m.teamRoles.map((role) => ({
                       id: role,
-                      name: roleLabels[role],
+                      name: m.roleLabels[role],
                     })),
                     (value) => {
                       if (m.teamRoles.some((role) => role === value))
@@ -224,17 +227,15 @@ export function BusinessManagement({
                   <button disabled={busy}>Üyelik ver</button>
                 </form>
                 {select(
-                  "Rolü düzenlenecek üye",
+                  "Yönetilecek üye",
                   memberId,
-                  team.members
-                    .filter(
-                      (row) =>
-                        row.role !== "BUSINESS_OWNER" &&
-                        row.user.id !== team.actorId,
-                    )
-                    .map((row) => ({ id: row.id, name: row.user.email })),
+                  manageableMembers.map((row) => ({
+                    id: row.id,
+                    name: row.user.email,
+                  })),
                   (id) => {
                     setMemberId(id);
+                    setRevoking(false);
                     const role = team.members.find(
                       (row) => row.id === id,
                     )?.role;
@@ -243,37 +244,84 @@ export function BusinessManagement({
                   "Üye seçin",
                 )}
                 {selectedMember && (
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void run(async () => {
-                        await m.updateTeamRole(
-                          api,
-                          businessId,
-                          selectedMember.id,
-                          nextRole,
-                        );
-                        await refreshTeam();
-                      });
-                    }}
-                  >
-                    {select(
-                      "Güncel işletme rolü",
-                      nextRole,
-                      m.teamRoles.map((role) => ({
-                        id: role,
-                        name: roleLabels[role],
-                      })),
-                      (value) => {
-                        if (m.teamRoles.some((role) => role === value))
-                          setNextRole(value as m.TeamRole);
-                      },
-                      "Rol seçin",
+                  <>
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void run(async () => {
+                          await m.updateTeamRole(
+                            api,
+                            businessId,
+                            selectedMember.id,
+                            nextRole,
+                          );
+                          await refreshTeam();
+                        });
+                      }}
+                    >
+                      {select(
+                        "Güncel işletme rolü",
+                        nextRole,
+                        m.teamRoles.map((role) => ({
+                          id: role,
+                          name: m.roleLabels[role],
+                        })),
+                        (value) => {
+                          if (m.teamRoles.some((role) => role === value))
+                            setNextRole(value as m.TeamRole);
+                        },
+                        "Rol seçin",
+                      )}
+                      <button
+                        disabled={busy || selectedMember.role === nextRole}
+                      >
+                        Rolü kaydet
+                      </button>
+                    </form>
+                    {revoking ? (
+                      <div role="group" aria-label="Erişim kaldırma onayı">
+                        <p>
+                          {selectedMember.user.email} bu işletmedeki erişimini
+                          kaybedecek.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              await m.revokeTeamMember(
+                                api,
+                                businessId,
+                                selectedMember.id,
+                              );
+                              setRevoking(false);
+                              setMemberId("");
+                              setAccountId("");
+                              setNotice("Üyenin işletme erişimi kaldırıldı.");
+                              await refreshTeam();
+                            })
+                          }
+                        >
+                          Erişimi kaldırmayı onayla
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setRevoking(false)}
+                        >
+                          Vazgeç
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setRevoking(true)}
+                      >
+                        İşletme erişimini kaldır
+                      </button>
                     )}
-                    <button disabled={busy || selectedMember.role === nextRole}>
-                      Rolü kaydet
-                    </button>
-                  </form>
+                  </>
                 )}
               </>
             )}
@@ -474,7 +522,7 @@ export function BusinessManagement({
                       Bağlı hesap:{" "}
                       {team.members.find(
                         (row) => row.user.id === selectedStaff.userId,
-                      )?.user.email ?? "İşletme üyesi"}
+                      )?.user.email ?? "Aktif işletme üyeliği yok"}
                     </p>
                   )}
                   {select(

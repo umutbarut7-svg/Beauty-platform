@@ -363,6 +363,7 @@ export function BusinessInventory({
                     lowStockThreshold: p.lowStockThreshold,
                     isPublic: p.isPublic,
                     isActive: p.isActive,
+                    b2bAvailable: p.b2bAvailable,
                   });
                 }}
               >
@@ -435,6 +436,19 @@ export function BusinessInventory({
             />
             Aktif ürün
           </label>
+          {edit.b2bAvailable !== undefined && (
+            <label>
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={edit.b2bAvailable}
+                onChange={(e) =>
+                  setEdit({ ...edit, b2bAvailable: e.target.checked })
+                }
+              />
+              Tedarikçi profili açıkken ürünü B2B kataloğunda göster
+            </label>
+          )}
           <button type="button" disabled={busy} onClick={() => setEdit(null)}>
             Vazgeç
           </button>

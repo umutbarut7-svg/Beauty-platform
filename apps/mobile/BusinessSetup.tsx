@@ -60,9 +60,13 @@ export function BusinessSetup({
   const [end, setEnd] = useState("");
   const [message, setMessage] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
-  const [members, setMembers] = useState<
-    Array<{ id: string; role: string; user: { id: string; email: string } }>
-  >([]);
+  const [team, setTeam] = useState<Awaited<ReturnType<typeof m.loadTeam>>>();
+  const [teamRole, setTeamRole] = useState<m.TeamRole>("STAFF");
+  const [memberId, setMemberId] = useState("");
+  const [nextRole, setNextRole] = useState<m.TeamRole>("STAFF");
+  const [revoking, setRevoking] = useState(false);
+  const manageableMembers = team ? m.manageableTeamMembers(team) : [];
+  const selectedMember = manageableMembers.find((row) => row.id === memberId);
   const [selectedUserId, setSelectedUserId] = useState("");
   const path = `/businesses/${businessId}`;
   const field = (label: string, value: string, change: (x: string) => void) => (
@@ -101,6 +105,44 @@ export function BusinessSetup({
     setStaff(records.staff);
     setServices(records.services);
     setMessage("İşletme kayıtları yüklendi.");
+  }
+
+  async function refreshTeam() {
+    const next = await m.loadTeam(api, businessId);
+    setTeam(next);
+    if (
+      !next.members.some(
+        (row) => row.user.id === selectedUserId && row.role === "STAFF",
+      )
+    )
+      setSelectedUserId("");
+  }
+
+  function roleChoice(
+    label: string,
+    selected: m.TeamRole,
+    change: (role: m.TeamRole) => void,
+  ) {
+    return (
+      <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+        <Text>{label}</Text>
+        {m.teamRoles.map((role) => (
+          <Pressable
+            key={role}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: role === selected, disabled: busy }}
+            disabled={busy}
+            style={styles.button}
+            onPress={() => change(role)}
+          >
+            <Text style={styles.white}>
+              {m.roleLabels[role]}
+              {role === selected ? " ✓" : ""}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    );
   }
 
   async function updateStaff(record: m.Staff, changes: Partial<m.StaffFields>) {
@@ -175,40 +217,93 @@ export function BusinessSetup({
           )}
         </>
       )}
+      <Text style={styles.heading}>İşletme ekibi</Text>
+      {button("İşletme üyelerini yükle", refreshTeam)}
+      {team?.members.map((row) => (
+        <Text key={row.id}>
+          {row.user.email} · {m.roleLabels[row.role]}
+        </Text>
+      ))}
+      {team?.canManage && (
+        <>
+          {field("Kayıtlı hesap e-postası", memberEmail, setMemberEmail)}
+          {roleChoice("Yeni üyenin rolü", teamRole, setTeamRole)}
+          {button("Üyelik ver", async () => {
+            await m.addTeamMember(api, businessId, memberEmail, teamRole);
+            setMemberEmail("");
+            setMessage("Üyelik oluşturuldu.");
+            await refreshTeam();
+          })}
+          {manageableMembers.map((row) =>
+            button(
+              `Yönet: ${row.user.email}${memberId === row.id ? " ✓" : ""}`,
+              async () => {
+                setMemberId(row.id);
+                setRevoking(false);
+                if (row.role !== "BUSINESS_OWNER") setNextRole(row.role);
+              },
+            ),
+          )}
+          {selectedMember && (
+            <>
+              {roleChoice("Güncel işletme rolü", nextRole, setNextRole)}
+              {nextRole !== selectedMember.role &&
+                button("Rolü kaydet", async () => {
+                  await m.updateTeamRole(
+                    api,
+                    businessId,
+                    selectedMember.id,
+                    nextRole,
+                  );
+                  setRevoking(false);
+                  setMessage("Üyenin işletme rolü güncellendi.");
+                  await refreshTeam();
+                })}
+              {revoking ? (
+                <>
+                  <Text>
+                    {selectedMember.user.email} bu işletmedeki erişimini
+                    kaybedecek.
+                  </Text>
+                  {button("Erişimi kaldırmayı onayla", async () => {
+                    await m.revokeTeamMember(
+                      api,
+                      businessId,
+                      selectedMember.id,
+                    );
+                    setRevoking(false);
+                    setMemberId("");
+                    setMessage("Üyenin işletme erişimi kaldırıldı.");
+                    await refreshTeam();
+                  })}
+                  {button("Erişim kaldırmaktan vazgeç", async () =>
+                    setRevoking(false),
+                  )}
+                </>
+              ) : (
+                button("İşletme erişimini kaldır", async () =>
+                  setRevoking(true),
+                )
+              )}
+            </>
+          )}
+        </>
+      )}
       <Text style={styles.heading}>Profesyonel</Text>
-      <Text>
-        Profesyonel hesabı önceden kayıtlı olmalıdır. Üyelik vermek profil
-        bağlamakla aynı işlem değildir.
-      </Text>
-      {field("Profesyonel hesap e-postası", memberEmail, setMemberEmail)}
-      {button("Kayıtlı hesaba profesyonel üyeliği ver", async () => {
-        await api.request(`${path}/members`, "POST", {
-          email: memberEmail,
-          role: "STAFF",
-        });
-        setMembers(await api.request(`${path}/members`));
-        setMessage("Profesyonel üyeliği oluşturuldu.");
-      })}
-      {button("İşletme üyelerini yükle", async () => {
-        setMembers(await api.request(`${path}/members`));
-      })}
-      {members
-        .filter((m) => m.role === "STAFF")
-        .map((m) =>
+      {team?.members
+        .filter((row) => row.role === "STAFF")
+        .map((row) =>
           button(
-            `${m.user.email}${selectedUserId === m.user.id ? " ✓" : ""}`,
-            async () => {
-              setSelectedUserId(m.user.id);
-            },
+            `Profil hesabı: ${row.user.email}${selectedUserId === row.user.id ? " ✓" : ""}`,
+            async () => setSelectedUserId(row.user.id),
           ),
         )}
       {staffId &&
         selectedUserId &&
         button("Seçilen profesyoneli hesaba bağla", async () => {
-          await api.request(`${path}/staff/${staffId}`, "PATCH", {
-            userId: selectedUserId,
-          });
+          await m.linkStaffUser(api, businessId, staffId, selectedUserId);
           setMessage("Profesyonel profili seçilen üyeye bağlandı.");
+          await load();
         })}
 
       {staff.map((p) =>

@@ -140,6 +140,26 @@ export type Member = {
   user: { id: string; email: string };
 };
 
+export const roleLabels: Record<MemberRole, string> = {
+  STAFF: "Personel",
+  MANAGER: "İşletme yöneticisi",
+  BUSINESS_ADMIN: "İşletme admini",
+  BUSINESS_OWNER: "İşletme sahibi",
+};
+
+export function manageableTeamMembers(team: {
+  members: Member[];
+  actorId: string;
+  canManage: boolean;
+}) {
+  return team.canManage
+    ? team.members.filter(
+        (member) =>
+          member.role !== "BUSINESS_OWNER" && member.user.id !== team.actorId,
+      )
+    : [];
+}
+
 export async function loadTeam(api: Api, businessId: string) {
   const path = base(businessId) + "/members";
   const [members, membership] = await Promise.all([
@@ -178,6 +198,14 @@ export async function updateTeamRole(
   await api.request(base(businessId) + "/members/" + id(memberId), "PATCH", {
     role,
   });
+}
+
+export async function revokeTeamMember(
+  api: Api,
+  businessId: string,
+  memberId: string,
+) {
+  await api.request(base(businessId) + "/members/" + id(memberId), "DELETE");
 }
 
 export async function linkStaffUser(

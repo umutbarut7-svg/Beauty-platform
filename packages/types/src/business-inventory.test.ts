@@ -97,6 +97,25 @@ describe("shared scoped inventory and CRM notes", () => {
 });
 
 describe("confirmed scoped edits", () => {
+  it("sends changes to B2B visibility with the product revision", async () => {
+    const request = vi.fn().mockResolvedValue({ id: product.id });
+    await editProduct({ request }, "a", parseProduct(product, "a"), {
+      name: product.name,
+      price: product.price,
+      lowStockThreshold: product.lowStockThreshold,
+      isPublic: product.isPublic,
+      isActive: product.isActive,
+      b2bAvailable: true,
+    });
+    expect(request).toHaveBeenCalledWith(
+      "/businesses/a/products/p",
+      "PATCH",
+      expect.objectContaining({
+        expectedRevision: product.revision,
+        b2bAvailable: true,
+      }),
+    );
+  });
   it("sends only revision-guarded product fields and rejects mismatched receipt", async () => {
     const request = vi
       .fn()

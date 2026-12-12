@@ -159,7 +159,17 @@ it("uses the full application module for three authenticated assistants and cust
     const ready = await fetch(base + "/health/ready");
     expect(ready.status).toBe(200);
     expect(await ready.json()).toEqual({ status: "ready" });
-    const manager = new MvpApiClient(base);
+    let serviceResultCacheControl: string | null = null;
+    const manager = new MvpApiClient(base, async (url, options) => {
+      const response = await fetch(url, options);
+      if (
+        typeof url === "string" &&
+        url.endsWith("/result") &&
+        options?.method === "GET"
+      )
+        serviceResultCacheControl = response.headers.get("cache-control");
+      return response;
+    });
     const professional = new MvpApiClient(base);
     const customer = new MvpApiClient(base);
     const stranger = new MvpApiClient(base);
@@ -392,6 +402,21 @@ it("uses the full application module for three authenticated assistants and cust
       "POST",
       input,
     );
+    await expect(
+      manager.request(resultPath + "/result"),
+    ).resolves.toMatchObject({
+      status: "AVAILABLE",
+      result: {
+        id: result.id,
+        businessId,
+        appointmentId: appointment.id,
+        summary: input.summary,
+      },
+    });
+    expect(serviceResultCacheControl).toBe("no-store");
+    await expect(
+      stranger.request(resultPath + "/result"),
+    ).rejects.toMatchObject({ status: 404 });
     expect(
       await manager.request(resultPath + "/result", "POST", input),
     ).toEqual(result);

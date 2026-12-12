@@ -153,6 +153,7 @@ export type ProductEdit = {
   lowStockThreshold: string;
   isPublic: boolean;
   isActive: boolean;
+  b2bAvailable?: boolean;
 };
 export async function editProduct(
   api: Api,
@@ -175,7 +176,9 @@ export async function editProduct(
     !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(lowStockThreshold) ||
     (product.unit === "UNIT" && /\.\d*[1-9]/.test(lowStockThreshold)) ||
     typeof draft.isPublic !== "boolean" ||
-    typeof draft.isActive !== "boolean"
+    typeof draft.isActive !== "boolean" ||
+    (draft.b2bAvailable !== undefined &&
+      typeof draft.b2bAvailable !== "boolean")
   )
     throw new Error("Invalid product edit");
   const r = object(
@@ -186,6 +189,9 @@ export async function editProduct(
       lowStockThreshold,
       isPublic: draft.isPublic,
       isActive: draft.isActive,
+      ...(draft.b2bAvailable === undefined
+        ? {}
+        : { b2bAvailable: draft.b2bAvailable }),
     }),
   );
   if (r.id !== product.id) throw new Error("Product edit receipt mismatch");
