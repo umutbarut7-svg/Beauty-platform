@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { randomUUID } from "expo-crypto";
+import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import type {
   MvpApiClient,
@@ -16,6 +17,7 @@ export function ProductInventory({
   businessId,
   authScopeKey,
   pendingStore,
+  pendingImportStore,
   busy,
   run,
 }: {
@@ -23,6 +25,7 @@ export function ProductInventory({
   businessId: string;
   authScopeKey: string;
   pendingStore: Map<string, businessInventory.ConfirmedStockMovement>;
+  pendingImportStore: Map<string, businessInventory.ConfirmedProductImport>;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -47,21 +50,15 @@ export function ProductInventory({
     useState<businessInventory.ConfirmedStockMovement | null>(
       () => pendingStore.get(scope) ?? null,
     );
+  const [pendingImport, setPendingImport] =
+    useState<businessInventory.ConfirmedProductImport | null>(
+      () => pendingImportStore.get(scope) ?? null,
+    );
   const [message, setMessage] = useState("");
   const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("");
   const [editThreshold, setEditThreshold] = useState("");
-  const keys = useRef(new Map<string, string>());
   const base = `/businesses/${businessId}/products`;
-  const key = (payload: unknown) => {
-    const text = JSON.stringify(payload);
-    let value = keys.current.get(text);
-    if (!value) {
-      value = `inventory-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      keys.current.set(text, value);
-    }
-    return value;
-  };
   const button = (label: string, action: () => Promise<void>) => (
     <Pressable
       accessibilityRole="button"
@@ -194,6 +191,43 @@ export function ProductInventory({
       );
     }
   }
+  async function submitImport(
+    command: businessInventory.ConfirmedProductImport,
+  ) {
+    pendingImportStore.set(scope, command);
+    setPendingImport(command);
+    setMessage("Toplu kayıt sonucu henüz doğrulanmadı.");
+    let count: number;
+    try {
+      const items = await businessInventory.postProductImport(
+        api,
+        businessId,
+        command,
+      );
+      count = items.length;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 409)) throw error;
+      pendingImportStore.delete(scope);
+      setPendingImport(null);
+      setMessage(
+        "Toplu kayıt tamamlanmadı. Ürün kodlarını ve mevcut ürünleri kontrol edin.",
+      );
+      return;
+    }
+    pendingImportStore.delete(scope);
+    setPendingImport(null);
+    setPaste("");
+    setPreview([]);
+    setMessage(count + " ürün kaydedildi.");
+    try {
+      await load();
+    } catch {
+      setMessage(
+        count +
+          " ürün kaydedildi. Güncel kayıtlar için ürün listesini yenileyin.",
+      );
+    }
+  }
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>Ürünler ve stok</Text>
@@ -218,6 +252,16 @@ export function ProductInventory({
         button("Bekleyen stok hareketini doğrula", () =>
           submitMovement(pendingMovement),
         )}
+      {pendingImport && (
+        <>
+          <Text style={styles.body}>
+            Bekleyen toplu kayıt: {pendingImport.products.length} ürün
+          </Text>
+          {button("Bekleyen toplu kaydı doğrula", () =>
+            submitImport(pendingImport),
+          )}
+        </>
+      )}
       {button("Ürün ve stok kayıtlarını yükle", async () => {
         await load();
         setMessage("Ürün kayıtları yüklendi.");
@@ -403,65 +447,69 @@ export function ProductInventory({
                 );
               },
             )}
-          <Text style={styles.heading}>Toplu ürün ekle</Text>
-          <Text style={styles.body}>
-            Tablodan 7 sütunu bu sırayla kopyala: Ürün kodu, ürün adı, marka,
-            fiyat, para birimi, birim, düşük stok eşiği. En fazla 50 satır;
-            birim UNIT (adet), ML veya G. Fiyatta binlik ayırıcı kullanma. İlk
-            stok sıfırdır; giriş hareketiyle eklenir.
-          </Text>
-          <TextInput
-            accessibilityLabel="Toplu ürün satırları"
-            multiline
-            style={[styles.input, styles.paste]}
-            editable={!busy}
-            value={paste}
-            onChangeText={(value) => {
-              setPaste(value);
-              setPreview([]);
-            }}
-            maxLength={50000}
-            placeholderTextColor={palette.muted}
-            placeholder="Tablodan kopyalanan satırları yapıştır"
-          />
-          {button("Ürün listesini önizle", async () => {
-            try {
-              setPreview(parseProductRows(paste));
-              setMessage("");
-            } catch (error) {
-              setPreview([]);
-              setMessage(
-                error instanceof Error ? error.message : "Listeyi kontrol et.",
-              );
-            }
-          })}
-          {!!preview.length && (
-            <View style={styles.card}>
-              <Text style={styles.heading}>
-                {preview.length} ürün eklenmeye hazır
-              </Text>
-              {preview.map((p) => (
-                <Text key={p.sku} style={styles.body}>
-                  {p.sku} · {p.name} · {formatPrice(p.price, p.currency)}
-                </Text>
-              ))}
+          {!pendingImport && (
+            <>
+              <Text style={styles.heading}>Toplu ürün ekle</Text>
               <Text style={styles.body}>
-                Yeni ürünler işletmeye özel kaydedilir. Müşteri görünürlüğünü
-                ürün kartından açabilirsin.
+                Tablodan 7 sütunu bu sırayla kopyala: Ürün kodu, ürün adı,
+                marka, fiyat, para birimi, birim, düşük stok eşiği. En fazla 50
+                satır; birim UNIT (adet), ML veya G. Fiyatta binlik ayırıcı
+                kullanma. İlk stok sıfırdır; giriş hareketiyle eklenir.
               </Text>
-              {button("Önizlenen ürünleri toplu kaydet", async () => {
-                await api.request(`${base}/import`, "POST", {
-                  products: preview,
-                  idempotencyKey: key(preview),
-                });
-                keys.current.delete(JSON.stringify(preview));
-                setPaste("");
-                setPreview([]);
-                setMessage("Ürünler toplu kaydedildi.");
-                await load();
-                setMessage("Ürünler toplu kaydedildi.");
+              <TextInput
+                accessibilityLabel="Toplu ürün satırları"
+                multiline
+                style={[styles.input, styles.paste]}
+                editable={!busy}
+                value={paste}
+                onChangeText={(value) => {
+                  setPaste(value);
+                  setPreview([]);
+                }}
+                maxLength={50000}
+                placeholderTextColor={palette.muted}
+                placeholder="Tablodan kopyalanan satırları yapıştır"
+              />
+              {button("Ürün listesini önizle", async () => {
+                try {
+                  setPreview(parseProductRows(paste));
+                  setMessage("");
+                } catch (error) {
+                  setPreview([]);
+                  setMessage(
+                    error instanceof Error
+                      ? error.message
+                      : "Listeyi kontrol et.",
+                  );
+                }
               })}
-            </View>
+              {!!preview.length && (
+                <View style={styles.card}>
+                  <Text style={styles.heading}>
+                    {preview.length} ürün eklenmeye hazır
+                  </Text>
+                  {preview.map((p) => (
+                    <Text key={p.sku} style={styles.body}>
+                      {p.sku} · {p.name} · {formatPrice(p.price, p.currency)}
+                    </Text>
+                  ))}
+                  <Text style={styles.body}>
+                    Yeni ürünler işletmeye özel kaydedilir. Müşteri
+                    görünürlüğünü ürün kartından açabilirsin.
+                  </Text>
+                  {button("Önizlenen ürünleri onayla ve kaydet", async () => {
+                    const command =
+                      pendingImportStore.get(scope) ??
+                      businessInventory.prepareProductImport(
+                        businessId,
+                        randomUUID(),
+                        paste,
+                      );
+                    await submitImport(command);
+                  })}
+                </View>
+              )}
+            </>
           )}
         </>
       )}

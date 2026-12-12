@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { AppointmentResult, type ResultCommand } from "./AppointmentResult";
 import { ManagerBooking } from "./ManagerBooking";
 import {
   businessAppointments as appointments,
@@ -36,6 +37,7 @@ export function BusinessAppointments({
   busy,
   run,
 }: Props) {
+  const pendingResults = useRef(new Map<string, ResultCommand>());
   const [day, setDay] = useState("");
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof appointments.readAppointmentDay>
@@ -190,6 +192,16 @@ export function BusinessAppointments({
               <p>
                 Randevu bedeli: {item.price} {item.currency}
               </p>
+              {item.status === "COMPLETED" && (
+                <AppointmentResult
+                  api={api}
+                  businessId={businessId}
+                  appointmentId={item.id}
+                  pending={pendingResults.current}
+                  busy={busy}
+                  run={run}
+                />
+              )}
               {btn("Durum geçmişi", async () => {
                 setHistory(null);
                 setHistory({

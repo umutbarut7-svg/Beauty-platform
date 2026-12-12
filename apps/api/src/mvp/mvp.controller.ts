@@ -31,6 +31,7 @@ export class MvpController {
     return this.service.ownBookings(user, after);
   }
   @Get("customer/businesses/:businessId/appointments/:appointmentId/result")
+  @Header("Cache-Control", "no-store")
   ownResult(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
@@ -63,7 +64,9 @@ export class MvpController {
   ) {
     return this.service.catalog(businessId);
   }
-  @Get("businesses/:businessId/appointments/:appointmentId/result") result(
+  @Get("businesses/:businessId/appointments/:appointmentId/result")
+  @Header("Cache-Control", "no-store")
+  result(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,

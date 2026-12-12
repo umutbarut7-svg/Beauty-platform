@@ -86,6 +86,209 @@ function LegacyHistory({ items }: { items: MvpBooking[] }) {
   );
 }
 
+function CustomerProfileEdit({
+  api,
+  businessId,
+  customer,
+  button,
+  refresh,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  customer: BusinessCustomer;
+  button: ActionButton;
+  refresh: () => Promise<void>;
+}) {
+  const [edit, setEdit] = useState<
+    | { kind: "name"; draft: crm.CustomerNameEdit }
+    | { kind: "contact"; draft: crm.CustomerContactEdit }
+    | null
+  >(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [message, setMessage] = useState("");
+  const [refreshRequired, setRefreshRequired] = useState(false);
+  if (!customer.updatedAt) return null;
+
+  async function save() {
+    if (!edit || !confirmed) return;
+    setEdit(null);
+    setConfirmed(false);
+    setRefreshRequired(true);
+    setMessage("Sonucu doğrulamak için müşteri kartını yenileyin.");
+    if (edit.kind === "name")
+      await crm.reviseCustomerName(api, businessId, customer, edit.draft);
+    else await crm.reviseCustomerContact(api, businessId, customer, edit.draft);
+    await refresh();
+    setRefreshRequired(false);
+    setMessage("Müşteri profili güncellendi.");
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+      {refreshRequired ? (
+        button(
+          "Müşteri kartını yenile",
+          async () => {
+            await refresh();
+            setRefreshRequired(false);
+            setMessage("");
+          },
+          true,
+        )
+      ) : !edit ? (
+        <>
+          {button(
+            "Ad ve soyadı düzenle",
+            async () => {
+              setMessage("");
+              setEdit({
+                kind: "name",
+                draft: {
+                  firstName: customer.firstName ?? "",
+                  lastName: customer.lastName ?? "",
+                },
+              });
+            },
+            true,
+          )}
+          {button(
+            "İletişim bilgilerini düzenle",
+            async () => {
+              setMessage("");
+              setEdit({
+                kind: "contact",
+                draft: {
+                  phone: customer.phone ?? "",
+                  email: customer.email ?? "",
+                  alternateEmail: customer.alternateEmail ?? "",
+                },
+              });
+            },
+            true,
+          )}
+        </>
+      ) : (
+        <>
+          {edit.kind === "name" ? (
+            <>
+              <ProfileField
+                label="Ad"
+                value={edit.draft.firstName}
+                maxLength={100}
+                editable={!confirmed}
+                change={(firstName) =>
+                  setEdit({ ...edit, draft: { ...edit.draft, firstName } })
+                }
+              />
+              <ProfileField
+                label="Soyad"
+                value={edit.draft.lastName}
+                maxLength={100}
+                editable={!confirmed}
+                change={(lastName) =>
+                  setEdit({ ...edit, draft: { ...edit.draft, lastName } })
+                }
+              />
+            </>
+          ) : (
+            <>
+              <ProfileField
+                label="Telefon"
+                value={edit.draft.phone}
+                maxLength={26}
+                editable={!confirmed}
+                change={(phone) =>
+                  setEdit({ ...edit, draft: { ...edit.draft, phone } })
+                }
+              />
+              <ProfileField
+                label="E-posta"
+                value={edit.draft.email}
+                maxLength={254}
+                editable={!confirmed}
+                change={(email) =>
+                  setEdit({ ...edit, draft: { ...edit.draft, email } })
+                }
+              />
+              <ProfileField
+                label="Alternatif e-posta"
+                value={edit.draft.alternateEmail}
+                maxLength={254}
+                editable={!confirmed}
+                change={(alternateEmail) =>
+                  setEdit({ ...edit, draft: { ...edit.draft, alternateEmail } })
+                }
+              />
+            </>
+          )}
+          {button(
+            "Vazgeç",
+            async () => {
+              setEdit(null);
+              setConfirmed(false);
+            },
+            true,
+          )}
+          {confirmed
+            ? button("Bu müşterinin profil değişikliğini kaydet", save)
+            : button("Profil değişikliğini gözden geçir", async () => {
+                if (edit.kind === "name") {
+                  if (
+                    !edit.draft.firstName.trim() ||
+                    !edit.draft.lastName.trim()
+                  ) {
+                    setMessage("Ad ve soyad girin.");
+                    return;
+                  }
+                } else {
+                  try {
+                    crm.prepareContactEdit(edit.draft);
+                  } catch {
+                    setMessage("Geçerli telefon ve e-posta bilgileri girin.");
+                    return;
+                  }
+                }
+                setMessage("");
+                setConfirmed(true);
+              })}
+        </>
+      )}
+    </View>
+  );
+}
+
+function ProfileField({
+  label,
+  value,
+  maxLength,
+  editable,
+  change,
+}: {
+  label: string;
+  value: string;
+  maxLength: number;
+  editable: boolean;
+  change: (value: string) => void;
+}) {
+  return (
+    <TextInput
+      accessibilityLabel={label}
+      placeholder={label}
+      placeholderTextColor={palette.muted}
+      style={{
+        color: palette.text,
+        backgroundColor: palette.field,
+        padding: 12,
+      }}
+      value={value}
+      maxLength={maxLength}
+      editable={editable}
+      onChangeText={change}
+    />
+  );
+}
+
 function CustomerCard({
   api,
   businessId,
@@ -94,6 +297,7 @@ function CustomerCard({
   back,
   activityAvailable,
   retailAvailable,
+  refreshProfile,
   authScopeKey,
   pendingNotes,
 }: {
@@ -104,6 +308,7 @@ function CustomerCard({
   back: () => void;
   activityAvailable: boolean;
   retailAvailable: boolean;
+  refreshProfile: () => Promise<void>;
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
 }) {
@@ -256,6 +461,13 @@ function CustomerCard({
       {customer.alternateEmail && (
         <Text>Alternatif e-posta: {customer.alternateEmail}</Text>
       )}
+      <CustomerProfileEdit
+        api={api}
+        businessId={businessId}
+        customer={customer}
+        button={button}
+        refresh={refreshProfile}
+      />
       {!!customer.tags?.length && (
         <Text>
           Etiketler: {customer.tags.map(({ tag }) => tag.name).join(", ")}
@@ -450,11 +662,17 @@ function CustomerCard({
   );
 }
 
+export type CustomerCreate = Extract<
+  crm.CrmCreateCommand,
+  { operation: "CUSTOMER" }
+>;
+
 export function BusinessCustomers({
   api,
   businessId,
   authScopeKey,
   pendingNotes,
+  pendingCustomers,
   button,
   input,
 }: {
@@ -462,6 +680,7 @@ export function BusinessCustomers({
   businessId: string;
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
+  pendingCustomers: Map<string, CustomerCreate>;
   button: ActionButton;
   input: (
     label: string,
@@ -470,6 +689,43 @@ export function BusinessCustomers({
   ) => ReactNode;
 }) {
   const [search, setSearch] = useState("");
+  const [newCustomer, setNewCustomer] = useState<crm.NewCustomerDraft | null>(
+    null,
+  );
+  const [confirmedCustomer, setConfirmedCustomer] =
+    useState<CustomerCreate | null>(null);
+  const [createMessage, setCreateMessage] = useState("");
+  const pendingScope = JSON.stringify([authScopeKey, businessId]);
+  const pendingCustomer = pendingCustomers.get(pendingScope);
+
+  async function createCustomer(command: CustomerCreate) {
+    pendingCustomers.set(pendingScope, command);
+    setCreateMessage("Sonuç doğrulanana kadar aynı müşteri isteğini kullanın.");
+    setConfirmedCustomer(null);
+    setNewCustomer(null);
+    let receipt: { id: string };
+    try {
+      receipt = await crm.postCrmCreate(api, businessId, command);
+    } catch (error) {
+      if (error instanceof ApiError && [400, 403, 409].includes(error.status)) {
+        pendingCustomers.delete(pendingScope);
+        setCreateMessage(
+          error.status === 409
+            ? "Müşteri kaydı çakıştı. Telefon veya e-posta ile mevcut kaydı arayın."
+            : error.status === 403
+              ? "Müşteri ekleme yetkiniz yok."
+              : "Müşteri bilgilerini kontrol edin.",
+        );
+        return;
+      }
+      throw error;
+    }
+    pendingCustomers.delete(pendingScope);
+    setCreateMessage("Müşteri kaydı oluşturuldu.");
+    setSearch("");
+    await load("");
+    setDetail(await readBusinessCustomer(api, businessId, receipt.id));
+  }
   const [applied, setApplied] = useState("");
   const [result, setResult] = useState<Awaited<
     ReturnType<typeof listBusinessCustomers>
@@ -542,6 +798,11 @@ export function BusinessCustomers({
         api={api}
         businessId={businessId}
         detail={detail}
+        refreshProfile={async () =>
+          setDetail(
+            await readBusinessCustomer(api, businessId, detail.customer.id),
+          )
+        }
         authScopeKey={authScopeKey}
         pendingNotes={pendingNotes}
         activityAvailable={activityAvailable}
@@ -554,6 +815,80 @@ export function BusinessCustomers({
   return (
     <>
       <Text style={{ fontSize: 20, fontWeight: "700" }}>Müşteriler (CRM)</Text>
+      {!!createMessage && (
+        <Text accessibilityLiveRegion="polite">{createMessage}</Text>
+      )}
+      {pendingCustomer ? (
+        button("Aynı müşteri isteğini yeniden gönder", () =>
+          createCustomer(pendingCustomer),
+        )
+      ) : newCustomer ? (
+        <>
+          {(
+            [
+              ["firstName", "Ad", 100],
+              ["lastName", "Soyad", 100],
+              ["phone", "Telefon", 26],
+              ["email", "E-posta", 254],
+            ] as const
+          ).map(([field, label, maxLength]) => (
+            <ProfileField
+              key={field}
+              label={label}
+              maxLength={maxLength}
+              editable={!confirmedCustomer}
+              value={newCustomer[field]}
+              change={(value) =>
+                setNewCustomer({ ...newCustomer, [field]: value })
+              }
+            />
+          ))}
+          {button(
+            "Vazgeç",
+            async () => {
+              setNewCustomer(null);
+              setConfirmedCustomer(null);
+              setCreateMessage("");
+            },
+            true,
+          )}
+          {confirmedCustomer
+            ? button("Müşteriyi onayla ve ekle", () =>
+                createCustomer(confirmedCustomer),
+              )
+            : button("Müşteri kaydını gözden geçir", async () => {
+                try {
+                  const command = crm.prepareCustomerCreate(
+                    businessId,
+                    randomUUID(),
+                    newCustomer,
+                  );
+                  if (command.operation === "CUSTOMER")
+                    setConfirmedCustomer(command);
+                  setCreateMessage("");
+                } catch {
+                  setCreateMessage(
+                    "Ad, soyad ve geçerli telefon veya e-posta girin.",
+                  );
+                }
+              })}
+        </>
+      ) : (
+        button(
+          "Müşteri ekle",
+          async () => {
+            setCreateMessage("");
+            setNewCustomer({
+              firstName: "",
+              lastName: "",
+              phone: "",
+              email: "",
+            });
+          },
+          true,
+        )
+      )}
+
       {input("Ad, soyad, cep telefonu veya e-posta", search, (value) =>
         setSearch(value.slice(0, 100)),
       )}

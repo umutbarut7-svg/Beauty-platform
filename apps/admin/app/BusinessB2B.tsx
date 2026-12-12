@@ -1,0 +1,462 @@
+"use client";
+
+import { useRef, useState } from "react";
+import type {
+  B2BProduct,
+  B2BQuote,
+  B2BSupplier,
+  MvpApiClient,
+  ProductPage,
+  SupplierKind,
+  SupplierProfile,
+} from "@beauty-platform/types";
+
+const kinds: Record<SupplierKind, string> = {
+  BRAND: "Marka",
+  MANUFACTURER: "Üretici",
+  DISTRIBUTOR: "Distribütör",
+  WHOLESALER: "Toptancı",
+};
+const units = { UNIT: "adet", ML: "ml", G: "g" };
+const statuses: Record<B2BQuote["status"], string> = {
+  REQUESTED: "Yanıt bekliyor",
+  QUOTED: "Fiyat teklifi geldi",
+  DECLINED: "Reddedildi",
+  CANCELLED: "İptal edildi",
+};
+type Side = "BUYER" | "SUPPLIER";
+type Props = {
+  api: MvpApiClient;
+  businessId: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+};
+
+function append<T extends { id: string }>(
+  prior: ProductPage<T> | null,
+  next: ProductPage<T>,
+) {
+  const seen = new Set(prior?.items.map((item) => item.id));
+  return {
+    items: [
+      ...(prior?.items ?? []),
+      ...next.items.filter((item) => !seen.has(item.id)),
+    ],
+    nextCursor: next.nextCursor,
+  };
+}
+
+export function BusinessB2B({ api, businessId, busy, run }: Props) {
+  const base = `/businesses/${businessId}/b2b`;
+  const [query, setQuery] = useState("");
+  const [suppliers, setSuppliers] = useState<ProductPage<B2BSupplier> | null>(
+    null,
+  );
+  const [supplier, setSupplier] = useState<B2BSupplier | null>(null);
+  const [products, setProducts] = useState<ProductPage<B2BProduct> | null>(
+    null,
+  );
+  const [product, setProduct] = useState<B2BProduct | null>(null);
+  const [quantity, setQuantity] = useState("");
+  const [note, setNote] = useState("");
+  const requests = useRef(new Map<string, string>());
+  const [side, setSide] = useState<Side>("BUYER");
+  const [quotes, setQuotes] = useState<ProductPage<B2BQuote> | null>(null);
+  const [quote, setQuote] = useState<B2BQuote | null>(null);
+  const [replyPrice, setReplyPrice] = useState("");
+  const [replyCurrency, setReplyCurrency] = useState("");
+  const [replyNote, setReplyNote] = useState("");
+  const [profile, setProfile] = useState<SupplierProfile | null | undefined>();
+  const [kind, setKind] = useState<SupplierKind | "">("");
+  const [description, setDescription] = useState("");
+  const [listed, setListed] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const button = (label: string, action: () => Promise<void>) => (
+    <button type="button" disabled={busy} onClick={() => void run(action)}>
+      {label}
+    </button>
+  );
+
+  async function search(prior: ProductPage<B2BSupplier> | null = null) {
+    const params = new URLSearchParams({ query: query.trim() });
+    if (prior?.nextCursor) params.set("after", prior.nextCursor);
+    const next = await api.request<ProductPage<B2BSupplier>>(
+      `${base}/suppliers?${params}`,
+    );
+    setSuppliers(append(prior, next));
+    if (!prior) {
+      setSupplier(null);
+      setProducts(null);
+      setProduct(null);
+    }
+  }
+
+  async function readProducts(
+    selected: B2BSupplier,
+    prior: ProductPage<B2BProduct> | null = null,
+  ) {
+    const params = prior?.nextCursor
+      ? "?" + new URLSearchParams({ after: prior.nextCursor })
+      : "";
+    const next = await api.request<ProductPage<B2BProduct>>(
+      `${base}/suppliers/${selected.id}/products${params}`,
+    );
+    setSupplier(selected);
+    setProducts(append(prior, next));
+    if (!prior) setProduct(null);
+  }
+
+  async function readQuotes(
+    selected: Side,
+    prior: ProductPage<B2BQuote> | null = null,
+  ) {
+    const params = new URLSearchParams({ side: selected });
+    if (prior?.nextCursor) params.set("after", prior.nextCursor);
+    const next = await api.request<ProductPage<B2BQuote>>(
+      `${base}/quotes?${params}`,
+    );
+    const scoped = next.items.every((item) =>
+      selected === "BUYER"
+        ? item.buyerBusinessId === businessId
+        : item.supplierBusinessId === businessId,
+    );
+    if (!scoped) throw new Error("Teklif kapsamı doğrulanamadı.");
+    setSide(selected);
+    setQuotes(append(prior, next));
+    if (!prior) setQuote(null);
+  }
+
+  async function requestQuote() {
+    if (!supplier || !product) return;
+    const amount = quantity.trim().replace(",", ".");
+    if (
+      !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(amount) ||
+      Number(amount) <= 0 ||
+      (product.unit === "UNIT" && /\.\d*[1-9]/.test(amount))
+    ) {
+      setNotice("Pozitif miktar girin. Adet biriminde tam sayı kullanın.");
+      return;
+    }
+    const payload = {
+      supplierBusinessId: supplier.id,
+      productId: product.id,
+      quantity: amount,
+      note: note.trim(),
+    };
+    const attempt = JSON.stringify(payload);
+    const idempotencyKey =
+      requests.current.get(attempt) ?? "b2b-" + crypto.randomUUID();
+    requests.current.set(attempt, idempotencyKey);
+    const receipt = await api.request<B2BQuote>(`${base}/quotes`, "POST", {
+      ...payload,
+      idempotencyKey,
+    });
+    if (
+      receipt.buyerBusinessId !== businessId ||
+      receipt.supplierBusinessId !== supplier.id ||
+      receipt.productId !== product.id
+    )
+      throw new Error("Teklif kayıt sonucu doğrulanamadı.");
+    requests.current.delete(attempt);
+    setProduct(null);
+    setQuantity("");
+    setNote("");
+    setNotice("Teklif talebi kaydedildi.");
+    await readQuotes("BUYER");
+  }
+
+  async function reply(action: "QUOTE" | "DECLINE") {
+    if (!quote) return;
+    const unitPrice = replyPrice.trim().replace(",", ".");
+    const currency = replyCurrency.trim().toUpperCase();
+    if (
+      action === "QUOTE" &&
+      (!/^\d{1,10}(?:\.\d{1,2})?$/.test(unitPrice) ||
+        !/^[A-Z]{3}$/.test(currency))
+    ) {
+      setNotice("Birim fiyatı ve üç harfli para birimini kontrol edin.");
+      return;
+    }
+    await api.request(`${base}/quotes/${quote.id}/reply`, "POST", {
+      expectedRevision: quote.revision,
+      action,
+      ...(action === "QUOTE" ? { unitPrice, currency } : {}),
+      note: replyNote.trim(),
+    });
+    setQuote(null);
+    setNotice(
+      action === "QUOTE" ? "Fiyat teklifi kaydedildi." : "Talep reddedildi.",
+    );
+    await readQuotes("SUPPLIER");
+  }
+
+  async function loadProfile() {
+    const next = await api.request<SupplierProfile | null>(`${base}/profile`);
+    if (next && next.businessId !== businessId)
+      throw new Error("Tedarikçi profili kapsamı doğrulanamadı.");
+    setProfile(next ?? null);
+    setKind(next?.kind ?? "");
+    setDescription(next?.description ?? "");
+    setListed(next?.isListed ?? false);
+  }
+
+  return (
+    <section aria-label="Tedarikçiler ve teklifler">
+      <h3>Tedarikçiler ve teklifler</h3>
+      <p>
+        Teklif talebi ve fiyat yanıtı, sipariş veya stok rezervasyonu
+        oluşturmaz.
+      </p>
+      {notice && <p role="status">{notice}</p>}
+      <h4>Tedarikçi bul</h4>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(() => search());
+        }}
+      >
+        <label>
+          Tedarikçi veya marka
+          <input
+            value={query}
+            maxLength={120}
+            disabled={busy}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setSuppliers(null);
+              setSupplier(null);
+              setProducts(null);
+              setProduct(null);
+            }}
+          />
+        </label>
+        <button disabled={busy}>Tedarikçileri ara</button>
+      </form>
+      {suppliers && suppliers.items.length === 0 && (
+        <p>Açık tedarikçi profili bulunamadı.</p>
+      )}
+      {suppliers?.items.map((item) => (
+        <div key={item.id}>
+          <p>
+            {item.name} · {kinds[item.supplierProfile.kind]} ·{" "}
+            {item.isVerified ? "Doğrulanmış" : "Doğrulama bekliyor"}
+          </p>
+          {item.supplierProfile.description && (
+            <p>{item.supplierProfile.description}</p>
+          )}
+          {button(item.name + " ürünlerini aç", () => readProducts(item))}
+        </div>
+      ))}
+      {suppliers?.nextCursor &&
+        button("Diğer tedarikçileri yükle", () => search(suppliers))}
+      {supplier && (
+        <div>
+          <h4>{supplier.name} · Ürünler</h4>
+          {products?.items.length === 0 && <p>Yayınlanmış B2B ürünü yok.</p>}
+          {products?.items.map((item) => (
+            <div key={item.id}>
+              <p>
+                {item.name} · {item.sku} · {item.price} {item.currency} /{" "}
+                {units[item.unit]}
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={item.id === product?.id}
+                onClick={() => {
+                  setProduct(item);
+                  setQuantity("");
+                  setNote("");
+                }}
+              >
+                {item.name} için teklif iste
+              </button>
+            </div>
+          ))}
+          {products?.nextCursor &&
+            button("Diğer ürünleri yükle", () =>
+              readProducts(supplier, products),
+            )}
+          {product && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(requestQuote);
+              }}
+            >
+              <label>
+                Miktar ({units[product.unit]}){" "}
+                <input
+                  required
+                  inputMode="decimal"
+                  disabled={busy}
+                  maxLength={16}
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                />
+              </label>
+              <label>
+                Tedarikçiye not{" "}
+                <textarea
+                  disabled={busy}
+                  maxLength={1000}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+              </label>
+              <button disabled={busy}>Teklif talebini gönder</button>
+            </form>
+          )}
+        </div>
+      )}
+      <h4>Teklif talepleri</h4>
+      {button("Gönderdiğim talepleri yükle", () => readQuotes("BUYER"))}
+      {button("Gelen talepleri yükle", () => readQuotes("SUPPLIER"))}
+      {quotes && (
+        <p>
+          {side === "BUYER" ? "Gönderilen talepler" : "Gelen talepler"}
+          {quotes.items.length === 0 && " · Kayıt yok"}
+        </p>
+      )}
+      {quotes?.items.map((item) => (
+        <div key={item.id}>
+          <p>
+            {item.productName} · {item.quantity} {units[item.unit]} ·{" "}
+            {statuses[item.status]} · {item.buyer.name} → {item.supplier.name}
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={item.id === quote?.id}
+            onClick={() => {
+              setQuote(item);
+              setReplyPrice("");
+              setReplyCurrency("");
+              setReplyNote("");
+            }}
+          >
+            {item.productName} talebini aç
+          </button>
+        </div>
+      ))}
+      {quotes?.nextCursor &&
+        button("Diğer talepleri yükle", () => readQuotes(side, quotes))}
+      {quote && (
+        <div>
+          <h4>{quote.productName}</h4>
+          {quote.buyerNote && <p>Alıcı notu: {quote.buyerNote}</p>}
+          {quote.supplierNote && <p>Tedarikçi notu: {quote.supplierNote}</p>}
+          {quote.quotedUnitPrice !== null && quote.currency && (
+            <p>
+              Teklif: {quote.quotedUnitPrice} {quote.currency} /{" "}
+              {units[quote.unit]}
+            </p>
+          )}
+          {side === "BUYER" &&
+            (quote.status === "REQUESTED" || quote.status === "QUOTED") &&
+            button("Talebi iptal et", async () => {
+              await api.request(`${base}/quotes/${quote.id}/cancel`, "POST", {
+                expectedRevision: quote.revision,
+              });
+              setQuote(null);
+              setNotice("Teklif talebi iptal edildi.");
+              await readQuotes("BUYER");
+            })}
+          {side === "SUPPLIER" && quote.status === "REQUESTED" && (
+            <div>
+              <label>
+                Birim fiyat{" "}
+                <input
+                  inputMode="decimal"
+                  maxLength={13}
+                  disabled={busy}
+                  value={replyPrice}
+                  onChange={(event) => setReplyPrice(event.target.value)}
+                />
+              </label>
+              <label>
+                Para birimi{" "}
+                <input
+                  maxLength={3}
+                  disabled={busy}
+                  value={replyCurrency}
+                  onChange={(event) => setReplyCurrency(event.target.value)}
+                />
+              </label>
+              <label>
+                Alıcıya not{" "}
+                <textarea
+                  maxLength={1000}
+                  disabled={busy}
+                  value={replyNote}
+                  onChange={(event) => setReplyNote(event.target.value)}
+                />
+              </label>
+              {button("Fiyat teklifini kaydet", () => reply("QUOTE"))}
+              {button("Talebi reddet", () => reply("DECLINE"))}
+            </div>
+          )}
+        </div>
+      )}
+      <h4>Tedarikçi profilim</h4>
+      {button("Profili yükle", loadProfile)}
+      {profile !== undefined && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!kind) return;
+            void run(async () => {
+              await api.request(`${base}/profile`, "PATCH", {
+                kind,
+                description: description.trim(),
+                isListed: listed,
+                ...(profile ? { expectedRevision: profile.revision } : {}),
+              });
+              setNotice("Tedarikçi profili kaydedildi.");
+              await loadProfile();
+            });
+          }}
+        >
+          <label>
+            Firma türü{" "}
+            <select
+              disabled={busy}
+              required
+              value={kind}
+              onChange={(event) =>
+                setKind(event.target.value as SupplierKind | "")
+              }
+            >
+              <option value="">Firma türünü seçin</option>
+              {Object.entries(kinds).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Profil açıklaması{" "}
+            <textarea
+              disabled={busy}
+              maxLength={2000}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={listed}
+              onChange={(event) => setListed(event.target.checked)}
+            />{" "}
+            B2B tedarikçi listesinde göster
+          </label>
+          <button disabled={busy || !kind}>Profili kaydet</button>
+        </form>
+      )}
+    </section>
+  );
+}

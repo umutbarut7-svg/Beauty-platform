@@ -26,7 +26,11 @@ import { IncomingService } from "./IncomingService";
 import { KeyboardScreen } from "./KeyboardScreen";
 import { OrzellBrand } from "./OrzellBrand";
 import { businessBookingEmail } from "./src/business-customers";
-import { BusinessCustomers, type NoteCreate } from "./BusinessCustomers";
+import {
+  BusinessCustomers,
+  type CustomerCreate,
+  type NoteCreate,
+} from "./BusinessCustomers";
 import { BusinessSetup } from "./BusinessSetup";
 import { ServiceChoice } from "./ServiceChoice";
 import { ProductInventory } from "./ProductInventory";
@@ -188,6 +192,10 @@ export default function App() {
   const pendingReturns = useRef(new Map<string, PendingReturn>());
   const pendingTickets = useRef(new Map<string, TicketDraft>());
   const pendingNotes = useRef(new Map<string, NoteCreate>());
+  const pendingCustomers = useRef(new Map<string, CustomerCreate>());
+  const pendingProductImports = useRef(
+    new Map<string, businessInventory.ConfirmedProductImport>(),
+  );
   const pendingStock = useRef(
     new Map<string, businessInventory.ConfirmedStockMovement>(),
   );
@@ -1346,6 +1354,7 @@ export default function App() {
                     businessId={business.id}
                     authScopeKey={user.id}
                     pendingNotes={pendingNotes.current}
+                    pendingCustomers={pendingCustomers.current}
                     button={button}
                     input={input}
                   />
@@ -1392,6 +1401,7 @@ export default function App() {
                     businessId={business.id}
                     authScopeKey={user.id}
                     pendingStore={pendingStock.current}
+                    pendingImportStore={pendingProductImports.current}
                     busy={busy}
                     run={run}
                   />
