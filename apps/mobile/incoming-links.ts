@@ -1,4 +1,8 @@
-import { campaignLinks, createOrzellShareLink } from "@beauty-platform/types";
+import {
+  campaignLinks,
+  createOrzellShareLink,
+  type PublishedShareService,
+} from "@beauty-platform/types";
 
 export type IncomingServiceLink = NonNullable<
   ReturnType<typeof campaignLinks.parseCampaignLink>
@@ -48,4 +52,21 @@ export function browserServiceLink(origin: string, link: IncomingServiceLink) {
   );
   url.pathname = "/book/service";
   return url.href;
+}
+
+export function nativeServiceTarget(
+  link: IncomingServiceLink,
+  publication: PublishedShareService,
+) {
+  const { target, token } = link;
+  return !token &&
+    !target.resultId &&
+    publication.business.id === target.businessId &&
+    publication.service.id === target.serviceId &&
+    publication.locations.length > 0 &&
+    publication.professionals.some(
+      ({ id }) => !target.professionalId || id === target.professionalId,
+    )
+    ? target
+    : null;
 }

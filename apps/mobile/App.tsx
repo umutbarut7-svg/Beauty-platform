@@ -20,8 +20,10 @@ import {
   type MvpBooking,
   type MvpCatalog,
   type MvpResult,
+  type OrzellShareTarget,
 } from "@beauty-platform/types";
 import {
+  canBookSharedSelection,
   hasUnknownStaffLocations,
   locationLabel,
   preferredStaffForBooking,
@@ -546,7 +548,12 @@ export default function App() {
     b: Pick<Business, "id">,
     recommendedServiceId?: string,
     recommendedStaffId?: string,
+    verifiedCatalog?: MvpCatalog,
   ) {
+    const value =
+      verifiedCatalog ??
+      (await api.request<MvpCatalog>(`/mvp/v1/catalog/${b.id}`));
+    if (value.id !== b.id) throw new Error("Catalog scope mismatch");
     setCatalog(null);
     setAvailabilityNotice("");
     setSlots([]);
@@ -554,8 +561,6 @@ export default function App() {
     setServiceId("");
     setStaffId("");
     setLocationId("");
-    const value = await api.request<MvpCatalog>(`/mvp/v1/catalog/${b.id}`);
-    if (value.id !== b.id) throw new Error("Catalog scope mismatch");
     const expert = value.staff.find(({ id }) => id === recommendedStaffId);
     const expertServices = expert
       ? value.services.filter(({ id }) =>
@@ -584,6 +589,29 @@ export default function App() {
     }
     setCatalog(value);
     setScreen("discover");
+  }
+  async function openSharedBooking(target: OrzellShareTarget) {
+    if (user?.role !== "CUSTOMER" || mode !== "customer") return false;
+    let opened = false;
+    await run(async () => {
+      const value = await api.request<MvpCatalog>(
+        `/mvp/v1/catalog/${encodeURIComponent(target.businessId)}`,
+      );
+      if (!canBookSharedSelection(value, target)) {
+        setNotice(
+          "Bağlantıdaki hizmet veya uzman artık rezervasyona açık değil.",
+        );
+        return;
+      }
+      await choose(
+        { id: target.businessId },
+        target.serviceId,
+        target.professionalId,
+        value,
+      );
+      opened = true;
+    });
+    return opened;
   }
   async function loadBookings(after?: string) {
     if (mode === "customer") {
@@ -697,7 +725,12 @@ export default function App() {
           <Text style={styles.beta}>ERKEN ERİŞİM</Text>
         </View>
       )}
-      <IncomingService api={api} />
+      <IncomingService
+        api={api}
+        canOpenNative={user?.role === "CUSTOMER" && mode === "customer"}
+        busy={busy}
+        onOpenNative={openSharedBooking}
+      />
       <ScrollView
         key={user ? JSON.stringify([user.id, mode, screen]) : "auth"}
         contentContainerStyle={styles.content}

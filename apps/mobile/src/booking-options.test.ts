@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MvpCatalog } from "@beauty-platform/types";
 import {
+  canBookSharedSelection,
   hasUnknownStaffLocations,
   locationLabel,
   preferredStaffForBooking,
@@ -39,6 +40,39 @@ const catalog: MvpCatalog = {
 };
 
 describe("booking branch and service eligibility", () => {
+  it("requires the exact shared service and professional in a current eligible branch", () => {
+    const target = {
+      businessId: "business",
+      serviceId: "hair",
+      professionalId: "assigned",
+    };
+    const publishedCatalog = {
+      ...catalog,
+      services: [
+        {
+          id: "hair",
+          name: "Hair",
+          price: "100",
+          currency: "TRY",
+          durationMinutes: 30,
+        },
+      ],
+    };
+    expect(canBookSharedSelection(publishedCatalog, target)).toBe(true);
+    expect(canBookSharedSelection(catalog, target)).toBe(false);
+    expect(
+      canBookSharedSelection(publishedCatalog, {
+        ...target,
+        professionalId: "unassigned",
+      }),
+    ).toBe(false);
+    expect(
+      canBookSharedSelection(publishedCatalog, {
+        ...target,
+        businessId: "other",
+      }),
+    ).toBe(false);
+  });
   it("carries a discovered expert into booking only after branch and service eligibility are confirmed", () => {
     expect(preferredStaffForBooking(catalog, "hair", "", "assigned")).toBe("");
     expect(
