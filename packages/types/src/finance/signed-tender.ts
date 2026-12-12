@@ -85,6 +85,7 @@ export function parseComparison(
   )
     throw new Error("Invalid comparison receipt");
   new Intl.DateTimeFormat("tr-TR", { timeZone: r.timezone });
+  // Validate the legacy receipt shape, then withhold its conclusion below.
   const sufficient =
     r.coverage === "COMPLETE" &&
     r.basis === "GROSS_TRANSACTIONS" &&
@@ -106,8 +107,11 @@ export function parseComparison(
     r.netVarianceMinor !== variances[2]
   )
     throw new Error("Inconsistent comparison");
+  const classificationVerified = r.unknownTenderCount !== undefined;
   return {
-    status,
+    status: classificationVerified
+      ? status
+      : ("INSUFFICIENT_EVIDENCE" as const),
     unknownTenderCount: r.unknownTenderCount ?? null,
     timezone: r.timezone,
     signerId: r.signerId,
@@ -118,9 +122,9 @@ export function parseComparison(
     ledgerRefundedMinor: r.ledgerRefundedMinor,
     observedCollectedMinor: r.observedCollectedMinor,
     observedRefundedMinor: r.observedRefundedMinor,
-    collectionVarianceMinor: variances[0],
-    refundVarianceMinor: variances[1],
-    netVarianceMinor: variances[2],
+    collectionVarianceMinor: classificationVerified ? variances[0] : null,
+    refundVarianceMinor: classificationVerified ? variances[1] : null,
+    netVarianceMinor: classificationVerified ? variances[2] : null,
   };
 }
 export async function compareSignedTender(
