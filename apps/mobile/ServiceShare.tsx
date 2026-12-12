@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { Pressable, Share, StyleSheet, TextInput, View } from "react-native";
-import type { MvpApiClient, OrzellShareTarget } from "@beauty-platform/types";
+import {
+  businessGrowth as g,
+  type MvpApiClient,
+  type OrzellShareTarget,
+} from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 import { prepareServiceShare } from "./service-share";
 
@@ -21,9 +25,59 @@ export function ServiceShare({
     ReturnType<typeof prepareServiceShare>
   > | null>(null);
   const [approved, setApproved] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [channelId, setChannelId] = useState("");
+  const channel = g.connectChannel(channelId);
+
+  async function verify(share = false) {
+    if (!draft || !approved) return;
+    setVerified(false);
+    setNotice("");
+    const current = await prepareServiceShare(api, origin, target);
+    setDraft(current);
+    if (!g.sameServiceShare(draft, current)) {
+      setApproved(false);
+      setNotice("Yayın bilgileri değişti. Yeniden onaylayın.");
+      return;
+    }
+    setVerified(true);
+    if (share)
+      await Share.share({
+        message: `${current.published.business.name} · ${current.published.service.name}
+${current.url}`,
+      });
+  }
   return (
     <View style={styles.box}>
-      <Text style={styles.heading}>Hizmet bağlantısı</Text>
+      <Text style={styles.heading}>ORZELL Connect</Text>
+      <Text>Paylaşım kanalı</Text>
+      <View style={styles.channels}>
+        {[{ id: "", name: "Genel bağlantı" }, ...g.connectChannels].map(
+          (item) => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: channelId === item.id }}
+              disabled={busy}
+              style={[styles.button, channelId === item.id && styles.selected]}
+              onPress={() => {
+                setChannelId(item.id);
+                setApproved(false);
+                setVerified(false);
+                setNotice("");
+              }}
+            >
+              <Text>{item.name}</Text>
+            </Pressable>
+          ),
+        )}
+      </View>
+      {channel && (
+        <Text>
+          Elle paylaşım · {channel.placements.join(" · ")}. {channel.guidance}
+        </Text>
+      )}
       <Pressable
         accessibilityRole="button"
         disabled={busy}
@@ -32,6 +86,8 @@ export function ServiceShare({
           void run(async () => {
             setDraft(null);
             setApproved(false);
+            setVerified(false);
+            setNotice("");
             setDraft(await prepareServiceShare(api, origin, target));
           })
         }
@@ -50,22 +106,15 @@ export function ServiceShare({
               dakika
             </Text>
           ))}
-          <TextInput
-            accessibilityLabel="Hizmet paylaşım bağlantısı"
-            value={draft.url}
-            editable={false}
-            selectTextOnFocus
-            style={styles.link}
-          />
-          <Text>
-            Bağlantıyı seçip kopyalayabilir veya paylaşım menüsünü
-            açabilirsiniz.
-          </Text>
           <Pressable
             accessibilityRole="checkbox"
             accessibilityState={{ checked: approved, disabled: busy }}
             disabled={busy}
-            onPress={() => setApproved(!approved)}
+            onPress={() => {
+              setApproved(!approved);
+              setVerified(false);
+              setNotice("");
+            }}
             style={styles.button}
           >
             <Text>
@@ -78,20 +127,30 @@ export function ServiceShare({
             accessibilityState={{ disabled: busy || !approved }}
             disabled={busy || !approved}
             style={[styles.button, (busy || !approved) && styles.disabled]}
-            onPress={() =>
-              void run(async () => {
-                // Revalidate publication/ownership immediately before opening the user's share sheet.
-                setDraft(null);
-                setApproved(false);
-                const current = await prepareServiceShare(api, origin, target);
-                await Share.share({
-                  message: `${current.published.business.name} · ${current.published.service.name}\n${current.url}`,
-                });
-              })
-            }
+            onPress={() => void run(() => verify())}
           >
-            <Text>Paylaşım menüsünü aç</Text>
+            <Text>Yayını tekrar doğrula</Text>
           </Pressable>
+          {approved && verified && (
+            <>
+              <TextInput
+                accessibilityLabel="Doğrulanmış hizmet bağlantısı"
+                value={draft.url}
+                editable={false}
+                selectTextOnFocus
+                style={styles.link}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                style={styles.button}
+                onPress={() => void run(() => verify(true))}
+              >
+                <Text>Paylaşım menüsünü aç</Text>
+              </Pressable>
+            </>
+          )}
+          {notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}
         </>
       )}
     </View>
@@ -106,6 +165,8 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   heading: { fontSize: 18, fontWeight: "700" },
+  channels: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  selected: { borderWidth: 1, borderColor: palette.lavender },
   button: { padding: 14, borderRadius: 12, backgroundColor: palette.raised },
   link: {
     padding: 12,

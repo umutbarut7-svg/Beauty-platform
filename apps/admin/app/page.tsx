@@ -6,6 +6,7 @@ import {
   readBusinesses,
   type Business,
 } from "./business-contract";
+import { BusinessConnections } from "./BusinessConnections";
 import { BusinessFinance } from "./BusinessFinance";
 import { BusinessCrm } from "./BusinessCrm";
 import { BusinessInventory } from "./BusinessInventory";
@@ -195,17 +196,26 @@ export default function HomePage() {
                 Personel komisyonu, prim ve ödeme kayıtları da aynı sunucu
                 kurtarma akışını kullanır. Bankaya ödeme talimatı gönderilmez.
               </p>
+              <BusinessConnections
+                key={JSON.stringify([user.id, selected.id, "connections"])}
+                api={api}
+                businessId={selected.id}
+                busy={busy}
+                run={run}
+              />
               <div
                 className="finance-grid"
                 key={JSON.stringify([user.id, selected.id, "operations"])}
               >
-                <BusinessAppointments
-                  api={api}
-                  businessId={selected.id}
-                  timezone={selected.timezone}
-                  busy={busy}
-                  run={run}
-                />
+                <div id="one-bookings">
+                  <BusinessAppointments
+                    api={api}
+                    businessId={selected.id}
+                    timezone={selected.timezone}
+                    busy={busy}
+                    run={run}
+                  />
+                </div>
                 <BusinessManagement
                   api={api}
                   businessId={selected.id}
@@ -220,13 +230,15 @@ export default function HomePage() {
                   busy={busy}
                   run={run}
                 />
-                <BusinessAssistants
-                  api={api}
-                  businessId={selected.id}
-                  role={user.role}
-                  busy={busy}
-                  run={run}
-                />
+                <div id="one-assistant">
+                  <BusinessAssistants
+                    api={api}
+                    businessId={selected.id}
+                    role={user.role}
+                    busy={busy}
+                    run={run}
+                  />
+                </div>
                 <BusinessVerification
                   api={api}
                   businessId={selected.id}
@@ -234,13 +246,15 @@ export default function HomePage() {
                   busy={busy}
                   run={run}
                 />
-                <BusinessGrowth
-                  api={api}
-                  businessId={selected.id}
-                  timezone={selected.timezone}
-                  busy={busy}
-                  run={run}
-                />
+                <div id="one-growth">
+                  <BusinessGrowth
+                    api={api}
+                    businessId={selected.id}
+                    timezone={selected.timezone}
+                    busy={busy}
+                    run={run}
+                  />
+                </div>
                 <BusinessCrm
                   api={api}
                   businessId={selected.id}
@@ -255,22 +269,26 @@ export default function HomePage() {
                   busy={busy}
                   run={run}
                 />
-                <BusinessB2B
+                <div id="one-b2b">
+                  <BusinessB2B
+                    api={api}
+                    businessId={selected.id}
+                    busy={busy}
+                    run={run}
+                  />
+                </div>
+              </div>
+              <div id="one-finance">
+                <BusinessFinance
+                  key={JSON.stringify([user.id, selected.id])}
                   api={api}
                   businessId={selected.id}
+                  actorId={user.id}
+                  timezone={selected.timezone}
                   busy={busy}
                   run={run}
                 />
               </div>
-              <BusinessFinance
-                key={JSON.stringify([user.id, selected.id])}
-                api={api}
-                businessId={selected.id}
-                actorId={user.id}
-                timezone={selected.timezone}
-                busy={busy}
-                run={run}
-              />
             </>
           )}
         </>

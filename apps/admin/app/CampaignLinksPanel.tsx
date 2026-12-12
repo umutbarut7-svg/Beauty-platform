@@ -28,6 +28,7 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
       ReturnType<typeof g.readCampaignSummary>
     > | null>(null),
     [notice, setNotice] = useState("");
+  const [uncertain, setUncertain] = useState(false);
   const origin = process.env.NEXT_PUBLIC_ORZELL_SHARE_ORIGIN;
   const btn = (label: string, fn: () => Promise<void>) => (
     <button type="button" disabled={busy} onClick={() => void run(fn)}>

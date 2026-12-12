@@ -1,3 +1,4 @@
+export * from "./connect-channels.js";
 export * from "./social-growth-summary.js";
 export * from "./growth-summary-validation.js";
 export * from "./growth-customer-metrics.js";

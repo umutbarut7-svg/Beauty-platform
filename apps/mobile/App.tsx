@@ -12,6 +12,7 @@ import {
   ApiError,
   type businessInventory,
   MvpApiClient,
+  USER_ROLES,
   type DiscoverySearchResponse,
   customerAssistant,
   customerDemand,
@@ -44,6 +45,7 @@ import { ProductInventory } from "./ProductInventory";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
 import { PublicProducts } from "./PublicProducts";
+import { BusinessConnections } from "./BusinessConnections";
 import { BusinessDemand } from "./BusinessDemand";
 import { CustomerNotifications } from "./CustomerNotifications";
 import { CustomerDemandRequests } from "./CustomerDemandRequests";
@@ -465,7 +467,15 @@ export default function App() {
     reset();
     try {
       const value = await api.signIn(action, normalizedEmail, password);
+      if (!USER_ROLES.some((role) => role === value.role)) {
+        await api.logout();
+        throw new Error("Invalid account role");
+      }
       setPassword("");
+      if (value.role !== "CUSTOMER") {
+        setMode("business");
+        setScreen("workspace");
+      }
       setUser(value);
     } catch (error) {
       if (
@@ -1642,6 +1652,24 @@ export default function App() {
                     </View>
                   </View>
                 )}
+                {business && (
+                  <View style={styles.card}>
+                    <BusinessConnections
+                      key={JSON.stringify([user.id, business.id])}
+                      api={api}
+                      businessId={business.id}
+                      busy={busy}
+                      run={run}
+                      onOpen={(destination) =>
+                        navigate(
+                          destination === "bookings" || destination === "b2b"
+                            ? destination
+                            : "insights",
+                        )
+                      }
+                    />
+                  </View>
+                )}
                 {button(
                   "Yeni işletme ekle",
                   async () => {
@@ -2345,7 +2373,7 @@ export default function App() {
                   <Text style={styles.heading}>Kullanım alanın</Text>
                   <Text style={styles.body}>
                     {mode === "customer"
-                      ? "Kişisel bakım ve randevu hesabındasın."
+                      ? "Kişisel bakım ve randevularını buradan takip edebilirsin."
                       : "İşletme yönetim alanındasın."}
                   </Text>
                   {button(
