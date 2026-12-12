@@ -9,6 +9,7 @@ import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import {
   createAssistantClient,
+  customerAssistant,
   MvpApiClient,
   parsePassportPage,
 } from "@beauty-platform/types";
@@ -292,6 +293,7 @@ it("uses the full application module for three authenticated assistants and cust
         id: appointment.id,
         serviceId: service.id,
         status: "COMPLETED",
+        startsAt: appointment.startsAt.toISOString(),
       }),
     ]);
     const historyRun = await db.aIRun.findFirstOrThrow({
@@ -311,6 +313,38 @@ it("uses the full application module for three authenticated assistants and cust
     await expect(
       beauty.ask(beautySession.sessionId, "Hizmet geçmişim"),
     ).rejects.toMatchObject({ status: 409 });
+
+    await db.appointment.create({
+      data: {
+        businessId,
+        customerId: subject.id,
+        businessCustomerId: profile.id,
+        serviceId: service.id,
+        staffId: staff.id,
+        startsAt: new Date(appointment.startsAt.getTime() - 30 * 86_400_000),
+        endsAt: new Date(appointment.endsAt.getTime() - 30 * 86_400_000),
+        status: "COMPLETED",
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    const suggestion = await customerAssistant.ask(
+      customer,
+      businessId,
+      "Sonraki hizmet önerim",
+      null,
+    );
+    expect(
+      customerAssistant.view(suggestion, "Sonraki hizmet önerim", Date.now()),
+    ).toMatchObject({
+      kind: "suggestions",
+      items: [{ kind: "service", serviceId: service.id }],
+    });
+    expect(
+      await db.prediction.count({
+        where: { businessId, subjectId: profile.id },
+      }),
+    ).toBe(0);
 
     const growth = createAssistantClient(manager, businessId);
     const growthSession = await growth.start("BUSINESS_GROWTH");

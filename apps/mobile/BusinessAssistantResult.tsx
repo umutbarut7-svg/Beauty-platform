@@ -1,6 +1,9 @@
 import { View } from "react-native";
 import { AppText as Text } from "./ui";
-import { businessResultCards } from "./assistant-result-cards";
+import {
+  businessGuidanceCards,
+  marketplaceObservationView,
+} from "@beauty-platform/types";
 
 type Kind =
   | "business_intelligence.insights"
@@ -11,7 +14,6 @@ type Kind =
 type Props = {
   kind: Kind;
   result: unknown;
-  categoryNames: Readonly<Record<string, string>>;
 };
 const headings = {
   "business_intelligence.insights": "İşletme analizleri",
@@ -20,15 +22,10 @@ const headings = {
   "marketplace.demand": "Hizmet talebi gözlemleri",
   "marketplace.capacity": "Kapasite gözlemleri",
 } as const;
-import { marketplaceObservationView } from "@beauty-platform/types";
 export { marketplaceObservationView };
 // Parent supplies actual tool identity and authorized business-scoped response.
 // Observations are historical, not live booking availability or verified conversions.
-export function BusinessAssistantResult({
-  kind,
-  result,
-  categoryNames,
-}: Props) {
+export function BusinessAssistantResult({ kind, result }: Props) {
   if (kind === "marketplace.demand" || kind === "marketplace.capacity") {
     const rows = marketplaceObservationView(result, kind);
     return (
@@ -56,33 +53,21 @@ export function BusinessAssistantResult({
       : kind === "business_intelligence.opportunities"
         ? "opportunity"
         : "recommendation";
-  const cards = businessResultCards(result).filter(
-    (card) => card.kind === expected,
-  );
+  const cards = businessGuidanceCards(result, expected);
   return (
     <View style={{ gap: 8 }}>
       <Text>{headings[kind]}</Text>
       {!cards.length && <Text>Gösterilebilir analiz kaydı bulunamadı.</Text>}
-      {cards.map((card, index) => {
-        const categoryName = Object.prototype.hasOwnProperty.call(
-          categoryNames,
-          card.category,
-        )
-          ? categoryNames[card.category]
-          : undefined;
-        const label =
-          typeof categoryName === "string" && categoryName.trim()
-            ? categoryName
-            : "Analiz kaydı";
-        return (
-          <Text key={index}>
-            {label} · {new Date(card.observedAt).toLocaleDateString("tr-TR")}
-          </Text>
-        );
-      })}
+      {cards.map((card, index) => (
+        <View key={index} style={{ gap: 4 }}>
+          <Text>{card.title}</Text>
+          <Text>{card.guidance}</Text>
+          <Text>{new Date(card.observedAt).toLocaleDateString("tr-TR")}</Text>
+        </View>
+      ))}
       <Text>
-        Analizler tahmini fırsatlardır; gelir garantisi veya otomatik kampanya
-        değildir.
+        Öneriler geçmiş işletme verisine dayanır. Karar vermeden önce güncel
+        kasa ve randevu kayıtlarını kontrol edin.
       </Text>
     </View>
   );

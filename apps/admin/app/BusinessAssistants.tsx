@@ -6,7 +6,7 @@ import {
   assistantCanAsk,
   createAssistantClient,
   allowedResultTool,
-  businessResultCards,
+  businessGuidanceCards,
   marketplaceObservationView,
   professionalResultView,
   professionalTimelineView,
@@ -103,9 +103,7 @@ function Result({
         : tool === "business_intelligence.opportunities"
           ? "opportunity"
           : "recommendation";
-    const cards = businessResultCards(response.result).filter(
-      (x) => x.kind === expected,
-    );
+    const cards = businessGuidanceCards(response.result, expected);
     return (
       <>
         <h5>
@@ -117,11 +115,15 @@ function Result({
         </h5>
         {!cards.length && <p>Gösterilebilir analiz yok.</p>}
         {cards.map((x, i) => (
-          <p key={i}>Analiz kaydı · {date(x.observedAt)}</p>
+          <div key={i}>
+            <h6>{x.title}</h6>
+            <p>{x.guidance}</p>
+            <p>{date(x.observedAt)}</p>
+          </div>
         ))}
         <p>
-          Geçmiş veriye dayalı fırsat gözlemleridir; gelir garantisi veya
-          otomatik kampanya değildir.
+          Öneriler geçmiş işletme verisine dayanır. Karar vermeden önce güncel
+          kasa ve randevu kayıtlarını kontrol edin.
         </p>
       </>
     );

@@ -51,3 +51,58 @@ export function businessResultCards(value: unknown): BusinessResultCard[] {
 }
 // No raw evidence, tenant identifiers, impact ranges or constraints are displayed.
 // Confidence is not a probability of business success.
+
+const businessGuidance = {
+  insight: {
+    BOOKING_DEMAND_INCREASING: {
+      title: "Randevu talebi artıyor",
+      guidance:
+        "Yoğun saatlerdeki ekip planını ve hizmet kapasitesini inceleyin.",
+    },
+  },
+  opportunity: {
+    UNUSED_CAPACITY: {
+      title: "Değerlendirilebilecek boş kapasite",
+      guidance:
+        "Boş saatleri ve bu saatlerde sunabileceğiniz hizmetleri inceleyin.",
+    },
+    REPEAT_CUSTOMER_OPPORTUNITY: {
+      title: "Tekrar randevu fırsatı",
+      guidance:
+        "Tamamlanan hizmetlerin ardından müşterilerin tekrar randevu almasını kolaylaştırın.",
+    },
+  },
+  recommendation: {
+    FILL_UNUSED_CAPACITY: {
+      title: "Boş saatleri değerlendirin",
+      guidance:
+        "Bir zaman aralığı ve hizmet seçin. Kampanya oluşturmadan önce kapasiteyi ve maliyeti kontrol edin.",
+    },
+    REDUCE_NO_SHOWS: {
+      title: "İptal oranını inceleyin",
+      guidance:
+        "İptallerin yoğunlaştığı saatleri ve mevcut randevu hatırlatmalarını gözden geçirin.",
+    },
+    IMPROVE_REPEAT_BOOKINGS: {
+      title: "Tekrar rezervasyonu kolaylaştırın",
+      guidance:
+        "Yeniden rezervasyon adımlarını ve geri dönen müşteri oranını inceleyin.",
+    },
+  },
+} as const satisfies Record<
+  BusinessResultCard["kind"],
+  Record<string, { title: string; guidance: string }>
+>;
+
+export function businessGuidanceCards(
+  value: unknown,
+  kind: BusinessResultCard["kind"],
+) {
+  const allowed: Readonly<Record<string, { title: string; guidance: string }>> =
+    businessGuidance[kind];
+  return businessResultCards(value).flatMap((card) => {
+    if (card.kind !== kind || !Object.hasOwn(allowed, card.category)) return [];
+    const guidance = allowed[card.category];
+    return guidance ? [{ ...guidance, observedAt: card.observedAt }] : [];
+  });
+}

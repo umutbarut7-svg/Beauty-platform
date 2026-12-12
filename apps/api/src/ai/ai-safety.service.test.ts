@@ -25,6 +25,20 @@ describe("AI safety and privacy", () => {
     ).toBe("CRITICAL");
     expect(safety.evaluate("api_key=abcdefghijk").allowed).toBe(false);
   });
+  it("preserves assistant history and prediction dates through output redaction", () => {
+    const instant = new Date("2026-12-12T12:00:00.000Z");
+    expect(
+      safety.evaluate({
+        startsAt: instant,
+        expiresAt: new Date("invalid"),
+        email: "private@example.test",
+      }).sanitized,
+    ).toEqual({
+      startsAt: instant.toISOString(),
+      expiresAt: null,
+      email: "[EMAIL_REDACTED]",
+    });
+  });
   it("redacts PII, secrets and nested credentials", () => {
     const value = redactAI({
       email: "me@example.com",

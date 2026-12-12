@@ -45,6 +45,76 @@ function setup(appointments: any[] = []) {
   };
 }
 describe("PredictionsService", () => {
+  it("derives a care suggestion only from bounded account-owned history without writing a prediction", async () => {
+    const now = new Date("2026-12-12T12:00:00.000Z");
+    const { service, db } = setup([
+      {
+        id: "a",
+        serviceId: "svc",
+        status: "COMPLETED",
+        startsAt: new Date("2026-11-10T10:00:00Z"),
+      },
+      {
+        id: "b",
+        serviceId: "svc",
+        status: "COMPLETED",
+        startsAt: new Date("2026-12-10T10:00:00Z"),
+      },
+    ]);
+    await expect(
+      service.readOwnCareSuggestion(
+        user,
+        "tenant",
+        "profile",
+        "NEXT_LIKELY_SERVICE",
+        now,
+      ),
+    ).resolves.toMatchObject({
+      status: "ACTIVE",
+      predictedValue: { serviceId: "svc" },
+    });
+    expect(db.appointment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          businessId: "tenant",
+          businessCustomerId: "profile",
+          customer: { userId: user.id },
+          businessCustomer: expect.objectContaining({
+            archivedAt: null,
+            mergedIntoId: null,
+            userCustomer: { userId: user.id },
+          }),
+          startsAt: expect.objectContaining({ lte: now }),
+        }),
+        take: 50,
+      }),
+    );
+    expect(db.prediction.updateMany).not.toHaveBeenCalled();
+    expect(db.predictionStrategyVersion.upsert).not.toHaveBeenCalled();
+  });
+
+  it("withholds a care suggestion when the profile is unavailable or owned history is insufficient", async () => {
+    const { service, db } = setup();
+    await expect(
+      service.readOwnCareSuggestion(
+        user,
+        "tenant",
+        "profile",
+        "MAINTENANCE_REFRESH_NEED",
+      ),
+    ).resolves.toBeNull();
+    db.appointment.findMany.mockClear();
+    db.businessCustomer.findFirst.mockResolvedValue(null);
+    await expect(
+      service.readOwnCareSuggestion(
+        user,
+        "tenant",
+        "profile",
+        "NEXT_LIKELY_SERVICE",
+      ),
+    ).rejects.toThrow("Customer not found");
+    expect(db.appointment.findMany).not.toHaveBeenCalled();
+  });
   it("returns explicit insufficient evidence and emits an event", async () => {
     const { service, event } = setup();
     await expect(

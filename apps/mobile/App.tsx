@@ -1927,7 +1927,6 @@ export default function App() {
                             <BusinessAssistantResult
                               kind={kind}
                               result={value}
-                              categoryNames={{}}
                             />
                           );
                         }}
