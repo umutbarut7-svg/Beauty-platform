@@ -1,15 +1,28 @@
 import { useEffect, useState } from "react";
 import { Linking, Platform, Pressable, View } from "react-native";
-import type { MvpApiClient } from "@beauty-platform/types";
+import type { MvpApiClient, OrzellShareTarget } from "@beauty-platform/types";
 import {
   browserServiceLink,
+  nativeServiceTarget,
   subscribeServiceLinks,
   type IncomingServiceLink,
 } from "./incoming-links";
 import { prepareServiceShare } from "./service-share";
 import { AppText, palette } from "./ui";
 
-export function IncomingService({ api }: { api: MvpApiClient }) {
+type NativeBooking = (target: OrzellShareTarget) => Promise<boolean>;
+
+export function IncomingService({
+  api,
+  canOpenNative,
+  busy,
+  onOpenNative,
+}: {
+  api: MvpApiClient;
+  canOpenNative: boolean;
+  busy: boolean;
+  onOpenNative: NativeBooking;
+}) {
   const origin = process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN;
   const [link, setLink] = useState<IncomingServiceLink | null>(null);
   useEffect(() => {
@@ -29,7 +42,10 @@ export function IncomingService({ api }: { api: MvpApiClient }) {
       api={api}
       origin={origin}
       link={link}
-      dismiss={() => setLink(null)}
+      canOpenNative={canOpenNative}
+      busy={busy}
+      onOpenNative={onOpenNative}
+      dismiss={() => setLink((current) => (current === link ? null : current))}
     />
   );
 }
@@ -38,11 +54,17 @@ function Preview({
   api,
   origin,
   link,
+  canOpenNative,
+  busy,
+  onOpenNative,
   dismiss,
 }: {
   api: MvpApiClient;
   origin: string;
   link: IncomingServiceLink;
+  canOpenNative: boolean;
+  busy: boolean;
+  onOpenNative: NativeBooking;
   dismiss: () => void;
 }) {
   const { target } = link;
@@ -65,6 +87,8 @@ function Preview({
     };
   }, [api, origin, target]);
   const service = draft?.published.service;
+  const nativeTarget =
+    canOpenNative && draft ? nativeServiceTarget(link, draft.published) : null;
   const staff = target.professionalId
     ? draft?.published.professionals[0]
     : undefined;
@@ -80,8 +104,26 @@ function Preview({
             {staff?.price ?? service.price} {service.currency} ·{" "}
             {staff?.durationMinutes ?? service.durationMinutes} dakika
           </AppText>
+          {nativeTarget && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => {
+                void onOpenNative(nativeTarget).then((opened) => {
+                  if (opened) dismiss();
+                  else
+                    setMessage(
+                      "Bağlantıdaki randevu seçeneği uygulamada açılamadı.",
+                    );
+                });
+              }}
+            >
+              <AppText>Randevu seçeneklerini uygulamada aç</AppText>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="link"
+            disabled={busy}
             onPress={() => {
               void Linking.openURL(browserServiceLink(origin, link)).catch(() =>
                 setMessage("Tarayıcı açılamadı. Yeniden deneyin."),
@@ -95,7 +137,7 @@ function Preview({
       ) : (
         <AppText>{message || "Hizmet bilgileri yükleniyor…"}</AppText>
       )}
-      <Pressable accessibilityRole="button" onPress={dismiss}>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={dismiss}>
         <AppText>Paylaşımı kapat</AppText>
       </Pressable>
     </View>

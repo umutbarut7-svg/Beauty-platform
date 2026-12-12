@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { browserServiceLink, subscribeServiceLinks } from "../incoming-links";
+import {
+  browserServiceLink,
+  nativeServiceTarget,
+  subscribeServiceLinks,
+} from "../incoming-links";
 const origin = "https://share.example.test";
 const link = (service: string) =>
   origin +
@@ -113,4 +117,44 @@ it("uses the browser-only booking route with the original campaign and service",
     professionalId: "staff",
     campaign: token,
   });
+});
+
+it("opens only an exact non-campaign service publication in native booking", () => {
+  const target = {
+    businessId: "salon",
+    serviceId: "color",
+    professionalId: "staff",
+  };
+  const publication = {
+    business: { id: "salon", name: "Salon", timezone: "UTC" },
+    service: {
+      id: "color",
+      name: "Color",
+      price: "100",
+      currency: "TRY",
+      durationMinutes: 30,
+    },
+    locations: [{ id: "branch", name: "Branch" }],
+    professionals: [
+      { id: "staff", displayName: "Staff", price: "100", durationMinutes: 30 },
+    ],
+  };
+  expect(nativeServiceTarget({ target, token: null }, publication)).toEqual(
+    target,
+  );
+  expect(
+    nativeServiceTarget({ target, token: "A".repeat(43) }, publication),
+  ).toBeNull();
+  expect(
+    nativeServiceTarget(
+      { target, token: null },
+      { ...publication, professionals: [] },
+    ),
+  ).toBeNull();
+  expect(
+    nativeServiceTarget(
+      { target: { ...target, serviceId: "foreign" }, token: null },
+      publication,
+    ),
+  ).toBeNull();
 });

@@ -1,4 +1,4 @@
-import type { MvpCatalog } from "@beauty-platform/types";
+import type { MvpCatalog, OrzellShareTarget } from "@beauty-platform/types";
 
 export function staffForBooking(
   catalog: MvpCatalog,
@@ -13,6 +13,22 @@ export function staffForBooking(
           staff.locations.some(
             (location) => location.locationId === locationId,
           ))),
+  );
+}
+
+export function canBookSharedSelection(
+  catalog: MvpCatalog,
+  target: OrzellShareTarget,
+) {
+  return (
+    catalog.id === target.businessId &&
+    !target.resultId &&
+    catalog.services.some(({ id }) => id === target.serviceId) &&
+    catalog.locations.some(({ id }) =>
+      staffForBooking(catalog, target.serviceId, id).some(
+        (staff) => !target.professionalId || staff.id === target.professionalId,
+      ),
+    )
   );
 }
 
