@@ -3,7 +3,8 @@ import { useState } from "react";
 import {
   customerAssistant as a,
   assistantCanAsk,
-  serviceMatch,
+  sharedBookingEnabled,
+  type OrzellShareTarget,
   type AssistantResponse,
   type MvpApiClient,
   type PublishedShareService,
@@ -15,6 +16,8 @@ type Props = {
   bookings: readonly customerPanel.OwnBooking[];
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
+  bookingSetting?: string;
+  onBook: (target: OrzellShareTarget) => Promise<void>;
 };
 export function CustomerAssistant({
   api,
@@ -22,6 +25,8 @@ export function CustomerAssistant({
   bookings,
   busy,
   run,
+  bookingSetting,
+  onBook,
 }: Props) {
   const [choices, setChoices] = useState<a.BusinessChoice[] | null>(null),
     [businessId, setBusinessId] = useState("");
@@ -260,13 +265,41 @@ export function CustomerAssistant({
                   <p key={p.id}>
                     {p.displayName} · {p.price} {publication.service.currency} ·{" "}
                     {p.durationMinutes} dakika{" "}
-                    {publication.locations.length > 0 && (
-                      <a
-                        href={serviceMatch.matchBookingPath(publication, p.id)}
-                      >
-                        Randevu seçenekleri
-                      </a>
-                    )}
+                    {publication.locations.length > 0 &&
+                      sharedBookingEnabled(bookingSetting, {
+                        businessId: publication.business.id,
+                        serviceId: publication.service.id,
+                      }) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              if (
+                                !result.items.some(
+                                  (item) =>
+                                    item.kind === "service" &&
+                                    item.serviceId === publication.service.id &&
+                                    Date.parse(item.expiresAt) > Date.now(),
+                                )
+                              ) {
+                                setPublication(null);
+                                return;
+                              }
+                              await onBook({
+                                businessId: publication.business.id,
+                                serviceId: publication.service.id,
+                                professionalId: p.id,
+                              });
+                              document
+                                .getElementById("yeni-randevu")
+                                ?.scrollIntoView();
+                            })
+                          }
+                        >
+                          Randevu seçenekleri
+                        </button>
+                      )}
                   </p>
                 ))}
                 <p>

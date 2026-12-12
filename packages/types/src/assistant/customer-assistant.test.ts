@@ -4,6 +4,7 @@ import {
   view,
   ask,
   readSuggestedService,
+  readBookableSuggestion,
 } from "./customer-assistant.js";
 import type { AssistantResponse } from "./assistant-client.js";
 const base: AssistantResponse = {
@@ -80,6 +81,54 @@ describe("customer assistant web", () => {
       ask({ request } as never, "b", "cancel" as never, null),
     ).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(2);
+  });
+  it("opens only a current suggestion with a published branch and professional", async () => {
+    const expiresAt = "2026-12-12T12:00:00.000Z";
+    const expires = Date.parse(expiresAt);
+    const suggestion = {
+      kind: "service",
+      serviceId: "svc",
+      expiresAt,
+    } as const;
+    const publication = {
+      business: { id: "b", name: "Salon", timezone: "Europe/Istanbul" },
+      service: {
+        id: "svc",
+        name: "Bakım",
+        price: "100",
+        currency: "TRY",
+        durationMinutes: 30,
+      },
+      locations: [{ id: "loc", name: "Şube" }],
+      professionals: [
+        { id: "p", displayName: "Uzman", price: "100", durationMinutes: 30 },
+      ],
+    };
+    const request = vi.fn().mockResolvedValue(publication);
+    await expect(
+      readBookableSuggestion({ request }, "b", suggestion, () => expires),
+    ).resolves.toBeNull();
+    expect(request).not.toHaveBeenCalled();
+
+    const beforeExpiry = () => expires - 1;
+    await expect(
+      readBookableSuggestion({ request }, "b", suggestion, beforeExpiry),
+    ).resolves.toEqual(publication);
+    expect(request).toHaveBeenLastCalledWith(
+      "/discovery/shared-service?businessId=b&serviceId=svc",
+    );
+
+    const clock = vi
+      .fn()
+      .mockReturnValueOnce(expires - 1)
+      .mockReturnValueOnce(expires);
+    await expect(
+      readBookableSuggestion({ request }, "b", suggestion, clock),
+    ).resolves.toBeNull();
+    request.mockResolvedValueOnce({ ...publication, locations: [] });
+    await expect(
+      readBookableSuggestion({ request }, "b", suggestion, beforeExpiry),
+    ).resolves.toBeNull();
   });
   it("rejects wrong published suggestion scope", async () => {
     const request = vi

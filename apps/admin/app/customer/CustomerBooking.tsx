@@ -5,10 +5,12 @@ import {
   parsePublishedShareService,
   sharedBookingEnabled,
   type MvpApiClient,
+  type customerPanel,
   type OrzellShareTarget,
   type PublishedShareService,
 } from "@beauty-platform/types";
 import { SharedBooking } from "../discover/service/SharedBooking";
+import { CustomerAssistant } from "./CustomerAssistant";
 import { CustomerBusinesses } from "./CustomerBusinesses";
 
 const resourceId = /^[A-Za-z0-9_-]{1,64}$/;
@@ -21,6 +23,7 @@ export function CustomerBooking({
   onExpired,
   bookingSetting,
   actorId,
+  bookings,
 }: {
   api: MvpApiClient;
   busy: boolean;
@@ -29,6 +32,7 @@ export function CustomerBooking({
   onExpired: () => void;
   bookingSetting?: string;
   actorId: string;
+  bookings: readonly customerPanel.OwnBooking[];
 }) {
   const [linkTarget, setLinkTarget] = useState<OrzellShareTarget | null>(null);
   const [publication, setPublication] = useState<{
@@ -90,7 +94,16 @@ export function CustomerBooking({
         onBook={(choice) => void run(() => load(choice))}
         bookingSetting={bookingSetting}
       />
-      <section aria-label="Yeni randevu">
+      <CustomerAssistant
+        api={api}
+        actorId={actorId}
+        bookings={bookings}
+        busy={busy}
+        run={run}
+        bookingSetting={bookingSetting}
+        onBook={load}
+      />
+      <section aria-label="Yeni randevu" id="yeni-randevu">
         <h2>Yeni randevu</h2>
         <p>
           <a href="/discover">Hizmet keşfet</a>

@@ -1,3 +1,4 @@
+import type { CareSuggestion } from "./assistant-care-suggestions.js";
 import { hasAsciiControlCharacters } from "../control-characters.js";
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId } from "../finance/financial-cash.js";
@@ -123,4 +124,26 @@ export async function readSuggestedService(
   );
   if (!published) throw new Error("Publication unavailable");
   return published;
+}
+
+export async function readBookableSuggestion(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  suggestion: Extract<CareSuggestion, { kind: "service" }>,
+  now = Date.now,
+) {
+  const expiresAt = Date.parse(suggestion.expiresAt);
+  if (!Number.isFinite(expiresAt) || expiresAt <= now()) return null;
+  const publication = await readSuggestedService(
+    api,
+    businessId,
+    suggestion.serviceId,
+  );
+  if (
+    expiresAt <= now() ||
+    !publication.locations.length ||
+    !publication.professionals.length
+  )
+    return null;
+  return publication;
 }

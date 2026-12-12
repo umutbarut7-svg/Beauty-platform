@@ -13,6 +13,7 @@ import {
   type businessInventory,
   MvpApiClient,
   type DiscoverySearchResponse,
+  customerAssistant,
   customerPanel,
   type MvpBooking,
   type MvpCatalog,
@@ -983,6 +984,27 @@ export default function App() {
                                 kind={kind}
                                 result={value}
                                 now={Date.now()}
+                                busy={busy}
+                                onChooseService={(suggestion) =>
+                                  void run(async () => {
+                                    const publication =
+                                      await customerAssistant.readBookableSuggestion(
+                                        api,
+                                        catalog.id,
+                                        suggestion,
+                                      );
+                                    if (!publication) {
+                                      setNotice(
+                                        "Bu öneri artık rezervasyona açık değil.",
+                                      );
+                                      return;
+                                    }
+                                    await choose(
+                                      { id: publication.business.id },
+                                      publication.service.id,
+                                    );
+                                  })
+                                }
                                 serviceNames={Object.fromEntries(
                                   catalog.services.map((s) => [s.id, s.name]),
                                 )}
