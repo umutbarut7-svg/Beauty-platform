@@ -19,7 +19,7 @@ export type InvoiceHandoff = {
 export const reconciliationLabels: Record<Reconciliation, string> = {
   PENDING: "Düzenleme kaydı bekleniyor",
   MATCHED: "Bildirilen tutar eşleşiyor",
-  DIFFERENT: "Bildirilen tutar farklı",
+  DIFFERENT: "Muhasebe kontrolü gerekiyor",
 };
 
 function path(scope: Scope) {
@@ -32,19 +32,17 @@ function parseExternal(input: unknown): External {
   const row = object(input);
   if (
     typeof row.reference !== "string" ||
-    !row.reference.trim() ||
-    row.reference.length > 128 ||
-    Array.from(row.reference).some((char) => {
-      const code = char.charCodeAt(0);
-      return code < 32 || code === 127;
-    }) ||
+    !/^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/.test(row.reference.trim()) ||
     !validDay(row.issuedDay)
   )
     throw new Error("Geçersiz belge numarası veya düzenleme tarihi.");
+  const amountMinor = minor(row.amountMinor);
+  if (!/^[1-9]\d{0,17}$/.test(amountMinor))
+    throw new Error("Belge tutarı sıfırdan büyük olmalıdır.");
   return {
     reference: row.reference.trim(),
     issuedDay: row.issuedDay,
-    amountMinor: minor(row.amountMinor),
+    amountMinor,
   };
 }
 
@@ -59,7 +57,7 @@ function parse(input: unknown, scope: Scope): InvoiceHandoff {
   const totalMinor = minor(row.totalMinor);
   const external = row.external === null ? null : parseExternal(row.external);
   const reconciliation: Reconciliation = external
-    ? BigInt(external.amountMinor) === BigInt(totalMinor)
+    ? !row.saleChanged && BigInt(external.amountMinor) === BigInt(totalMinor)
       ? "MATCHED"
       : "DIFFERENT"
     : "PENDING";

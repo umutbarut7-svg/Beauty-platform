@@ -120,7 +120,7 @@ export function InvoiceHandoff({
                   value={reference}
                   onChange={(event) => setReference(event.target.value)}
                   required
-                  maxLength={128}
+                  maxLength={64}
                   disabled={busy}
                 />
               </label>

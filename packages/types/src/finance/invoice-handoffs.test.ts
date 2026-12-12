@@ -43,7 +43,7 @@ it("sends exact minor-unit amounts and preserves changes after the draft", async
   const request = vi.fn().mockResolvedValue({
     ...draft,
     external,
-    reconciliation: "MATCHED",
+    reconciliation: "DIFFERENT",
     saleChanged: true,
   });
   const result = await recordIssued({ request }, scope, {

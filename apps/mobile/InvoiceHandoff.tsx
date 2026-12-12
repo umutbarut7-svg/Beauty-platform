@@ -119,7 +119,7 @@ export function InvoiceHandoff({
                 value={reference}
                 onChangeText={setReference}
                 autoCapitalize="characters"
-                maxLength={128}
+                maxLength={64}
                 editable={!busy}
               />
               <Text>Düzenleme tarihi (YYYY-AA-GG)</Text>
