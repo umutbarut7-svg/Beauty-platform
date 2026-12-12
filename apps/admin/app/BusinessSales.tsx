@@ -580,7 +580,12 @@ export function BusinessSales({
           )}
           {data.ticket && data.currency === "TRY" && (
             <InvoiceHandoff
-              key={JSON.stringify([actorId, businessId, data.ticket.id])}
+              key={JSON.stringify([
+                actorId,
+                businessId,
+                data.ticket.id,
+                data.ticket.lines.map((line) => line.returnedQuantity),
+              ])}
               api={api}
               businessId={businessId}
               ticketId={data.ticket.id}

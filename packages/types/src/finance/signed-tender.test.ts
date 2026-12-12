@@ -21,6 +21,7 @@ const r = {
   provenance: "CONFIGURED_SIGNER_SIGNATURE_VERIFIED",
   transactionLevelVerified: false,
   persisted: false,
+  unknownTenderCount: "0",
   ledgerCollectedMinor: "100",
   ledgerRefundedMinor: "10",
   observedCollectedMinor: "110",
@@ -111,6 +112,25 @@ describe("signed tender comparison receipt", () => {
         "e",
       ),
     ).toThrow("Inconsistent comparison");
+  });
+  it("withholds matching totals when an older receipt omits tender classification", () => {
+    const legacyMatch = {
+      ...r,
+      unknownTenderCount: undefined,
+      observedCollectedMinor: r.ledgerCollectedMinor,
+      observedRefundedMinor: r.ledgerRefundedMinor,
+      status: "TOTALS_MATCH",
+      collectionVarianceMinor: "0",
+      refundVarianceMinor: "0",
+      netVarianceMinor: "0",
+    };
+    expect(parseComparison(legacyMatch, "b", scope, "e")).toMatchObject({
+      status: "INSUFFICIENT_EVIDENCE",
+      unknownTenderCount: null,
+      collectionVarianceMinor: null,
+      refundVarianceMinor: null,
+      netVarianceMinor: null,
+    });
   });
   it("does not send another tenant evidence", async () => {
     const request = vi.fn();

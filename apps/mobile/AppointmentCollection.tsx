@@ -265,7 +265,12 @@ function Panel({
             )}
           {data.ticket && data.currency === "TRY" && (
             <InvoiceHandoff
-              key={data.ticket.id}
+              key={JSON.stringify([
+                authScopeKey,
+                businessId,
+                data.ticket.id,
+                data.ticket.lines.map((line) => line.returnedQuantity),
+              ])}
               api={api}
               businessId={businessId}
               ticketId={data.ticket.id}
