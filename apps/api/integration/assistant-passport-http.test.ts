@@ -416,7 +416,7 @@ it("uses the full application module for three authenticated assistants and cust
     expect(serviceResultCacheControl).toBe("no-store");
     await expect(
       stranger.request(resultPath + "/result"),
-    ).rejects.toMatchObject({ status: 403 });
+    ).rejects.toMatchObject({ status: 404 });
     expect(
       await manager.request(resultPath + "/result", "POST", input),
     ).toEqual(result);
