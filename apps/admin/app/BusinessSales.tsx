@@ -1,4 +1,5 @@
 "use client";
+import { InvoiceHandoff } from "./InvoiceHandoff";
 import { useState } from "react";
 import { BusinessStaffFinance } from "./BusinessStaffFinance";
 import {
@@ -576,6 +577,16 @@ export function BusinessSales({
             ))
           ) : (
             <p>Henüz adisyon yok.</p>
+          )}
+          {data.ticket && data.currency === "TRY" && (
+            <InvoiceHandoff
+              key={JSON.stringify([actorId, businessId, data.ticket.id])}
+              api={api}
+              businessId={businessId}
+              ticketId={data.ticket.id}
+              busy={busy}
+              run={run}
+            />
           )}
           <h4>Son tahsilatlar (iade hariç)</h4>
           {data.items.map((x) => (

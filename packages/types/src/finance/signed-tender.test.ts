@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { compareSignedTender, parseComparison } from "./signed-tender.js";
+import {
+  compareSignedTender,
+  parseComparison,
+  signedTenderMethods,
+} from "./signed-tender.js";
 const scope = { day: "2026-12-01", method: "POS" as const };
 const r = {
   businessId: "b",
@@ -84,6 +88,30 @@ describe("signed tender comparison receipt", () => {
       ),
     ).toThrow("Inconsistent comparison");
   });
+  it("does not report matching totals when in-scope entries lack a tender", () => {
+    const incomplete = {
+      ...r,
+      observedCollectedMinor: r.ledgerCollectedMinor,
+      observedRefundedMinor: r.ledgerRefundedMinor,
+      unknownTenderCount: "1",
+      status: "INSUFFICIENT_EVIDENCE",
+      collectionVarianceMinor: null,
+      refundVarianceMinor: null,
+      netVarianceMinor: null,
+    };
+    expect(parseComparison(incomplete, "b", scope, "e")).toMatchObject({
+      status: "INSUFFICIENT_EVIDENCE",
+      unknownTenderCount: "1",
+    });
+    expect(() =>
+      parseComparison(
+        { ...incomplete, status: "TOTALS_MATCH" },
+        "b",
+        scope,
+        "e",
+      ),
+    ).toThrow("Inconsistent comparison");
+  });
   it("does not send another tenant evidence", async () => {
     const request = vi.fn();
     await expect(
@@ -132,5 +160,30 @@ it("sends only the canonical summary shape and rejects extra bank details before
     "/businesses/b/financial/signed-tender/compare",
     "POST",
     { ...scope, evidence },
+  );
+});
+
+it("exposes only methods backed by configured signers", async () => {
+  const request = vi.fn();
+  request.mockResolvedValueOnce({ businessId: "b", enabled: true });
+  request.mockResolvedValueOnce({
+    businessId: "b",
+    enabled: true,
+    methods: ["BANK_TRANSFER"],
+  });
+  request.mockResolvedValueOnce({
+    businessId: "b",
+    enabled: true,
+    methods: ["POS", "POS"],
+  });
+  await expect(signedTenderMethods({ request }, "b")).resolves.toEqual([
+    "POS",
+    "BANK_TRANSFER",
+  ]);
+  await expect(signedTenderMethods({ request }, "b")).resolves.toEqual([
+    "BANK_TRANSFER",
+  ]);
+  await expect(signedTenderMethods({ request }, "b")).rejects.toThrow(
+    "Invalid availability receipt",
   );
 });

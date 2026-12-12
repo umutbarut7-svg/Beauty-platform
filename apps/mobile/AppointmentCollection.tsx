@@ -5,6 +5,7 @@ import { AppText as Text, palette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitSalesRecovery } from "./sales-recovery";
 import { SalesRecoveryGate, useSalesRecoveryAccess } from "./SalesRecoveryGate";
+import { InvoiceHandoff } from "./InvoiceHandoff";
 import { SalesTicket } from "./SalesTicket";
 import { TicketReturn, type PendingReturn } from "./TicketReturn";
 import type { TicketDraft } from "./sales-ticket";
@@ -262,6 +263,16 @@ function Panel({
                 onSaved={refresh}
               />
             )}
+          {data.ticket && data.currency === "TRY" && (
+            <InvoiceHandoff
+              key={data.ticket.id}
+              api={api}
+              businessId={businessId}
+              ticketId={data.ticket.id}
+              busy={busy}
+              run={run}
+            />
+          )}
           <Text>Son tahsilat kayıtları (iade hariç)</Text>
           {data.items.map((row) => (
             <Text key={row.id}>

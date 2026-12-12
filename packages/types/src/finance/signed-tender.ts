@@ -18,7 +18,9 @@ export const evidenceFields = [
   "signature",
 ] as const;
 type Api = Pick<MvpApiClient, "request">;
-type Scope = { day: string; method: "POS" | "BANK_TRANSFER" };
+export const tenderMethods = ["POS", "BANK_TRANSFER"] as const;
+export type TenderMethod = (typeof tenderMethods)[number];
+type Scope = { day: string; method: TenderMethod };
 const unsigned = (v: unknown): v is string =>
   typeof v === "string" && /^(0|[1-9][0-9]{0,24})$/.test(v);
 const date = (v: unknown): v is string =>
@@ -30,11 +32,20 @@ const path = (b: string) => {
   if (!resourceId(b)) throw new Error("Invalid business");
   return "/businesses/" + b + "/financial/signed-tender";
 };
-export async function signedTenderAvailable(api: Api, b: string) {
+export async function signedTenderMethods(api: Api, b: string) {
   const r = object(await api.request<unknown>(path(b)));
   if (r.businessId !== b || typeof r.enabled !== "boolean")
     throw new Error("Invalid availability receipt");
-  return r.enabled;
+  if (r.methods === undefined) return r.enabled ? [...tenderMethods] : [];
+  const methods = r.methods;
+  if (!Array.isArray(methods)) throw new Error("Invalid availability receipt");
+  const available = tenderMethods.filter((method) => methods.includes(method));
+  if (available.length !== methods.length || r.enabled !== available.length > 0)
+    throw new Error("Invalid availability receipt");
+  return available;
+}
+export async function signedTenderAvailable(api: Api, b: string) {
+  return (await signedTenderMethods(api, b)).length > 0;
 }
 export function parseComparison(
   raw: unknown,
@@ -62,6 +73,7 @@ export function parseComparison(
     Date.parse(r.start) >= Date.parse(r.end) ||
     Date.parse(r.issuedAt) < Date.parse(r.end) ||
     Date.parse(r.issuedAt) > Date.parse(r.comparedAt) ||
+    (r.unknownTenderCount !== undefined && !unsigned(r.unknownTenderCount)) ||
     !unsigned(r.ledgerCollectedMinor) ||
     !unsigned(r.ledgerRefundedMinor) ||
     !unsigned(r.observedCollectedMinor) ||
@@ -74,7 +86,9 @@ export function parseComparison(
     throw new Error("Invalid comparison receipt");
   new Intl.DateTimeFormat("tr-TR", { timeZone: r.timezone });
   const sufficient =
-    r.coverage === "COMPLETE" && r.basis === "GROSS_TRANSACTIONS";
+    r.coverage === "COMPLETE" &&
+    r.basis === "GROSS_TRANSACTIONS" &&
+    (r.unknownTenderCount === undefined || r.unknownTenderCount === "0");
   const c = BigInt(r.observedCollectedMinor) - BigInt(r.ledgerCollectedMinor),
     f = BigInt(r.observedRefundedMinor) - BigInt(r.ledgerRefundedMinor);
   const status = !sufficient
@@ -94,6 +108,7 @@ export function parseComparison(
     throw new Error("Inconsistent comparison");
   return {
     status,
+    unknownTenderCount: r.unknownTenderCount ?? null,
     timezone: r.timezone,
     signerId: r.signerId,
     evidenceId: expectedEvidenceId,

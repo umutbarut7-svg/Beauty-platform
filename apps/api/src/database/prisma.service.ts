@@ -13,6 +13,8 @@ const { PrismaClient } = PrismaPackage as unknown as {
     staffCommissionRate: PrismaPackage.PrismaClient["staffCommissionRate"];
     cashDrawerMovement: PrismaPackage.PrismaClient["cashDrawerMovement"];
     cashShift: PrismaPackage.PrismaClient["cashShift"];
+    invoiceHandoff: PrismaPackage.PrismaClient["invoiceHandoff"];
+    invoiceHandoffIssuance: PrismaPackage.PrismaClient["invoiceHandoffIssuance"];
     operatingExpense: PrismaPackage.PrismaClient["operatingExpense"];
     cashRecoveryOperation: PrismaPackage.PrismaClient["cashRecoveryOperation"];
     externalTenderLink: PrismaPackage.PrismaClient["externalTenderLink"];

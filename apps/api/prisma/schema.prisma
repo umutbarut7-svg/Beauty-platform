@@ -4435,6 +4435,7 @@ model AppointmentTicket {
   customer           BusinessCustomer?       @relation(fields: [businessId, businessCustomerId], references: [businessId, id], onDelete: Restrict)
   lines              AppointmentTicketLine[]
   returns            TicketLineReturn[]
+  invoiceHandoff     InvoiceHandoff?
 
   @@unique([businessId, appointmentId])
   @@unique([businessId, retailRequestId])
@@ -4842,4 +4843,30 @@ model OperatingExpense {
   @@unique([businessId, id, currency])
   @@unique([businessId, reversalOfId])
   @@index([businessId, day, id])
+}
+
+model InvoiceHandoff {
+  businessId String
+  ticketId   String
+  currency   String                  @db.Char(3)
+  totalMinor BigInt
+  lines      Json
+  createdAt  DateTime                @default(now())
+  ticket     AppointmentTicket       @relation(fields: [businessId, ticketId], references: [businessId, id], onDelete: Restrict)
+  issuance   InvoiceHandoffIssuance?
+
+  @@id([businessId, ticketId])
+}
+
+model InvoiceHandoffIssuance {
+  businessId  String
+  ticketId    String
+  reference   String         @db.VarChar(64)
+  issuedDay   String         @db.Char(10)
+  amountMinor BigInt
+  recordedAt  DateTime       @default(now())
+  handoff     InvoiceHandoff @relation(fields: [businessId, ticketId], references: [businessId, ticketId], onDelete: Restrict)
+
+  @@id([businessId, ticketId])
+  @@unique([businessId, reference])
 }

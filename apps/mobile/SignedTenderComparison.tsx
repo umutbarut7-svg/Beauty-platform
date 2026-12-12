@@ -15,8 +15,7 @@ type Props = {
   run: (action: () => Promise<void>) => Promise<void>;
 };
 type Result = Awaited<ReturnType<typeof signedTender.compareSignedTender>>;
-const methods = ["POS", "BANK_TRANSFER"] as const;
-type Method = (typeof methods)[number];
+type Method = signedTender.TenderMethod;
 
 export function SignedTenderComparison({
   api,
@@ -25,7 +24,7 @@ export function SignedTenderComparison({
   busy,
   run,
 }: Props) {
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [methods, setMethods] = useState<Method[] | null>(null);
   const [method, setMethod] = useState<Method>("POS");
   const [proof, setProof] = useState("");
   const [result, setResult] = useState<Result | null>(null);
@@ -33,14 +32,14 @@ export function SignedTenderComparison({
   const epoch = useRef(0);
 
   useEffect(() => {
-    setEnabled(null);
+    setMethods(null);
     setProof("");
     setResult(null);
     return () => {
       epoch.current++;
       lock.current = false;
     };
-  }, [api]);
+  }, [api, businessId]);
 
   function submit(action: (current: number) => Promise<void>) {
     if (lock.current || busy) return;
@@ -71,12 +70,15 @@ export function SignedTenderComparison({
           submit(async (current) => {
             setProof("");
             setResult(null);
-            setEnabled(null);
-            const available = await signedTender.signedTenderAvailable(
+            setMethods(null);
+            const available = await signedTender.signedTenderMethods(
               api,
               businessId,
             );
-            if (current === epoch.current) setEnabled(available);
+            if (current === epoch.current) {
+              setMethods(available);
+              setMethod(available[0] ?? "POS");
+            }
           })
         }
       >
@@ -84,8 +86,10 @@ export function SignedTenderComparison({
           Doğrulama erişimini kontrol et
         </Text>
       </Pressable>
-      {enabled === false && <Text>Bu işletmede imzalı doğrulama kapalı.</Text>}
-      {enabled === true && (
+      {methods?.length === 0 && (
+        <Text>Bu işletmede imzalı doğrulama kapalı.</Text>
+      )}
+      {methods && methods.length > 0 && (
         <>
           <View style={{ flexDirection: "row", gap: 16 }}>
             {methods.map((item) => (
@@ -158,7 +162,9 @@ export function SignedTenderComparison({
               ? "İmzalı brüt toplamlar eşleşiyor"
               : result.status === "REVIEW_REQUIRED"
                 ? "Toplam farkı var"
-                : "Kapsam veya hesaplama temeli yetersiz"}
+                : result.unknownTenderCount && result.unknownTenderCount !== "0"
+                  ? "Ödeme yöntemi belirtilmemiş kayıtlar var"
+                  : "Kapsam veya hesaplama temeli yetersiz"}
           </Text>
           <Text>
             Kanıt: {result.evidenceId} · İmzalayıcı: {result.signerId}

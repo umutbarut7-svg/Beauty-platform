@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   canonicalTenderEvidence,
-  signedTenderConfigured,
+  configuredTenderMethods,
   verifyTenderEvidence,
   type SignedTenderEvidence,
 } from "./signed-tender-evidence.js";
@@ -47,19 +47,50 @@ afterEach(() => vi.unstubAllEnvs());
 describe("signed tender proof", () => {
   it("only advertises availability with a valid tenant-bound signer", () => {
     fixture();
-    expect(signedTenderConfigured("tenant")).toBe(true);
-    expect(signedTenderConfigured("other")).toBe(false);
+    expect(configuredTenderMethods("tenant")).toEqual(["POS", "BANK_TRANSFER"]);
+    expect(configuredTenderMethods("other")).toEqual([]);
     vi.stubEnv("ORZELL_SIGNED_TENDER_SIGNER_ID", "");
-    expect(signedTenderConfigured("tenant")).toBe(false);
+    expect(configuredTenderMethods("tenant")).toEqual([]);
     vi.stubEnv("ORZELL_SIGNED_TENDER_SIGNER_ID", "test-signer");
     vi.stubEnv("ORZELL_SIGNED_TENDER_PUBLIC_KEY_DER_BASE64", "invalid");
-    expect(signedTenderConfigured("tenant")).toBe(false);
+    expect(configuredTenderMethods("tenant")).toEqual([]);
     const { publicKey } = generateKeyPairSync("x25519");
     vi.stubEnv(
       "ORZELL_SIGNED_TENDER_PUBLIC_KEY_DER_BASE64",
       publicKey.export({ format: "der", type: "spki" }).toString("base64"),
     );
-    expect(signedTenderConfigured("tenant")).toBe(false);
+    expect(configuredTenderMethods("tenant")).toEqual([]);
+  });
+  it("pins separate POS and bank signers and disables methods with incomplete settings", () => {
+    const posProof = fixture();
+    vi.stubEnv("ORZELL_SIGNED_TENDER_POS_SIGNER_ID", "test-signer");
+    vi.stubEnv(
+      "ORZELL_SIGNED_TENDER_POS_PUBLIC_KEY_DER_BASE64",
+      process.env.ORZELL_SIGNED_TENDER_PUBLIC_KEY_DER_BASE64,
+    );
+    expect(configuredTenderMethods("tenant")).toEqual(["POS"]);
+    expect(verifyTenderEvidence(posProof, scope, now)).toEqual(posProof);
+
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    vi.stubEnv("ORZELL_SIGNED_TENDER_BANK_TRANSFER_SIGNER_ID", "bank-signer");
+    vi.stubEnv(
+      "ORZELL_SIGNED_TENDER_BANK_TRANSFER_PUBLIC_KEY_DER_BASE64",
+      publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+    );
+    expect(configuredTenderMethods("tenant")).toEqual(["POS", "BANK_TRANSFER"]);
+    const bankScope = { ...scope, method: "BANK_TRANSFER" as const };
+    const bankProof = {
+      ...posProof,
+      method: bankScope.method,
+      signerId: "bank-signer",
+    };
+    expect(() => verifyTenderEvidence(bankProof, bankScope, now)).toThrow();
+    bankProof.signature = sign(
+      null,
+      canonicalTenderEvidence(bankProof),
+      privateKey,
+    ).toString("base64url");
+    expect(verifyTenderEvidence(bankProof, bankScope, now)).toEqual(bankProof);
   });
   it("verifies an exact tenant-bound canonical signature", () => {
     const e = fixture();

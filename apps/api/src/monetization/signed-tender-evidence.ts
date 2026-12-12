@@ -49,8 +49,11 @@ export function canonicalTenderEvidence(e: SignedTenderEvidence) {
     "utf8",
   );
 }
-function configuredTenderSigner(businessId: string) {
-  // One explicitly configured pilot tenant and pinned Ed25519 public key.
+function configuredTenderSigner(
+  businessId: string,
+  method: signedTender.TenderMethod,
+) {
+  // One explicitly configured pilot tenant and pinned Ed25519 public keys.
   // No trust of client supplied keys, URLs, certificates or bank names.
   if (
     process.env.ORZELL_SIGNED_TENDER_ENABLED !== "true" ||
@@ -58,8 +61,17 @@ function configuredTenderSigner(businessId: string) {
     process.env.ORZELL_SIGNED_TENDER_BUSINESS_ID !== businessId
   )
     throw new ServiceUnavailableException("SIGNED_TENDER_NOT_CONFIGURED");
-  const signerId = process.env.ORZELL_SIGNED_TENDER_SIGNER_ID,
-    der = process.env.ORZELL_SIGNED_TENDER_PUBLIC_KEY_DER_BASE64;
+  const prefix = "ORZELL_SIGNED_TENDER";
+  const scopedSigners = signedTender.tenderMethods.some(
+    (candidate) =>
+      process.env[`${prefix}_${candidate}_SIGNER_ID`] !== undefined ||
+      process.env[`${prefix}_${candidate}_PUBLIC_KEY_DER_BASE64`] !== undefined,
+  );
+  // Retain the original single-signer setup. Once method-specific settings
+  // are present, an absent or invalid method fails closed.
+  const signerPrefix = scopedSigners ? `${prefix}_${method}` : prefix;
+  const signerId = process.env[`${signerPrefix}_SIGNER_ID`];
+  const der = process.env[`${signerPrefix}_PUBLIC_KEY_DER_BASE64`];
   if (
     !id(signerId) ||
     !der ||
@@ -79,14 +91,16 @@ function configuredTenderSigner(businessId: string) {
   return { signerId, key };
 }
 
-export function signedTenderConfigured(businessId: string) {
-  try {
-    configuredTenderSigner(businessId);
-    return true;
-  } catch (error) {
-    if (!(error instanceof ServiceUnavailableException)) throw error;
-    return false;
-  }
+export function configuredTenderMethods(businessId: string) {
+  return signedTender.tenderMethods.filter((method) => {
+    try {
+      configuredTenderSigner(businessId, method);
+      return true;
+    } catch (error) {
+      if (!(error instanceof ServiceUnavailableException)) throw error;
+      return false;
+    }
+  });
 }
 
 export function verifyTenderEvidence(
@@ -99,7 +113,10 @@ export function verifyTenderEvidence(
   },
   now: Date,
 ) {
-  const { signerId, key } = configuredTenderSigner(scope.businessId);
+  const { signerId, key } = configuredTenderSigner(
+    scope.businessId,
+    scope.method,
+  );
   const fail = () => new BadRequestException("INVALID_SIGNED_TENDER_EVIDENCE");
   if (
     !raw ||
