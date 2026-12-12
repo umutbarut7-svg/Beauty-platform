@@ -142,6 +142,10 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
     process.env.ORZELL_PUBLIC_API_ORIGIN,
     process.env.ORZELL_PUBLIC_API_PATH_PREFIX ?? "",
   );
+  const selectedProfessional = target.professionalId
+    ? published.professionals.find(({ id }) => id === target.professionalId)
+    : undefined;
+  const displayedOffer = selectedProfessional ?? published.service;
   return (
     <main style={{ maxWidth: 640, margin: "5rem auto", padding: "1.5rem" }}>
       <div className="brand" role="img" aria-label="ORZELL">
@@ -185,10 +189,13 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
         </p>
       )}
       <h1>{published.service.name}</h1>
-      <p>{published.business.name}</p>
       <p>
-        {published.service.price} {published.service.currency} ·{" "}
-        {published.service.durationMinutes} dakika
+        {published.business.name}
+        {selectedProfessional && ` · ${selectedProfessional.displayName}`}
+      </p>
+      <p>
+        {displayedOffer.price} {published.service.currency} ·{" "}
+        {displayedOffer.durationMinutes} dakika
       </p>
       <ServiceQr
         url={
@@ -197,7 +204,7 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
             : createOrzellShareLink(origin, target)
         }
       />
-      {published.professionals.length > 0 && (
+      {!selectedProfessional && published.professionals.length > 0 && (
         <section aria-label="Hizmeti sunan uzmanlar">
           <h2>Uzmanlar</h2>
           {published.professionals.map((staff) => (

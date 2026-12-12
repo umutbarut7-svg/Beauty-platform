@@ -66,6 +66,12 @@ export async function readCampaignOptions(api: Api, b: string) {
     return { id: x.id, name: x.name, endsAt: x.endsAt };
   });
 }
+export function campaignLinkExpiry(endsAt: string | null, now = Date.now()) {
+  const end = endsAt === null ? Infinity : Date.parse(endsAt);
+  if (!Number.isFinite(now) || Number.isNaN(end) || end <= now)
+    throw new Error("Kampanya artık aktif değil.");
+  return new Date(Math.min(now + 7 * 86_400_000, end)).toISOString();
+}
 export async function issueCampaignLink(
   api: Api,
   b: string,
@@ -80,6 +86,7 @@ export async function issueCampaignLink(
     !Number.isFinite(Date.parse(expiresAt))
   )
     throw new Error("Invalid campaign selection");
+  createOrzellShareLink(origin, { businessId: b, serviceId: s });
   const r = object(
     await api.request<unknown>(path(b) + "/issue", "POST", {
       campaignId: c,
