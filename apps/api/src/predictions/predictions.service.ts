@@ -71,6 +71,86 @@ export class PredictionsService {
     if (!prediction) throw new NotFoundException("Prediction not found");
     return prediction;
   }
+  async readOwnCareSuggestion(
+    user: AuthenticatedUser,
+    businessId: string,
+    subjectId: string,
+    type: "NEXT_LIKELY_SERVICE" | "MAINTENANCE_REFRESH_NEED",
+    now = new Date(),
+  ) {
+    const subject = {
+      id: subjectId,
+      businessId,
+      archivedAt: null,
+      mergedIntoId: null,
+      userCustomer: { userId: user.id },
+    };
+    if (
+      !(await this.db.businessCustomer.findFirst({
+        where: subject,
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException("Customer not found");
+    const saved = await this.db.prediction.findFirst({
+      where: {
+        businessId,
+        subjectId,
+        subject,
+        predictionType: type,
+        status: "ACTIVE",
+        validFrom: { lte: now },
+        expiresAt: { gt: now },
+      },
+      select: this.publicSelect(),
+      orderBy: [{ generatedAt: "desc" }, { id: "desc" }],
+    });
+    if (saved) return saved;
+
+    const appointments: Array<Omit<AppointmentSignal, "price" | "staffId">> =
+      await this.db.appointment.findMany({
+        where: {
+          businessId,
+          businessCustomerId: subjectId,
+          businessCustomer: subject,
+          customer: { userId: user.id },
+          status: { in: ["COMPLETED", "CANCELLED", "NO_SHOW"] },
+          startsAt: {
+            gte: new Date(now.getTime() - 365 * 86_400_000),
+            lte: now,
+          },
+        },
+        select: { id: true, status: true, serviceId: true, startsAt: true },
+        orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+        take: 50,
+      });
+    const features = this.features.extract(
+      appointments.map((row) => ({ ...row, price: 0, staffId: null })),
+      now,
+    );
+    const freshness =
+      features.daysSinceLastService === null
+        ? 0
+        : Math.max(0, 1 - features.daysSinceLastService / 365);
+    if (
+      !this.confidence.calculate(
+        features,
+        1,
+        freshness,
+        features.cancellationRate,
+      ).sufficient
+    )
+      return null;
+    const predictedValue = this.value(type, features, now);
+    if (!predictedValue) return null;
+    return {
+      status: "ACTIVE",
+      predictionType: type,
+      predictedValue,
+      validFrom: now,
+      expiresAt: new Date(now.getTime() + 30 * 86_400_000),
+    };
+  }
   async refresh(
     user: AuthenticatedUser,
     businessId: string,

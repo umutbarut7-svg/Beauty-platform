@@ -271,7 +271,27 @@ export class AgentOrchestrator {
     const writes = await this.db.agentToolExecution.count({
       where: { sessionId, operationType: "WRITE" },
     });
-    this.usage.assertBudget({ tokens: 0, estimatedCostMicros: 0, retries: 0 });
+    try {
+      this.usage.assertBudget({
+        tokens: 0,
+        estimatedCostMicros: 0,
+        retries: 0,
+      });
+    } catch (error) {
+      await this.traces.event(
+        identity.businessId,
+        run.id,
+        "AI_BUDGET_LIMIT_REACHED",
+        { toolName: tool.name },
+      );
+      await this.finishRun(identity.businessId, run.id, started, {
+        status: "BLOCKED",
+        intent: plan.intent,
+        goal: plan.goal ?? undefined,
+        errorCategory: "BUDGET_EXCEEDED",
+      });
+      throw error;
+    }
     const decision = this.policy.evaluate({
       tool,
       authenticated: true,
@@ -420,7 +440,6 @@ export class AgentOrchestrator {
       result = outputSafety.sanitized;
       await this.traces.event(identity.businessId, run.id, "AI_TOOL_EXECUTED", {
         toolName: tool.name,
-        result,
       });
     } catch (error) {
       const safetyBlocked =
@@ -463,7 +482,6 @@ export class AgentOrchestrator {
     const updated = await this.states.transition(session, status, {
       intent: plan.intent,
       activeGoal: plan.goal,
-      candidateResults: noMatch ? [] : result,
     });
     await this.event(
       identity,

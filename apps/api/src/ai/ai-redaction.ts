@@ -4,6 +4,8 @@ const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const phone = /(?<!\d)(?:\+?\d[\s().-]?){10,15}(?!\d)/g;
 export function redactAI(value: unknown, depth = 0): unknown {
   if (depth > 5) return "[TRUNCATED]";
+  if (value instanceof Date)
+    return Number.isFinite(value.getTime()) ? value.toISOString() : null;
   if (typeof value === "string")
     return value
       .replace(email, "[EMAIL_REDACTED]")

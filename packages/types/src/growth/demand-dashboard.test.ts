@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { parseDemandDashboard } from "./business-growth.js";
+import { describe, it, expect, vi } from "vitest";
+import { parseDemandDashboard, reviewDemandSignal } from "./business-growth.js";
 const window = "ROLLING_30_DAYS" as const;
 const signal = {
   id: "d",
@@ -38,4 +38,44 @@ describe("scoped demand dashboard", () => {
       ),
     ).toThrow();
   });
+});
+
+it("reviews only a consented pending observation and validates its receipt", async () => {
+  const pending = {
+    ...signal,
+    signalType: "UNFULFILLED_DEMAND",
+    source: "OBSERVED",
+    review: "PENDING",
+  };
+  const dashboard = parseDemandDashboard(
+    { ...data, signals: [pending] },
+    "b",
+    window,
+  );
+  expect(dashboard.signals[0]?.review).toBe("PENDING");
+  expect(() =>
+    parseDemandDashboard(
+      {
+        ...data,
+        signals: [{ ...signal, review: "PENDING" }],
+      },
+      "b",
+      window,
+    ),
+  ).toThrow("Invalid demand observation");
+
+  const request = vi.fn().mockResolvedValue({ id: "d", status: "REVIEWED" });
+  await expect(
+    reviewDemandSignal({ request }, dashboard, "foreign"),
+  ).rejects.toThrow("Invalid demand review scope");
+  expect(request).not.toHaveBeenCalled();
+  await reviewDemandSignal({ request }, dashboard, "d");
+  expect(request).toHaveBeenCalledWith(
+    "/businesses/b/marketplace/demand/d/review",
+    "POST",
+  );
+  request.mockResolvedValueOnce({ id: "foreign", status: "REVIEWED" });
+  await expect(reviewDemandSignal({ request }, dashboard, "d")).rejects.toThrow(
+    "Invalid demand review receipt",
+  );
 });

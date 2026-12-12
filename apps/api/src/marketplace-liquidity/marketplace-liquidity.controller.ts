@@ -1,5 +1,13 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -12,6 +20,7 @@ import { MarketplaceLiquidityService } from "./marketplace-liquidity.service.js"
 export class MarketplaceLiquidityController {
   constructor(private readonly service: MarketplaceLiquidityService) {}
   @Get("demand/dashboard")
+  @Header("Cache-Control", "no-store")
   async demandDashboard(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
@@ -37,6 +46,8 @@ export class MarketplaceLiquidityController {
       signals: signals.map(
         (s: {
           id: string;
+          sourceEntityType: string;
+          reviewedAt: Date | null;
           signalType: string;
           source: string;
           timeWindow: string;
@@ -51,6 +62,14 @@ export class MarketplaceLiquidityController {
           value: String(s.value),
           observedAt: s.observedAt,
           dataState: s.dataState,
+          review:
+            s.sourceEntityType === "CUSTOMER_RESULT_DEMAND" &&
+            s.signalType === "UNFULFILLED_DEMAND" &&
+            s.source === "OBSERVED"
+              ? s.reviewedAt
+                ? "REVIEWED"
+                : "PENDING"
+              : null,
         }),
       ),
     };
@@ -70,6 +89,7 @@ export class MarketplaceLiquidityController {
     return this.service.demand(user, businessId, query.limit, query.window);
   }
   @Post("demand/:signalId/review")
+  @Header("Cache-Control", "no-store")
   reviewResultDemand(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,

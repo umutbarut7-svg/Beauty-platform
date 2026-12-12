@@ -4,6 +4,8 @@ import {
   customerAssistant as a,
   assistantCanAsk,
   sharedBookingEnabled,
+  passportServiceName,
+  type PassportEntry,
   type OrzellShareTarget,
   type AssistantResponse,
   type MvpApiClient,
@@ -18,6 +20,13 @@ type Props = {
   run: (fn: () => Promise<void>) => Promise<void>;
   bookingSetting?: string;
   onBook: (target: OrzellShareTarget) => Promise<void>;
+  entry?: CustomerAssistantEntry;
+  passport: readonly PassportEntry[];
+};
+export type CustomerAssistantEntry = {
+  choices: a.BusinessChoice[];
+  businessId: string;
+  revision: number;
 };
 export function CustomerAssistant({
   api,
@@ -27,9 +36,13 @@ export function CustomerAssistant({
   run,
   bookingSetting,
   onBook,
+  entry,
+  passport,
 }: Props) {
-  const [choices, setChoices] = useState<a.BusinessChoice[] | null>(null),
-    [businessId, setBusinessId] = useState("");
+  const [choices, setChoices] = useState<a.BusinessChoice[] | null>(
+      entry?.choices ?? null,
+    ),
+    [businessId, setBusinessId] = useState(entry?.businessId ?? "");
   const [response, setResponse] = useState<AssistantResponse | null>(null),
     [question, setQuestion] = useState<a.Question | null>(null),
     [failed, setFailed] = useState(false);
@@ -78,7 +91,9 @@ export function CustomerAssistant({
     });
   return (
     <section aria-label="Kişisel bakım asistanı">
-      <h2>ORZELL kişisel bakım asistanı</h2>
+      <h2 id="bakim-asistani" tabIndex={-1}>
+        ORZELL kişisel bakım asistanı
+      </h2>
       <p>
         Hesabınıza bağlı işletme kayıtlarından bilgi verir. Genel sohbet, tıbbi
         değerlendirme, otomatik randevu veya ücretli AI çağrısı değildir.
@@ -189,15 +204,22 @@ export function CustomerAssistant({
                         );
                         return (
                           <p key={x.appointmentId}>
-                            {own?.serviceName ?? "Tamamlanan hizmet"} ·{" "}
-                            {date(x.startsAt)}
+                            {own?.serviceName ??
+                              passportServiceName(
+                                passport,
+                                selected.businessId,
+                                x.appointmentId,
+                                x.startsAt,
+                              ) ??
+                              "Tamamlanan hizmet"}{" "}
+                            · {date(x.startsAt)}
                           </p>
                         );
                       })}
                       <p>
                         Hizmet geçmişi doğrulanmış sonuç veya ödeme kaydı
-                        değildir. Hizmet adları yüklü kişisel randevularınızla
-                        eşleştiğinde gösterilir.
+                        değildir. Hizmet adları kişisel randevularınız veya
+                        Beauty Passport kaydınızla eşleştiğinde gösterilir.
                       </p>
                     </>
                   )}

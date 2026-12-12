@@ -407,7 +407,7 @@ export class ToolRegistry {
         ["customerId"],
         (i, c) =>
           readOwnCustomer(i.customerId, c, (customerId) =>
-            predictions.get(
+            predictions.readOwnCareSuggestion(
               c.user,
               c.businessId,
               customerId,
@@ -422,7 +422,7 @@ export class ToolRegistry {
         ["customerId"],
         (i, c) =>
           readOwnCustomer(i.customerId, c, (customerId) =>
-            predictions.get(
+            predictions.readOwnCareSuggestion(
               c.user,
               c.businessId,
               customerId,

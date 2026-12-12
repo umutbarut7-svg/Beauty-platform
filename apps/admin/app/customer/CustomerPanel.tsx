@@ -1,7 +1,8 @@
 "use client";
 import { CustomerNotifications } from "./CustomerNotifications";
+import type { CustomerAssistantEntry } from "./CustomerAssistant";
 import { CustomerBooking } from "./CustomerBooking";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CustomerDemands } from "./CustomerDemands";
 import { LaunchInterestPanel } from "./LaunchInterestPanel";
 import {
@@ -9,6 +10,7 @@ import {
   MvpApiClient,
   campaignLinks,
   customerPanel as c,
+  customerAssistant,
   parsePassportPage,
   appendPassportPage,
   type MvpResult,
@@ -52,6 +54,23 @@ export function CustomerPanel({
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const [assistantEntry, setAssistantEntry] =
+    useState<CustomerAssistantEntry>();
+  useEffect(() => {
+    if (assistantEntry) document.getElementById("bakim-asistani")?.focus();
+  }, [assistantEntry]);
+  async function openPassportAssistant(businessId: string) {
+    const choices = await customerAssistant.readChoices(api, actor);
+    if (!choices.some((choice) => choice.businessId === businessId)) {
+      setNotice("Bu işletme için hesaba bağlı bakım asistanı kullanılamıyor.");
+      return;
+    }
+    setAssistantEntry((previous) => ({
+      choices,
+      businessId,
+      revision: (previous?.revision ?? 0) + 1,
+    }));
+  }
   function clearDetail() {
     setSelection(null);
     setResult(null);
@@ -61,6 +80,7 @@ export function CustomerPanel({
     setActor("");
     setBookings(null);
     setPassport(null);
+    setAssistantEntry(undefined);
     clearDetail();
     setPassword("");
   }
@@ -212,6 +232,8 @@ export function CustomerPanel({
             actorId={actor}
             bookingSetting={bookingSetting}
             bookings={bookings?.items ?? []}
+            assistantEntry={assistantEntry}
+            passport={passport?.items ?? []}
           />
           <LaunchInterestPanel
             key={actor + ":launch"}
@@ -383,6 +405,9 @@ export function CustomerPanel({
               </p>
               {v.satisfaction && (
                 <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
+              )}
+              {btn("Bu işletmenin bakım asistanını aç", () =>
+                openPassportAssistant(v.businessId),
               )}
             </article>
           ))}
