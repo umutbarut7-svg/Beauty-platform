@@ -19,14 +19,22 @@ export function SharedBooking({
   target,
   published,
   campaignReference = null,
+  existingSession,
 }: {
   apiBase: string;
   target: OrzellShareTarget;
   published: PublishedShareService;
   campaignReference?: string | null;
+  existingSession?: {
+    api: MvpApiClient;
+    onExpired: () => void;
+    onBookingsChanged: () => Promise<void>;
+  };
 }) {
-  const [api] = useState(() => new MvpApiClient(apiBase));
-  const [signedIn, setSignedIn] = useState(false);
+  const [api] = useState(
+    () => existingSession?.api ?? new MvpApiClient(apiBase),
+  );
+  const [signedIn, setSignedIn] = useState(!!existingSession);
   const [measure, setMeasure] = useState(false);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -58,6 +66,7 @@ export function SharedBooking({
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         api.clear();
+        existingSession?.onExpired();
         setSignedIn(false);
         setReceipts([]);
         clearQuote();
@@ -152,22 +161,24 @@ export function SharedBooking({
         </>
       ) : (
         <>
-          <button
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                try {
-                  await api.logout();
-                } finally {
-                  setSignedIn(false);
-                  setReceipts([]);
-                  clearQuote();
-                }
-              })
-            }
-          >
-            Çıkış yap
-          </button>
+          {!existingSession && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  try {
+                    await api.logout();
+                  } finally {
+                    setSignedIn(false);
+                    setReceipts([]);
+                    clearQuote();
+                  }
+                })
+              }
+            >
+              Çıkış yap
+            </button>
+          )}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -343,6 +354,7 @@ export function SharedBooking({
                         setMessage(
                           "Randevu talebiniz alındı. İşletme onayı bekleniyor.",
                         );
+                        await existingSession?.onBookingsChanged();
                       })
                     }
                   >
@@ -430,6 +442,7 @@ export function SharedBooking({
                         ),
                       );
                       setMessage("Randevunuz iptal edildi.");
+                      await existingSession?.onBookingsChanged();
                     })
                   }
                 >

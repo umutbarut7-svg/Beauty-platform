@@ -21,7 +21,10 @@ export default function CustomerPage() {
       </div>
       <h1>Hesabım</h1>
       {process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true" && base ? (
-        <CustomerPanel apiBase={base} />
+        <CustomerPanel
+          apiBase={base}
+          bookingSetting={process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED}
+        />
       ) : (
         <p>Web müşteri paneli şu anda kullanılamıyor.</p>
       )}

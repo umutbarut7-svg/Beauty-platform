@@ -1,4 +1,5 @@
 "use client";
+import { CustomerBooking } from "./CustomerBooking";
 import { useRef, useState } from "react";
 import { CustomerDemands } from "./CustomerDemands";
 import { CustomerAssistant } from "./CustomerAssistant";
@@ -27,7 +28,13 @@ const outcomes = {
   UNSURE: "Kararsızım",
 } as const;
 type Outcome = keyof typeof outcomes;
-export function CustomerPanel({ apiBase }: { apiBase: string }) {
+export function CustomerPanel({
+  apiBase,
+  bookingSetting,
+}: {
+  apiBase: string;
+  bookingSetting?: string;
+}) {
   const [api] = useState(() => new MvpApiClient(apiBase)),
     [actor, setActor] = useState(""),
     [mode, setMode] = useState<"login" | "register">("login"),
@@ -196,9 +203,15 @@ export function CustomerPanel({ apiBase }: { apiBase: string }) {
             clear();
             await api.logout();
           })}
-          <p>
-            <a href="/discover">Yeni hizmet keşfet</a>
-          </p>
+          <CustomerBooking
+            key={actor + ":booking"}
+            api={api}
+            busy={busy}
+            run={run}
+            onBookingsChanged={() => run(() => loadBookings())}
+            onExpired={clear}
+            bookingSetting={bookingSetting}
+          />
           <LaunchInterestPanel
             key={actor + ":launch"}
             api={api}
