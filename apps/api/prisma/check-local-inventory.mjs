@@ -63,5 +63,8 @@ do {
   matches.push(...page.items.filter((item) => item.sku === sku));
   cursor = page.nextCursor;
 } while (cursor);
-assert.deepEqual(matches.map((item) => item.id), [first.items[0].id]);
+assert.deepEqual(
+  matches.map((item) => item.id),
+  [first.items[0].id],
+);
 console.log(`PASS confirmed import, same receipt, one stock record (${sku})`);
