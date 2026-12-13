@@ -53,7 +53,13 @@ export function oauthConfig(
     GOOGLE_CALENDAR: [
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     ],
-    TIKTOK: ["user.info.basic", "video.list"],
+    TIKTOK: [
+      "user.info.basic",
+      "video.list",
+      ...(env.ORZELL_TIKTOK_INBOX_UPLOAD_ENABLED === "true"
+        ? ["video.upload"]
+        : []),
+    ],
     META: [
       "pages_show_list",
       "pages_read_engagement",

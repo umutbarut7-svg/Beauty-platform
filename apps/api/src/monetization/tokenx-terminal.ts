@@ -103,7 +103,7 @@ export class TokenxTerminalService {
       auth.status !== 201 ||
       token.tokenType !== "Bearer" ||
       typeof token.accessToken !== "string" ||
-      !/^[A-Za-z0-9._~+\/=-]{1,4096}$/.test(token.accessToken)
+      !/^[A-Za-z0-9._~+/=-]{1,4096}$/.test(token.accessToken)
     )
       throw unavailable();
 

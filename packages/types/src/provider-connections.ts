@@ -658,7 +658,7 @@ export async function sendWhatsappBookingReminder(
     result.businessId !== businessId ||
     result.appointmentId !== appointmentId ||
     typeof result.messageId !== "string" ||
-    !/^wamid\.[A-Za-z0-9_+=/.-]{1,512}$/.test(result.messageId) ||
+    !/^wamid\.[A-Za-z0-9._+/=-]{1,192}$/.test(result.messageId) ||
     (result.status !== "ACCEPTED" && result.status !== "HELD")
   )
     throw new Error("Invalid WhatsApp reminder receipt");
@@ -726,4 +726,57 @@ export async function uploadApprovedYoutubeVideo(
   )
     throw new Error("YouTube upload receipt mismatch");
   return result.videoId;
+}
+
+export async function readTiktokInboxDraft(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/tiktok/inbox/draft"),
+  );
+  if (
+    result.businessId !== businessId ||
+    typeof result.videoUrl !== "string" ||
+    result.videoUrl.length > 2048 ||
+    typeof result.displayName !== "string" ||
+    !result.displayName.trim() ||
+    result.displayName.length > 500
+  )
+    throw new Error("Invalid TikTok inbox draft");
+  const url = new URL(result.videoUrl);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error("Invalid TikTok pilot video");
+  return { videoUrl: result.videoUrl, displayName: result.displayName };
+}
+export async function uploadApprovedTiktokDraft(
+  api: Api,
+  businessId: string,
+  videoUrl: string,
+  idempotencyKey: string,
+) {
+  if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey))
+    throw new Error("Invalid TikTok request");
+  const result = object(
+    await api.request<unknown>(
+      path(businessId) + "/tiktok/inbox/upload",
+      "POST",
+      {
+        videoUrl,
+        approved: true,
+        idempotencyKey,
+      },
+    ),
+  );
+  if (
+    result.businessId !== businessId ||
+    result.state !== "INBOX_UPLOAD_ACCEPTED" ||
+    typeof result.publishId !== "string" ||
+    !/^[A-Za-z0-9_~.-]{1,64}$/.test(result.publishId)
+  )
+    throw new Error("TikTok inbox receipt mismatch");
+  return result.publishId;
 }

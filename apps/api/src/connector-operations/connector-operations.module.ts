@@ -11,6 +11,8 @@ import { MetaAdsController } from "./meta-ads.controller.js";
 import { MetaAdsService } from "./meta-ads.service.js";
 import { MetaBusinessController } from "./meta-business.controller.js";
 import { MetaBusinessOperations } from "./meta-business.service.js";
+import { TikTokInboxController } from "./tiktok-inbox.controller.js";
+import { TikTokInboxService } from "./tiktok-inbox.service.js";
 import { TikTokController } from "./tiktok.controller.js";
 import { TikTokService } from "./tiktok.service.js";
 import { WhatsAppBusinessController } from "./whatsapp-business.controller.js";
@@ -30,6 +32,7 @@ import { YouTubeService } from "./youtube.service.js";
     YouTubeController,
     YouTubePublishController,
     TikTokController,
+    TikTokInboxController,
     WhatsAppBusinessController,
   ],
   providers: [
@@ -40,6 +43,7 @@ import { YouTubeService } from "./youtube.service.js";
     YouTubeService,
     YouTubePublishService,
     TikTokService,
+    TikTokInboxService,
     WhatsAppBusinessService,
   ],
 })

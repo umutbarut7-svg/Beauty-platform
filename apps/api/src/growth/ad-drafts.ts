@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { createHash } from "node:crypto";
+import { hasAsciiControlCharacters } from "@beauty-platform/types";
 import {
   BadRequestException,
   Body,
@@ -101,7 +102,7 @@ export class AdDraftService {
     if (
       !name ||
       !copy ||
-      /[\u0000-\u0008\u000b-\u001f\u007f]/.test(name + copy)
+      hasAsciiControlCharacters(name + copy.replace(/[\t\n]/g, ""))
     )
       throw new BadRequestException("Invalid advertisement draft");
     const id =

@@ -5,6 +5,7 @@ import {
   providerConnections as provider,
   type MvpApiClient,
 } from "@beauty-platform/types";
+import { TiktokInbox } from "./TiktokInbox";
 import { ProviderPublish } from "./ProviderPublish";
 
 export function ExternalConnection({
@@ -225,6 +226,12 @@ export function ExternalConnection({
                   loadTiktokVideos(tiktokVideos.nextPageToken ?? undefined),
                 ),
             )}
+          <TiktokInbox
+            api={api}
+            businessId={businessId}
+            busy={busy}
+            run={run}
+          />
         </>
       )}
       {status === "CONNECTED" && kind === "META" && (
