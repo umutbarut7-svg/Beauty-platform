@@ -4,12 +4,12 @@ Parameters:
   ApplicationRoleName:
     Type: String
     Description: Name of the dedicated ORZELL production app IAM role.
-    AllowedPattern: '^OrzellProduction[A-Za-z0-9+=,.@_-]{1,45}$'
+    AllowedPattern: "^OrzellProduction[A-Za-z0-9+=,.@_-]{1,45}$"
   OpenAiParameterKeyArn:
     Type: String
     Default: ""
     Description: Optional KMS key ARN for the production-only OpenAI SecureString.
-    AllowedPattern: '^(arn:aws:kms:eu-north-1:[0-9]{12}:key/[a-f0-9-]+)?$'
+    AllowedPattern: "^(arn:aws:kms:eu-north-1:[0-9]{12}:key/[a-f0-9-]+)?$"
 Conditions:
   OpenAiApproved:
     Fn::Not:
@@ -61,10 +61,10 @@ Resources:
         Statement:
           - Effect: Allow
             Action:
-            - s3:GetBucketVersioning
-            - s3:GetBucketPublicAccessBlock
-            - s3:GetBucketLocation
-            - s3:GetEncryptionConfiguration
+              - s3:GetBucketVersioning
+              - s3:GetBucketPublicAccessBlock
+              - s3:GetBucketLocation
+              - s3:GetEncryptionConfiguration
             Resource: { Fn::GetAtt: [PrivatePhotos, Arn] }
           - Effect: Allow
             Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
