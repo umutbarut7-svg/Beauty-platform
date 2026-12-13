@@ -365,3 +365,7 @@ export * as adDrafts from "./ad-drafts.js";
 export * as googlePlaces from "./google-places.js";
 
 export * as googleAdsValidation from "./google-ads-validation.js";
+
+export * as tiktokDirect from "./tiktok-direct.js";
+
+export * as metaAdsDraft from "./meta-ads-draft.js";

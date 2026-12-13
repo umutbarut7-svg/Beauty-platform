@@ -11,7 +11,13 @@ export async function connectorJson(url: URL, token: string, body?: unknown) {
   });
 }
 
-export async function connectorRequestJson(url: URL, options: RequestInit) {
+export const providerNotFound = Symbol("provider not found");
+
+export async function connectorRequestJson(
+  url: URL,
+  options: RequestInit,
+  responseOptions?: { allowNotFound: boolean },
+) {
   const unavailable = () =>
     new ServiceUnavailableException("Provider operation unavailable");
   try {
@@ -20,6 +26,10 @@ export async function connectorRequestJson(url: URL, options: RequestInit) {
       redirect: "error",
       signal: AbortSignal.timeout(8_000),
     });
+    if (responseOptions?.allowNotFound && response.status === 404) {
+      await response.body?.cancel();
+      return providerNotFound;
+    }
     const reader = response.body?.getReader();
     if (!response.ok || !reader) throw unavailable();
     const decoder = new TextDecoder();

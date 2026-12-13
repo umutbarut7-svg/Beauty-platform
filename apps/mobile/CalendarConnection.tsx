@@ -1,3 +1,4 @@
+import { CalendarEventsPilot } from "./CalendarEventsPilot";
 import { Button, Linking, View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
@@ -101,6 +102,13 @@ export function CalendarConnection({
           {confirm && action("Vazgeç", () => setConfirm(false))}
         </>
       )}
+      <CalendarEventsPilot
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
     </View>
   );
 }

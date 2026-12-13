@@ -67,6 +67,32 @@ kayıtlarıyla paylaşılmaz. ORZELL içinden bağlantıyı kaldırmak yalnızca
 seçili işletme ve sağlayıcının yerel kayıtlarını siler. Sağlayıcı
 hesabındaki uygulama yetkisi ayrıca yönetilir.
 
+### TikTok doğrudan video yayını
+
+Doğrudan yayın kendi `ORZELL_TIKTOK_DIRECT_OAUTH_` yapılandırmasını ve
+`/connectors/oauth/tiktok_direct/callback` HTTPS dönüş adresini kullanır.
+Bu kayıt yalnızca `user.info.basic` ve `video.publish` izinlerini ister.
+TikTok envanteri ve gelen kutusu yetkileri kendi mevcut bağlantısında kalır.
+
+Canlı pilot için önce TikTok Content Posting API denetimi ile `video.publish`
+izni tamamlanır. Ardından `ORZELL_TIKTOK_DIRECT_AUDITED_APP_ENABLED=true`
+ve TikTok’ta sahipliği doğrulanmış
+`ORZELL_TIKTOK_DIRECT_APPROVED_PREFIX` tanımlanır. Bu önek,
+`ORZELL_PUBLIC_ORIGIN` ile aynı HTTPS kökenini ve eğik çizgiyle biten özel
+bir yolu kullanır. `ORZELL_TIKTOK_DIRECT_MEDIA` bir işletme kimliği
+haritasıdır. Her kayıt `openId`, `videoUrl` ve `durationSeconds` içerir.
+Her `videoUrl`, doğrulanmış önek altında, herkese açık, sürümü sabitlenmiş
+ve yönlendirmesiz bir MP4 dosyasına işaret eder.
+
+Yayınlayan kişi videoyu ve hedef hesabı görür, görünürlüğü seçer,
+ticari içerik ve etkileşim seçeneklerini inceler ve gönderimi açıkça
+onaylar. Web ve masaüstünde video panelde oynatılır. Yerel mobil
+uygulamada aynı sabitlenmiş video sistem tarayıcısında açılır ve kullanıcı
+panele dönüp önizlemeyi incelediğini işaretler. Mobil önizleme akışı
+TikTok’un uygulama denetimine sunulur. TikTok’un isteği alması ve yayını
+tamamlaması ayrı durumlardır.
+[İçerik paylaşım kuralları](https://developers.tiktok.com/docs/en/content-sharing-guidelines)
+
 ## Google Takvim pilotu
 
 Takvim listesi için ayrı `ORZELL_GOOGLE_CALENDAR_OAUTH_` yapılandırması
@@ -140,3 +166,19 @@ Google Ads arama reklamı taslağı doğrulaması için ayrıca
 `ORZELL_GOOGLE_ADS_VALIDATE_ENABLED=true`, `ORZELL_GOOGLE_ADS_API_VERSION=v26`
 ve `ORZELL_PUBLIC_ORIGIN` gerekir. Uç nokta, kullanıcı tarafından onaylanan
 TRY taslağını Google Ads `validateOnly` ile denetler. Kampanya oluşturmaz.
+
+Onaylı ORZELL randevusunu Google Takvim'e eklemek için ayrı
+`ORZELL_GOOGLE_CALENDAR_EVENTS_OAUTH_` yetkisi,
+`/connectors/oauth/google_calendar_events/callback`,
+`ORZELL_GOOGLE_CALENDAR_EVENTS_ENABLED=true`,
+`ORZELL_GOOGLE_CALENDAR_EVENTS_PILOT_BUSINESS_ID` ve
+`ORZELL_GOOGLE_CALENDAR_EVENTS_PILOT_CALENDAR_ID` gerekir. Akış, tek
+ikincil takvime müşteri bilgisi veya davetli eklemeden etkinlik oluşturur.
+İptal ve saat değişikliği eşitlemesi kapsamda açık kalır.
+
+Meta Ads kampanya taslağı pilotu `ORZELL_META_ADS_DRAFT_ENABLED=true`,
+`ORZELL_META_ADS_DRAFT_PILOT_BUSINESS_ID` ve
+`ORZELL_META_ADS_DRAFT_PILOT_ACCOUNT_ID` ile sınırlıdır. Ayrı
+`ORZELL_META_ADS_WRITE_OAUTH_` yetkisi ve
+`/connectors/oauth/meta_ads_write/callback` kullanılır. Açık işletme
+onayından sonra yalnız duraklatılmış kampanya kaydı oluşturulur.

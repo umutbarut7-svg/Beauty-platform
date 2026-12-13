@@ -1,5 +1,6 @@
 "use client";
 
+import { TiktokDirect } from "./TiktokDirect";
 import { useState } from "react";
 import {
   providerConnections as provider,
@@ -232,6 +233,15 @@ export function ExternalConnection({
               <p>Doğrudan erişilebilen hesap yok.</p>
             ))}
         </>
+      )}
+      {kind === "TIKTOK" && (
+        <TiktokDirect
+          key={businessId}
+          api={api}
+          businessId={businessId}
+          busy={busy}
+          run={run}
+        />
       )}
       {status === "CONNECTED" && kind === "TIKTOK" && (
         <>
