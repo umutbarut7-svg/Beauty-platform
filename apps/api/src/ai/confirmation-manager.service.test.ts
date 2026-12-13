@@ -15,9 +15,22 @@ function database(expiresAt = new Date(Date.now() + 60_000)) {
     row,
     agentPendingAction: {
       findFirst: async ({ where }: any) =>
-        where.businessId === row.businessId ? row : null,
+        where.businessId === row.businessId &&
+        where.sessionId === row.sessionId &&
+        where.id === row.id
+          ? row
+          : null,
       updateMany: async ({ where, data }: any) => {
-        if (where.status !== row.status) return { count: 0 };
+        if (
+          where.status !== row.status ||
+          where.id !== row.id ||
+          (where.businessId !== undefined &&
+            where.businessId !== row.businessId) ||
+          (where.sessionId !== undefined &&
+            where.sessionId !== row.sessionId) ||
+          (where.expiresAt?.gt && expiresAt <= where.expiresAt.gt)
+        )
+          return { count: 0 };
         Object.assign(row, data);
         return { count: 1 };
       },
@@ -58,5 +71,40 @@ describe("confirmation manager", () => {
     await expect(
       manager.reject("tenant-a", "session", "action"),
     ).rejects.toThrow();
+  });
+});
+
+describe("confirmation concurrency boundaries", () => {
+  it("allows exactly one simultaneous claim", async () => {
+    const db = database();
+    const manager = new ConfirmationManager(db as never);
+    const results = await Promise.allSettled([
+      manager.claim("tenant-a", "session", "action"),
+      manager.claim("tenant-a", "session", "action"),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
+    expect(db.row.status).toBe("CONFIRMED");
+  });
+  it("allows only one of concurrent claim and rejection", async () => {
+    const db = database();
+    const manager = new ConfirmationManager(db as never);
+    const results = await Promise.allSettled([
+      manager.claim("tenant-a", "session", "action"),
+      manager.reject("tenant-a", "session", "action"),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(["CONFIRMED", "REJECTED"]).toContain(db.row.status);
+  });
+  it("rejects a different session without consuming the action", async () => {
+    const db = database();
+    const manager = new ConfirmationManager(db as never);
+    await expect(manager.claim("tenant-a", "other", "action")).rejects.toThrow(
+      "not found",
+    );
+    await expect(
+      manager.reject("tenant-a", "other", "action"),
+    ).rejects.toThrow();
+    expect(db.row.status).toBe("PENDING");
   });
 });

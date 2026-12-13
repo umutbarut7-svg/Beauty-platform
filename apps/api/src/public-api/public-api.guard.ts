@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { ApiCredentialService } from "./api-credential.service.js";
 import { PublicApiRateLimitService } from "./public-api-rate-limit.service.js";
+import { publicApiOperation } from "./public-api-operation.js";
 @Injectable()
 export class PublicApiCredentialGuard implements CanActivate {
   constructor(
@@ -26,7 +27,7 @@ export class PublicApiCredentialGuard implements CanActivate {
     request.apiPrincipal = principal;
     request.publicRateLimit = await this.limits.consume(
       principal,
-      request.routeOptions?.url ?? request.url?.split("?")[0] ?? "unknown",
+      publicApiOperation(context.getHandler().name),
     );
     return true;
   }

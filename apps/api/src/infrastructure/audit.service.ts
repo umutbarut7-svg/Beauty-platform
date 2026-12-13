@@ -20,9 +20,9 @@ export interface AuditEvent {
 @Injectable()
 export class AuditService {
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
-  record(event: AuditEvent) {
+  record(event: AuditEvent, db: Pick<PrismaService, "auditLog"> = this.db) {
     const context = requestContext.get();
-    return this.db.auditLog.create({
+    return db.auditLog.create({
       data: {
         ...event,
         actorId: event.actorId ?? context?.actorId,

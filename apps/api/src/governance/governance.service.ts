@@ -14,6 +14,11 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import { sanitizeTelemetry } from "../infrastructure/sanitizer.js";
+import {
+  requestReplayMatches,
+  transitionReplayMatches,
+} from "./privacy-guard.js";
+import { permitsConsent } from "./consent-guard.js";
 import { GovernanceEngine } from "./governance-engine.service.js";
 import type {
   DisputeState,
@@ -460,28 +465,103 @@ export class GovernanceService {
       businessId,
       "privacy:manage",
     );
-    const marketId = await this.marketId(businessId);
-    return this.db.consentRecord.upsert({
-      where: {
-        businessId_idempotencyKey: {
+    if (
+      ![
+        input.subjectId,
+        input.purpose,
+        input.noticeVersion,
+        input.idempotencyKey,
+      ].every(
+        (value) =>
+          typeof value === "string" &&
+          value.trim().length > 0 &&
+          value.length <= 256,
+      ) ||
+      !["GRANTED", "WITHDRAWN"].includes(input.status)
+    )
+      throw new BadRequestException("Invalid consent record");
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify(["consent-event", businessId, input.idempotencyKey]),
+      );
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        JSON.stringify([
+          "consent-scope",
           businessId,
-          idempotencyKey: input.idempotencyKey,
+          input.subjectId,
+          input.purpose,
+        ]),
+      );
+      const prior = await tx.consentRecord.findUnique({
+        where: {
+          businessId_idempotencyKey: {
+            businessId,
+            idempotencyKey: input.idempotencyKey,
+          },
         },
-      },
-      create: {
-        businessId,
-        marketId,
-        subjectId: input.subjectId,
-        purpose: input.purpose,
-        noticeVersion: input.noticeVersion,
-        status: input.status,
-        grantedAt: input.status === "GRANTED" ? new Date() : null,
-        withdrawnAt: input.status === "WITHDRAWN" ? new Date() : null,
-        actorId: user.id,
-        idempotencyKey: input.idempotencyKey,
-      },
-      update: {},
+      });
+      if (prior) {
+        if (
+          prior.subjectId !== input.subjectId ||
+          prior.purpose !== input.purpose ||
+          prior.noticeVersion !== input.noticeVersion ||
+          prior.status !== input.status ||
+          prior.actorId !== user.id
+        )
+          throw new ConflictException("Consent idempotency conflict");
+        return prior;
+      }
+      const profile = await tx.tenantGlobalizationProfile.findUnique({
+        where: { businessId },
+        select: { marketId: true },
+      });
+      if (!profile)
+        throw new NotFoundException("Tenant market is not configured");
+      const now = new Date();
+      return tx.consentRecord.create({
+        data: {
+          businessId,
+          marketId: profile.marketId,
+          subjectId: input.subjectId,
+          purpose: input.purpose,
+          noticeVersion: input.noticeVersion,
+          status: input.status,
+          grantedAt: input.status === "GRANTED" ? now : null,
+          withdrawnAt: input.status === "WITHDRAWN" ? now : null,
+          actorId: user.id,
+          idempotencyKey: input.idempotencyKey,
+          createdAt: now,
+        },
+      });
     });
+  }
+  // Internal server-side check; callers must resolve the subject and notice
+  // from authoritative records, not from a client assertion.
+  async hasCurrentConsent(
+    businessId: string,
+    subjectId: string,
+    purpose: string,
+    noticeVersion: string,
+  ): Promise<boolean> {
+    const marketId = await this.marketId(businessId);
+    const rows = await this.db.consentRecord.findMany({
+      // Read across markets: a later withdrawal or market change must not
+      // revive an earlier grant when the business returns to its old market.
+      where: { businessId, subjectId, purpose },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 2,
+    });
+    const latest = rows[0];
+    if (!latest) return false;
+    if (rows[1] && rows[1].createdAt.getTime() === latest.createdAt.getTime())
+      return false;
+    return permitsConsent(
+      { businessId, marketId, subjectId, purpose, noticeVersion },
+      latest,
+      new Date(),
+    );
   }
   async createPrivacyRequest(
     user: AuthenticatedUser,
@@ -496,7 +576,7 @@ export class GovernanceService {
       "privacy:manage",
     );
     const marketId = await this.marketId(businessId);
-    return this.db.privacyRequest.upsert({
+    const record = await this.db.privacyRequest.upsert({
       where: { businessId_idempotencyKey: { businessId, idempotencyKey } },
       create: {
         businessId,
@@ -509,6 +589,21 @@ export class GovernanceService {
       },
       update: {},
     });
+    if (
+      !requestReplayMatches(
+        {
+          businessId,
+          marketId,
+          subjectId,
+          type,
+          requestedBy: user.id,
+          idempotencyKey,
+        },
+        record,
+      )
+    )
+      throw new ConflictException("Privacy request idempotency conflict");
+    return record;
   }
   async transitionPrivacy(
     user: AuthenticatedUser,
@@ -532,7 +627,19 @@ export class GovernanceService {
         where: { businessId_idempotencyKey: { businessId, idempotencyKey } },
       });
       if (prior) {
-        if (prior.requestId !== requestId)
+        if (
+          !transitionReplayMatches(
+            {
+              businessId,
+              requestId,
+              toState: next,
+              reason,
+              actorId: user.id,
+              idempotencyKey,
+            },
+            prior,
+          )
+        )
           throw new ConflictException(
             "Idempotency key belongs to another privacy request",
           );

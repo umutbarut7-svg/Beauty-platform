@@ -94,5 +94,6 @@ export interface AgentPublicResponse {
     expiresAt: string;
   };
   result: unknown | null;
+  resultTool?: string;
   meta: { noMatch: boolean; capability?: "AVAILABLE" | "NOT_AVAILABLE" };
 }

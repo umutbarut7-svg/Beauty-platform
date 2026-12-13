@@ -57,6 +57,12 @@ function fixture() {
                 ),
             )
           : null),
+      findUnique: async ({ where }: any) =>
+        customers.find(
+          (item) =>
+            item.id === where.businessId_id.id &&
+            item.businessId === where.businessId_id.businessId,
+        ) ?? null,
       create: async ({ data }: any) => ({ id: "created", ...data }),
       update: async ({ where, data }: any) => ({
         ...customers.find((item) => item.id === where.id),
@@ -79,14 +85,21 @@ function fixture() {
       findFirst: async () => ({
         completedAt: new Date("2030-01-01T10:00:00Z"),
       }),
-      aggregate: async () => ({
-        _sum: { price: "250.00" },
-        _avg: { price: "125.00" },
-      }),
+      groupBy: async () => [
+        {
+          currency: "TRY",
+          _sum: { price: "250.00" },
+          _avg: { price: "125.00" },
+        },
+      ],
     },
     customerNote: {
       create: async ({ data }: any) => {
-        const note = { id: "note", ...data };
+        const note = {
+          id: "note",
+          updatedAt: new Date("2026-12-09T10:00:00Z"),
+          ...data,
+        };
         notes.push(note);
         return note;
       },
@@ -102,9 +115,16 @@ function fixture() {
             (note) =>
               note.id === where.id &&
               note.businessId === where.businessId &&
-              note.customerId === where.customerId,
+              note.customerId === where.customerId &&
+              (where.updatedAt === undefined ||
+                note.updatedAt.getTime() === where.updatedAt.getTime()) &&
+              (where.content === undefined || note.content === where.content),
           )
-          .map((note) => Object.assign(note, data)),
+          .map((note) =>
+            Object.assign(note, data, {
+              updatedAt: new Date(note.updatedAt.getTime() + 1),
+            }),
+          ),
       deleteMany: async ({ where }: any) => {
         const index = notes.findIndex(
           (note) =>
@@ -159,6 +179,7 @@ function fixture() {
   return {
     service: new CustomersService(prisma, permissions),
     prisma,
+    permissions,
     getLastList: () => lastList,
   };
 }
@@ -314,6 +335,85 @@ describe("CustomersService", () => {
       }
     },
   );
+  it("never adds completed appointment values across currencies", async () => {
+    const { service, prisma } = fixture();
+    prisma.appointment.groupBy = vi.fn().mockResolvedValue([
+      { currency: "TRY", _sum: { price: "250.00" }, _avg: { price: "125.00" } },
+      { currency: "EUR", _sum: { price: "40.00" }, _avg: { price: "40.00" } },
+    ]);
+    await expect(
+      service.detail(owner, "a", "customer-a"),
+    ).resolves.toMatchObject({
+      summary: {
+        completedAppointmentValue: null,
+        totalSpend: null,
+        averageSpend: null,
+        completedValuesByCurrency: [
+          { currency: "TRY", completedAppointmentValue: "250.00" },
+          { currency: "EUR", completedAppointmentValue: "40.00" },
+        ],
+      },
+    });
+  });
+  it("searches account email only on canonical profiles and escapes wildcard input", async () => {
+    const current = fixture();
+    await current.service.list(owner, "a", {
+      search: "A_%",
+      page: 1,
+      limit: 25,
+      sort: "name",
+      direction: "asc",
+      archived: false,
+    });
+    expect(current.getLastList().where).toMatchObject({
+      businessId: "a",
+      OR: expect.arrayContaining([
+        {
+          bookingProfile: true,
+          userCustomer: {
+            user: { email: { startsWith: "a\\_\\%", mode: "insensitive" } },
+          },
+        },
+      ]),
+    });
+  });
+  it("requires financial permission before reading the payment history", async () => {
+    const { service, prisma, permissions } = fixture();
+    permissions.assertBusinessAccess = vi.fn(
+      async (_user: unknown, _business: string, permission: string) => {
+        if (permission === "financial:read") throw new Error("Denied");
+      },
+    );
+    prisma.$queryRawUnsafe = vi.fn();
+    await expect(
+      service.activity(owner, "a", "customer-a", {
+        section: "payments",
+        limit: 25,
+      }),
+    ).rejects.toThrow("Denied");
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+  it("rejects a foreign activity cursor before querying appointments", async () => {
+    const { service, prisma } = fixture();
+    prisma.appointment.findMany = vi.fn();
+    const cursor = Buffer.from(
+      JSON.stringify([
+        "b",
+        "customer-b",
+        "appointments",
+        new Date().toISOString(),
+        "record",
+      ]),
+    ).toString("base64url");
+    await expect(
+      service.activity(owner, "a", "customer-a", {
+        section: "appointments",
+        limit: 25,
+        cursor,
+      }),
+    ).rejects.toThrow("Invalid customer activity cursor");
+    expect(prisma.appointment.findMany).not.toHaveBeenCalled();
+  });
   it("updates only scoped DTO fields", async () => {
     await expect(
       fixture().service.update(owner, "a", "customer-a", {
@@ -366,6 +466,70 @@ describe("CustomersService", () => {
     await expect(
       service.deleteNote(owner, "a", "customer-a", note.id),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it("rejects stale or foreign note revisions and applies only the confirmed content", async () => {
+    const { service } = fixture();
+    const note = await service.addNote(owner, "a", "customer-a", {
+      content: "Original",
+    });
+    const dto = {
+      content: "Revised",
+      expectedContent: "Original",
+      expectedUpdatedAt: note.updatedAt.toISOString(),
+    };
+    await expect(
+      service.reviseNote(owner, "b", "customer-a", note.id, dto),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.reviseNote(owner, "a", "customer-a", note.id, dto),
+    ).resolves.toMatchObject({ content: "Revised" });
+    await expect(
+      service.reviseNote(owner, "a", "customer-a", note.id, dto),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+  it("rejects stale and foreign name revisions with scoped atomic writes", async () => {
+    const revision = "2026-12-09T10:00:00.000Z";
+    const row = {
+      id: "c",
+      businessId: "a",
+      firstName: "Ada",
+      lastName: "Lovelace",
+      updatedAt: new Date(revision),
+      archivedAt: null,
+      mergedIntoId: null,
+    };
+    const updateManyAndReturn = vi.fn(async ({ where, data }: any) => {
+      if (
+        where.id !== row.id ||
+        where.businessId !== row.businessId ||
+        where.updatedAt.getTime() !== row.updatedAt.getTime() ||
+        row.archivedAt !== null ||
+        row.mergedIntoId !== null
+      )
+        return [];
+      Object.assign(row, data);
+      return [row];
+    });
+    const access = vi.fn();
+    const svc = new CustomersService(
+      { businessCustomer: { updateManyAndReturn } } as any,
+      { assertBusinessAccess: access } as any,
+    );
+    const dto = {
+      firstName: "Ada",
+      lastName: "Byron",
+      expectedUpdatedAt: revision,
+    };
+    await expect(svc.reviseName(owner, "b", "c", dto)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    await expect(svc.reviseName(owner, "a", "c", dto)).resolves.toMatchObject({
+      lastName: "Byron",
+    });
+    await expect(svc.reviseName(owner, "a", "c", dto)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(access).toHaveBeenCalledWith(owner, "a", "customer:manage");
   });
   it("manages tenant-scoped tags and assignments", async () => {
     const { service } = fixture();

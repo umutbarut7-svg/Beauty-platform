@@ -17,22 +17,7 @@ export const TERMINAL_APPOINTMENT_STATUSES: readonly AppointmentStatus[] = [
   "NO_SHOW",
 ];
 
-const TRANSITIONS: Record<AppointmentStatus, readonly AppointmentStatus[]> = {
-  PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
-  CONFIRMED: ["CHECKED_IN", "CANCELLED", "NO_SHOW"],
-  CHECKED_IN: ["IN_PROGRESS", "CANCELLED"],
-  IN_PROGRESS: ["COMPLETED"],
-  COMPLETED: [],
-  CANCELLED: [],
-  NO_SHOW: [],
-};
-
-export function canTransitionAppointment(
-  from: AppointmentStatus,
-  to: AppointmentStatus,
-): boolean {
-  return TRANSITIONS[from].includes(to);
-}
+export { canTransitionAppointment } from "@beauty-platform/types";
 
 export function timestampForStatus(status: AppointmentStatus, at: Date) {
   switch (status) {

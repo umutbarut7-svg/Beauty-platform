@@ -41,6 +41,32 @@ describe("AI operational guards", () => {
     ).rejects.toThrow("RATE_LIMIT");
     expect(consume).toHaveBeenCalledTimes(2);
   });
+  it("rejects invalid budget values", () => {
+    const guard = new AgentUsageGuard();
+    for (const value of [NaN, Infinity, -1, 0.5]) {
+      expect(() =>
+        guard.assertBudget({
+          tokens: value,
+          estimatedCostMicros: 0,
+          retries: 0,
+        }),
+      ).toThrow("BUDGET");
+      expect(() =>
+        guard.assertBudget({
+          tokens: 0,
+          estimatedCostMicros: value,
+          retries: 0,
+        }),
+      ).toThrow("BUDGET");
+      expect(() =>
+        guard.assertBudget({
+          tokens: 0,
+          estimatedCostMicros: 0,
+          retries: value,
+        }),
+      ).toThrow("BUDGET");
+    }
+  });
   it("blocks token, cost and retry budgets", () => {
     const guard = new AgentUsageGuard();
     expect(() =>

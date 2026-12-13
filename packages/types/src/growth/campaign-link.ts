@@ -1,0 +1,157 @@
+import {
+  createOrzellShareLink,
+  parseOrzellShareLink,
+  type OrzellShareTarget,
+} from "../everywhere-link.js";
+import type { MvpApiClient } from "../mvp-client.js";
+import { object, resourceId } from "../finance/financial-cash.js";
+const tokenOk = (v: unknown): v is string =>
+  typeof v === "string" && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(v);
+export const campaignConsentVersion = "CAMPAIGN_MEASUREMENT_V1" as const;
+export function campaignShareLink(
+  origin: string,
+  target: OrzellShareTarget,
+  token: string,
+) {
+  if (target.resultId || !tokenOk(token))
+    throw new Error("Invalid campaign link");
+  const url = new URL(createOrzellShareLink(origin, target));
+  url.searchParams.set("campaign", token);
+  return url.href;
+}
+export function parseCampaignLink(link: string, origin: string) {
+  try {
+    const url = new URL(link),
+      tokens = url.searchParams.getAll("campaign");
+    if (tokens.length > 1 || (tokens.length === 1 && !tokenOk(tokens[0])))
+      return null;
+    url.searchParams.delete("campaign");
+    const target = parseOrzellShareLink(url.href, origin);
+    if (!target || (tokens.length && target.resultId)) return null;
+    return { target, token: tokens[0] ?? null };
+  } catch {
+    return null;
+  }
+}
+export function campaignBookingFields(token: string | null, approved: boolean) {
+  if (!approved) return {};
+  if (!tokenOk(token)) throw new Error("Invalid campaign consent");
+  return { campaignReference: token, campaignConsent: campaignConsentVersion };
+}
+type Api = Pick<MvpApiClient, "request">;
+const path = (b: string) => {
+  if (!resourceId(b)) throw new Error("Invalid campaign scope");
+  return "/businesses/" + b + "/growth/campaign-links";
+};
+export async function readCampaignOptions(api: Api, b: string) {
+  const r = object(await api.request<unknown>(path(b) + "/options"));
+  if (r.businessId !== b || !Array.isArray(r.items) || r.items.length > 100)
+    throw new Error("Campaign scope mismatch");
+  const seen = new Set<string>();
+  return r.items.map((v) => {
+    const x = object(v);
+    if (
+      !resourceId(x.id) ||
+      seen.has(x.id) ||
+      typeof x.name !== "string" ||
+      !x.name.trim() ||
+      x.name.length > 500 ||
+      !(
+        x.endsAt === null ||
+        (typeof x.endsAt === "string" && Number.isFinite(Date.parse(x.endsAt)))
+      )
+    )
+      throw new Error("Invalid campaign");
+    seen.add(x.id);
+    return { id: x.id, name: x.name, endsAt: x.endsAt };
+  });
+}
+export async function issueCampaignLink(
+  api: Api,
+  b: string,
+  c: string,
+  s: string,
+  expiresAt: string,
+  origin: string,
+) {
+  if (
+    !resourceId(c) ||
+    !resourceId(s) ||
+    !Number.isFinite(Date.parse(expiresAt))
+  )
+    throw new Error("Invalid campaign selection");
+  const r = object(
+    await api.request<unknown>(path(b) + "/issue", "POST", {
+      campaignId: c,
+      serviceId: s,
+      expiresAt,
+    }),
+  );
+  if (
+    r.businessId !== b ||
+    r.campaignId !== c ||
+    r.serviceId !== s ||
+    r.expiresAt !== expiresAt ||
+    !tokenOk(r.token)
+  )
+    throw new Error("Campaign receipt mismatch");
+  return {
+    url: campaignShareLink(origin, { businessId: b, serviceId: s }, r.token),
+    token: r.token,
+    expiresAt,
+  };
+}
+export async function revokeCampaignLink(api: Api, b: string, token: string) {
+  if (!tokenOk(token)) throw new Error("Invalid token");
+  const r = object(
+    await api.request<unknown>(path(b) + "/revoke", "POST", { token }),
+  );
+  if (r.revoked !== true) throw new Error("Revocation not confirmed");
+}
+export async function withdrawCampaignMeasurement(
+  api: Api,
+  b: string,
+  a: string,
+  actorId: string,
+) {
+  if (!resourceId(a) || !resourceId(actorId))
+    throw new Error("Invalid appointment scope");
+  const r = object(
+    await api.request<unknown>(
+      path(b) + "/appointments/" + a + "/withdraw",
+      "POST",
+    ),
+  );
+  if (
+    r.actorId !== actorId ||
+    r.businessId !== b ||
+    r.appointmentId !== a ||
+    r.removed !== true
+  )
+    throw new Error("Withdrawal receipt mismatch");
+}
+export async function readCampaignSummary(api: Api, b: string) {
+  const r = object(await api.request<unknown>(path(b) + "/summary"));
+  if (
+    r.businessId !== b ||
+    r.metric !== "CONSENTED_BOOKING_LINKS" ||
+    r.attributionStatus !== "NOT_VERIFIED" ||
+    typeof r.linked !== "number" ||
+    !Number.isSafeInteger(r.linked) ||
+    r.linked < 0 ||
+    typeof r.completed !== "number" ||
+    !Number.isSafeInteger(r.completed) ||
+    r.completed < 0 ||
+    r.completed > r.linked ||
+    typeof r.since !== "string" ||
+    typeof r.until !== "string" ||
+    Date.parse(r.until) - Date.parse(r.since) !== 30 * 86400000
+  )
+    throw new Error("Invalid campaign summary");
+  return {
+    linked: r.linked,
+    completed: r.completed,
+    since: r.since,
+    until: r.until,
+  };
+}

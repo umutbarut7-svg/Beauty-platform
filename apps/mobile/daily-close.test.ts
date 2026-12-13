@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from "vitest";
+import { parseDailyClose, readDailyClose, validDay } from "./daily-close";
+const tender = (method: string | null, collectedMinor = "0") => ({
+  method,
+  collectedMinor,
+  refundedMinor: "0",
+});
+const total = {
+  currency: "TRY",
+  collectedMinor: "9007199254740993",
+  refundedMinor: "0",
+  commissionMinor: "1",
+  platformFeeMinor: "0",
+  discountMinor: "0",
+  netMinor: "9007199254740992",
+  tenders: [
+    tender("CASH", "9007199254740993"),
+    tender("POS"),
+    tender("BANK_TRANSFER"),
+    tender(null),
+  ],
+  staff: [
+    {
+      actorId: null,
+      name: null,
+      ticketCount: 0,
+      collectedMinor: "9007199254740993",
+      refundedMinor: "0",
+      cashInMinor: "0",
+      cashOutMinor: "0",
+    },
+  ],
+  personnel: null,
+};
+const base = {
+  businessId: "a",
+  day: "2026-12-09",
+  timezone: "Europe/Istanbul",
+  totals: [total],
+  shifts: [],
+};
+describe("daily closing report", () => {
+  it("preserves large exact amounts and unknown payment classifications", () => {
+    expect(parseDailyClose(base, "a").totals[0]?.netMinor).toBe(
+      "9007199254740992",
+    );
+    expect(parseDailyClose(base, "a").totals[0]?.tenders[3]?.method).toBeNull();
+  });
+  it("rejects mismatched scopes, duplicate currencies, false net and inconsistent tender sums", () => {
+    expect(() => parseDailyClose(base, "b")).toThrow();
+    expect(() => parseDailyClose(base, "a", "2026-12-08")).toThrow();
+    expect(() =>
+      parseDailyClose({ ...base, totals: [total, total] }, "a"),
+    ).toThrow();
+    expect(() =>
+      parseDailyClose({ ...base, totals: [{ ...total, netMinor: "0" }] }, "a"),
+    ).toThrow();
+    expect(() =>
+      parseDailyClose(
+        {
+          ...base,
+          totals: [
+            {
+              ...total,
+              tenders: [
+                tender("CASH"),
+                tender("POS"),
+                tender("BANK_TRANSFER"),
+                tender(null),
+              ],
+            },
+          ],
+        },
+        "a",
+      ),
+    ).toThrow();
+  });
+  it("does not fabricate a closing count for an open shift", () => {
+    const shift = {
+      id: "shift",
+      businessId: "a",
+      currency: "TRY",
+      openingMinor: "10",
+      openedAt: "2026-12-09T10:00:00Z",
+      closedAt: null,
+      expectedClosingMinor: null,
+      countedClosingMinor: null,
+      closingVarianceMinor: null,
+      openedByName: null,
+      closedByName: null,
+    };
+    expect(
+      parseDailyClose({ ...base, shifts: [shift] }, "a").shifts[0],
+    ).toMatchObject({ closed: false, closingVarianceMinor: null });
+  });
+  it("uses business-local current day by default and validates explicit dates", async () => {
+    const request = vi.fn().mockResolvedValue(base);
+    await readDailyClose({ request }, "a");
+    await readDailyClose({ request }, "a", "2026-12-09");
+    expect(validDay("2026-02-30")).toBe(false);
+    await expect(
+      readDailyClose({ request }, "a", "2026-02-30"),
+    ).rejects.toThrow();
+    expect(request.mock.calls).toEqual([
+      ["/businesses/a/financial/daily-close"],
+      ["/businesses/a/financial/daily-close?day=2026-12-09"],
+    ]);
+  });
+});

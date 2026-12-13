@@ -63,6 +63,10 @@ export class DiscoverySearchQueryDto {
   @IsOptional() @IsString() @MaxLength(64) professionalSkill?: string;
   @IsOptional()
   @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]{1,63}$/)
+  verifiedResultSkill?: string;
+  @IsOptional()
+  @IsString()
   @Matches(/^[A-Za-z0-9_-]{1,64}$/)
   serviceId?: string;
   @IsOptional() @IsString() @MaxLength(120) service?: string;

@@ -1,0 +1,747 @@
+import { AppText as Text, palette } from "./ui";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import { ApiError } from "@beauty-platform/types";
+import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { PhotoPreparationError, prepareWebPhoto } from "./photo-upload";
+import type {
+  MvpApiClient,
+  MvpVisualSession,
+  MvpVisualSessionSummary,
+  PhotoCapability,
+  SemanticMatches,
+  VisualMatchingStatus,
+} from "@beauty-platform/types";
+
+export function VisualJourney({
+  api,
+  intent,
+  target,
+  busy,
+  run,
+  report,
+  choose,
+  restoreContext,
+}: {
+  api: MvpApiClient;
+  intent: string;
+  target: string;
+  busy: boolean;
+  restoreContext: (intent: string, target: string) => void;
+  run: (action: () => Promise<void>) => Promise<void>;
+  report: (error: unknown) => void;
+  choose: (
+    business: {
+      id: string;
+      name: string;
+      isVerified: boolean;
+    },
+    serviceId?: string,
+  ) => Promise<void>;
+}) {
+  const [capability, setCapability] = useState<PhotoCapability | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [consentId, setConsentId] = useState("");
+  const [session, setSession] = useState<MvpVisualSession | null>(null);
+  const [answers, setAnswers] = useState<string[]>([]);
+  const [consultations, setConsultations] = useState<
+    MvpVisualSessionSummary[] | null
+  >(null);
+  const [matches, setMatches] = useState<SemanticMatches | null>(null);
+  const [refreshRevision, setRefreshRevision] = useState<string | null>(null);
+  const [savedMatching, setSavedMatching] =
+    useState<VisualMatchingStatus["status"]>("NOT_REQUESTED");
+  const [matchRead, setMatchRead] = useState<"ready" | "loading" | "error">(
+    "ready",
+  );
+  const [matchingState, setMatchingState] = useState<
+    "checking" | "available" | "unavailable" | "error"
+  >("checking");
+  const [matchingRefresh, setMatchingRefresh] = useState(0);
+  const [message, setMessage] = useState("");
+  const [uploadMessage, setUploadMessage] = useState("");
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [activeConsents, setActiveConsents] = useState<
+    Array<{ id: string; expiresAt: string }>
+  >([]);
+  const generation = useRef(0);
+  const matchingRequest = useRef<{
+    key: string;
+    completed: boolean;
+  } | null>(null);
+  const clearMatches = useCallback(() => {
+    matchingRequest.current = null;
+    setMatches(null);
+    setRefreshRevision(null);
+    setSavedMatching("NOT_REQUESTED");
+    setMatchRead("ready");
+  }, []);
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!session) return;
+    const expiry = Date.parse(session.expiresAt);
+    if (!Number.isFinite(expiry)) return;
+    const timer = setTimeout(
+      () => {
+        generation.current++;
+        setSession(null);
+        setAnswers([]);
+        clearMatches();
+        setConsultations(
+          (current) =>
+            current?.filter((item) => item.id !== session.id) ?? null,
+        );
+        setMessage(
+          "Danışmanlığın süresi doldu. Kayıtlı analiz ve öneriler artık gösterilmiyor.",
+        );
+      },
+      Math.max(0, expiry - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [session?.id, session?.expiresAt, clearMatches]);
+  const reportCapabilityError = useEffectEvent((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) report(error);
+  });
+  const matchingAvailable = useCallback(async () => {
+    const value = await api.request<{
+      enabled?: boolean;
+      matching?: { semanticVectorAvailable?: boolean };
+    }>("/mvp/v1/capabilities");
+    return (
+      value.enabled === true && value.matching?.semanticVectorAvailable === true
+    );
+  }, [api]);
+  useEffect(() => {
+    if (session?.status !== "PLAN") return;
+    let active = true;
+    setMatchingState("checking");
+    void matchingAvailable().then(
+      (available) => {
+        if (!active) return;
+        setMatchingState(available ? "available" : "unavailable");
+      },
+      (error: unknown) => {
+        if (!active) return;
+        setMatchingState("error");
+        reportCapabilityError(error);
+      },
+    );
+    return () => {
+      active = false;
+    };
+    // Capability reads never start analysis or a paid matching request.
+  }, [
+    matchingAvailable,
+    clearMatches,
+    session?.id,
+    session?.status,
+    matchingRefresh,
+  ]);
+  async function restoreMatches(id: string, epoch: number) {
+    setMatchRead("loading");
+    try {
+      const value = await api.request<VisualMatchingStatus>(
+        `/mvp/v1/visual/sessions/${id}/matches`,
+      );
+      if (epoch !== generation.current) return;
+      setMatches(value.result);
+      setRefreshRevision(value.refreshRevision ?? null);
+      setSavedMatching(value.status);
+      setMatchRead("ready");
+    } catch (error) {
+      if (epoch !== generation.current) return;
+      setRefreshRevision(null);
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        clearMatches();
+        setSession(null);
+        setAnswers([]);
+      }
+      setMatchRead("error");
+      throw error;
+    }
+  }
+  async function refreshMatches() {
+    if (!session || !refreshRevision || matches?.status !== "NO_MATCH") return;
+    const epoch = generation.current;
+    const key = `${epoch}:${session.id}:refresh:${refreshRevision}`;
+    if (matchingRequest.current?.key === key) return;
+    const request = { key, completed: false };
+    matchingRequest.current = request;
+    try {
+      if (!(await matchingAvailable())) {
+        setMatchingState("unavailable");
+        return;
+      }
+      if (epoch !== generation.current) return;
+      const value = await api.request<VisualMatchingStatus>(
+        `/mvp/v1/visual/sessions/${session.id}/matches/refresh`,
+        "POST",
+        {
+          expectedRevision: refreshRevision,
+          requestId: `refresh-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`,
+        },
+        { timeoutMs: 30000 },
+      );
+      if (epoch !== generation.current || matchingRequest.current !== request)
+        return;
+      request.completed = true;
+      setMatches(value.result);
+      setSavedMatching(value.status);
+      setRefreshRevision(value.refreshRevision ?? null);
+      setMatchRead("ready");
+    } catch (error) {
+      if (epoch !== generation.current) return;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        clearMatches();
+        setSession(null);
+        setAnswers([]);
+        throw error;
+      }
+      // Recover authoritative state with a GET; never retry the paid POST.
+      await restoreMatches(session.id, epoch);
+      if (!(error instanceof ApiError && error.status === 409)) throw error;
+    } finally {
+      if (matchingRequest.current === request) matchingRequest.current = null;
+    }
+  }
+  const button = (label: string, action: () => Promise<void>) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={busy || withdrawing}
+      style={styles.button}
+      onPress={() => void run(action)}
+    >
+      <Text style={styles.white}>{label}</Text>
+    </Pressable>
+  );
+  async function analyze() {
+    if (!session) return;
+    const epoch = generation.current;
+    const next = await api.request<MvpVisualSession>(
+      `/mvp/v1/visual/sessions/${session.id}/analyze`,
+      "POST",
+      {
+        answers: session.status === "NEEDS_INFORMATION" ? answers : [],
+        expectedAttempt: session.attempts,
+      },
+      { timeoutMs: 45000 },
+    );
+    if (generation.current !== epoch) return;
+    setSession(next);
+    setAnswers([]);
+    clearMatches();
+  }
+  return (
+    <View style={styles.panel}>
+      <Text style={styles.heading}>Fotoğraflı danışmanlık</Text>
+      {button("Görsel danışmanlık durumunu yükle", async () => {
+        const value = await api.request<PhotoCapability>(
+          "/mvp/v1/photos/policy",
+        );
+        setCapability(value);
+        setAccepted(false);
+      })}
+      {button("Aktif danışmanlıklarımı yükle", async () => {
+        const epoch = generation.current;
+        const value = await api.request<{ items: MvpVisualSessionSummary[] }>(
+          "/mvp/v1/visual/sessions",
+        );
+        if (epoch === generation.current) setConsultations(value.items);
+      })}
+      {consultations?.length === 0 && (
+        <Text>
+          Aktif danışmanlığın bulunmuyor. Süresi dolan veya izni geri çekilen
+          danışmanlıklar gösterilmez.
+        </Text>
+      )}
+      {consultations?.map((item, index) => (
+        <View key={item.id}>
+          <Text>
+            {item.intent} · {item.target}
+          </Text>
+          <Text>
+            Son kullanım: {new Date(item.expiresAt).toLocaleString("tr-TR")}
+          </Text>
+          {button(`${index + 1}. danışmanlığı aç`, async () => {
+            const epoch = ++generation.current;
+            const restored = await api.request<MvpVisualSession>(
+              `/mvp/v1/visual/sessions/${item.id}`,
+            );
+            if (epoch !== generation.current) return;
+            restoreContext(item.intent, item.target);
+            setConsentId(item.consentId);
+            setSession(restored);
+            setAnswers([]);
+            clearMatches();
+            setAccepted(false);
+            setUploadMessage("");
+            setMessage("Kaydedilmiş danışmanlık açıldı.");
+            if (restored.status === "PLAN")
+              await restoreMatches(restored.id, epoch);
+          })}
+        </View>
+      ))}
+      {message ? <Text accessibilityRole="alert">{message}</Text> : null}
+      {button("Aktif fotoğraf izinlerimi yükle", async () => {
+        setActiveConsents(await api.request("/mvp/v1/photos/consents"));
+      })}
+      {activeConsents
+        .filter((consent) => consent.id !== consentId)
+        .map((consent, index) => (
+          <View key={consent.id}>
+            <Text>
+              Fotoğraf izni {index + 1} · Son kullanım:{" "}
+              {new Date(consent.expiresAt).toLocaleString("tr-TR")}
+            </Text>
+            {button(`Fotoğraf izni ${index + 1} için geri çek`, async () => {
+              await api.request(
+                `/mvp/v1/photos/consents/${consent.id}/withdraw`,
+                "POST",
+              );
+              setConsultations(
+                (current) =>
+                  current?.filter((item) => item.consentId !== consent.id) ??
+                  null,
+              );
+              setActiveConsents((current) =>
+                current.filter((c) => c.id !== consent.id),
+              );
+              setMessage(
+                "İzin geri çekildi. Erişim kapatıldı; fiziksel silme işleniyor.",
+              );
+            })}
+          </View>
+        ))}
+      {capability && !capability.available && (
+        <Text>
+          Fotoğraf yükleme ve görsel analiz şu anda kullanılamıyor. Katalogdan
+          hizmet ve randevu seçebilirsiniz.
+        </Text>
+      )}
+      {capability?.available && capability.policy && (
+        <>
+          <Text>{capability.policy.notice}</Text>
+          <Text>Azami saklama: {capability.policy.retentionHours} saat.</Text>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel="Fotoğraf ve AI işlemeye açık izin veriyorum"
+            accessibilityState={{ checked: accepted }}
+            aria-checked={accepted}
+            disabled={busy || withdrawing}
+            onPress={() => setAccepted(!accepted)}
+            style={styles.check}
+          >
+            <Text>
+              {accepted ? "☑" : "☐"} Fotoğraf ve AI işlemeye açık izin veriyorum
+            </Text>
+          </Pressable>
+          {button("İzinle fotoğraf seç ve yükle", async () => {
+            if (!accepted || !intent.trim() || !target.trim()) {
+              setMessage(
+                "İsteğinizi ve hedefinizi yazıp izin metnini onaylayın.",
+              );
+              return;
+            }
+            const epoch = ++generation.current;
+            setMessage("");
+            setUploadMessage("");
+            let cleanup: (() => void) | undefined;
+            try {
+              const result = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ["images"],
+                base64: false,
+                exif: false,
+                quality: 0.8,
+                ...(Platform.OS !== "web"
+                  ? {
+                      shouldDownloadFromNetwork: true,
+                      preferredAssetRepresentationMode:
+                        ImagePicker
+                          .UIImagePickerPreferredAssetRepresentationMode
+                          .Compatible,
+                    }
+                  : {}),
+              });
+              if (epoch !== generation.current) return;
+              if (result.canceled || !result.assets[0]) {
+                setUploadMessage("Fotoğraf seçimi iptal edildi.");
+                return;
+              }
+              const asset = result.assets[0];
+              setUploadMessage("Fotoğraf hazırlanıyor…");
+              const form = new FormData();
+              if (Platform.OS === "web") {
+                const jpeg = await prepareWebPhoto(asset);
+                form.append("photo", jpeg, "photo.jpg");
+              } else {
+                const { prepareDevicePhoto, appendDevicePhoto } =
+                  await import("./native-photo-expo");
+                const photo = await prepareDevicePhoto(asset);
+                cleanup = photo.cleanup;
+                appendDevicePhoto(form, photo);
+              }
+              if (epoch !== generation.current) return;
+              setSession(null);
+              setConsultations(null);
+              clearMatches();
+              setAnswers([]);
+              if (consentId)
+                await api.request(
+                  `/mvp/v1/photos/consents/${consentId}/withdraw`,
+                  "POST",
+                );
+              if (epoch !== generation.current) return;
+              const consent = await api.request<{ id: string }>(
+                "/mvp/v1/photos/consents",
+                "POST",
+                { policyVersion: capability.policy!.version, accepted: true },
+              );
+              if (epoch !== generation.current) {
+                await api.request(
+                  `/mvp/v1/photos/consents/${consent.id}/withdraw`,
+                  "POST",
+                );
+                return;
+              }
+              setConsentId(consent.id);
+              setUploadMessage("Fotoğraf yükleniyor…");
+              if (epoch !== generation.current) return;
+              const photo = await api.request<{ id: string }>(
+                `/mvp/v1/photos/upload/${consent.id}`,
+                "POST",
+                form,
+                { multipart: true, timeoutMs: 45000 },
+              );
+              if (epoch !== generation.current) return;
+              const next = await api.request<MvpVisualSession>(
+                "/mvp/v1/visual/sessions",
+                "POST",
+                { photoId: photo.id, intent, target },
+              );
+              if (epoch !== generation.current) return;
+              setSession(next);
+              setUploadMessage(
+                "Fotoğraf kaydedildi. Analizi başlatabilirsiniz.",
+              );
+            } catch (error) {
+              if (epoch !== generation.current) return;
+              setUploadMessage(
+                error instanceof PhotoPreparationError
+                  ? error.message
+                  : "Fotoğraf yüklenemedi. Yeniden deneyin.",
+              );
+              if (!(error instanceof PhotoPreparationError)) throw error;
+            } finally {
+              cleanup?.();
+            }
+          })}
+          {uploadMessage ? (
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite">
+              {uploadMessage}
+            </Text>
+          ) : null}
+        </>
+      )}
+      {consentId && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Fotoğraf iznimi geri çek"
+          disabled={withdrawing}
+          style={styles.button}
+          onPress={() => {
+            const id = consentId;
+            setConsultations(
+              (current) =>
+                current?.filter((item) => item.consentId !== id) ?? null,
+            );
+            generation.current++;
+            setUploadMessage("");
+            setSession(null);
+            clearMatches();
+            setAnswers([]);
+            setAccepted(false);
+            setWithdrawing(true);
+            void api
+              .request(`/mvp/v1/photos/consents/${id}/withdraw`, "POST")
+              .then(() => {
+                setConsentId("");
+                setMessage(
+                  "İzniniz geri çekildi. Erişim kapatıldı; fotoğrafın fiziksel silinmesi işleniyor.",
+                );
+              })
+              .catch(() => {
+                setMessage("İzin geri çekilemedi. Yeniden deneyin.");
+              })
+              .finally(() => setWithdrawing(false));
+          }}
+        >
+          <Text style={styles.white}>Fotoğraf iznimi geri çek</Text>
+        </Pressable>
+      )}
+      {session && (
+        <>
+          <Text>
+            Danışmanlık durumu:{" "}
+            {(
+              {
+                CREATED: "Analize hazır",
+                RUNNING: "İşleniyor",
+                NEEDS_INFORMATION: "Yanıtınız bekleniyor",
+                PLAN: "Plan hazır",
+                FAILED: "Analiz tamamlanamadı",
+                REVOKED: "İzin geri çekildi",
+                EXPIRED: "Süresi doldu",
+              } as Record<string, string>
+            )[session.status] ?? "Yenileme gerekiyor"}
+          </Text>
+          {button("Analiz durumunu yenile", async () => {
+            const epoch = generation.current;
+            const next = await api.request<MvpVisualSession>(
+              `/mvp/v1/visual/sessions/${session.id}`,
+            );
+            if (epoch === generation.current) {
+              setSession(next);
+              setAnswers([]);
+              if (next.status === "PLAN") await restoreMatches(next.id, epoch);
+            }
+          })}
+          {["CREATED", "FAILED"].includes(session.status) &&
+            button("Görsel analizi başlat", analyze)}
+          {session.output?.observations.map((line, i) => (
+            <Text key={`o-${i}`}>{line}</Text>
+          ))}
+          {session.status === "NEEDS_INFORMATION" && (
+            <>
+              {session.output?.questions.map((question, i) => (
+                <View key={`${session.attempts}-${i}`}>
+                  <Text>{question}</Text>
+                  <TextInput
+                    placeholderTextColor={palette.muted}
+                    accessibilityLabel={`Danışmanlık yanıtı ${i + 1}`}
+                    value={answers[i] ?? ""}
+                    maxLength={500}
+                    editable={!busy && !withdrawing}
+                    style={styles.input}
+                    onChangeText={(text) =>
+                      setAnswers((current) => {
+                        const next = [...current];
+                        next[i] = text;
+                        return next;
+                      })
+                    }
+                  />
+                </View>
+              ))}
+              {button("Yanıtlarla analizi sürdür", analyze)}
+            </>
+          )}
+          {session.status === "PLAN" && (
+            <>
+              <Text style={styles.heading}>Önerilen danışmanlık planı</Text>
+              {session.output?.steps.map((line, i) => (
+                <Text key={`s-${i}`}>
+                  {i + 1}. {line}
+                </Text>
+              ))}
+              {matchRead === "loading" && (
+                <Text>Kayıtlı arama sonucu yükleniyor…</Text>
+              )}
+              {matchRead === "error" && (
+                <Text accessibilityRole="alert">
+                  Kayıtlı arama durumu yüklenemedi. Yeni arama başlatmadan
+                  durumu yenileyebilirsin.
+                </Text>
+              )}
+              {savedMatching === "RUNNING" && (
+                <Text accessibilityLiveRegion="polite">
+                  Arama isteği işleniyor. Sonucu kontrol etmek için kayıtlı
+                  arama durumunu yenileyebilirsin.
+                </Text>
+              )}
+              {(matchRead === "error" || savedMatching === "RUNNING") &&
+                button("Kayıtlı arama durumunu yenile", () =>
+                  restoreMatches(session.id, generation.current),
+                )}
+              {matchingState === "checking" && (
+                <Text accessibilityLiveRegion="polite">
+                  Eşleştirme durumu kontrol ediliyor…
+                </Text>
+              )}
+              {matchingState === "unavailable" && (
+                <Text accessibilityLiveRegion="polite">
+                  Planına göre profesyonel arama şu anda kullanılamıyor. Planını
+                  inceleyebilir veya Keşfet’ten hizmet ve randevu seçebilirsin.
+                </Text>
+              )}
+              {matchingState === "error" && (
+                <Text accessibilityRole="alert">
+                  Eşleştirme durumu kontrol edilemedi. Planın bu ekranda
+                  duruyor; yeniden deneyebilirsin.
+                </Text>
+              )}
+              {["unavailable", "error"].includes(matchingState) &&
+                button("Eşleştirme durumunu yenile", async () => {
+                  setMatchingRefresh((value) => value + 1);
+                })}
+              {matchingState === "available" &&
+                matchRead === "ready" &&
+                savedMatching !== "RUNNING" &&
+                !matches &&
+                button("Plana göre profesyonel ara", async () => {
+                  const epoch = generation.current;
+                  const key = `${epoch}:${session.id}:${session.attempts}`;
+                  // Lock before the first await: React's busy state may not have rendered yet.
+                  if (matches || matchingRequest.current?.key === key) return;
+                  const request = { key, completed: false };
+                  matchingRequest.current = request;
+                  let capabilityChecked = false;
+                  try {
+                    // Recheck at the explicit action: a flag can close after PLAN loads.
+                    const available = await matchingAvailable();
+                    if (epoch !== generation.current) return;
+                    capabilityChecked = true;
+                    if (!available) {
+                      setMatchingState("unavailable");
+                      return;
+                    }
+                    const result = await api.request<SemanticMatches>(
+                      `/mvp/v1/visual/sessions/${session.id}/matches`,
+                      "POST",
+                      undefined,
+                      { timeoutMs: 30000 },
+                    );
+                    if (
+                      epoch === generation.current &&
+                      matchingRequest.current === request
+                    ) {
+                      request.completed = true;
+                      setMatches(result);
+                      setSavedMatching("READY");
+                      if (result.status === "NO_MATCH")
+                        await restoreMatches(session.id, epoch);
+                    }
+                  } catch (error) {
+                    if (epoch !== generation.current) return;
+                    if (error instanceof ApiError && error.status === 401)
+                      throw error;
+                    if (error instanceof ApiError && error.status === 409) {
+                      await restoreMatches(session.id, epoch);
+                      return;
+                    }
+                    if (!capabilityChecked) {
+                      setMatchingState("error");
+                      return;
+                    }
+                    if (error instanceof ApiError && error.status === 503) {
+                      setMatchingState("unavailable");
+                      return;
+                    }
+                    throw error;
+                  } finally {
+                    if (
+                      matchingRequest.current === request &&
+                      !request.completed
+                    )
+                      matchingRequest.current = null;
+                  }
+                })}
+              {matches && (
+                <Text style={styles.heading} accessibilityLiveRegion="polite">
+                  {savedMatching === "FAILED"
+                    ? "Önceki arama sonucu"
+                    : "Arama tamamlandı"}
+                </Text>
+              )}
+              {matches && savedMatching === "FAILED" && (
+                <Text accessibilityRole="alert">
+                  Yeni arama tamamlanamadı. Önceki sonuç ve planın korundu.
+                </Text>
+              )}
+              {matches?.status === "NO_MATCH" && (
+                <Text>
+                  {matches.reason === "CONSULTATION_UNCLEAR"
+                    ? "Bu danışmanlıkta aranacak hizmet türü net değil. Hedefini netleştirerek yeni danışmanlık başlatabilir veya Keşfet’ten hizmet seçebilirsin."
+                    : "Uygun, güncel arama kaydı bulunamadı."}
+                </Text>
+              )}
+              {matches?.status === "NO_MATCH" &&
+                matches.reason !== "CONSULTATION_UNCLEAR" &&
+                refreshRevision &&
+                matchRead === "ready" &&
+                savedMatching !== "RUNNING" &&
+                matchingState === "available" && (
+                  <>
+                    <Text>
+                      Planını ve fotoğraf analizini koruyarak güncel hizmetlerde
+                      yeniden arama yapabilirsin. Bu işlem ücretli AI kullanımı
+                      oluşturabilir.
+                    </Text>
+                    {button("Yeni hizmetlerle tekrar ara", refreshMatches)}
+                  </>
+                )}
+              {matches?.items.map((match) => (
+                <View key={`${match.businessId}-${match.serviceId}`}>
+                  <Text>
+                    {match.businessName} · {match.serviceName}
+                  </Text>
+                  <Text>
+                    Hizmetin uygunluğu ve müsaitliği ayrıca kontrol edilir.
+                  </Text>
+                  {button(`${match.serviceName} için hizmetleri gör`, () =>
+                    choose(
+                      {
+                        id: match.businessId,
+                        name: match.businessName,
+                        isVerified: false,
+                      },
+                      match.serviceId,
+                    ),
+                  )}
+                </View>
+              ))}
+            </>
+          )}
+          {session.output?.limitations.map((line, i) => (
+            <Text key={`l-${i}`}>{line}</Text>
+          ))}
+          <Text>
+            Öneriler profesyonel değerlendirmesi gerektirir. İşlem veya sonuç
+            garantisi verilmez.
+          </Text>
+        </>
+      )}
+    </View>
+  );
+}
+const styles = StyleSheet.create({
+  panel: { gap: 12 },
+  heading: { fontSize: 18, fontWeight: "600", color: palette.text },
+  button: { backgroundColor: palette.primary, borderRadius: 8, padding: 12 },
+  white: { color: "white" },
+  check: {
+    padding: 12,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 8,
+  },
+  input: {
+    padding: 12,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 8,
+    backgroundColor: palette.field,
+    color: palette.text,
+  },
+});

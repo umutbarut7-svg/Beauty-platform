@@ -1,0 +1,33 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  parseBusinesses,
+  parseSession,
+  readBusinesses,
+} from "./business-contract";
+const b = {
+  id: "business-a",
+  name: "Salon A",
+  currency: "TRY",
+  timezone: "Europe/Istanbul",
+  isVerified: false,
+};
+describe("web business scope", () => {
+  it("accepts only unique validated business identifiers", () => {
+    expect(parseBusinesses([b])).toEqual([b]);
+    expect(() => parseBusinesses([b, b])).toThrow();
+    expect(() => parseBusinesses([{ ...b, id: "../business-b" }])).toThrow();
+    expect(() => parseBusinesses([{ ...b, currency: "tl" }])).toThrow();
+  });
+  it("does not trust unknown role or malformed session", () => {
+    expect(parseSession({ id: "actor", role: "BUSINESS_OWNER" })).toEqual({
+      id: "actor",
+      role: "BUSINESS_OWNER",
+    });
+    expect(() => parseSession({ id: "actor", role: "ADMIN" })).toThrow();
+  });
+  it("uses only the authenticated membership list endpoint", async () => {
+    const request = vi.fn().mockResolvedValue([b]);
+    await expect(readBusinesses({ request })).resolves.toEqual([b]);
+    expect(request).toHaveBeenCalledExactlyOnceWith("/businesses");
+  });
+});

@@ -9,6 +9,7 @@ function setup() {
     $queryRawUnsafe: vi.fn(),
     professionalSkillEvidence: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       create: vi.fn(),
       findMany: vi.fn(),
     },
@@ -95,25 +96,98 @@ describe("ProfessionalIntelligenceService", () => {
       service.deactivate(user, "b", "s", "HAIR", "BALAYAGE"),
     ).rejects.toThrow("Declared skill not found");
   });
-  it("processes evidence idempotently", async () => {
+  const event = () => ({
+    eventId: "e",
+    businessId: "b",
+    professionalId: "s",
+    category: "HAIR",
+    skillCode: "BALAYAGE",
+    eventType: "JOB_COMPLETED" as const,
+    sourceId: "job",
+    occurredAt: new Date("2026-11-01T00:00:00Z"),
+    weight: 1,
+  });
+
+  it("processes exact evidence replays idempotently", async () => {
     const { service, tx } = setup();
+    const input = event();
     tx.professionalSkillEvidence.findUnique.mockResolvedValue({
+      id: "existing",
+      sourceType: input.eventType,
+      sourceId: input.sourceId,
+      occurredAt: input.occurredAt,
+      weight: input.weight,
+      skill: { profileId: "p", category: "HAIR", skillCode: "BALAYAGE" },
+    });
+    await expect(service.processEvidence(input)).resolves.toEqual({
+      status: "DUPLICATE",
+    });
+    expect(tx.professionalSkillEvidence.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an event ID replay with another source", async () => {
+    const { service, tx } = setup();
+    const input = event();
+    tx.professionalSkillEvidence.findUnique.mockResolvedValue({
+      sourceType: input.eventType,
+      sourceId: "another-job",
+      occurredAt: input.occurredAt,
+      weight: input.weight,
+      skill: { profileId: "p", category: "HAIR", skillCode: "BALAYAGE" },
+    });
+    await expect(service.processEvidence(input)).rejects.toThrow(
+      "replay mismatch",
+    );
+    expect(tx.professionalSkillEvidence.create).not.toHaveBeenCalled();
+  });
+
+  it("does not count a verified result twice under a new delivery ID", async () => {
+    const { service, tx } = setup();
+    tx.professionalSkillEvidence.findUnique.mockResolvedValue(null);
+    tx.professionalSkillEvidence.findFirst.mockResolvedValue({
       id: "existing",
     });
     await expect(
       service.processEvidence({
-        eventId: "e",
-        businessId: "b",
-        professionalId: "s",
-        category: "HAIR",
-        skillCode: "BALAYAGE",
-        eventType: "JOB_COMPLETED",
-        sourceId: "job",
-        occurredAt: new Date(),
-        weight: 1,
+        ...event(),
+        eventType: "RESULT_VERIFIED",
+        sourceId: "result-a",
+        eventId: "new-delivery",
       }),
     ).resolves.toEqual({ status: "DUPLICATE" });
+    expect(tx.professionalSkillEvidence.findFirst).toHaveBeenCalledWith({
+      where: {
+        businessId: "b",
+        sourceType: "RESULT_VERIFIED",
+        sourceId: "result-a",
+        skill: {
+          businessId: "b",
+          profileId: "p",
+          category: "HAIR",
+          skillCode: "BALAYAGE",
+        },
+      },
+      select: { id: true },
+    });
+    expect(tx.professionalSkill.upsert).not.toHaveBeenCalled();
     expect(tx.professionalSkillEvidence.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid evidence before persistence", async () => {
+    const { service, db } = setup();
+    for (const change of [
+      { weight: NaN },
+      { weight: -1 },
+      { weight: 2 },
+      { sourceId: " " },
+      { occurredAt: new Date(NaN) },
+      { occurredAt: new Date("2099-01-01T00:00:00Z") },
+    ]) {
+      await expect(
+        service.processEvidence({ ...event(), ...change }),
+      ).rejects.toThrow("Invalid professional evidence");
+    }
+    expect(db.$transaction).not.toHaveBeenCalled();
   });
   it("requires specialization thresholds", async () => {
     const { service, db } = setup();
