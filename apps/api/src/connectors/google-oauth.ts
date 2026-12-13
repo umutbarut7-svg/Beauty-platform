@@ -150,11 +150,17 @@ export function oauthAllowedForBusiness(
   provider: OAuthProvider,
   businessId: string,
 ) {
-  return (
-    provider !== "GOOGLE_ADS" ||
-    (process.env.ORZELL_GOOGLE_ADS_SYNC_ENABLED === "true" &&
-      process.env.ORZELL_GOOGLE_ADS_PILOT_BUSINESS_ID === businessId)
-  );
+  if (provider === "GOOGLE_ANALYTICS")
+    return (
+      process.env.ORZELL_GOOGLE_ANALYTICS_REPORT_ENABLED === "true" &&
+      process.env.ORZELL_GOOGLE_ANALYTICS_PILOT_BUSINESS_ID === businessId
+    );
+  if (provider === "GOOGLE_ADS")
+    return (
+      process.env.ORZELL_GOOGLE_ADS_SYNC_ENABLED === "true" &&
+      process.env.ORZELL_GOOGLE_ADS_PILOT_BUSINESS_ID === businessId
+    );
+  return true;
 }
 
 export function googleOAuthConfig(env: NodeJS.ProcessEnv = process.env) {

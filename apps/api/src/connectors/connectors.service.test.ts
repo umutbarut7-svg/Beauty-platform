@@ -389,3 +389,34 @@ it("keeps Google Ads consent and token access on the exact pilot and Ads-only sc
   );
   expect(request).not.toHaveBeenCalled();
 });
+
+it("refuses to collect Google Analytics OAuth grants outside its report pilot", async () => {
+  vi.stubEnv("ORZELL_GOOGLE_ANALYTICS_REPORT_ENABLED", "true");
+  vi.stubEnv("ORZELL_GOOGLE_ANALYTICS_PILOT_BUSINESS_ID", "tenant-a");
+  vi.stubEnv("ORZELL_GOOGLE_ANALYTICS_OAUTH_ENABLED", "true");
+  vi.stubEnv(
+    "ORZELL_GOOGLE_ANALYTICS_OAUTH_CLIENT_ID",
+    "analytics.apps.googleusercontent.com",
+  );
+  vi.stubEnv("ORZELL_GOOGLE_ANALYTICS_OAUTH_CLIENT_SECRET", "fixture-secret");
+  vi.stubEnv(
+    "ORZELL_GOOGLE_ANALYTICS_OAUTH_REDIRECT_URI",
+    "https://api.example.test/connectors/oauth/google_analytics/callback",
+  );
+  const { service, request, tx } = fixture();
+  await expect(
+    service.authorize(user, "tenant-b", "GOOGLE_ANALYTICS"),
+  ).rejects.toThrow("connection is unavailable");
+  await expect(
+    service.getAccessToken(user, "tenant-b", "GOOGLE_ANALYTICS"),
+  ).rejects.toThrow("connection is unavailable");
+  expect(tx.connectorOAuthAttempt.upsert).not.toHaveBeenCalled();
+  const link = new URL(
+    (await service.authorize(user, "tenant-a", "GOOGLE_ANALYTICS"))
+      .authorizationUrl,
+  );
+  expect(link.searchParams.get("scope")).toBe(
+    "https://www.googleapis.com/auth/analytics.readonly",
+  );
+  expect(request).not.toHaveBeenCalled();
+});
