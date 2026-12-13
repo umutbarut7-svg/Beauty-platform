@@ -14,7 +14,7 @@ function path(businessId: string) {
   return `/businesses/${businessId}/connectors`;
 }
 
-export type ConnectionProvider = "GOOGLE" | "META" | "YOUTUBE";
+export type ConnectionProvider = "GOOGLE" | "META" | "YOUTUBE" | "TIKTOK";
 
 export async function readProviderConnection(
   api: Api,
@@ -64,7 +64,12 @@ export async function authorizeProviderConnection(
         /^\/v[0-9]+\.[0-9]+\/dialog\/oauth$/.test(url.pathname)
       : url.origin === "https://accounts.google.com" &&
         url.pathname === "/o/oauth2/v2/auth";
-  if (!valid || url.username || url.password || url.hash)
+  const allowed =
+    provider === "TIKTOK"
+      ? url.origin === "https://www.tiktok.com" &&
+        url.pathname === "/v2/auth/authorize/"
+      : valid;
+  if (!allowed || url.username || url.password || url.hash)
     throw new Error("Invalid provider authorization origin");
   return url.href;
 }
@@ -366,4 +371,74 @@ export async function readYoutubeInventory(
     return { id: item.id, title: item.title };
   });
   return { items, nextPageToken: result.nextPageToken };
+}
+
+export async function readTiktokProfile(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/tiktok/profile"),
+  );
+  const profile = object(result.profile);
+  if (
+    result.businessId !== businessId ||
+    typeof profile.displayName !== "string" ||
+    !profile.displayName.trim() ||
+    profile.displayName.length > 500
+  )
+    throw new Error("Invalid TikTok profile");
+  return profile.displayName;
+}
+
+export async function readTiktokVideos(
+  api: Api,
+  businessId: string,
+  cursor?: string,
+) {
+  if (cursor !== undefined && !/^\d{1,16}$/.test(cursor))
+    throw new Error("Invalid TikTok cursor");
+  const query = cursor ? "?" + new URLSearchParams({ pageToken: cursor }) : "";
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/tiktok/videos" + query),
+  );
+  if (
+    result.businessId !== businessId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 100 ||
+    !(
+      result.nextPageToken === null ||
+      (typeof result.nextPageToken === "string" &&
+        /^\d{1,16}$/.test(result.nextPageToken))
+    )
+  )
+    throw new Error("Invalid TikTok inventory");
+  const seen = new Set<string>();
+  const items = result.items.map((value) => {
+    const item = object(value);
+    if (
+      !remoteId(item.id) ||
+      seen.has(item.id) ||
+      typeof item.title !== "string" ||
+      !item.title.trim() ||
+      item.title.length > 500
+    )
+      throw new Error("Invalid TikTok video");
+    seen.add(item.id);
+    return { id: item.id, title: item.title };
+  });
+  return { items, nextPageToken: result.nextPageToken };
+}
+
+export async function readWhatsappAccount(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/whatsapp/account"),
+  );
+  const account = object(result.account);
+  if (
+    result.businessId !== businessId ||
+    !remoteId(account.id) ||
+    typeof account.name !== "string" ||
+    !account.name.trim() ||
+    account.name.length > 500
+  )
+    throw new Error("Invalid WhatsApp business account");
+  return { id: account.id, name: account.name };
 }

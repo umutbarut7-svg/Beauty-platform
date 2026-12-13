@@ -4877,7 +4877,7 @@ model ProviderConnection {
   businessId String
   provider   String
   access     String   @db.Text
-  refresh    String   @db.Text
+  refresh    String?  @db.Text
   expiresAt  DateTime
   updatedAt  DateTime @updatedAt
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)

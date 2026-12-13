@@ -24,6 +24,12 @@ export function BusinessConnections({
     useState<
       Awaited<ReturnType<typeof businessConnections.readBusinessConnections>>
     >();
+  const [whatsapp, setWhatsapp] =
+    useState<Awaited<ReturnType<typeof provider.readWhatsappAccount>>>();
+  async function refreshWhatsapp() {
+    setWhatsapp(undefined);
+    setWhatsapp(await provider.readWhatsappAccount(api, businessId));
+  }
   const [google, setGoogle] =
     useState<Awaited<ReturnType<typeof provider.readGoogleConnection>>>();
   const [authorizationUrl, setAuthorizationUrl] = useState("");
@@ -247,6 +253,21 @@ export function BusinessConnections({
         busy={busy}
         run={run}
       />
+      <ExternalConnection
+        api={api}
+        businessId={businessId}
+        kind="TIKTOK"
+        busy={busy}
+        run={run}
+      />
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void run(refreshWhatsapp)}
+      >
+        WhatsApp işletme hesabını kontrol et
+      </button>
+      {whatsapp && <p>WhatsApp Business · {whatsapp.name}</p>}
       {connections && (
         <>
           <h4>ORZELL iş akışları</h4>

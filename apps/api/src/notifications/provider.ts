@@ -26,3 +26,21 @@ export class InAppNotificationProvider implements NotificationProvider {
     return { providerMessageId: `in-app:${m.notificationId}`, delivered: true };
   }
 }
+
+export type TransactionalChannel = "EMAIL" | "SMS";
+export const TRANSACTIONAL_DELIVERY_TRANSPORT = Symbol(
+  "TRANSACTIONAL_DELIVERY_TRANSPORT",
+);
+
+/** A deployment supplies a trusted transport. The API never accepts a transport URL or raw credentials from tenants. */
+export interface TransactionalDeliveryTransport {
+  providers: Readonly<Record<TransactionalChannel, string>>;
+  send(
+    message: ProviderMessage & {
+      businessId: string;
+      channel: TransactionalChannel;
+      secretReference: string;
+      idempotencyKey: string;
+    },
+  ): Promise<{ providerMessageId: string }>;
+}

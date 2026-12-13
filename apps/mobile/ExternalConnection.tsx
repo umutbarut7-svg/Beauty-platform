@@ -16,11 +16,11 @@ export function ExternalConnection({
 }: {
   api: MvpApiClient;
   businessId: string;
-  kind: "META" | "YOUTUBE";
+  kind: "META" | "YOUTUBE" | "TIKTOK";
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
-  const title = kind === "META" ? "Meta" : "YouTube";
+  const title = { META: "Meta", YOUTUBE: "YouTube", TIKTOK: "TikTok" }[kind];
   const [status, setStatus] =
     useState<Awaited<ReturnType<typeof provider.readProviderConnection>>>();
   const [confirm, setConfirm] = useState(false);
@@ -32,11 +32,34 @@ export function ExternalConnection({
     useState<Awaited<ReturnType<typeof provider.readYoutubeInventory>>>();
   const [channelId, setChannelId] = useState("");
 
+  const [tiktokProfile, setTiktokProfile] = useState("");
+  const [tiktokVideos, setTiktokVideos] =
+    useState<Awaited<ReturnType<typeof provider.readTiktokVideos>>>();
+  async function loadTiktokVideos(cursor?: string) {
+    const next = await provider.readTiktokVideos(api, businessId, cursor);
+    if (cursor && cursor === next.nextPageToken)
+      throw new Error("Provider cursor did not advance");
+    setTiktokVideos((previous) =>
+      cursor && previous
+        ? {
+            ...next,
+            items: [
+              ...previous.items,
+              ...next.items.filter(
+                (item) => !previous.items.some(({ id }) => id === item.id),
+              ),
+            ],
+          }
+        : next,
+    );
+  }
   function clearInventory() {
     setPages(undefined);
     setChannels(undefined);
     setVideos(undefined);
     setChannelId("");
+    setTiktokProfile("");
+    setTiktokVideos(undefined);
   }
   async function refresh() {
     const next = await provider.readProviderConnection(api, businessId, kind);
@@ -130,6 +153,36 @@ export function ExternalConnection({
           },
         )}
       {confirm && action("Vazgeç", () => setConfirm(false))}
+      {status === "CONNECTED" && kind === "TIKTOK" && (
+        <>
+          {action(
+            "TikTok profilini getir",
+            () =>
+              void run(async () =>
+                setTiktokProfile(
+                  await provider.readTiktokProfile(api, businessId),
+                ),
+              ),
+          )}
+          {tiktokProfile && <Text>{tiktokProfile}</Text>}
+          {action(
+            "Herkese açık TikTok videolarını getir",
+            () => void run(() => loadTiktokVideos()),
+          )}
+          {tiktokVideos?.items.map((item) => (
+            <Text key={item.id}>{item.title}</Text>
+          ))}
+          {tiktokVideos?.items.length === 0 && <Text>Video bulunamadı.</Text>}
+          {tiktokVideos?.nextPageToken &&
+            action(
+              "Daha fazla video",
+              () =>
+                void run(() =>
+                  loadTiktokVideos(tiktokVideos.nextPageToken ?? undefined),
+                ),
+            )}
+        </>
+      )}
       {status === "CONNECTED" && kind === "META" && (
         <>
           {action(

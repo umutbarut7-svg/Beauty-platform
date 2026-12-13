@@ -14,7 +14,9 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import {
   authorizationUrl,
-  googleOAuthConfig,
+  oauthConfig,
+  oauthProviders,
+  type OAuthProvider,
   oauthUnavailable,
   requestGoogleToken,
   seal,
@@ -22,7 +24,20 @@ import {
   unseal,
 } from "./google-oauth.js";
 
-const PROVIDER = "GOOGLE";
+import { metaAuthorizationUrl, requestMetaToken } from "./meta-oauth.js";
+import { tiktokAuthorizationUrl, requestTiktokToken } from "./tiktok-oauth.js";
+
+const authorizationUrls = {
+  GOOGLE: authorizationUrl,
+  YOUTUBE: authorizationUrl,
+  META: metaAuthorizationUrl,
+  TIKTOK: tiktokAuthorizationUrl,
+};
+const refreshGrant = {
+  GOOGLE: requestGoogleToken,
+  YOUTUBE: requestGoogleToken,
+  TIKTOK: requestTiktokToken,
+};
 const transactionOptions = { maxWait: 2_000, timeout: 9_000 };
 const stateFormat = /^[A-Za-z0-9_-]{43}$/;
 const codeFormat = /^[\x21-\x7e]{1,4096}$/;
@@ -50,14 +65,18 @@ async function requireSession(
   return sessionId;
 }
 
-function requireGoogle(provider: string) {
-  if (provider !== PROVIDER)
-    throw new BadRequestException("Unsupported provider");
-  return provider;
+function requireProvider(provider: string): OAuthProvider {
+  const supported = oauthProviders.find((item) => item === provider);
+  if (!supported) throw new BadRequestException("Unsupported provider");
+  return supported;
 }
 
-async function lockConnector(tx: Prisma.TransactionClient, businessId: string) {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"ORZELL_CONNECTOR_V1:" + businessId + ":" + PROVIDER}, 0))::text`;
+async function lockConnector(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  provider: OAuthProvider,
+) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"ORZELL_CONNECTOR_V1:" + businessId + ":" + provider}, 0))::text`;
 }
 
 @Injectable()
@@ -74,28 +93,32 @@ export class ConnectorsService {
       businessId,
       "business:read",
     );
-    const config = googleOAuthConfig();
-    const connection = config
-      ? await this.prisma.providerConnection.findUnique({
-          where: { businessId_provider: { businessId, provider: PROVIDER } },
-          select: { expiresAt: true, updatedAt: true },
-        })
-      : null;
-    return {
-      businessId,
-      connections: [
-        {
-          provider: PROVIDER,
+    const connections = await Promise.all(
+      oauthProviders.map(async (provider) => {
+        const config = oauthConfig(provider);
+        const connection = config
+          ? await this.prisma.providerConnection.findUnique({
+              where: { businessId_provider: { businessId, provider } },
+              select: { expiresAt: true, updatedAt: true },
+            })
+          : null;
+        const active =
+          connection &&
+          (provider !== "META" ||
+            connection.expiresAt.getTime() > Date.now() + 60_000);
+        return {
+          provider,
           status: !config
             ? "UNCONFIGURED"
-            : connection
+            : active
               ? "CONNECTED"
               : "DISCONNECTED",
-          expiresAt: connection?.expiresAt ?? null,
-          updatedAt: connection?.updatedAt ?? null,
-        },
-      ],
-    };
+          expiresAt: active ? connection.expiresAt : null,
+          updatedAt: active ? connection.updatedAt : null,
+        };
+      }),
+    );
+    return { businessId, connections };
   }
 
   async authorize(
@@ -103,19 +126,19 @@ export class ConnectorsService {
     businessId: string,
     rawProvider: string,
   ) {
-    const provider = requireGoogle(rawProvider);
+    const provider = requireProvider(rawProvider);
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "settings:update",
     );
-    const config = googleOAuthConfig();
+    const config = oauthConfig(provider);
     if (!config) throw oauthUnavailable();
     const state = randomBytes(32).toString("base64url");
     const verifier = randomBytes(32).toString("base64url");
     const stateHash = stateDigest(state);
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await lockConnector(tx, businessId);
+      await lockConnector(tx, businessId, provider);
       await this.permissions.assertBusinessAccess(
         user,
         businessId,
@@ -144,87 +167,115 @@ export class ConnectorsService {
         create: { ...data, businessId, provider },
         update: data,
       });
-      await this.record(tx, user, businessId, "connector.oauth.started");
+      await this.record(
+        tx,
+        user,
+        businessId,
+        provider,
+        "connector.oauth.started",
+      );
     }, transactionOptions);
-    return { authorizationUrl: authorizationUrl(config, state, verifier) };
+    return {
+      authorizationUrl: authorizationUrls[provider](config, state, verifier),
+    };
   }
 
-  async finish(state: unknown, code: unknown) {
+  async finish(
+    state: unknown,
+    code: unknown,
+    provider: OAuthProvider = "GOOGLE",
+  ) {
     if (typeof state !== "string" || !stateFormat.test(state)) return false;
-    const config = googleOAuthConfig();
+    const config = oauthConfig(provider);
     if (!config) return false;
     const stateHash = stateDigest(state);
     const attempt = await this.prisma.connectorOAuthAttempt.findUnique({
       where: { stateHash },
       select: { businessId: true, provider: true },
     });
-    if (!attempt || attempt.provider !== PROVIDER) return false;
+    if (!attempt || attempt.provider !== provider) return false;
     const businessId = attempt.businessId;
-    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await lockConnector(tx, businessId);
-      const pending = await tx.connectorOAuthAttempt.findUnique({
-        where: { stateHash },
-      });
-      if (
-        !pending ||
-        pending.businessId !== businessId ||
-        pending.provider !== PROVIDER
-      )
-        return false;
-      await tx.connectorOAuthAttempt.delete({ where: { stateHash } });
-      if (
-        pending.expiresAt.getTime() <= Date.now() ||
-        typeof code !== "string" ||
-        !codeFormat.test(code)
-      )
-        return false;
+    return this.prisma.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        await lockConnector(tx, businessId, provider);
+        const pending = await tx.connectorOAuthAttempt.findUnique({
+          where: { stateHash },
+        });
+        if (
+          !pending ||
+          pending.businessId !== businessId ||
+          pending.provider !== provider
+        )
+          return false;
+        await tx.connectorOAuthAttempt.delete({ where: { stateHash } });
+        if (
+          pending.expiresAt.getTime() <= Date.now() ||
+          typeof code !== "string" ||
+          !codeFormat.test(code)
+        )
+          return false;
 
-      const user = await tx.user.findUnique({
-        where: { id: pending.actorId },
-        select: { id: true, email: true, role: true },
-      });
-      if (!user) return false;
-      let token;
-      try {
-        await requireSession(tx, user.id, pending.sessionId);
-        await this.permissions.assertBusinessAccess(
+        const user = await tx.user.findUnique({
+          where: { id: pending.actorId },
+          select: { id: true, email: true, role: true },
+        });
+        if (!user) return false;
+        let token;
+        try {
+          await requireSession(tx, user.id, pending.sessionId);
+          await this.permissions.assertBusinessAccess(
+            user,
+            businessId,
+            "settings:update",
+            tx,
+          );
+          const verifier = unseal(
+            config,
+            businessId,
+            "oauth:" + stateHash,
+            pending.verifier,
+          );
+          token =
+            provider === "META"
+              ? await requestMetaToken(config, code)
+              : await refreshGrant[provider](config, { code, verifier });
+          await requireSession(tx, user.id, pending.sessionId);
+          await this.permissions.assertBusinessAccess(
+            user,
+            businessId,
+            "settings:update",
+            tx,
+          );
+        } catch {
+          return false;
+        }
+        // A reconnect may use a different Google account. Never reuse the old refresh grant.
+        if (!token || (provider !== "META" && !token.refresh)) return false;
+        const data = {
+          access: seal(config, businessId, "access", token.access),
+          refresh: token.refresh
+            ? seal(config, businessId, "refresh", token.refresh)
+            : null,
+          expiresAt: token.expiresAt,
+        };
+        await tx.providerConnection.upsert({
+          where: { businessId_provider: { businessId, provider } },
+          create: { ...data, businessId, provider },
+          update: data,
+        });
+        await this.record(
+          tx,
           user,
           businessId,
-          "settings:update",
-          tx,
+          provider,
+          "connector.oauth.connected",
         );
-        const verifier = unseal(
-          config,
-          businessId,
-          "oauth:" + stateHash,
-          pending.verifier,
-        );
-        token = await requestGoogleToken(config, { code, verifier });
-        await requireSession(tx, user.id, pending.sessionId);
-        await this.permissions.assertBusinessAccess(
-          user,
-          businessId,
-          "settings:update",
-          tx,
-        );
-      } catch {
-        return false;
-      }
-      // A reconnect may use a different Google account. Never reuse the old refresh grant.
-      if (!token?.refresh) return false;
-      const data = {
-        access: seal(config, businessId, "access", token.access),
-        refresh: seal(config, businessId, "refresh", token.refresh),
-        expiresAt: token.expiresAt,
-      };
-      await tx.providerConnection.upsert({
-        where: { businessId_provider: { businessId, provider: PROVIDER } },
-        create: { ...data, businessId, provider: PROVIDER },
-        update: data,
-      });
-      await this.record(tx, user, businessId, "connector.oauth.connected");
-      return true;
-    }, transactionOptions);
+        return true;
+      },
+      provider === "META"
+        ? { ...transactionOptions, timeout: 13_000 }
+        : transactionOptions,
+    );
   }
 
   async disconnect(
@@ -232,14 +283,14 @@ export class ConnectorsService {
     businessId: string,
     rawProvider: string,
   ) {
-    const provider = requireGoogle(rawProvider);
+    const provider = requireProvider(rawProvider);
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "settings:update",
     );
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await lockConnector(tx, businessId);
+      await lockConnector(tx, businessId, provider);
       await requireSession(tx, user.id, user.sessionId);
       await this.permissions.assertBusinessAccess(
         user,
@@ -250,7 +301,13 @@ export class ConnectorsService {
       const where = { businessId, provider };
       await tx.connectorOAuthAttempt.deleteMany({ where });
       await tx.providerConnection.deleteMany({ where });
-      await this.record(tx, user, businessId, "connector.oauth.disconnected");
+      await this.record(
+        tx,
+        user,
+        businessId,
+        provider,
+        "connector.oauth.disconnected",
+      );
     }, transactionOptions);
     return { disconnected: true };
   }
@@ -258,10 +315,10 @@ export class ConnectorsService {
   async getAccessToken(
     user: AuthenticatedUser,
     businessId: string,
-    provider: "GOOGLE",
+    provider: OAuthProvider,
   ): Promise<string> {
-    requireGoogle(provider);
-    const config = googleOAuthConfig();
+    requireProvider(provider);
+    const config = oauthConfig(provider);
     if (!config) throw oauthUnavailable();
     await this.permissions.assertBusinessAccess(
       user,
@@ -270,7 +327,7 @@ export class ConnectorsService {
     );
     const access = await this.prisma.$transaction(
       async (tx: Prisma.TransactionClient) => {
-        await lockConnector(tx, businessId);
+        await lockConnector(tx, businessId, provider);
         await requireSession(tx, user.id, user.sessionId);
         await this.permissions.assertBusinessAccess(
           user,
@@ -284,23 +341,36 @@ export class ConnectorsService {
         if (connection.expiresAt.getTime() > Date.now() + 60_000)
           return unseal(config, businessId, "access", connection.access);
 
+        if (provider === "META" || !connection.refresh) {
+          await tx.providerConnection.delete({ where });
+          await this.record(
+            tx,
+            user,
+            businessId,
+            provider,
+            "connector.oauth.grant_expired",
+          );
+          return null;
+        }
         const refresh = unseal(
           config,
           businessId,
           "refresh",
           connection.refresh,
         );
-        const token = await requestGoogleToken(config, { refresh });
+        const token = await refreshGrant[provider](config, { refresh });
         if (!token) {
           await tx.providerConnection.delete({ where });
           await this.record(
             tx,
             user,
             businessId,
+            provider,
             "connector.oauth.grant_expired",
           );
           return null;
         }
+        await requireSession(tx, user.id, user.sessionId);
         await this.permissions.assertBusinessAccess(
           user,
           businessId,
@@ -320,7 +390,13 @@ export class ConnectorsService {
             expiresAt: token.expiresAt,
           },
         });
-        await this.record(tx, user, businessId, "connector.oauth.refreshed");
+        await this.record(
+          tx,
+          user,
+          businessId,
+          provider,
+          "connector.oauth.refreshed",
+        );
         return token.access;
       },
       transactionOptions,
@@ -333,6 +409,7 @@ export class ConnectorsService {
     tx: Prisma.TransactionClient,
     user: AuthenticatedUser,
     businessId: string,
+    provider: OAuthProvider,
     action: string,
   ) {
     return this.audit.record(
@@ -342,7 +419,7 @@ export class ConnectorsService {
         actorId: user.id,
         action,
         resourceType: "ProviderConnection",
-        resourceId: PROVIDER,
+        resourceId: provider,
         result: "SUCCEEDED",
       },
       tx,

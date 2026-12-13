@@ -1,14 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ConflictException, NotFoundException } from "@nestjs/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   NotificationsService,
   MAX_DELIVERY_ATTEMPTS,
   retryDelayMs,
 } from "./notifications.service.js";
 import { TemplateRendererService } from "./template-renderer.service.js";
+import type { TransactionalDeliveryTransport } from "./provider.js";
 const user: any = { id: "u", role: "BUSINESS_OWNER" };
-function fixture() {
+function fixture(transport?: TransactionalDeliveryTransport) {
   const ns: any[] = [];
   const ds: any[] = [];
   const prefs: any[] = [];
@@ -74,6 +75,13 @@ function fixture() {
       },
     },
     notificationDelivery: {
+      findFirst: async ({ where }: any) =>
+        ds.find(
+          (x) =>
+            x.businessId === where.businessId &&
+            x.notificationId === where.notificationId &&
+            x.provider !== "unconfigured",
+        ),
       count: async ({ where }: any) =>
         ds.filter((x) => x.notificationId === where.notificationId).length,
       create: async ({ data }: any) => {
@@ -101,9 +109,22 @@ function fixture() {
         return p;
       },
     },
+    notificationProviderConfig: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({ enabled: true, secretReference: "pilot/config" }),
+    },
     businessCustomer: {
       findFirst: async ({ where }: any) =>
-        where.businessId === "a" ? { id: where.id } : null,
+        where.businessId === "a"
+          ? {
+              id: where.id,
+              email: "customer@example.test",
+              phone: "+905551112233",
+              emailConsent: true,
+              smsConsent: true,
+            }
+          : null,
     },
     appointment: { findFirst: async () => null },
     automationExecution: { findFirst: async () => null },
@@ -115,7 +136,14 @@ function fixture() {
     },
   };
   return {
-    s: new NotificationsService(db, perms, new TemplateRendererService()),
+    s: new NotificationsService(
+      db,
+      perms,
+      new TemplateRendererService(),
+      undefined,
+      transport,
+    ),
+    db,
     ns,
     ds,
     prefs,
@@ -219,4 +247,98 @@ it("does not suppress security-critical notifications", async () => {
     idempotencyKey: "security",
   });
   expect((await f.s.send(user, "a", n.id)).status).toBe("DELIVERED");
+});
+
+describe("transactional external delivery", () => {
+  const transport = (
+    send = vi.fn().mockResolvedValue({ providerMessageId: "accepted-1" }),
+  ) => ({
+    providers: { EMAIL: "email-pilot", SMS: "sms-pilot" },
+    send,
+  });
+
+  it.each([
+    ["EMAIL", "customer@example.test", "email-pilot"],
+    ["SMS", "+905551112233", "sms-pilot"],
+  ])(
+    "dispatches approved %s with a stable key and records acceptance only",
+    async (channel, recipient, name) => {
+      const t = transport();
+      const f = fixture(t);
+      f.prefs.push({ scopeKey: "customer:c", transactionalEnabled: true });
+      const row = await f.s.create(user, "a", {
+        ...dto,
+        channel,
+        recipient,
+        customerId: "c",
+      });
+      expect((await f.s.send(user, "a", row.id)).status).toBe("SENT");
+      expect(f.db.notificationProviderConfig.findUnique).toHaveBeenCalledWith({
+        where: {
+          businessId_channel_provider: {
+            businessId: "a",
+            channel,
+            provider: name,
+          },
+        },
+        select: { enabled: true, secretReference: true },
+      });
+      expect(t.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          businessId: "a",
+          recipient,
+          channel,
+          secretReference: "pilot/config",
+          idempotencyKey: "orzell-notification:" + row.id,
+        }),
+      );
+    },
+  );
+
+  it("skips a different recipient even when the customer opted in", async () => {
+    const t = transport();
+    const f = fixture(t);
+    f.prefs.push({ scopeKey: "customer:c", transactionalEnabled: true });
+    const row = await f.s.create(user, "a", {
+      ...dto,
+      channel: "EMAIL",
+      recipient: "other@example.test",
+      customerId: "c",
+    });
+    expect((await f.s.send(user, "a", row.id)).status).toBe("SKIPPED");
+    expect(t.send).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without explicit category preference", async () => {
+    const t = transport();
+    const f = fixture(t);
+    const row = await f.s.create(user, "a", {
+      ...dto,
+      channel: "SMS",
+      recipient: "+905551112233",
+      customerId: "c",
+    });
+    expect((await f.s.send(user, "a", row.id)).status).toBe("SKIPPED");
+    expect(t.send).not.toHaveBeenCalled();
+  });
+
+  it("does not leak a provider error or replay an unconfirmed dispatch", async () => {
+    const t = transport(
+      vi.fn().mockRejectedValue(new Error("secret contact response")),
+    );
+    const f = fixture(t);
+    f.prefs.push({ scopeKey: "customer:c", transactionalEnabled: true });
+    const row = await f.s.create(user, "a", {
+      ...dto,
+      channel: "SMS",
+      recipient: "+905551112233",
+      customerId: "c",
+    });
+    expect((await f.s.send(user, "a", row.id)).status).toBe("FAILED");
+    expect(f.ds[0].errorMessage).toBe("External delivery not confirmed");
+    await expect(f.s.retry(user, "a", row.id)).rejects.toThrow(
+      "already attempted",
+    );
+    expect(t.send).toHaveBeenCalledTimes(1);
+  });
 });
