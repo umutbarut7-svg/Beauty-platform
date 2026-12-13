@@ -235,6 +235,13 @@ export class VisualService {
     await this.storage.assertPrivateBucket();
     const row = await this.db.$transaction(async (tx: PrismaService) => {
       await this.lock(tx, user.id);
+      if (
+        await tx.accountDeletionRequest.findUnique({
+          where: { userId: user.id },
+          select: { id: true },
+        })
+      )
+        throw new ConflictException("ACCOUNT_DELETION_PENDING");
       const consent = await tx.mvpPhotoConsent.create({
         data: {
           ownerId: user.id,
