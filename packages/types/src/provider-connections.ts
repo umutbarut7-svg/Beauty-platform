@@ -1030,6 +1030,7 @@ export async function readGoogleBookingEligibility(
   return {
     appointment: row.appointment,
     onlineAppointment: row.onlineAppointment,
+    appointmentLinkPilotEnabled: row.appointmentLinkPilotEnabled === true,
   };
 }
 
@@ -1092,4 +1093,45 @@ export async function readWhatsappReminderDelivery(
     status: status as "ACCEPTED" | "HELD",
     delivery: delivery as keyof typeof whatsappDeliveryLabels | null,
   };
+}
+
+export async function createGoogleAppointmentLink(
+  api: Api,
+  businessId: string,
+  accountId: string,
+  locationId: string,
+  serviceId: string,
+  idempotencyKey: string,
+) {
+  if (
+    !remoteId(accountId) ||
+    !remoteId(locationId) ||
+    !resourceId(serviceId) ||
+    !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)
+  )
+    throw new Error("Invalid Google appointment link approval");
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google/appointment-link",
+      "POST",
+      {
+        accountId,
+        locationId,
+        serviceId,
+        idempotencyKey,
+        approved: true,
+      },
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.accountId !== accountId ||
+    row.locationId !== locationId ||
+    row.serviceId !== serviceId ||
+    row.state !== "CREATED" ||
+    typeof row.linkId !== "string" ||
+    !/^[A-Za-z0-9_-]{1,200}$/.test(row.linkId)
+  )
+    throw new Error("Invalid Google appointment link receipt");
+  return { linkId: row.linkId };
 }

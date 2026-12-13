@@ -128,3 +128,15 @@ WhatsApp teslimat bildirimleri pilotta `/connector-webhooks/whatsapp`
 `ORZELL_WHATSAPP_WEBHOOK_APP_SECRET` ve
 `ORZELL_WHATSAPP_WEBHOOK_VERIFY_TOKEN` gerekir. Bildirimler kayıtlı pilot
 WABA ve gönderen numarasına ve mevcut ORZELL hatırlatma makbuzuna bağlanır.
+
+Google rezervasyon bağlantısı yazımı ayrıca
+`ORZELL_GOOGLE_PLACE_ACTION_CREATE_ENABLED`,
+`ORZELL_GOOGLE_PLACE_ACTION_PILOT_BUSINESS_ID` ve
+`ORZELL_GOOGLE_PLACE_ACTION_PILOT_LOCATION_ID` ile tek işletme ve konuma
+sınırlandırılır. Yalnızca yayındaki, web rezervasyonu açık ORZELL hizmet
+bağlantısı işletme onayıyla gönderilir.
+
+Google Ads arama reklamı taslağı doğrulaması için ayrıca
+`ORZELL_GOOGLE_ADS_VALIDATE_ENABLED=true`, `ORZELL_GOOGLE_ADS_API_VERSION=v26`
+ve `ORZELL_PUBLIC_ORIGIN` gerekir. Uç nokta, kullanıcı tarafından onaylanan
+TRY taslağını Google Ads `validateOnly` ile denetler. Kampanya oluşturmaz.

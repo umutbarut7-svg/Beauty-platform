@@ -25,6 +25,7 @@ import {
   GOOGLE_ID,
   GOOGLE_REVIEW_ID,
   type GooglePublishInput,
+  type GoogleAppointmentLinkInput,
 } from "./google-business.service.js";
 
 class AccountsQuery {
@@ -58,6 +59,14 @@ class PublishBody implements GooglePublishInput {
   @Matches(/^[A-Za-z0-9_-]{43}$/)
   campaignReference?: string;
   @IsString() @MinLength(1) @MaxLength(1500) summary!: string;
+  @Equals(true) approved!: true;
+  @IsString() @Matches(/^[A-Za-z0-9._:-]{8,128}$/) idempotencyKey!: string;
+}
+
+class AppointmentLinkBody implements GoogleAppointmentLinkInput {
+  @IsString() @Matches(GOOGLE_ID) accountId!: string;
+  @IsString() @Matches(GOOGLE_ID) locationId!: string;
+  @IsString() @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/) serviceId!: string;
   @Equals(true) approved!: true;
   @IsString() @Matches(/^[A-Za-z0-9._:-]{8,128}$/) idempotencyKey!: string;
 }
@@ -158,6 +167,17 @@ export class GoogleBusinessController {
       body.locationId,
       body.reviewId,
     );
+  }
+
+  @Post("appointment-link")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  createAppointmentLink(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() body: AppointmentLinkBody,
+  ) {
+    return this.google.createAppointmentLink(user, businessId, body);
   }
 
   @Post("publish")
