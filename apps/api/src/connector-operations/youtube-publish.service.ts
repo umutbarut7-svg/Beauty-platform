@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
+  Inject,
+  NotFoundException,
   Injectable,
   ServiceUnavailableException,
 } from "@nestjs/common";
@@ -10,10 +12,13 @@ import {
   campaignLinks,
   createOrzellShareLink,
   hasAsciiControlCharacters,
+  providerConnections,
 } from "@beauty-platform/types";
 import { PermissionsService } from "../auth/permissions.service.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ConnectorsService } from "../connectors/connectors.service.js";
+import { PRISMA_SERVICE } from "../database/database.tokens.js";
+import type { PrismaService } from "../database/prisma.service.js";
 import { SharedServiceService } from "../discovery/shared-service.service.js";
 import {
   campaignLinksEnabled,
@@ -24,11 +29,14 @@ import { IdempotencyService } from "../infrastructure/idempotency.service.js";
 import { connectorJson } from "./connector-http.js";
 import { YOUTUBE_CHANNEL_ID } from "./youtube.service.js";
 
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+const OPERATION = "YOUTUBE_PRIVATE_UPLOAD_V1";
+const KEY = /^[A-Za-z0-9._:-]{8,128}$/;
 const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
 export const YOUTUBE_ASSET_SHA256 = /^[0-9a-f]{64}$/;
 
 function unavailable() {
-  return new ServiceUnavailableException("YouTube private upload unavailable");
+  return new ServiceUnavailableException("YouTube upload unavailable");
 }
 
 function record(raw: unknown) {
@@ -39,6 +47,7 @@ function record(raw: unknown) {
 
 export interface YouTubePublishInput {
   approved: true;
+  privacy?: providerConnections.YoutubePrivacy;
   channelId: string;
   serviceId: string;
   professionalId?: string;
@@ -81,7 +90,19 @@ function config(businessId: string) {
       !/\.mp4$/i.test(url.pathname)
     )
       throw unavailable();
-    return { videoUrl, assetSha256, categoryId, origin: origin.origin };
+    const auditedChannel = process.env.ORZELL_YOUTUBE_AUDITED_PILOT_CHANNEL_ID;
+    return {
+      videoUrl,
+      assetSha256,
+      categoryId,
+      origin: origin.origin,
+      auditedChannel:
+        process.env.ORZELL_YOUTUBE_AUDITED_PROJECT_ENABLED === "true" &&
+        auditedChannel &&
+        YOUTUBE_CHANNEL_ID.test(auditedChannel)
+          ? auditedChannel
+          : undefined,
+    };
   } catch {
     throw unavailable();
   }
@@ -127,6 +148,7 @@ async function upload(
   token: string,
   video: Buffer,
   snippet: Record<string, string>,
+  privacy: providerConnections.YoutubePrivacy,
 ) {
   try {
     const response = await fetch(
@@ -141,7 +163,7 @@ async function upload(
           "x-upload-content-type": "video/mp4",
           "x-upload-content-length": String(video.byteLength),
         },
-        body: JSON.stringify({ snippet, status: { privacyStatus: "private" } }),
+        body: JSON.stringify({ snippet, status: { privacyStatus: privacy } }),
       },
     );
     const location = response.headers.get("location");
@@ -186,6 +208,7 @@ export class YouTubePublishService {
     private readonly campaigns: CampaignReferenceService,
     private readonly idempotency: IdempotencyService,
     private readonly audit: AuditService,
+    @Inject(PRISMA_SERVICE) private readonly db: PrismaService,
   ) {}
 
   async draft(user: AuthenticatedUser, businessId: string) {
@@ -194,9 +217,14 @@ export class YouTubePublishService {
       businessId,
       "growth:manage",
     );
-    const { videoUrl, assetSha256 } = config(businessId);
+    const { videoUrl, assetSha256, auditedChannel } = config(businessId);
     await this.connectors.getAccessToken(user, businessId, "YOUTUBE");
-    return { businessId, videoUrl, assetSha256 };
+    return {
+      businessId,
+      videoUrl,
+      assetSha256,
+      ...(auditedChannel ? { auditedChannel } : {}),
+    };
   }
 
   async publish(
@@ -210,6 +238,14 @@ export class YouTubePublishService {
       "growth:manage",
     );
     const pilot = config(businessId);
+    const privacy = input.privacy === undefined ? "private" : input.privacy;
+    if (
+      !providerConnections.isYoutubePrivacy(privacy) ||
+      (privacy !== "private" && pilot.auditedChannel !== input.channelId)
+    )
+      throw new BadRequestException(
+        "YouTube visibility is unavailable for this channel",
+      );
     const title = input.title.trim();
     const summary = input.summary.trim();
     if (
@@ -219,12 +255,14 @@ export class YouTubePublishService {
       input.assetSha256 !== pilot.assetSha256 ||
       !title ||
       title.length > 100 ||
+      /[<>]/.test(title) ||
       hasAsciiControlCharacters(title) ||
       !summary ||
       summary.length > 1500 ||
+      /[<>]/.test(summary) ||
       hasAsciiControlCharacters(summary.replace(/[\n\t]/g, ""))
     )
-      throw new BadRequestException("Invalid YouTube private upload approval");
+      throw new BadRequestException("Invalid YouTube upload approval");
 
     const target = {
       businessId,
@@ -255,6 +293,9 @@ export class YouTubePublishService {
       categoryId: pilot.categoryId,
     };
 
+    if (Buffer.byteLength(snippet.description, "utf8") > 5000)
+      throw new BadRequestException("YouTube video description is too long");
+
     const token = await this.connectors.getAccessToken(
       user,
       businessId,
@@ -281,13 +322,14 @@ export class YouTubePublishService {
 
     const scope = { businessId, channelId: input.channelId };
     const reservation = await this.idempotency.reserve(
-      { businessId, actorId: user.id, operation: "YOUTUBE_PRIVATE_UPLOAD_V1" },
+      { businessId, actorId: user.id, operation: OPERATION },
       input.idempotencyKey,
       JSON.stringify({
         ...scope,
         videoUrl: pilot.videoUrl,
         assetSha256: pilot.assetSha256,
         snippet,
+        ...(privacy === "private" ? {} : { privacy }),
       }),
     );
     if (reservation.statusCode === 201 && reservation.response)
@@ -302,28 +344,135 @@ export class YouTubePublishService {
       throw new ConflictException(
         "YouTube connection changed; review upload again",
       );
+    const current = config(businessId);
+    if (
+      current.videoUrl !== pilot.videoUrl ||
+      current.assetSha256 !== pilot.assetSha256 ||
+      (privacy !== "private" && current.auditedChannel !== input.channelId)
+    )
+      throw new ConflictException(
+        "YouTube pilot settings changed; review upload again",
+      );
     await this.audit.record({
       businessId,
       actorId: user.id,
       actorType: user.role,
-      action: "YOUTUBE_PRIVATE_UPLOAD_DISPATCH_APPROVED",
+      action:
+        privacy === "private"
+          ? "YOUTUBE_PRIVATE_UPLOAD_DISPATCH_APPROVED"
+          : "YOUTUBE_AUDITED_UPLOAD_DISPATCH_APPROVED",
       resourceType: "YouTubeVideo",
       result: "SUCCEEDED",
     });
-    const result = await upload(token, video, snippet);
+    const result = await upload(token, video, snippet, privacy);
+    const observedPrivacy = record(result.status).privacyStatus;
     if (
       typeof result.id !== "string" ||
-      !/^[A-Za-z0-9_-]{11}$/.test(result.id) ||
+      !VIDEO_ID.test(result.id) ||
       record(result.snippet).channelId !== input.channelId ||
-      record(result.status).privacyStatus !== "private"
+      !providerConnections.isYoutubePrivacy(observedPrivacy)
     )
       throw unavailable();
     const receipt = {
       ...scope,
-      state: "PRIVATE_UPLOAD_ACCEPTED" as const,
+      ...(privacy === "private" && observedPrivacy === privacy
+        ? { state: "PRIVATE_UPLOAD_ACCEPTED" as const }
+        : {
+            state:
+              observedPrivacy === privacy
+                ? ("UPLOAD_ACCEPTED" as const)
+                : ("VISIBILITY_CHANGED" as const),
+            privacy,
+          }),
       videoId: result.id,
     };
     await this.idempotency.complete(reservation.id, 201, receipt);
     return receipt;
+  }
+  async uploadStatus(user: AuthenticatedUser, businessId: string, key: string) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:manage",
+    );
+    config(businessId);
+    if (!KEY.test(key))
+      throw new BadRequestException("Invalid YouTube upload key");
+    const stored = await this.db.idempotencyRecord.findUnique({
+      where: {
+        businessId_actorId_operation_keyHash: {
+          businessId,
+          actorId: user.id,
+          operation: OPERATION,
+          keyHash: createHash("sha256").update(key).digest("hex"),
+        },
+      },
+      select: { statusCode: true, expiresAt: true, response: true },
+    });
+    if (
+      !stored ||
+      stored.statusCode !== 201 ||
+      !stored.response ||
+      stored.expiresAt <= new Date()
+    )
+      throw new NotFoundException("YouTube receipt unavailable");
+    const receipt = record(stored.response);
+    const { channelId, videoId } = receipt;
+    const privacy =
+      receipt.state === "PRIVATE_UPLOAD_ACCEPTED" ? "private" : receipt.privacy;
+    if (
+      receipt.businessId !== businessId ||
+      typeof channelId !== "string" ||
+      !YOUTUBE_CHANNEL_ID.test(channelId) ||
+      typeof videoId !== "string" ||
+      !VIDEO_ID.test(videoId) ||
+      !providerConnections.isYoutubePrivacy(privacy)
+    )
+      throw unavailable();
+    const token = await this.connectors.getAccessToken(
+      user,
+      businessId,
+      "YOUTUBE",
+    );
+    const videos = new URL("https://www.googleapis.com/youtube/v3/videos");
+    videos.search = new URLSearchParams({
+      part: "snippet,status,processingDetails",
+      id: videoId,
+      fields:
+        "items(id,snippet(channelId),status(privacyStatus,uploadStatus),processingDetails(processingStatus))",
+    }).toString();
+    const found = record(await connectorJson(videos, token)).items;
+    if (!Array.isArray(found) || found.length !== 1)
+      throw new NotFoundException("YouTube video status unavailable");
+    const item = record(found[0]);
+    if (item.id !== videoId || record(item.snippet).channelId !== channelId)
+      throw unavailable();
+    const providerStatus = record(item.status);
+    const processing =
+      item.processingDetails == null
+        ? undefined
+        : record(item.processingDetails).processingStatus;
+    const uploadStatus = providerStatus.uploadStatus;
+    const scope = { businessId, channelId, videoId, privacy };
+    if (!providerConnections.isYoutubePrivacy(providerStatus.privacyStatus))
+      throw unavailable();
+    if (providerStatus.privacyStatus !== privacy)
+      return { ...scope, state: "VISIBILITY_CHANGED" };
+    if (
+      uploadStatus === "rejected" ||
+      uploadStatus === "deleted" ||
+      uploadStatus === "failed" ||
+      processing === "failed" ||
+      processing === "terminated"
+    )
+      return { ...scope, state: "FAILED" };
+    if (processing === "processing") return { ...scope, state: "PROCESSING" };
+    if (uploadStatus === "processed" && processing === "succeeded")
+      return {
+        ...scope,
+        state: privacy === "private" ? "PRIVATE_READY" : "PUBLISHED",
+      };
+    if (uploadStatus === "uploaded") return { ...scope, state: "UPLOADED" };
+    throw unavailable();
   }
 }

@@ -701,6 +701,34 @@ export async function sendWhatsappBookingReminder(
   return result.status;
 }
 
+export const youtubePrivacyValues = ["private", "unlisted", "public"] as const;
+export type YoutubePrivacy = (typeof youtubePrivacyValues)[number];
+export const youtubePrivacyLabels: Record<YoutubePrivacy, string> = {
+  private: "Özel",
+  unlisted: "Liste dışı",
+  public: "Herkese açık",
+};
+export function isYoutubePrivacy(value: unknown): value is YoutubePrivacy {
+  return youtubePrivacyValues.some((privacy) => privacy === value);
+}
+export const youtubeUploadLabels = {
+  UPLOAD_ACCEPTED: "YouTube yüklemeyi kabul etti.",
+  UPLOADED: "Video YouTube’a yüklendi, işleme durumu bekleniyor.",
+  PROCESSING: "YouTube videoyu işliyor.",
+  PRIVATE_READY: "YouTube özel videonun işlendiğini doğruladı.",
+  PUBLISHED:
+    "YouTube videonun işlendiğini ve onaylanan görünürlükte olduğunu doğruladı.",
+  FAILED: "YouTube yükleme veya işleme hatası bildirdi.",
+  VISIBILITY_CHANGED:
+    "YouTube görünürlüğü onaylanan seçimle eşleşmiyor. YouTube Studio’yu kontrol edin.",
+} as const;
+export type YoutubeUploadState = keyof typeof youtubeUploadLabels;
+export type YoutubeUploadStatus = {
+  videoId: string;
+  privacy: YoutubePrivacy;
+  state: YoutubeUploadState;
+};
+
 export async function readYoutubeUploadDraft(api: Api, businessId: string) {
   const result = object(
     await api.request<unknown>(path(businessId) + "/youtube/draft"),
@@ -716,25 +744,39 @@ export async function readYoutubeUploadDraft(api: Api, businessId: string) {
   const url = new URL(result.videoUrl);
   if (url.protocol !== "https:" || url.username || url.password || url.hash)
     throw new Error("Invalid YouTube upload asset");
-  return { videoUrl: result.videoUrl, assetSha256: result.assetSha256 };
+  if (
+    result.auditedChannel !== undefined &&
+    (typeof result.auditedChannel !== "string" ||
+      !/^UC[A-Za-z0-9_-]{22}$/.test(result.auditedChannel))
+  )
+    throw new Error("Invalid YouTube audited channel");
+  return {
+    videoUrl: result.videoUrl,
+    assetSha256: result.assetSha256,
+    auditedChannel: result.auditedChannel,
+  };
 }
 
-export async function uploadApprovedYoutubeVideo(
+type YoutubeUploadDraft = {
+  serviceId: string;
+  summary: string;
+  title: string;
+  videoUrl: string;
+  assetSha256: string;
+  professionalId?: string;
+  campaignReference?: string;
+};
+
+async function submitYoutubeUpload(
   api: Api,
   businessId: string,
   channelId: string,
-  draft: {
-    serviceId: string;
-    summary: string;
-    title: string;
-    videoUrl: string;
-    assetSha256: string;
-    professionalId?: string;
-    campaignReference?: string;
-  },
+  draft: YoutubeUploadDraft,
   idempotencyKey: string,
+  privacy: YoutubePrivacy,
 ) {
   if (
+    !isYoutubePrivacy(privacy) ||
     !/^UC[A-Za-z0-9_-]{22}$/.test(channelId) ||
     !resourceId(draft.serviceId) ||
     !draft.title.trim() ||
@@ -750,18 +792,81 @@ export async function uploadApprovedYoutubeVideo(
       ...draft,
       channelId,
       approved: true,
+      ...(privacy === "private" ? {} : { privacy }),
       idempotencyKey,
     }),
   );
   if (
     result.businessId !== businessId ||
     result.channelId !== channelId ||
-    result.state !== "PRIVATE_UPLOAD_ACCEPTED" ||
+    (result.state === "PRIVATE_UPLOAD_ACCEPTED"
+      ? privacy !== "private"
+      : (result.state !== "UPLOAD_ACCEPTED" &&
+          result.state !== "VISIBILITY_CHANGED") ||
+        result.privacy !== privacy) ||
     typeof result.videoId !== "string" ||
     !/^[A-Za-z0-9_-]{11}$/.test(result.videoId)
   )
     throw new Error("YouTube upload receipt mismatch");
+  return {
+    videoId: result.videoId,
+    privacy,
+    state:
+      result.state === "VISIBILITY_CHANGED"
+        ? "VISIBILITY_CHANGED"
+        : "UPLOAD_ACCEPTED",
+  } satisfies YoutubeUploadStatus;
+}
+
+export async function uploadApprovedYoutubeVideo(
+  api: Api,
+  businessId: string,
+  channelId: string,
+  draft: YoutubeUploadDraft,
+  idempotencyKey: string,
+) {
+  const result = await submitYoutubeUpload(
+    api,
+    businessId,
+    channelId,
+    draft,
+    idempotencyKey,
+    "private",
+  );
+  if (result.state !== "UPLOAD_ACCEPTED")
+    throw new Error("YouTube upload receipt mismatch");
   return result.videoId;
+}
+
+export const publishYoutubeVideo = submitYoutubeUpload;
+
+export async function readYoutubeUploadStatus(
+  api: Api,
+  businessId: string,
+  key: string,
+  channelId: string,
+  receipt: YoutubeUploadStatus,
+): Promise<YoutubeUploadStatus> {
+  if (
+    !/^[A-Za-z0-9._:-]{8,128}$/.test(key) ||
+    !/^UC[A-Za-z0-9_-]{22}$/.test(channelId)
+  )
+    throw new Error("Invalid YouTube upload status request");
+  const result = object(
+    await api.request<unknown>(
+      path(businessId) + "/youtube/uploads/" + encodeURIComponent(key),
+    ),
+  );
+  if (
+    result.businessId !== businessId ||
+    result.channelId !== channelId ||
+    result.videoId !== receipt.videoId ||
+    result.privacy !== receipt.privacy ||
+    typeof result.state !== "string" ||
+    !Object.hasOwn(youtubeUploadLabels, result.state)
+  )
+    throw new Error("YouTube upload status mismatch");
+  return { ...receipt, state: result.state as YoutubeUploadState };
 }
 
 export async function readTiktokInboxDraft(api: Api, businessId: string) {

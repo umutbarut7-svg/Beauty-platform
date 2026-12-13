@@ -27,11 +27,18 @@ function fixture() {
   vi.stubEnv("ORZELL_PUBLIC_ORIGIN", "https://booking.example.test");
   const fetcher = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", fetcher);
-  const findDraft = vi.fn().mockResolvedValue({
+  const draft = {
     name: "Local draft",
     currency: "TRY",
     budgetMinor: 10000n,
     qualificationRules: { serviceId: "svc" },
+  };
+  const findDraft = vi.fn(async () => ({ ...draft }));
+  const updateMany = vi.fn(async (change) => {
+    if (change.where.qualificationRules.equals !== draft.qualificationRules)
+      return { count: 0 };
+    draft.qualificationRules = change.data.qualificationRules;
+    return { count: 1 };
   });
   const permission = vi.fn().mockResolvedValue(undefined);
   const token = vi.fn().mockResolvedValue("fixture-access");
@@ -40,7 +47,7 @@ function fixture() {
     .mockResolvedValue({ locations: [{}], professionals: [{}] });
   const audit = vi.fn().mockResolvedValue(undefined);
   const service = new GoogleAdsValidationService(
-    { growthCampaign: { findFirst: findDraft } } as never,
+    { growthCampaign: { findFirst: findDraft, updateMany } } as never,
     { assertBusinessAccess: permission } as never,
     { getAccessToken: token } as never,
     { resolve: offer } as never,
@@ -199,5 +206,122 @@ describe("Google Ads Search draft validation only", () => {
       f.service.validate(user, "pilot", "draft", input),
     ).rejects.toThrow("unavailable");
     expect(f.audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("Google Ads paused campaign pilot", () => {
+  function account() {
+    return Response.json({
+      results: [{ customer: { id: input.accountId, currencyCode: "TRY" } }],
+    });
+  }
+
+  async function setup() {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_ADS_PAUSED_CREATE_ENABLED", "true");
+    vi.stubEnv("ORZELL_GOOGLE_ADS_PAUSED_CREATE_ACCOUNT_ID", input.accountId);
+    f.fetcher
+      .mockResolvedValueOnce(account())
+      .mockResolvedValueOnce(Response.json({}));
+    const verification = await f.service.validate(
+      user,
+      "pilot",
+      "draft",
+      input,
+    );
+    if (
+      !("validationFingerprint" in verification) ||
+      !verification.validationFingerprint
+    )
+      throw new Error("Missing synthetic approval");
+    return {
+      ...f,
+      proof: {
+        ...input,
+        createApproved: true as const,
+        validationFingerprint: verification.validationFingerprint,
+      },
+    };
+  }
+
+  it("verifies the paused hierarchy and permanently consumes a racing approval", async () => {
+    const f = await setup();
+    const customer = "customers/" + input.accountId;
+    const campaign = customer + "/campaigns/111";
+    const group = customer + "/adGroups/222";
+    const ad = customer + "/adGroupAds/222~333";
+    f.fetcher
+      .mockResolvedValueOnce(account())
+      .mockResolvedValueOnce(account())
+      .mockResolvedValueOnce(
+        Response.json({
+          mutateOperationResponses: [
+            {},
+            { campaignResult: { resourceName: campaign } },
+            {},
+            { adGroupResult: { resourceName: group } },
+            {},
+            { adGroupAdResult: { resourceName: ad } },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [
+            {
+              campaign: { resourceName: campaign, status: "PAUSED" },
+              adGroup: { resourceName: group, status: "PAUSED" },
+              adGroupAd: { resourceName: ad, status: "PAUSED" },
+            },
+          ],
+        }),
+      );
+    const settled = await Promise.allSettled([
+      f.service.createPaused(user, "pilot", "draft", f.proof),
+      f.service.createPaused(user, "pilot", "draft", f.proof),
+    ]);
+    expect(settled.map((item) => item.status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    const payload = JSON.parse(String(f.fetcher.mock.calls[4]?.[1]?.body));
+    expect(payload).toMatchObject({
+      validateOnly: false,
+      partialFailure: false,
+    });
+    expect(payload.mutateOperations).toEqual(
+      JSON.parse(String(f.fetcher.mock.calls[1]?.[1]?.body)).mutateOperations,
+    );
+    await expect(
+      f.service.status(user, "pilot", "draft"),
+    ).resolves.toMatchObject({
+      status: "CREATED_PAUSED",
+      accountId: input.accountId,
+      campaignId: "111",
+    });
+  });
+
+  it("refuses changes to the proposal and pins an unverifiable provider result", async () => {
+    const f = await setup();
+    await expect(
+      f.service.createPaused(user, "pilot", "draft", {
+        ...f.proof,
+        exactKeyword: "changed",
+      }),
+    ).rejects.toThrow("Fresh");
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+    f.fetcher
+      .mockResolvedValueOnce(account())
+      .mockResolvedValueOnce(Response.json({}));
+    await expect(
+      f.service.createPaused(user, "pilot", "draft", f.proof),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      f.service.status(user, "pilot", "draft"),
+    ).resolves.toMatchObject({ status: "CHECK_PROVIDER" });
+    await expect(
+      f.service.createPaused(user, "pilot", "draft", f.proof),
+    ).rejects.toThrow("Fresh");
+    expect(f.fetcher).toHaveBeenCalledTimes(4);
   });
 });
