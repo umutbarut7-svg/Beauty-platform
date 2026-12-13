@@ -22,11 +22,17 @@ x-database-env: &database-env
   NODE_ENV: production
   DATABASE_URL: ""
   ORZELL_DB_HOST: ${ORZELL_DB_HOST:?Set the Stockholm RDS endpoint}
+x-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
 x-runtime: &runtime
   image: ${ORZELL_API_IMAGE:?Set the reviewed app image digest}
   entrypoint: [node, /run/orzell/entrypoint.cjs]
   init: true
   restart: unless-stopped
+  logging: *bounded-logging
   network_mode: host
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -52,9 +58,26 @@ services:
   worker:
     <<: *runtime
     command: [worker]
+    environment:
+      <<: *database-env
+      MVP_WORKER_ENABLED: "true"
+      ORZELL_WORKER_HEARTBEAT: "true"
+      ORZELL_WORKER_MODE: ${ORZELL_WORKER_MODE:-privacy-cleanup}
+    tmpfs: [/tmp]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "try { const age = Date.now() - require('node:fs').statSync('/tmp/orzell-worker-heartbeat').mtimeMs; process.exit(age >= 0 && age < 300000 ? 0 : 1); } catch { process.exit(1); }"
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
   migrate:
     image: ${ORZELL_MIGRATION_IMAGE:?Set the reviewed migration image digest}
     profiles: [migration]
+    logging: *bounded-logging
     entrypoint: [node, /run/orzell/entrypoint.cjs]
     command: [migrate]
     init: true
