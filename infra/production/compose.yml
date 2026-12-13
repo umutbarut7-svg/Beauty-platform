@@ -20,6 +20,8 @@ x-app-password: &app-password
   bind: { create_host_path: false }
 x-database-env: &database-env
   NODE_ENV: production
+  AWS_REGION: eu-north-1
+  ORZELL_AWS_ACCOUNT: ${ORZELL_AWS_ACCOUNT:?Set the authorized production account}
   DATABASE_URL: ""
   ORZELL_DB_HOST: ${ORZELL_DB_HOST:?Set the Stockholm RDS endpoint}
 x-logging: &bounded-logging
