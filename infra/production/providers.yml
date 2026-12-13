@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Private production photo storage and existing provider adapter IAM bindings.
+Parameters:
+  ApplicationRoleName:
+    Type: String
+    Description: Name of the dedicated ORZELL production app IAM role.
+    AllowedPattern: '^OrzellProduction[A-Za-z0-9+=,.@_-]{1,45}$'
+  OpenAiParameterKeyArn:
+    Type: String
+    Default: ""
+    Description: Optional KMS key ARN for the production-only OpenAI SecureString.
+    AllowedPattern: '^(arn:aws:kms:eu-north-1:[0-9]{12}:key/[a-f0-9-]+)?$'
+Conditions:
+  OpenAiApproved:
+    Fn::Not:
+      - Fn::Equals: [{ Ref: OpenAiParameterKeyArn }, ""]
+Resources:
+  PrivatePhotos:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompletePhotoUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+  PrivatePhotosPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: { Ref: PrivatePhotos }
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RequireTls
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - { Fn::GetAtt: [PrivatePhotos, Arn] }
+              - Fn::Sub: "${PrivatePhotos.Arn}/*"
+            Condition:
+              Bool: { "aws:SecureTransport": "false" }
+  PhotoAdapter:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: OrzellProductionPrivatePhotoAdapter
+      Roles: [{ Ref: ApplicationRoleName }]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+            - s3:GetBucketVersioning
+            - s3:GetBucketPublicAccessBlock
+            - s3:GetBucketLocation
+            - s3:GetEncryptionConfiguration
+            Resource: { Fn::GetAtt: [PrivatePhotos, Arn] }
+          - Effect: Allow
+            Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+            Resource:
+              Fn::Sub: "${PrivatePhotos.Arn}/private/mvp/*"
+  OpenAiAdapter:
+    Type: AWS::IAM::Policy
+    Condition: OpenAiApproved
+    Properties:
+      PolicyName: OrzellProductionOpenAiAdapter
+      Roles: [{ Ref: ApplicationRoleName }]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ssm:GetParameter
+            Resource:
+              Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/orzell/production/openai-api-key"
+          - Effect: Allow
+            Action: kms:Decrypt
+            Resource: { Ref: OpenAiParameterKeyArn }
+            Condition:
+              StringEquals:
+                kms:ViaService:
+                  Fn::Sub: "ssm.${AWS::Region}.amazonaws.com"
+                "kms:EncryptionContext:PARAMETER_ARN":
+                  Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/orzell/production/openai-api-key"
+Outputs:
+  PrivatePhotoBucket:
+    Value: { Ref: PrivatePhotos }
