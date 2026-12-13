@@ -22,6 +22,7 @@ async function main() {
   const demands = app.get(CustomerResultDemandService);
   const maintenance = app.get(PhotoMaintenanceService);
   let nextSweep = 0;
+  let nextHeartbeat = 0;
   const abort = new AbortController();
   const stop = () => {
     abort.abort();
@@ -46,8 +47,10 @@ async function main() {
                 process.env.MVP_DEMAND_AUTO_CHECK_ENABLED === "true",
               stopping: () => abort.signal.aborted,
             });
-      if (heartbeat && !abort.signal.aborted)
+      if (heartbeat && !abort.signal.aborted && Date.now() >= nextHeartbeat) {
         await writeFile("/tmp/orzell-worker-heartbeat", "", { mode: 0o600 });
+        nextHeartbeat = Date.now() + 5000;
+      }
       if (process.argv.includes("--once")) break;
       if (!processed && !abort.signal.aborted)
         await delay(5000, undefined, { signal: abort.signal }).catch(
