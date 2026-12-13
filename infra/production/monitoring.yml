@@ -7,7 +7,7 @@ Parameters:
   PublisherRoleName:
     Type: String
     Description: The explicitly authorized production host metric publisher IAM role.
-    AllowedPattern: '^OrzellProduction[A-Za-z0-9+=,.@_-]{1,45}$'
+    AllowedPattern: "^OrzellProduction[A-Za-z0-9+=,.@_-]{1,45}$"
 Resources:
   HealthMetricsPublisher:
     Type: AWS::IAM::Policy
