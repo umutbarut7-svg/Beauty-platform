@@ -59,9 +59,7 @@ export function AccountDeletion({ api }: { api: MvpApiClient }) {
     setBusy(true);
     setMessage("");
     try {
-      const { request } = await api.request<{ request: Receipt | null }>(
-        path,
-      );
+      const { request } = await api.request<{ request: Receipt | null }>(path);
       if (mounted.current) {
         setReceipt(request);
         if (request) {
