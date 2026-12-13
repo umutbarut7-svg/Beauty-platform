@@ -69,6 +69,13 @@ AL2023 Docker paketini yalnız eksikse kurar, farklı var olan eklentiyi korur v
 - [AWS AL2023 üzerinde Docker](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-docker.html)
 - [Docker Compose sistem geneli eklenti kurulumu](https://docs.docker.com/compose/install/linux/)
 
+## Paketleme ve dokunulmaz imaj teslimi
+
+- Korumalı `main` üzerindeki bağımsız incelenmiş SHA için `ORZELL production image package` iş akışı yalnız açık runner/depolama onayıyla çalıştırılır. Node ve Caddy baz digest'leri ayrıca incelenmiş olmalıdır. İş akışının AWS/OIDC izni yoktur. Sonuç, dört linux/amd64 imajı ve SHA-256 çıktısı olan bir günlük GitHub artifact'tidir.
+- Onaylı ECR publisher oturumunda ve ayrı yazma/harcama onayıyla `publish-images.py` gerçek artifact'i ve bağımsız kayıttaki SHA-256 değerini kullanır. İmajın SHA, servis ve üretim host etiketlerini kontrol eder. ECR'de aynı tag ve aynı image config digest varsa yeniden push yapmaz. Çakışan değiştirilemez etikette durur. Çıktı manifestinde `applicationSha`, dört `images` digest'i ve `origins` içindeki web/admin/links hostları yer alır.
+- `OrzellProductionPublisher` OIDC kimliği kullanılmadan önce GitHub ortamında gerçekten zorunlu bağımsız reviewer ve geçerli dal kısıtı bulunmalıdır. Plan bu korumayı sunmuyorsa publisher yolu açılmaz ve yetkili AWS operatörü için farklı bir kontrollü yöntem değerlendirilir.
+- Tek salt okunur AWS işlemi: `python3 read-account-evidence.py --account ACCOUNT --invoice-month 2026-11`. Bu işlem mevcut kayıtları tekrar istemeden geçmiş kesinleşmiş fatura para birimini ve KDV satırını, Tax Settings durumunu ve Stockholm kaynak adetlerini okur. Gelecek ay fiyatı veya kredi uygulanması hesaplanmaz.
+
 ## Uygulama sırası
 
 1. #362, #363, #364 ve #365 zincirinin güncel başlarını, bağımsız onayı ve CI sonuçlarını doğrula. #366'yı mevcut Build 1242 mağaza kabulü için kullan. Uygulamanın onaylı SHA'sından API, migration, yönetim ve gateway imajlarını derle; digest manifestini inceleme kanıtına bağla. Eski imajları yeniden etiketleyerek kanıt üretme.
