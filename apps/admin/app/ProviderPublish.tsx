@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   businessGrowth,
   providerConnections,
@@ -46,6 +46,16 @@ export function ProviderPublish({
     useState<
       Awaited<ReturnType<typeof providerConnections.readYoutubeUploadDraft>>
     >();
+  const youtubeDispatched = useRef(false);
+  const [youtubePrivacy, setYoutubePrivacy] =
+    useState<providerConnections.YoutubePrivacy>("private");
+  const [youtubeReceipt, setYoutubeReceipt] = useState<{
+    key: string;
+    channelId: string;
+    result: providerConnections.YoutubeUploadStatus;
+  }>();
+  const selectedYoutubePrivacy =
+    videoAsset?.auditedChannel === locationId ? youtubePrivacy : "private";
   const label = youtube
     ? "YouTube"
     : instagramAccounts
@@ -74,7 +84,7 @@ export function ProviderPublish({
   }
   const location = locations.find(({ id }) => id === locationId);
   const service = services?.find(({ id }) => id === serviceId);
-  const editable = !busy && !submitting && !status;
+  const editable = !youtubeReceipt && !busy && !submitting && !status;
   return (
     <section aria-label={label + " yayın pilotu"}>
       <h5>{label} yayın pilotu</h5>
@@ -132,6 +142,7 @@ export function ProviderPublish({
               value={locationId}
               onChange={(e) => {
                 setLocationId(e.target.value);
+                setYoutubePrivacy("private");
                 setConfirm(false);
               }}
             >
@@ -187,6 +198,38 @@ export function ProviderPublish({
               />
             </label>
           )}
+          {youtube && videoAsset && (
+            <label>
+              Video görünürlüğü
+              <select
+                value={selectedYoutubePrivacy}
+                disabled={!editable}
+                onChange={(event) => {
+                  if (
+                    !providerConnections.isYoutubePrivacy(
+                      event.currentTarget.value,
+                    )
+                  )
+                    return;
+                  setYoutubePrivacy(event.currentTarget.value);
+                  setConfirm(false);
+                }}
+              >
+                {providerConnections.youtubePrivacyValues.map((value) => (
+                  <option
+                    key={value}
+                    value={value}
+                    disabled={
+                      value !== "private" &&
+                      videoAsset.auditedChannel !== locationId
+                    }
+                  >
+                    {providerConnections.youtubePrivacyLabels[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {!instagramAccounts && (
             <label>
               Kampanya bağlantısı (isteğe bağlı)
@@ -215,6 +258,17 @@ export function ProviderPublish({
               </button>
             ) : (
               <>
+                {!!youtube && (
+                  <p>
+                    YouTube hesabı · {location.name}. Onaylanan görünürlük ·{" "}
+                    {
+                      providerConnections.youtubePrivacyLabels[
+                        selectedYoutubePrivacy
+                      ]
+                    }
+                    .
+                  </p>
+                )}
                 <p>
                   {location.name} · {service.name}. Onayladığınızda metin
                   {label} sağlayıcısına gönderilir.
@@ -230,18 +284,31 @@ export function ProviderPublish({
                         businessId,
                         serviceId,
                       );
+                      if (youtube && youtubeDispatched.current) return;
                       setSubmitting(true);
                       setConfirm(false);
                       const draft = { serviceId, summary, ...campaign };
                       if (youtube && videoAsset) {
-                        await providerConnections.uploadApprovedYoutubeVideo(
-                          api,
-                          businessId,
-                          locationId,
-                          { ...draft, ...videoAsset, title },
+                        youtubeDispatched.current = true;
+                        const result =
+                          await providerConnections.publishYoutubeVideo(
+                            api,
+                            businessId,
+                            locationId,
+                            {
+                              ...draft,
+                              videoUrl: videoAsset.videoUrl,
+                              assetSha256: videoAsset.assetSha256,
+                              title,
+                            },
+                            key,
+                            selectedYoutubePrivacy,
+                          );
+                        setYoutubeReceipt({
                           key,
-                        );
-                        setStatus("ACCEPTED");
+                          channelId: locationId,
+                          result,
+                        });
                       } else if (instagramAccounts) {
                         setInstagramKey(key);
                         await checkInstagram(key);
@@ -300,6 +367,36 @@ export function ProviderPublish({
         >
           Hazırsa onaylı yayını tamamla
         </button>
+      )}
+      {youtubeReceipt && (
+        <>
+          <p role="status">
+            {
+              providerConnections.youtubeUploadLabels[
+                youtubeReceipt.result.state
+              ]
+            }
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const result =
+                  await providerConnections.readYoutubeUploadStatus(
+                    api,
+                    businessId,
+                    youtubeReceipt.key,
+                    youtubeReceipt.channelId,
+                    youtubeReceipt.result,
+                  );
+                setYoutubeReceipt({ ...youtubeReceipt, result });
+              })
+            }
+          >
+            YouTube durumunu yenile
+          </button>
+        </>
       )}
       {status && (
         <p role="status">

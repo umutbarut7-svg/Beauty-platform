@@ -67,6 +67,23 @@ kayıtlarıyla paylaşılmaz. ORZELL içinden bağlantıyı kaldırmak yalnızca
 seçili işletme ve sağlayıcının yerel kayıtlarını siler. Sağlayıcı
 hesabındaki uygulama yetkisi ayrıca yönetilir.
 
+### YouTube video görünürlüğü
+
+Özel yükleme varsayılandır. Mevcut varlık SHA-256 doğrulaması ve işletme
+yetkileri uygulanır. Denetlenmiş API projesiyle kontrollü pilotta
+`ORZELL_YOUTUBE_AUDITED_PROJECT_ENABLED=true` ve
+`ORZELL_YOUTUBE_AUDITED_PILOT_CHANNEL_ID` ayarlanır. Yalnızca bu kanal için
+kullanıcı özel, liste dışı veya herkese açık seçeneklerinden birini seçebilir.
+Yükleme onayında kanal ve seçilen görünürlük gösterilir.
+
+Panel yükleme isteğinin kabulünü, işlemeyi ve YouTube’un onaylanan
+görünürlükte hazır olduğunu ayrı gösterir. Görünürlük sağlayıcı tarafında
+değiştiğinde veya denetim kısıtı nedeniyle özel kaldığında yayın başarı
+olarak gösterilmez. Pilot anahtarı YouTube proje denetiminin yerine geçmez.
+[YouTube API denetim koşulu](https://developers.google.com/youtube/data/revision_history)
+ve [yükleme arayüzü gereksinimleri](https://developers.google.com/youtube/terms/required-minimum-functionality)
+uygulanır.
+
 ### TikTok doğrudan video yayını
 
 Doğrudan yayın kendi `ORZELL_TIKTOK_DIRECT_OAUTH_` yapılandırmasını ve
@@ -166,6 +183,14 @@ Google Ads arama reklamı taslağı doğrulaması için ayrıca
 `ORZELL_GOOGLE_ADS_VALIDATE_ENABLED=true`, `ORZELL_GOOGLE_ADS_API_VERSION=v26`
 ve `ORZELL_PUBLIC_ORIGIN` gerekir. Uç nokta, kullanıcı tarafından onaylanan
 TRY taslağını Google Ads `validateOnly` ile denetler. Kampanya oluşturmaz.
+
+Ayrı kampanya oluşturma pilotu `ORZELL_GOOGLE_ADS_PAUSED_CREATE_ENABLED=true`
+ve `ORZELL_GOOGLE_ADS_PAUSED_CREATE_ACCOUNT_ID` ile aynı pilot işletmenin
+tek hesabına açılır. Beş dakika içinde doğrulanmış aynı teklif ve ayrı
+işletme onayıyla Search kampanyası, reklam grubu, anahtar kelime ve reklam
+duraklatılmış olarak oluşturulur. Kampanya, grup ve reklam durumları
+Google Ads üzerinden kontrol edilir. Sonuç belirsizse ORZELL ikinci bir
+oluşturma isteğine izin vermez ve işletme kayıtlı hesabı kontrol eder.
 
 Onaylı ORZELL randevusunu Google Takvim'e eklemek için ayrı
 `ORZELL_GOOGLE_CALENDAR_EVENTS_OAUTH_` yetkisi,

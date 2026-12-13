@@ -4,11 +4,14 @@ import { Throttle } from "@nestjs/throttler";
 import {
   Equals,
   IsOptional,
+  IsIn,
+  ValidateIf,
   IsString,
   Matches,
   MaxLength,
   MinLength,
 } from "class-validator";
+import { providerConnections } from "@beauty-platform/types";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -36,6 +39,9 @@ class ApprovedYouTubeDraft implements YouTubePublishInput {
   @IsString() @MinLength(1) @MaxLength(100) title!: string;
   @IsString() @MinLength(1) @MaxLength(1500) summary!: string;
   @Equals(true) approved!: true;
+  @ValidateIf((_body, value) => value !== undefined)
+  @IsIn(providerConnections.youtubePrivacyValues)
+  privacy?: providerConnections.YoutubePrivacy;
 }
 
 @Controller("businesses/:businessId/connectors/youtube")
@@ -61,5 +67,15 @@ export class YouTubePublishController {
     @Body() body: ApprovedYouTubeDraft,
   ) {
     return this.youtube.publish(user, businessId, body);
+  }
+  @Get("uploads/:key")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  uploadStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("key") key: string,
+  ) {
+    return this.youtube.uploadStatus(user, businessId, key);
   }
 }
