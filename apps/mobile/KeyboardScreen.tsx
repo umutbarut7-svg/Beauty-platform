@@ -6,9 +6,10 @@ import {
   StatusBar,
   StyleSheet,
 } from "react-native";
-import { palette } from "./ui";
+import { createThemedStyles } from "./ui";
 
 export function KeyboardScreen({ children }: PropsWithChildren) {
+  const styles = useStyles();
   return (
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView
@@ -22,11 +23,14 @@ export function KeyboardScreen({ children }: PropsWithChildren) {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: palette.background,
-    paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
-  },
-  content: { flex: 1 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: palette.background,
+      paddingTop:
+        Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
+    },
+    content: { flex: 1 },
+  }),
+);

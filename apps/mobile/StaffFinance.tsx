@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitStaffRecovery } from "./sales-recovery";
 import { SalesRecoveryGate, useSalesRecoveryAccess } from "./SalesRecoveryGate";
@@ -37,6 +37,7 @@ export function StaffFinance(props: Props) {
   );
 }
 function Report(props: Props) {
+  const palette = useOrzellPalette();
   const { api, businessId, busy, run } = props;
   const [month, setMonth] = useState("");
   const [report, setReport] = useState<StaffReport | null>(null);
@@ -126,9 +127,7 @@ function Report(props: Props) {
                 style={{
                   padding: 8,
                   backgroundColor:
-                    selected === row.staffId
-                      ? palette.primary
-                      : palette.surface,
+                    selected === row.staffId ? palette.raised : palette.surface,
                 }}
               >
                 <Text>
@@ -214,6 +213,7 @@ function Details({
   canManage: boolean;
   onChanged: () => void;
 }) {
+  const palette = useOrzellPalette();
   const scopeKey = JSON.stringify([authScopeKey, businessId, staffId]);
   const recovery = useSalesRecoveryAccess();
   const writable = canManage && recovery?.writable === true;

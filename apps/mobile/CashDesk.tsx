@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   readCashDesk,
   tryMinor,
@@ -37,6 +37,7 @@ export function CashDesk(props: Props) {
   );
 }
 function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
+  const palette = useOrzellPalette();
   const [data, setData] = useState<CashSnapshot | null>(null);
   const [history, setHistory] = useState<Awaited<
     ReturnType<typeof readCashMovements>

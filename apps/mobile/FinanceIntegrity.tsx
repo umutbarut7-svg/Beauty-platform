@@ -4,7 +4,7 @@ import {
   financeIntegrity as audit,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function FinanceIntegrity({
   api,
@@ -17,6 +17,7 @@ export function FinanceIntegrity({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const palette = useOrzellPalette();
   const [days, setDays] = useState<audit.Period>(30);
   const [result, setResult] = useState<audit.Report | null>(null);
   return (
@@ -38,7 +39,7 @@ export function FinanceIntegrity({
               padding: 8,
               borderRadius: 8,
               backgroundColor:
-                period === days ? palette.primary : palette.surface,
+                period === days ? palette.raised : palette.surface,
             }}
             disabled={busy}
             onPress={() => {

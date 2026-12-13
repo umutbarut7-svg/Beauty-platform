@@ -8,7 +8,7 @@ import {
 } from "react";
 import { Pressable, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   readSalesRecovery,
   resumeSalesRecovery,
@@ -127,6 +127,7 @@ function describe(c: SalesCommand) {
   );
 }
 function Gate({ api, authScopeKey, businessId, busy, run, children }: Props) {
+  const palette = useOrzellPalette();
   const [journal, setJournal] = useState<Awaited<
     ReturnType<typeof readSalesRecovery>
   > | null>(null);

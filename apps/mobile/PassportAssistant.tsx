@@ -7,7 +7,7 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { passportServiceName, type PassportItem } from "./passport-page";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles } from "./ui";
 
 type Props = {
   api: MvpApiClient;
@@ -29,6 +29,7 @@ function Action({
   busy: boolean;
   selected?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -43,6 +44,7 @@ function Action({
 }
 
 export function PassportAssistant(props: Props) {
+  const styles = useStyles();
   const { api, actorId, busy, run } = props;
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<assistant.BusinessChoice[] | null>(
@@ -119,6 +121,7 @@ function Questions({
   onBook,
   selected,
 }: Props & { selected: assistant.BusinessChoice }) {
+  const styles = useStyles();
   const [response, setResponse] = useState<{
     question: assistant.Question;
     value: AssistantResponse;
@@ -282,14 +285,19 @@ function Questions({
   );
 }
 
-const styles = StyleSheet.create({
-  section: { gap: 10 },
-  heading: { fontSize: 18, fontWeight: "600" },
-  action: {
-    padding: 10,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 8,
-  },
-  selected: { backgroundColor: palette.raised, borderColor: palette.lavender },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    section: { gap: 10 },
+    heading: { fontSize: 18, fontWeight: "600" },
+    action: {
+      padding: 10,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 8,
+    },
+    selected: {
+      backgroundColor: palette.raised,
+      borderColor: palette.lavender,
+    },
+  }),
+);

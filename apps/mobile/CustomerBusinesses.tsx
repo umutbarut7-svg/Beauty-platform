@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { customerAssistant, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function CustomerBusinesses({
   api,
@@ -16,6 +16,7 @@ export function CustomerBusinesses({
   run: (action: () => Promise<void>) => Promise<void>;
   onChoose: (businessId: string) => Promise<void>;
 }) {
+  const palette = useOrzellPalette();
   const [businesses, setBusinesses] = useState<
     customerAssistant.BusinessChoice[] | null
   >(null);

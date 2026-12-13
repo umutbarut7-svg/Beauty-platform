@@ -12,7 +12,7 @@ import {
   invoiceHandoffs,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles } from "./ui";
 
 export function InvoiceHandoff({
   api,
@@ -27,6 +27,7 @@ export function InvoiceHandoff({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
   const scope = { businessId, ticketId };
   const [data, setData] = useState<invoiceHandoffs.InvoiceHandoff | null>();
   const [reference, setReference] = useState("");
@@ -161,16 +162,18 @@ export function InvoiceHandoff({
   );
 }
 
-const styles = StyleSheet.create({
-  panel: { gap: 12 },
-  title: { fontSize: 18, fontWeight: "600" },
-  input: {
-    padding: 12,
-    color: palette.text,
-    backgroundColor: palette.field,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 12,
-  },
-  button: { backgroundColor: palette.primary, padding: 14, borderRadius: 12 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12 },
+    title: { fontSize: 18, fontWeight: "600" },
+    input: {
+      padding: 12,
+      color: palette.text,
+      backgroundColor: palette.field,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 12,
+    },
+    button: { backgroundColor: palette.primary, padding: 14, borderRadius: 12 },
+  }),
+);

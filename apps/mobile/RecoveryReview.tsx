@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   readReviewQueue,
   cancelPreparedReview,
@@ -47,6 +47,7 @@ export function RecoveryReview(props: Props) {
   );
 }
 function Panel({ api, businessId, busy, run }: Props) {
+  const palette = useOrzellPalette();
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof readReviewQueue>
   > | null>(null);

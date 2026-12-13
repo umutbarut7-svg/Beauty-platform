@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitSalesRecovery } from "./sales-recovery";
 import { useSalesRecoveryAccess } from "./SalesRecoveryGate";
@@ -54,6 +54,7 @@ function Panel({
   run,
   onSaved,
 }: Props) {
+  const palette = useOrzellPalette();
   const recoveryAccess = useSalesRecoveryAccess();
   const writable = recoveryAccess?.writable === true;
   const invalidateRecovery = recoveryAccess?.invalidate;
@@ -251,7 +252,7 @@ function Panel({
                 style={{
                   padding: 8,
                   backgroundColor:
-                    position === l.position ? palette.primary : palette.surface,
+                    position === l.position ? palette.raised : palette.surface,
                 }}
               >
                 <Text>

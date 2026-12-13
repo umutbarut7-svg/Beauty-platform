@@ -4,7 +4,7 @@ import {
   googleAdsValidation as controls,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function GoogleAdsValidation({
   api,
@@ -19,6 +19,7 @@ export function GoogleAdsValidation({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const palette = useOrzellPalette();
   const [enabled, setEnabled] = useState<boolean>();
   const [form, setForm] = useState(controls.emptyForm);
   const [confirmed, setConfirmed] = useState(false);

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { aiCostOverview, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function AICostOverview({
   api,
@@ -14,6 +14,7 @@ export function AICostOverview({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const palette = useOrzellPalette();
   const [report, setReport] = useState<aiCostOverview.Overview | null>(null);
   return (
     <View style={{ gap: 8 }}>

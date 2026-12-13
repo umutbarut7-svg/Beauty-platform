@@ -1,4 +1,4 @@
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
@@ -35,6 +35,8 @@ export function BusinessSetup({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [locations, setLocations] = useState<m.Location[]>([]);
   const [categories, setCategories] = useState<m.Category[]>([]);
   const [staff, setStaff] = useState<m.Staff[]>([]);
@@ -561,28 +563,30 @@ export function BusinessSetup({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  container: { gap: 12 },
-  heading: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginTop: 16,
-    color: palette.text,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 10,
-    padding: 14,
-    backgroundColor: palette.field,
-    color: palette.text,
-    minHeight: 48,
-  },
-  button: {
-    padding: 12,
-    backgroundColor: palette.primary,
-    borderRadius: 8,
-    marginVertical: 3,
-  },
-  white: { color: "white" },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    container: { gap: 12 },
+    heading: {
+      fontSize: 18,
+      fontWeight: "600",
+      marginTop: 16,
+      color: palette.text,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 10,
+      padding: 14,
+      backgroundColor: palette.field,
+      color: palette.text,
+      minHeight: 48,
+    },
+    button: {
+      padding: 12,
+      backgroundColor: palette.primary,
+      borderRadius: 8,
+      marginVertical: 3,
+    },
+    white: { color: "white" },
+  }),
+);

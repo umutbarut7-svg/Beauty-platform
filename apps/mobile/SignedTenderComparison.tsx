@@ -5,7 +5,7 @@ import {
   signedTender,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 
 type Props = {
   api: MvpApiClient;
@@ -24,6 +24,7 @@ export function SignedTenderComparison({
   busy,
   run,
 }: Props) {
+  const palette = useOrzellPalette();
   const [methods, setMethods] = useState<Method[] | null>(null);
   const [method, setMethod] = useState<Method>("POS");
   const [proof, setProof] = useState("");

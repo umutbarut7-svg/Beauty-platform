@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { TenderLinks } from "./TenderLinks";
 import {
@@ -35,6 +35,7 @@ export function FinancialReconciliation(props: Props) {
   );
 }
 function Panel({ api, businessId, busy, run }: Props) {
+  const palette = useOrzellPalette();
   const [summary, setSummary] = useState<RevenueSummary | null>(null);
   const [result, setResult] = useState<Comparison | null>(null);
   const [day, setDay] = useState("");
@@ -158,7 +159,7 @@ function Panel({ api, businessId, busy, run }: Props) {
       onPress={() => change(setter, value)}
       style={{
         padding: 8,
-        backgroundColor: selected === value ? palette.primary : palette.surface,
+        backgroundColor: selected === value ? palette.raised : palette.surface,
       }}
     >
       <Text>{label}</Text>

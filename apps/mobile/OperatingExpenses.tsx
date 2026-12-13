@@ -5,7 +5,7 @@ import {
   operatingExpenses,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 
 const { categories, expenseRoute, expenseAmount, readExpenses } =
   operatingExpenses;
@@ -22,6 +22,8 @@ export function OperatingExpenses({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [day, setDay] = useState("");
   const [category, setCategory] = useState<operatingExpenses.Category>("RENT");
   const [amount, setAmount] = useState("");
@@ -212,23 +214,25 @@ export function OperatingExpenses({
   );
 }
 
-const styles = StyleSheet.create({
-  panel: { gap: 8 },
-  options: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  title: { fontSize: 18, fontWeight: "600" },
-  field: {
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: palette.border,
-    backgroundColor: palette.field,
-    color: palette.text,
-  },
-  action: {
-    padding: 10,
-    borderColor: palette.primary,
-    borderWidth: 1,
-    borderRadius: 12,
-  },
-  disabled: { opacity: 0.5 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 8 },
+    options: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    title: { fontSize: 18, fontWeight: "600" },
+    field: {
+      padding: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.field,
+      color: palette.text,
+    },
+    action: {
+      padding: 10,
+      borderColor: palette.primary,
+      borderWidth: 1,
+      borderRadius: 12,
+    },
+    disabled: { opacity: 0.5 },
+  }),
+);

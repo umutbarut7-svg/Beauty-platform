@@ -1,4 +1,4 @@
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import {
   useCallback,
   useEffect,
@@ -45,6 +45,8 @@ export function VisualJourney({
     serviceId?: string,
   ) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [capability, setCapability] = useState<PhotoCapability | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [consentId, setConsentId] = useState("");
@@ -725,23 +727,25 @@ export function VisualJourney({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 12 },
-  heading: { fontSize: 18, fontWeight: "600", color: palette.text },
-  button: { backgroundColor: palette.primary, borderRadius: 8, padding: 12 },
-  white: { color: "white" },
-  check: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 8,
-  },
-  input: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 8,
-    backgroundColor: palette.field,
-    color: palette.text,
-  },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12 },
+    heading: { fontSize: 18, fontWeight: "600", color: palette.text },
+    button: { backgroundColor: palette.primary, borderRadius: 8, padding: 12 },
+    white: { color: "white" },
+    check: {
+      padding: 12,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 8,
+    },
+    input: {
+      padding: 12,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 8,
+      backgroundColor: palette.field,
+      color: palette.text,
+    },
+  }),
+);

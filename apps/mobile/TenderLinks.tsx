@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import {
   readTenderLinks,
@@ -30,6 +30,7 @@ export function TenderLinks(props: Props) {
   );
 }
 function Panel({ api, businessId, busy, run }: Props) {
+  const palette = useOrzellPalette();
   const [day, setDay] = useState(""),
     [method, setMethod] = useState<Scope["method"]>("POS");
   const [scope, setScope] = useState<Scope | null>(null);

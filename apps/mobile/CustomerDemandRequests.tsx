@@ -4,7 +4,7 @@ import {
   customerDemand as demand,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 
 type Props = {
   api: MvpApiClient;
@@ -23,6 +23,8 @@ export function CustomerDemandRequests({
   initialService = "",
   initialCity = "",
 }: Props) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [service, setService] = useState(initialService);
   const [city, setCity] = useState(initialCity);
   const [consent, setConsent] = useState(false);
@@ -181,16 +183,18 @@ export function CustomerDemandRequests({
   );
 }
 
-const styles = StyleSheet.create({
-  panel: { gap: 12 },
-  heading: { fontSize: 18, fontWeight: "600" },
-  field: {
-    backgroundColor: palette.field,
-    color: palette.text,
-    padding: 12,
-    borderRadius: 8,
-  },
-  option: { paddingVertical: 6 },
-  action: { color: palette.lavender, paddingVertical: 6, fontWeight: "600" },
-  disabled: { opacity: 0.5 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12 },
+    heading: { fontSize: 18, fontWeight: "600" },
+    field: {
+      backgroundColor: palette.field,
+      color: palette.text,
+      padding: 12,
+      borderRadius: 8,
+    },
+    option: { paddingVertical: 6 },
+    action: { color: palette.lavender, paddingVertical: 6, fontWeight: "600" },
+    disabled: { opacity: 0.5 },
+  }),
+);

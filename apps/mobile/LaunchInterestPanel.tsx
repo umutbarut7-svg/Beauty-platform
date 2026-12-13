@@ -8,7 +8,7 @@ import {
   View,
 } from "react-native";
 import { launchGrowth, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles } from "./ui";
 
 const shareOrigin = process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN;
 
@@ -32,6 +32,7 @@ type Props = {
 };
 
 export function LaunchInterestPanel({ api, actorId, busy, run }: Props) {
+  const styles = useStyles();
   const [interest, setInterest] = useState<Awaited<
     ReturnType<typeof launchGrowth.readInterest>
   > | null>(null);
@@ -186,10 +187,12 @@ export function LaunchInterestPanel({ api, actorId, busy, run }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  panel: { gap: 12 },
-  heading: { fontSize: 18, fontWeight: "600" },
-  action: { padding: 12, borderRadius: 12, backgroundColor: palette.raised },
-  link: { padding: 12, color: palette.text, backgroundColor: palette.field },
-  disabled: { opacity: 0.5 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12 },
+    heading: { fontSize: 18, fontWeight: "600" },
+    action: { padding: 12, borderRadius: 12, backgroundColor: palette.raised },
+    link: { padding: 12, color: palette.text, backgroundColor: palette.field },
+    disabled: { opacity: 0.5 },
+  }),
+);

@@ -1,5 +1,5 @@
 import { Button, TextInput, View } from "react-native";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import { useRef, useState } from "react";
 import {
   adDrafts,
@@ -28,6 +28,7 @@ export function AdDrafts({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const palette = useOrzellPalette();
   const [services, setServices] =
     useState<Awaited<ReturnType<typeof businessGrowth.readShareCandidates>>>();
   const [items, setItems] =

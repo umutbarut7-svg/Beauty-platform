@@ -5,7 +5,7 @@ import {
   assistantCanAsk,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles } from "./ui";
 import {
   createAssistantClient,
   type AssistantKind,
@@ -41,6 +41,7 @@ export function AssistantPanel(props: Props) {
   );
 }
 function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
+  const styles = useStyles();
   const [response, setResponse] = useState<AssistantResponse | null>(null);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
@@ -199,16 +200,18 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 12, marginVertical: 16 },
-  heading: { fontSize: 18, fontWeight: "600", color: palette.text },
-  input: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: palette.primary,
-    color: palette.text,
-    borderRadius: 8,
-  },
-  button: { padding: 12, backgroundColor: palette.primary, borderRadius: 8 },
-  white: { color: "white" },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12, marginVertical: 16 },
+    heading: { fontSize: 18, fontWeight: "600", color: palette.text },
+    input: {
+      padding: 12,
+      borderWidth: 1,
+      borderColor: palette.primary,
+      color: palette.text,
+      borderRadius: 8,
+    },
+    button: { padding: 12, backgroundColor: palette.primary, borderRadius: 8 },
+    white: { color: "white" },
+  }),
+);
