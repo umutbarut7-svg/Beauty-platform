@@ -576,3 +576,154 @@ export async function readGoogleCalendarList(
   });
   return { items, nextPageToken };
 }
+
+export async function readInstagramDraft(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/meta/instagram/draft"),
+  );
+  if (
+    result.businessId !== businessId ||
+    typeof result.imageUrl !== "string" ||
+    result.imageUrl.length > 2048
+  )
+    throw new Error("Invalid Instagram draft");
+  const url = new URL(result.imageUrl);
+  if (url.protocol !== "https:" || url.username || url.password || url.hash)
+    throw new Error("Invalid Instagram asset");
+  return result.imageUrl;
+}
+
+export async function publishApprovedInstagramPost(
+  api: Api,
+  businessId: string,
+  pageId: string,
+  instagramId: string,
+  imageUrl: string,
+  draft: Pick<GooglePostDraft, "serviceId" | "summary" | "professionalId">,
+  idempotencyKey: string,
+) {
+  if (
+    !remoteId(pageId) ||
+    !remoteId(instagramId) ||
+    !resourceId(draft.serviceId) ||
+    !draft.summary.trim() ||
+    draft.summary.length > 1500 ||
+    !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)
+  )
+    throw new Error("Invalid Instagram post draft");
+  const result = object(
+    await api.request<unknown>(
+      path(businessId) + "/meta/instagram/publish",
+      "POST",
+      {
+        pageId,
+        instagramId,
+        imageUrl,
+        serviceId: draft.serviceId,
+        summary: draft.summary,
+        ...(draft.professionalId
+          ? { professionalId: draft.professionalId }
+          : {}),
+        approved: true,
+        idempotencyKey,
+      },
+    ),
+  );
+  if (
+    result.businessId !== businessId ||
+    result.pageId !== pageId ||
+    result.instagramId !== instagramId
+  )
+    throw new Error("Instagram publication scope mismatch");
+  if (result.state === "PROCESSING") return "PROCESSING";
+  if (result.state === "PUBLISHED" && remoteId(result.postId))
+    return "ACCEPTED";
+  throw new Error("Instagram publication receipt mismatch");
+}
+
+export async function sendWhatsappBookingReminder(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+) {
+  if (!resourceId(appointmentId)) throw new Error("Invalid appointment scope");
+  const result = object(
+    await api.request<unknown>(
+      path(businessId) + "/whatsapp/booking-reminder",
+      "POST",
+      { appointmentId, approved: true },
+    ),
+  );
+  if (
+    result.businessId !== businessId ||
+    result.appointmentId !== appointmentId ||
+    typeof result.messageId !== "string" ||
+    !/^wamid\.[A-Za-z0-9_+=/.-]{1,512}$/.test(result.messageId) ||
+    (result.status !== "ACCEPTED" && result.status !== "HELD")
+  )
+    throw new Error("Invalid WhatsApp reminder receipt");
+  return result.status;
+}
+
+export async function readYoutubeUploadDraft(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/youtube/draft"),
+  );
+  if (
+    result.businessId !== businessId ||
+    typeof result.videoUrl !== "string" ||
+    result.videoUrl.length > 2048 ||
+    typeof result.assetSha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(result.assetSha256)
+  )
+    throw new Error("Invalid YouTube upload draft");
+  const url = new URL(result.videoUrl);
+  if (url.protocol !== "https:" || url.username || url.password || url.hash)
+    throw new Error("Invalid YouTube upload asset");
+  return { videoUrl: result.videoUrl, assetSha256: result.assetSha256 };
+}
+
+export async function uploadApprovedYoutubeVideo(
+  api: Api,
+  businessId: string,
+  channelId: string,
+  draft: {
+    serviceId: string;
+    summary: string;
+    title: string;
+    videoUrl: string;
+    assetSha256: string;
+    professionalId?: string;
+    campaignReference?: string;
+  },
+  idempotencyKey: string,
+) {
+  if (
+    !/^UC[A-Za-z0-9_-]{22}$/.test(channelId) ||
+    !resourceId(draft.serviceId) ||
+    !draft.title.trim() ||
+    draft.title.length > 100 ||
+    !draft.summary.trim() ||
+    draft.summary.length > 1500 ||
+    !/^[a-f0-9]{64}$/.test(draft.assetSha256) ||
+    !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)
+  )
+    throw new Error("Invalid YouTube upload");
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/youtube/publish", "POST", {
+      ...draft,
+      channelId,
+      approved: true,
+      idempotencyKey,
+    }),
+  );
+  if (
+    result.businessId !== businessId ||
+    result.channelId !== channelId ||
+    result.state !== "PRIVATE_UPLOAD_ACCEPTED" ||
+    typeof result.videoId !== "string" ||
+    !/^[A-Za-z0-9_-]{11}$/.test(result.videoId)
+  )
+    throw new Error("YouTube upload receipt mismatch");
+  return result.videoId;
+}

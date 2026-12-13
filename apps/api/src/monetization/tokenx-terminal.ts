@@ -82,7 +82,11 @@ export class TokenxTerminalService {
   constructor(private readonly permissions: PermissionsService) {}
 
   async check(user: AuthenticatedUser, businessId: string) {
-    await this.permissions.assertBusinessAccess(user, businessId, "financial:read");
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
     const pilot = pilotConfig(businessId);
     if (!pilot) return { businessId, status: "UNCONFIGURED" as const };
     const auth = record(
@@ -103,7 +107,11 @@ export class TokenxTerminalService {
     )
       throw unavailable();
 
-    await this.permissions.assertBusinessAccess(user, businessId, "financial:read");
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
     const response = record(
       await connectorRequestJson(pilot.terminal, {
         method: "GET",
@@ -114,10 +122,17 @@ export class TokenxTerminalService {
         },
       }),
     );
-    if (response.status !== 0 || !Array.isArray(response.result) || response.result.length !== 1)
+    if (
+      response.status !== 0 ||
+      !Array.isArray(response.result) ||
+      response.result.length !== 1
+    )
       throw unavailable();
     const terminal = record(response.result[0]);
-    if (terminal.id !== pilot.terminalId || (terminal.mode !== 0 && terminal.mode !== 1))
+    if (
+      terminal.id !== pilot.terminalId ||
+      (terminal.mode !== 0 && terminal.mode !== 1)
+    )
       throw unavailable();
     return {
       businessId,

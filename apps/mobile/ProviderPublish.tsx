@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, TextInput, View } from "react-native";
+import { Button, Linking, TextInput, View } from "react-native";
 import {
   businessGrowth,
   providerConnections,
@@ -11,6 +11,8 @@ export function ProviderPublish({
   api,
   businessId,
   accountId,
+  instagramAccounts,
+  youtube,
   locations,
   busy,
   run,
@@ -18,6 +20,8 @@ export function ProviderPublish({
   api: MvpApiClient;
   businessId: string;
   accountId?: string;
+  youtube?: boolean;
+  instagramAccounts?: Readonly<Record<string, string>>;
   locations: { id: string; name: string }[];
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -33,7 +37,36 @@ export function ProviderPublish({
   const [status, setStatus] = useState<
     "LIVE" | "PROCESSING" | "REJECTED" | "ACCEPTED"
   >();
-  const label = accountId ? "Google" : "Facebook";
+  const [imageUrl, setImageUrl] = useState("");
+  const [instagramKey, setInstagramKey] = useState("");
+  const [title, setTitle] = useState("");
+  const [videoAsset, setVideoAsset] =
+    useState<
+      Awaited<ReturnType<typeof providerConnections.readYoutubeUploadDraft>>
+    >();
+  const label = youtube
+    ? "YouTube"
+    : instagramAccounts
+      ? "Instagram"
+      : accountId
+        ? "Google"
+        : "Facebook";
+  const instagramId = instagramAccounts?.[locationId];
+  async function checkInstagram(key: string) {
+    if (!instagramId || !imageUrl)
+      throw new Error("Instagram draft unavailable");
+    setStatus(
+      await providerConnections.publishApprovedInstagramPost(
+        api,
+        businessId,
+        locationId,
+        instagramId,
+        imageUrl,
+        { serviceId, summary },
+        key,
+      ),
+    );
+  }
   const location = locations.find(({ id }) => id === locationId);
   const service = services?.find(({ id }) => id === serviceId);
   const editable = !busy && !submitting && !status;
@@ -46,9 +79,44 @@ export function ProviderPublish({
           disabled={busy}
           onPress={() =>
             void run(async () => {
-              setServices(
-                await businessGrowth.readShareCandidates(api, businessId),
+              const next = await businessGrowth.readShareCandidates(
+                api,
+                businessId,
               );
+              if (instagramAccounts)
+                setImageUrl(
+                  await providerConnections.readInstagramDraft(api, businessId),
+                );
+              if (youtube)
+                setVideoAsset(
+                  await providerConnections.readYoutubeUploadDraft(
+                    api,
+                    businessId,
+                  ),
+                );
+              setServices(next);
+            })
+          }
+        />
+      )}
+      {instagramAccounts && imageUrl && (
+        <Button
+          title="Onaylı pilot görselini aç"
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              await Linking.openURL(imageUrl);
+            })
+          }
+        />
+      )}
+      {youtube && videoAsset && (
+        <Button
+          title="Onaylı pilot videoyu aç"
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              await Linking.openURL(videoAsset.videoUrl);
             })
           }
         />
@@ -93,21 +161,37 @@ export function ProviderPublish({
               setConfirm(false);
             }}
           />
-          <TextInput
-            accessibilityLabel="Kampanya bağlantısı"
-            placeholder="Kampanya bağlantısı (isteğe bağlı)"
-            placeholderTextColor={palette.muted}
-            style={{ color: palette.text, backgroundColor: palette.field }}
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={editable}
-            maxLength={2048}
-            value={campaignUrl}
-            onChangeText={(value) => {
-              setCampaignUrl(value);
-              setConfirm(false);
-            }}
-          />
+          {youtube && (
+            <TextInput
+              accessibilityLabel="Video başlığı"
+              placeholder="Video başlığı"
+              placeholderTextColor={palette.muted}
+              value={title}
+              maxLength={100}
+              editable={editable}
+              onChangeText={(value) => {
+                setTitle(value);
+                setConfirm(false);
+              }}
+            />
+          )}
+          {!instagramAccounts && (
+            <TextInput
+              accessibilityLabel="Kampanya bağlantısı"
+              placeholder="Kampanya bağlantısı (isteğe bağlı)"
+              placeholderTextColor={palette.muted}
+              style={{ color: palette.text, backgroundColor: palette.field }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={editable}
+              maxLength={2048}
+              value={campaignUrl}
+              onChangeText={(value) => {
+                setCampaignUrl(value);
+                setConfirm(false);
+              }}
+            />
+          )}
           {editable &&
             location &&
             service &&
@@ -137,7 +221,19 @@ export function ProviderPublish({
                       setSubmitting(true);
                       setConfirm(false);
                       const draft = { serviceId, summary, ...campaign };
-                      if (accountId) {
+                      if (youtube && videoAsset) {
+                        await providerConnections.uploadApprovedYoutubeVideo(
+                          api,
+                          businessId,
+                          locationId,
+                          { ...draft, ...videoAsset, title },
+                          key,
+                        );
+                        setStatus("ACCEPTED");
+                      } else if (instagramAccounts) {
+                        setInstagramKey(key);
+                        await checkInstagram(key);
+                      } else if (accountId) {
                         setStatus(
                           await providerConnections.publishApprovedGooglePost(
                             api,
@@ -171,6 +267,22 @@ export function ProviderPublish({
           hesabınızı kontrol edin.
         </Text>
       )}
+      {instagramKey && status === "PROCESSING" && (
+        <Button
+          title="Instagram durumunu kontrol et"
+          disabled={busy || submitting}
+          onPress={() =>
+            void run(async () => {
+              setSubmitting(true);
+              try {
+                await checkInstagram(instagramKey);
+              } finally {
+                setSubmitting(false);
+              }
+            })
+          }
+        />
+      )}
       {status && (
         <Text accessibilityLiveRegion="polite">
           {label} durumu ·{" "}
@@ -179,7 +291,9 @@ export function ProviderPublish({
             : status === "PROCESSING"
               ? "İşleniyor"
               : status === "ACCEPTED"
-                ? "Gönderim kaydı alındı"
+                ? youtube
+                  ? "Özel video yüklemesi kabul edildi"
+                  : "Gönderim kaydı alındı"
                 : "Reddedildi"}
         </Text>
       )}

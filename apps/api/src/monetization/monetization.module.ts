@@ -16,7 +16,10 @@ import {
   SignedTenderController,
   SignedTenderService,
 } from "./signed-tender.service.js";
-import { TokenxTerminalController, TokenxTerminalService } from "./tokenx-terminal.js";
+import {
+  TokenxTerminalController,
+  TokenxTerminalService,
+} from "./tokenx-terminal.js";
 import { TenderLinkController } from "./tender-link.controller.js";
 import {
   OperatingExpensesController,

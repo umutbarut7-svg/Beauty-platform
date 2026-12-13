@@ -44,7 +44,12 @@ export function oauthConfig(
   const graphVersion = env.ORZELL_META_GRAPH_VERSION;
   const scopes = {
     GOOGLE: [SCOPE],
-    YOUTUBE: ["https://www.googleapis.com/auth/youtube.readonly"],
+    YOUTUBE: [
+      "https://www.googleapis.com/auth/youtube.readonly",
+      ...(env.ORZELL_YOUTUBE_PUBLISH_ENABLED === "true"
+        ? ["https://www.googleapis.com/auth/youtube.upload"]
+        : []),
+    ],
     GOOGLE_CALENDAR: [
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     ],

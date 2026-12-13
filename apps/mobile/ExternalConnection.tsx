@@ -325,6 +325,35 @@ export function ExternalConnection({
                   loadYoutube(channelId, videos.nextPageToken ?? undefined),
                 ),
             )}
+          {pages?.items.some((item) => item.canPublish && item.instagramId) && (
+            <ProviderPublish
+              api={api}
+              businessId={businessId}
+              locations={pages.items.filter(
+                (item) => item.canPublish && !!item.instagramId,
+              )}
+              instagramAccounts={Object.fromEntries(
+                pages.items.flatMap((item) =>
+                  item.instagramId ? [[item.id, item.instagramId]] : [],
+                ),
+              )}
+              busy={busy}
+              run={run}
+            />
+          )}
+          {!!channels?.items.length && (
+            <ProviderPublish
+              api={api}
+              businessId={businessId}
+              locations={channels.items.map(({ id, title }) => ({
+                id,
+                name: title,
+              }))}
+              youtube
+              busy={busy}
+              run={run}
+            />
+          )}
         </>
       )}
     </View>

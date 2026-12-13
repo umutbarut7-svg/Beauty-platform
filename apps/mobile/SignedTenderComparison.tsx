@@ -29,10 +29,13 @@ export function SignedTenderComparison({
   const [proof, setProof] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const lock = useRef(false);
+  const [terminal, setTerminal] =
+    useState<Awaited<ReturnType<typeof signedTender.checkTokenxTerminal>>>();
   const epoch = useRef(0);
 
   useEffect(() => {
     setMethods(null);
+    setTerminal(undefined);
     setProof("");
     setResult(null);
     return () => {
@@ -86,6 +89,35 @@ export function SignedTenderComparison({
           Doğrulama erişimini kontrol et
         </Text>
       </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() =>
+          submit(async (current) => {
+            setTerminal(undefined);
+            const value = await signedTender.checkTokenxTerminal(
+              api,
+              businessId,
+            );
+            if (current === epoch.current) setTerminal(value);
+          })
+        }
+      >
+        <Text style={{ color: palette.lavender }}>
+          TokenX pilot terminalini sorgula
+        </Text>
+      </Pressable>
+      {terminal && (
+        <Text accessibilityLiveRegion="polite">
+          {terminal.status === "UNCONFIGURED"
+            ? "TokenX pilot sorgusu bu işletmede kapalı."
+            : "Yapılandırılmış terminal doğrulandı · " +
+              (terminal.mode === "LIST"
+                ? "Sepet listeleme"
+                : "Anlık sepet modu") +
+              ". Ödeme veya mutabakat durumu değişmedi."}
+        </Text>
+      )}
       {methods?.length === 0 && (
         <Text>Bu işletmede imzalı doğrulama kapalı.</Text>
       )}

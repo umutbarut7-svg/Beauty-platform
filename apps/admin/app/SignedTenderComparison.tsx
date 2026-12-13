@@ -21,6 +21,8 @@ export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
   const [result, setResult] = useState<Awaited<
     ReturnType<typeof s.compareSignedTender>
   > | null>(null);
+  const [terminal, setTerminal] =
+    useState<Awaited<ReturnType<typeof s.checkTokenxTerminal>>>();
   return (
     <section aria-label="İmzalı finans kanıtı">
       <h3>İmzalı ekstre toplamlarının karşılaştırılması</h3>
@@ -45,6 +47,29 @@ export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
       >
         Kanıt doğrulama erişimini kontrol et
       </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            setTerminal(undefined);
+            setTerminal(await s.checkTokenxTerminal(api, businessId));
+          })
+        }
+      >
+        TokenX pilot terminalini sorgula
+      </button>
+      {terminal && (
+        <p role="status">
+          {terminal.status === "UNCONFIGURED"
+            ? "TokenX pilot sorgusu bu işletmede kapalı."
+            : "Yapılandırılmış terminal doğrulandı · " +
+              (terminal.mode === "LIST"
+                ? "Sepet listeleme"
+                : "Anlık sepet modu") +
+              ". Ödeme veya mutabakat durumu değişmedi."}
+        </p>
+      )}
       {methods?.length === 0 && (
         <p>Bu işletmede imzalı kanıt doğrulaması etkin değil.</p>
       )}
