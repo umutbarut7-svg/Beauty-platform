@@ -1,4 +1,5 @@
 const { readFileSync } = require("node:fs");
+const { spawn } = require("node:child_process");
 const console = require("node:console");
 const process = require("node:process");
 const { URLSearchParams } = require("node:url");
@@ -54,23 +55,63 @@ function productionEnvironment(mode, input, read = readFileSync) {
   return { ...input, DATABASE_URL: databaseUrl };
 }
 
-if (require.main === module) {
-  try {
-    const mode = process.argv[2];
-    const checked = productionEnvironment(mode, process.env);
-    const command = commands[mode];
-    const workerMode = checked.ORZELL_WORKER_MODE ?? "privacy-cleanup";
-    if (mode === "worker" && !["privacy-cleanup", "full"].includes(workerMode))
-      throw new Error("Invalid production worker mode.");
-    const args =
-      mode === "worker" && workerMode === "privacy-cleanup"
-        ? [...command, "--privacy-cleanup"]
-        : command;
-    process.execve(process.execPath, [process.execPath, ...args], checked);
-  } catch {
-    console.error("ORZELL production startup or secret validation failed.");
-    process.exitCode = 1;
-  }
+function runMigration(input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, commands.migrate, {
+      env: input,
+      stdio: "inherit",
+    });
+    let stopped = false;
+    const forward = (signal) => {
+      stopped = true;
+      child.kill(signal);
+    };
+    process.on("SIGINT", forward);
+    process.on("SIGTERM", forward);
+    child.once("error", reject);
+    child.once("close", (code) => {
+      process.off("SIGINT", forward);
+      process.off("SIGTERM", forward);
+      if (!stopped && code === 0) resolve();
+      else
+        reject(
+          new Error("Production migration did not complete successfully."),
+        );
+    });
+  });
 }
 
-module.exports = { productionEnvironment };
+async function main() {
+  const mode = process.argv[2];
+  const checked = productionEnvironment(mode, process.env);
+  const workerMode = checked.ORZELL_WORKER_MODE ?? "privacy-cleanup";
+  if (mode === "worker" && !["privacy-cleanup", "full"].includes(workerMode))
+    throw new Error("Invalid production worker mode.");
+  if (mode === "migrate") await runMigration(checked);
+  const args =
+    mode === "migrate"
+      ? [
+          "node_modules/prisma/build/index.js",
+          "db",
+          "execute",
+          "--schema",
+          "prisma/schema.prisma",
+          "--file",
+          "/run/orzell/runtime-grants.sql",
+        ]
+      : mode === "worker" && workerMode === "privacy-cleanup"
+        ? [...commands[mode], "--privacy-cleanup"]
+        : commands[mode];
+  process.execve(process.execPath, [process.execPath, ...args], checked);
+}
+
+if (require.main === module) {
+  main().catch(() => {
+    console.error(
+      "ORZELL production startup, migration or secret validation failed.",
+    );
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { productionEnvironment, runMigration };
