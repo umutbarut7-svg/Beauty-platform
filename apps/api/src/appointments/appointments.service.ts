@@ -829,7 +829,6 @@ export class AppointmentsService {
             String(prismaError.meta?.target),
           );
         if (
-          !publicBooking &&
           attempt < 2 &&
           (identityRace || prismaError?.code === "P2034")
         )

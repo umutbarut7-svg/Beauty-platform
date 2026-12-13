@@ -182,6 +182,8 @@ export class SharedBookingService {
         },
         {
           prepare: async (tx) => {
+            reservationId = undefined;
+            campaignId = undefined;
             this.enabled(input);
             await tx.$queryRawUnsafe(
               "SELECT pg_advisory_xact_lock(hashtext($1))::text",
@@ -250,7 +252,7 @@ export class SharedBookingService {
       return receipt(row);
     } catch (error) {
       // A concurrently committed identical request can invalidate a serializable
-      // snapshot. Read its own result on a fresh snapshot; never retry the write.
+      // snapshot. After bounded transaction retries, read only its own result.
       const existingId = replayId(
         await this.db.idempotencyRecord.findUnique({ where }),
         requestHash,
