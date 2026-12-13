@@ -1,0 +1,215 @@
+"use client";
+
+import { useState } from "react";
+import {
+  providerConnections as provider,
+  type MvpApiClient,
+} from "@beauty-platform/types";
+import { ProviderPublish } from "./ProviderPublish";
+
+export function ExternalConnection({
+  api,
+  businessId,
+  kind,
+  busy,
+  run,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  kind: "META" | "YOUTUBE";
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const title = kind === "META" ? "Meta" : "YouTube";
+  const [status, setStatus] =
+    useState<Awaited<ReturnType<typeof provider.readProviderConnection>>>();
+  const [confirm, setConfirm] = useState(false);
+  const [pages, setPages] =
+    useState<Awaited<ReturnType<typeof provider.readMetaPages>>>();
+  const [channels, setChannels] =
+    useState<Awaited<ReturnType<typeof provider.readYoutubeInventory>>>();
+  const [videos, setVideos] =
+    useState<Awaited<ReturnType<typeof provider.readYoutubeInventory>>>();
+  const [channelId, setChannelId] = useState("");
+  const [url, setUrl] = useState("");
+  function clearInventory() {
+    setPages(undefined);
+    setChannels(undefined);
+    setVideos(undefined);
+    setChannelId("");
+  }
+  async function refresh() {
+    const next = await provider.readProviderConnection(api, businessId, kind);
+    setStatus(next);
+    setConfirm(false);
+    if (next !== "CONNECTED") clearInventory();
+  }
+  async function disconnect() {
+    await provider.disconnectProviderConnection(api, businessId, kind);
+    setStatus("DISCONNECTED");
+    setConfirm(false);
+    clearInventory();
+  }
+  async function loadPages(cursor?: string) {
+    const next = await provider.readMetaPages(api, businessId, cursor);
+    if (cursor && cursor === next.nextCursor)
+      throw new Error("Provider cursor did not advance");
+    setPages((previous) =>
+      cursor && previous
+        ? {
+            ...next,
+            items: [
+              ...previous.items,
+              ...next.items.filter(
+                (item) => !previous.items.some(({ id }) => id === item.id),
+              ),
+            ],
+          }
+        : next,
+    );
+  }
+  async function loadYoutube(channel?: string, cursor?: string) {
+    const next = await provider.readYoutubeInventory(
+      api,
+      businessId,
+      channel,
+      cursor,
+    );
+    if (cursor && cursor === next.nextPageToken)
+      throw new Error("Provider cursor did not advance");
+    const merge = (previous: typeof next | undefined) =>
+      cursor && previous
+        ? {
+            ...next,
+            items: [
+              ...previous.items,
+              ...next.items.filter(
+                (item) => !previous.items.some(({ id }) => id === item.id),
+              ),
+            ],
+          }
+        : next;
+    if (channel) {
+      setChannelId(channel);
+      setVideos(merge);
+    } else {
+      setChannels(merge);
+      if (!cursor) setVideos(undefined);
+    }
+  }
+  const action = (label: string, onClick: () => void) => (
+    <button type="button" disabled={busy} onClick={onClick}>
+      {label}
+    </button>
+  );
+  return (
+    <section aria-label={title + " hesap yetkisi"}>
+      <h4>{title} hesap yetkisi</h4>
+      {status && <p>{provider.googleConnectionLabels[status]}</p>}
+      {action("Yetkiyi kontrol et", () => void run(refresh))}
+
+      {status === "DISCONNECTED" &&
+        action(
+          "Yetkilendirmeyi hazırla",
+          () =>
+            void run(async () => {
+              setUrl(
+                await provider.authorizeProviderConnection(
+                  api,
+                  businessId,
+                  kind,
+                ),
+              );
+            }),
+        )}
+      {status === "DISCONNECTED" && url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => setUrl("")}
+        >
+          {title} yetkilendirmesini aç
+        </a>
+      )}
+
+      {status === "CONNECTED" &&
+        action(
+          confirm
+            ? "ORZELL yetki kaydını kaldırmayı onayla"
+            : "ORZELL yetki kaydını kaldır",
+          () => {
+            if (confirm) void run(disconnect);
+            else setConfirm(true);
+          },
+        )}
+      {confirm && action("Vazgeç", () => setConfirm(false))}
+      {status === "CONNECTED" && kind === "META" && (
+        <>
+          {action(
+            "Facebook sayfalarını getir",
+            () => void run(() => loadPages()),
+          )}
+          {pages?.items.map((item) => (
+            <p key={item.id}>
+              {item.name}
+              {item.instagramId ? " · Instagram hesabı bağlı" : ""}
+            </p>
+          ))}
+          {pages?.items.length === 0 && <p>Sayfa bulunamadı.</p>}
+          {pages?.nextCursor &&
+            action(
+              "Daha fazla sayfa",
+              () => void run(() => loadPages(pages.nextCursor ?? undefined)),
+            )}
+          {pages?.items.some(({ canPublish }) => canPublish) && (
+            <ProviderPublish
+              api={api}
+              businessId={businessId}
+              locations={pages.items.filter(({ canPublish }) => canPublish)}
+              busy={busy}
+              run={run}
+            />
+          )}
+        </>
+      )}
+      {status === "CONNECTED" && kind === "YOUTUBE" && (
+        <>
+          {action(
+            "YouTube kanallarını getir",
+            () => void run(() => loadYoutube()),
+          )}
+          {channels?.items.map((item) => (
+            <div key={item.id}>
+              {action(
+                item.title + " videoları",
+                () => void run(() => loadYoutube(item.id)),
+              )}
+            </div>
+          ))}
+          {channels?.nextPageToken &&
+            action(
+              "Daha fazla kanal",
+              () =>
+                void run(() =>
+                  loadYoutube(undefined, channels.nextPageToken ?? undefined),
+                ),
+            )}
+          {channels?.items.length === 0 && <p>Kanal bulunamadı.</p>}
+          {videos?.items.map((item) => (
+            <p key={item.id}>{item.title}</p>
+          ))}
+          {videos?.items.length === 0 && <p>Herkese açık video bulunamadı.</p>}
+          {videos?.nextPageToken &&
+            action(
+              "Daha fazla video",
+              () =>
+                void run(() =>
+                  loadYoutube(channelId, videos.nextPageToken ?? undefined),
+                ),
+            )}
+        </>
+      )}
+    </section>
+  );
+}

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { GooglePublish } from "./GooglePublish";
+import { ExternalConnection } from "./ExternalConnection";
+import { ProviderPublish } from "./ProviderPublish";
 import { Button, Linking, View } from "react-native";
 import {
   businessConnections,
@@ -200,7 +201,7 @@ export function BusinessConnections({
         </>
       )}
       {google === "CONNECTED" && account && !!locations?.items.length && (
-        <GooglePublish
+        <ProviderPublish
           key={account}
           api={api}
           businessId={businessId}
@@ -210,6 +211,20 @@ export function BusinessConnections({
           run={run}
         />
       )}
+      <ExternalConnection
+        api={api}
+        businessId={businessId}
+        kind="META"
+        busy={busy}
+        run={run}
+      />
+      <ExternalConnection
+        api={api}
+        businessId={businessId}
+        kind="YOUTUBE"
+        busy={busy}
+        run={run}
+      />
       {connections && (
         <>
           {connections.workflows.map((workflow) => (

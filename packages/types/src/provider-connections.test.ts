@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   authorizeGoogleConnection,
+  authorizeProviderConnection,
+  readProviderConnection,
+  readYoutubeInventory,
+  publishApprovedMetaPost,
   readGoogleLocations,
   publishApprovedGooglePost,
 } from "./provider-connections.js";
@@ -75,5 +79,57 @@ describe("provider connection client", () => {
     await expect(
       publishApprovedGooglePost({ request }, "b", draft, "pilot-key-123"),
     ).rejects.toThrow("receipt");
+  });
+  it("keeps Meta authorization and publication scoped to the selected provider and page", async () => {
+    const request = vi.fn();
+    request.mockResolvedValueOnce({
+      authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+    });
+    await expect(
+      authorizeProviderConnection({ request }, "b", "META"),
+    ).rejects.toThrow("origin");
+    request.mockResolvedValueOnce({
+      authorizationUrl:
+        "https://www.facebook.com/v24.0/dialog/oauth?state=opaque",
+    });
+    await expect(
+      authorizeProviderConnection({ request }, "b", "META"),
+    ).resolves.toContain("www.facebook.com");
+    request.mockResolvedValueOnce({
+      businessId: "b",
+      pageId: "123",
+      postId: "456_789",
+    });
+    await expect(
+      publishApprovedMetaPost(
+        { request },
+        "b",
+        "123",
+        { serviceId: "svc", summary: "Bakım" },
+        "draft-001",
+      ),
+    ).rejects.toThrow("receipt");
+  });
+
+  it("reads a single provider row and rejects a mismatched YouTube channel receipt", async () => {
+    const request = vi.fn().mockResolvedValueOnce({
+      businessId: "b",
+      connections: [
+        { provider: "GOOGLE", status: "CONNECTED" },
+        { provider: "YOUTUBE", status: "DISCONNECTED" },
+      ],
+    });
+    await expect(
+      readProviderConnection({ request }, "b", "YOUTUBE"),
+    ).resolves.toBe("DISCONNECTED");
+    request.mockResolvedValueOnce({
+      businessId: "b",
+      channelId: "other",
+      items: [],
+      nextPageToken: null,
+    });
+    await expect(
+      readYoutubeInventory({ request }, "b", "UC" + "a".repeat(22)),
+    ).rejects.toThrow("inventory");
   });
 });
