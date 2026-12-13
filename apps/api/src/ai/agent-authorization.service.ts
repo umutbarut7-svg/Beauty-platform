@@ -92,6 +92,7 @@ export class AgentAuthorizationService {
         "availability.check",
         "booking.get",
         "professional_intelligence.context",
+      "professional_intelligence.timeline",
       ],
     };
     return allowed[agentType].includes(toolName);
