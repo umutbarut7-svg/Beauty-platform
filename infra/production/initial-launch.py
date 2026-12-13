@@ -149,6 +149,7 @@ def main():
         parser.error("Execute only after the separate approval for this phase.")
     if args.phase == "stage" and not args.snapshot:
         parser.error("Staging requires a reviewed RDS snapshot.")
+    os.environ["ORZELL_AWS_ACCOUNT"] = args.account
     os.umask(0o077)
     directory = STATE_DIRECTORY.resolve(strict=True)
     if not directory.is_dir() or directory.stat().st_mode & 0o077:
