@@ -86,3 +86,15 @@ ayrılmış `ORZELL_TOKENX_WEBHOOK_SECRET` değerini iletmelidir. En az 32
 rastgele baytı base64url biçiminde kodlayın. Yalnızca sepet referansı ve olay
 türü kaydedilir. İletilen tutarlar, kart ve fiş ayrıntıları işlenmez.
 Bildirimler kasa veya ödeme defterine yazmaz.
+
+Google Analytics için ayrı `ORZELL_GOOGLE_ANALYTICS_OAUTH_` yapılandırması
+ve `/connectors/oauth/google_analytics/callback` dönüş yolu kullanılır.
+Rapor için ayrıca `ORZELL_GOOGLE_ANALYTICS_REPORT_ENABLED=true`,
+`ORZELL_GOOGLE_ANALYTICS_PILOT_BUSINESS_ID` ve
+`ORZELL_GOOGLE_ANALYTICS_PROPERTY_ID` gerekir. Rapor işletmenin seçili GA4
+mülkündeki son 30 tamamlanmış günün toplamlarını gösterir.
+
+Google Places doğrulaması için `ORZELL_GOOGLE_PLACES_ENABLED=true`,
+`ORZELL_GOOGLE_PLACES_PILOT_BUSINESS_ID`, `ORZELL_GOOGLE_PLACES_PLACE_ID`
+ve Places API ile sınırlandırılmış sunucu anahtarı
+`ORZELL_GOOGLE_PLACES_API_KEY` gerekir. Canlı sorgu pilot onayıyla açılır.

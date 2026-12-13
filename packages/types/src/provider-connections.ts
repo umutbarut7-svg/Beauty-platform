@@ -15,7 +15,12 @@ function path(businessId: string) {
 }
 
 export type ConnectionProvider =
-  "GOOGLE" | "META" | "YOUTUBE" | "TIKTOK" | "GOOGLE_CALENDAR";
+  | "GOOGLE"
+  | "META"
+  | "YOUTUBE"
+  | "TIKTOK"
+  | "GOOGLE_CALENDAR"
+  | "GOOGLE_ANALYTICS";
 
 export async function readProviderConnection(
   api: Api,
@@ -779,4 +784,129 @@ export async function uploadApprovedTiktokDraft(
   )
     throw new Error("TikTok inbox receipt mismatch");
   return result.publishId;
+}
+
+export async function readGoogleAnalyticsReport(api: Api, businessId: string) {
+  const row = object(
+    await api.request<unknown>(path(businessId) + "/google-analytics/report"),
+  );
+  if (row.businessId !== businessId || row.days !== 30)
+    throw new Error("Invalid Google Analytics report");
+  if (row.totals === null) return null;
+  const totals = object(row.totals);
+  function count(value: unknown) {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+      throw new Error("Invalid Google Analytics metric");
+    return value;
+  }
+  return {
+    activeUsers: count(totals.activeUsers),
+    sessions: count(totals.sessions),
+    screenPageViews: count(totals.screenPageViews),
+  };
+}
+
+export type GoogleReview = {
+  id: string;
+  starRating: number;
+  comment: string | null;
+  replied: boolean;
+};
+
+const googleReviewId = /^[A-Za-z0-9_-]{1,200}$/;
+
+function googleReviewScope(
+  businessId: string,
+  accountId: string,
+  locationId: string,
+) {
+  if (!/^\d{1,32}$/.test(accountId) || !/^\d{1,32}$/.test(locationId))
+    throw new Error("Invalid Google review location");
+  return { businessId, accountId, locationId };
+}
+
+export async function readGoogleReviews(
+  api: Api,
+  businessId: string,
+  accountId: string,
+  locationId: string,
+  cursor?: string,
+) {
+  googleReviewScope(businessId, accountId, locationId);
+  const query = new URLSearchParams({ accountId, locationId });
+  if (cursor) query.set("pageToken", cursor);
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google/reviews?" + query.toString(),
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.accountId !== accountId ||
+    row.locationId !== locationId ||
+    !Array.isArray(row.items) ||
+    row.items.length > 25 ||
+    !(
+      row.nextPageToken === null ||
+      (typeof row.nextPageToken === "string" &&
+        row.nextPageToken.length > 0 &&
+        row.nextPageToken.length <= 1024 &&
+        row.nextPageToken !== cursor)
+    )
+  )
+    throw new Error("Invalid Google review page");
+  const items = row.items.map((value): GoogleReview => {
+    const item = object(value);
+    if (
+      typeof item.id !== "string" ||
+      !googleReviewId.test(item.id) ||
+      typeof item.starRating !== "number" ||
+      !Number.isInteger(item.starRating) ||
+      item.starRating < 1 ||
+      item.starRating > 5 ||
+      !(
+        item.comment === null ||
+        (typeof item.comment === "string" && item.comment.length <= 4096)
+      ) ||
+      typeof item.replied !== "boolean"
+    )
+      throw new Error("Invalid Google review");
+    return {
+      id: item.id,
+      starRating: item.starRating,
+      comment: item.comment,
+      replied: item.replied,
+    };
+  });
+  return { items, nextPageToken: row.nextPageToken };
+}
+
+export async function createGoogleReviewReplyDraft(
+  api: Api,
+  businessId: string,
+  accountId: string,
+  locationId: string,
+  reviewId: string,
+) {
+  googleReviewScope(businessId, accountId, locationId);
+  if (!googleReviewId.test(reviewId)) throw new Error("Invalid Google review");
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google/reviews/reply-draft",
+      "POST",
+      { accountId, locationId, reviewId },
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.accountId !== accountId ||
+    row.locationId !== locationId ||
+    row.reviewId !== reviewId ||
+    row.state !== "LOCAL_DRAFT" ||
+    typeof row.text !== "string" ||
+    !row.text.trim() ||
+    row.text.length > 4096
+  )
+    throw new Error("Invalid Google review draft");
+  return row.text;
 }

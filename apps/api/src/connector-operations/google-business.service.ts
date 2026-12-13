@@ -22,6 +22,9 @@ import { AuditService } from "../infrastructure/audit.service.js";
 import { IdempotencyService } from "../infrastructure/idempotency.service.js";
 
 export const GOOGLE_ID = /^[0-9]{1,32}$/;
+export const GOOGLE_REVIEW_ID = /^[A-Za-z0-9_-]{1,200}$/;
+const starRatings = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 } as const;
+
 const providerUnavailable = () =>
   new ServiceUnavailableException(
     "Google Business Profile operation unavailable",
@@ -42,6 +45,36 @@ function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw providerUnavailable();
   return value as Record<string, unknown>;
+}
+
+function verifiedReview(value: unknown, parent: string) {
+  const review = record(value);
+  const id = review.reviewId;
+  const rating = review.starRating;
+  const comment = review.comment ?? null;
+  if (
+    typeof id !== "string" ||
+    !GOOGLE_REVIEW_ID.test(id) ||
+    review.name !== parent + "/reviews/" + id ||
+    typeof rating !== "string" ||
+    !Object.hasOwn(starRatings, rating) ||
+    !(
+      comment === null ||
+      (typeof comment === "string" &&
+        comment.length <= 4096 &&
+        !hasAsciiControlCharacters(comment.replace(/[\r\n\t]/g, "")))
+    )
+  )
+    throw providerUnavailable();
+  const reply = review.reviewReply;
+  if (reply != null && typeof record(reply).comment !== "string")
+    throw providerUnavailable();
+  return {
+    id,
+    starRating: starRatings[rating as keyof typeof starRatings],
+    comment,
+    replied: reply != null,
+  };
 }
 
 function providerPage(
@@ -218,6 +251,107 @@ export class GoogleBusinessOperations {
       cursor = nextPageToken;
     }
     throw new BadRequestException("Google location could not be verified");
+  }
+
+  private async reviewScope(
+    user: AuthenticatedUser,
+    businessId: string,
+    accountId: string,
+    locationId: string,
+  ) {
+    if (process.env.ORZELL_GOOGLE_REVIEW_SYNC_ENABLED !== "true")
+      throw providerUnavailable();
+    if (!GOOGLE_ID.test(accountId) || !GOOGLE_ID.test(locationId))
+      throw new BadRequestException("Invalid Google review location");
+    const token = await this.token(user, businessId);
+    await this.assertLocation(accountId, locationId, token);
+    return {
+      token,
+      parent: `accounts/${accountId}/locations/${locationId}`,
+    };
+  }
+
+  async reviews(
+    user: AuthenticatedUser,
+    businessId: string,
+    accountId: string,
+    locationId: string,
+    cursor?: string,
+  ) {
+    if (
+      cursor !== undefined &&
+      (!cursor || cursor.length > 1024 || hasAsciiControlCharacters(cursor))
+    )
+      throw new BadRequestException("Invalid Google review cursor");
+    const { token, parent } = await this.reviewScope(
+      user,
+      businessId,
+      accountId,
+      locationId,
+    );
+    const url = new URL(
+      `https://mybusiness.googleapis.com/v4/${parent}/reviews`,
+    );
+    url.searchParams.set("pageSize", "25");
+    if (cursor) url.searchParams.set("pageToken", cursor);
+    const response = record(await this.request(url, token));
+    const reviews = response.reviews ?? [];
+    const nextPageToken = response.nextPageToken ?? null;
+    if (
+      !Array.isArray(reviews) ||
+      reviews.length > 25 ||
+      !(
+        nextPageToken === null ||
+        (typeof nextPageToken === "string" &&
+          !!nextPageToken &&
+          nextPageToken.length <= 1024 &&
+          nextPageToken !== cursor &&
+          !hasAsciiControlCharacters(nextPageToken))
+      )
+    )
+      throw providerUnavailable();
+    const items = reviews.map((review) => verifiedReview(review, parent));
+    if (new Set(items.map(({ id }) => id)).size !== items.length)
+      throw providerUnavailable();
+    return { businessId, accountId, locationId, items, nextPageToken };
+  }
+
+  async reviewReplyDraft(
+    user: AuthenticatedUser,
+    businessId: string,
+    accountId: string,
+    locationId: string,
+    reviewId: string,
+  ) {
+    if (!GOOGLE_REVIEW_ID.test(reviewId))
+      throw new BadRequestException("Invalid Google review");
+    const { token, parent } = await this.reviewScope(
+      user,
+      businessId,
+      accountId,
+      locationId,
+    );
+    const url = new URL(
+      `https://mybusiness.googleapis.com/v4/${parent}/reviews/${reviewId}`,
+    );
+    const review = verifiedReview(await this.request(url, token), parent);
+    if (review.id !== reviewId) throw providerUnavailable();
+    if (review.replied)
+      throw new ConflictException("Google review already has a reply");
+    const text =
+      review.starRating >= 4
+        ? "Değerlendirmeniz için teşekkür ederiz. Sizi yeniden ağırlamaktan memnuniyet duyarız."
+        : review.starRating === 3
+          ? "Geri bildiriminiz için teşekkür ederiz. Deneyiminiz hakkında eklemek istediklerinizi bizimle paylaşabilirsiniz."
+          : "Geri bildiriminiz için teşekkür ederiz. Deneyiminizi daha iyi anlamak ve konuyu değerlendirmek için bizimle iletişime geçebilirsiniz.";
+    return {
+      businessId,
+      accountId,
+      locationId,
+      reviewId,
+      state: "LOCAL_DRAFT" as const,
+      text,
+    };
   }
 
   async publish(

@@ -19,11 +19,13 @@ export const oauthProviders = [
   "META",
   "TIKTOK",
   "GOOGLE_CALENDAR",
+  "GOOGLE_ANALYTICS",
 ] as const;
 export type OAuthProvider = (typeof oauthProviders)[number];
 const clientIds: Record<OAuthProvider, RegExp> = {
   GOOGLE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   YOUTUBE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
+  GOOGLE_ANALYTICS: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   GOOGLE_CALENDAR: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   META: /^[0-9]{1,32}$/,
   TIKTOK: /^[A-Za-z0-9_-]{1,128}$/,
@@ -50,6 +52,7 @@ export function oauthConfig(
         ? ["https://www.googleapis.com/auth/youtube.upload"]
         : []),
     ],
+    GOOGLE_ANALYTICS: ["https://www.googleapis.com/auth/analytics.readonly"],
     GOOGLE_CALENDAR: [
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     ],

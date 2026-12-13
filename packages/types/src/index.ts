@@ -361,3 +361,5 @@ export * as providerConnections from "./provider-connections.js";
 export { hasAsciiControlCharacters } from "./control-characters.js";
 
 export * as adDrafts from "./ad-drafts.js";
+
+export * as googlePlaces from "./google-places.js";

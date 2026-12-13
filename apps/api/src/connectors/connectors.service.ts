@@ -31,6 +31,7 @@ const authorizationUrls = {
   GOOGLE: authorizationUrl,
   YOUTUBE: authorizationUrl,
   GOOGLE_CALENDAR: authorizationUrl,
+  GOOGLE_ANALYTICS: authorizationUrl,
   META: metaAuthorizationUrl,
   TIKTOK: tiktokAuthorizationUrl,
 };
@@ -38,6 +39,7 @@ const refreshGrant = {
   GOOGLE: requestGoogleToken,
   YOUTUBE: requestGoogleToken,
   GOOGLE_CALENDAR: requestGoogleToken,
+  GOOGLE_ANALYTICS: requestGoogleToken,
   TIKTOK: requestTiktokToken,
 };
 const transactionOptions = { maxWait: 2_000, timeout: 9_000 };
