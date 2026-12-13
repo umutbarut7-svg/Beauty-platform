@@ -36,6 +36,7 @@ export class AuthGuard implements CanActivate {
         id: payload.sub,
         email: payload.email,
         role: payload.role,
+        ...(typeof payload.sid === "string" ? { sessionId: payload.sid } : {}),
       };
       requestContext.setIdentity(payload.sub, payload.role);
       return true;

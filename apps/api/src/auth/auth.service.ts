@@ -103,7 +103,7 @@ export class AuthService {
       role: user.role as UserRole,
     };
     const accessToken = await this.jwt.signAsync(
-      { ...base, type: "access" } satisfies TokenPayload,
+      { ...base, sid: sessionId, type: "access" } satisfies TokenPayload,
       {
         secret: requiredSecret("JWT_ACCESS_SECRET"),
         expiresIn: (process.env.JWT_ACCESS_TTL ?? "15m") as never,

@@ -38,6 +38,10 @@ import { DiscoveryAvailabilityService } from "./discovery-availability.service.j
     SharedServiceService,
     SharedBookingService,
   ],
-  exports: [DiscoveryService, CustomerResultDemandService],
+  exports: [
+    DiscoveryService,
+    CustomerResultDemandService,
+    SharedServiceService,
+  ],
 })
 export class DiscoveryModule {}

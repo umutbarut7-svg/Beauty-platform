@@ -355,3 +355,7 @@ export * as businessManagement from "./business-management.js";
 export * from "./customer-notifications.js";
 
 export * as businessConnections from "./business-connections.js";
+
+export * as providerConnections from "./provider-connections.js";
+
+export { hasAsciiControlCharacters } from "./control-characters.js";
