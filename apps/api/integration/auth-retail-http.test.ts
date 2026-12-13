@@ -144,7 +144,7 @@ it("authenticates real JWT sessions and protects the full retail HTTP journey", 
     new FastifyAdapter(),
   );
   app.useGlobalGuards(
-    new AuthGuard(new Reflector(), jwt),
+    new AuthGuard(new Reflector(), jwt, prisma),
     new RolesGuard(new Reflector()),
   );
   app.useGlobalPipes(

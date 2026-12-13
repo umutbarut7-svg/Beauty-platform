@@ -227,7 +227,7 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
     new FastifyAdapter(),
   );
   app.useGlobalGuards(
-    new AuthGuard(new Reflector(), jwt),
+    new AuthGuard(new Reflector(), jwt, prisma),
     new RolesGuard(new Reflector()),
   );
   app.useGlobalPipes(

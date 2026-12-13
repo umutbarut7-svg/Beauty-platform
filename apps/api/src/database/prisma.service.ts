@@ -8,6 +8,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     $connect(): Promise<void>;
     $disconnect(): Promise<void>;
     user: any;
+    accountDeletionRequest: PrismaPackage.PrismaClient["accountDeletionRequest"];
     providerConnection: PrismaPackage.PrismaClient["providerConnection"];
     connectorOAuthAttempt: PrismaPackage.PrismaClient["connectorOAuthAttempt"];
     appointmentTicket: PrismaPackage.PrismaClient["appointmentTicket"];

@@ -2,7 +2,7 @@
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AuthGuard } from "./auth.guard.js";
 import { PermissionsService } from "./permissions.service.js";
 import { RolesGuard } from "./roles.guard.js";
@@ -20,7 +20,12 @@ function context(request: any): any {
 describe("authorization security", () => {
   it("rejects a protected endpoint without a token and accepts a valid token", async () => {
     const jwt = new JwtService();
-    const guard = new AuthGuard(new Reflector(), jwt);
+    const findUnique = vi
+      .fn<() => Promise<{ accountDeletedAt: Date | null } | null>>()
+      .mockResolvedValue({ accountDeletedAt: null });
+    const guard = new AuthGuard(new Reflector(), jwt, {
+      user: { findUnique },
+    } as never);
     await expect(
       guard.canActivate(context({ headers: {} })),
     ).rejects.toBeInstanceOf(UnauthorizedException);
@@ -31,6 +36,19 @@ describe("authorization security", () => {
     const request = { headers: { authorization: `Bearer ${token}` } };
     await expect(guard.canActivate(context(request))).resolves.toBe(true);
     expect((request as any).user.id).toBe("u1");
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: "u1" },
+      select: { accountDeletedAt: true },
+    });
+
+    findUnique.mockResolvedValueOnce({ accountDeletedAt: new Date() });
+    await expect(
+      guard.canActivate(context({ headers: request.headers })),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    findUnique.mockResolvedValueOnce(null);
+    await expect(
+      guard.canActivate(context({ headers: request.headers })),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
   });
   it("prevents a customer from business administration", () => {
     const reflector = {
