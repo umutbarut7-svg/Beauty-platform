@@ -47,6 +47,12 @@ AWS planlama aralığı ve geçici 0,40 USD kabul onayı üretim kaynağı açma
 | Apple                    | Mevcut takım ve uygulamada yetkili Xcode imzalama ortamı, Apple Distribution kimliği ve profil; mevcut iç gruba TestFlight yetkisi, ayrı imzalama/dağıtım kararları                            |
 | Garanti/Beko             | #24'teki tek dış erişim paketi. Gerçek kanal aktive edilene kadar banka/POS durumunu otomatik gerçekleşmiş sayma                                                                               |
 
+## Hesap kanıtı ve üretim kimliği
+
+#24'teki mevcut Billing ve Credits kanıtı yeniden alınmaz. Yetkili salt okunur oturumda `read-account-evidence.py --account ACCOUNT`, yalnız maskelenmiş vergi kayıt türü/ülke/durum ve Stockholm kaynak sayılarını çıkarır. Kimlik/vergi numarası, adres, kaynak kimliği ve banka bilgisi raporlanmaz. Bu envanter faturalama tutarı, kredi uygunluğu veya diğer bölge envanteri yerine geçmez. Yanıt alınamayan sorguları açık tut. Cost Explorer çağrısı, kaynak oluşturma veya plan değişikliği yapmaz.
+
+`identities.yml` içindeki host instance profile yalnız SSM agent oturumu ve ilgili üretim stack kaydına erişim ile başlar. Registry, sağlayıcı ve izleme izinleri mevcut ayrı üretim şablonlarından onaylı kapsamda eklenir. Hostun bu temel rolü genel SSM sır okuması almaz. Artifact publisher, mevcut GitHub OIDC sağlayıcısı ile yalnız `orzell-production-artifacts` ortamına bağlanır. Bu ortamın izinli dalı, yetkili bağımsız inceleyicisi ve bypass ayarı doğrulanmadan kimlik devreye alınmaz. Staging operatörünün salt okunur RDS/snapshot ve AWS Billing yetkileri host runtime rolünden ayrı kalır.
+
 ## Yeni üretim sunucusunun kurulumu
 
 CloudFormation temelini `OrzellProduction` stack adıyla ve ayrı AWS onayıyla aç. Yetkili operatör SSM üzerinden `ApplicationHost` üzerinde çalışır. Operatör imaj hazırlığı sırasında incelenmiş x86-64 Compose eklentisini ve doğrulanmış SHA-256 değerini sunucuya taşır. Host kurulumu hesabı/instance'ı IMDSv2 ve CloudFormation'dan doğrular; yetkili oturumun STS okuması ve bu stack için `cloudformation:DescribeStackResource` erişimi gerekir.
