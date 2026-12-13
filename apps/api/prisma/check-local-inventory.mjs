@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import console from "node:console";
 import { randomUUID } from "node:crypto";
+import process from "node:process";
 
 const password = process.env.ORZELL_DEMO_PASSWORD;
 assert(password, "Set ORZELL_DEMO_PASSWORD for the local demo account.");
 
 const origin = "http://127.0.0.1:3101";
 async function request(path, { body, token } = {}) {
-  const response = await fetch(origin + path, {
+  const response = await globalThis.fetch(origin + path, {
     method: body ? "POST" : "GET",
     headers: {
       ...(body && { "Content-Type": "application/json" }),
@@ -14,7 +16,7 @@ async function request(path, { body, token } = {}) {
     },
     body: body && JSON.stringify(body),
     redirect: "error",
-    signal: AbortSignal.timeout(15000),
+    signal: globalThis.AbortSignal.timeout(15000),
   });
   assert(response.ok, `${path}: HTTP ${response.status}`);
   return response.json();
@@ -31,14 +33,16 @@ const id = randomUUID();
 const sku = `ACCEPT-360-${id.toUpperCase()}`;
 const body = {
   idempotencyKey: `web-import:${id}`,
-  products: [{
-    sku,
-    name: "Sentetik kabul ürünü",
-    price: "10.00",
-    currency: "TRY",
-    unit: "UNIT",
-    lowStockThreshold: "0",
-  }],
+  products: [
+    {
+      sku,
+      name: "Sentetik kabul ürünü",
+      price: "10.00",
+      currency: "TRY",
+      unit: "UNIT",
+      lowStockThreshold: "0",
+    },
+  ],
 };
 const first = await request(path + "/import/confirmed", { body, token });
 assert.equal(first.idempotencyKey, body.idempotencyKey);
@@ -52,7 +56,10 @@ assert.deepEqual(replay, first, "Replay returned a different receipt.");
 const matches = [];
 let cursor;
 do {
-  const page = await request(path + (cursor ? `?after=${encodeURIComponent(cursor)}` : ""), { token });
+  const page = await request(
+    path + (cursor ? `?after=${encodeURIComponent(cursor)}` : ""),
+    { token },
+  );
   matches.push(...page.items.filter((item) => item.sku === sku));
   cursor = page.nextCursor;
 } while (cursor);
