@@ -88,6 +88,11 @@ services:
       - *entrypoint
       - *rds-ca
       - type: bind
+        source: ./runtime-grants.sql
+        target: /run/orzell/runtime-grants.sql
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
         source: ${ORZELL_MIGRATION_DB_PASSWORD_FILE:-/run/orzell/disabled-migration-password}
         target: /run/orzell/orzell_migrate-password
         read_only: true
