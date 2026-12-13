@@ -127,6 +127,34 @@ export class GrowthController {
       dto.subjectId,
     );
   }
+  @Get("businesses/:businessId/growth/retention/summary")
+  retentionSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.retentionSummary(user, businessId);
+  }
+  @Get("businesses/:businessId/growth/bookings/summary")
+  completedBookingSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.completedBookingSummary(user, businessId);
+  }
+  @Get("businesses/:businessId/growth/referrals/summary")
+  referralLifecycleSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.referralLifecycleSummary(user, businessId);
+  }
+  @Get("businesses/:businessId/growth/attribution/summary")
+  attributionSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.attributionSummary(user, businessId);
+  }
   @Post("businesses/:businessId/growth/attribution")
   attribution(
     @CurrentUser() user: AuthenticatedUser,
