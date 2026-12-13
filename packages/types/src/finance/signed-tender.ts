@@ -184,3 +184,43 @@ export async function checkTokenxTerminal(api: Api, businessId: string) {
     return { status: "TERMINAL_VERIFIED", mode: result.mode } as const;
   throw new Error("Invalid terminal receipt");
 }
+
+export async function readTokenxFiscalParameters(api: Api, businessId: string) {
+  if (!resourceId(businessId)) throw new Error("Invalid business");
+  const result = object(
+    await api.request<unknown>(
+      "/businesses/" +
+        businessId +
+        "/financial/tokenx-terminal/fiscal-parameters",
+    ),
+  );
+  if (result.businessId !== businessId)
+    throw new Error("Invalid TokenX fiscal response scope");
+  if (result.status === "UNCONFIGURED" && result.sections === undefined)
+    return { status: "UNCONFIGURED" } as const;
+  if (
+    result.status !== "FISCAL_PARAMETERS_READ" ||
+    !Array.isArray(result.sections) ||
+    result.sections.length === 0 ||
+    result.sections.length > 100
+  )
+    throw new Error("Invalid TokenX fiscal response");
+  const sectionNumbers = new Set<number>();
+  const sections = result.sections.map((value: unknown) => {
+    const { sectionNo, taxBasisPoints } = object(value);
+    if (
+      typeof sectionNo !== "number" ||
+      !Number.isSafeInteger(sectionNo) ||
+      sectionNo < 1 ||
+      sectionNumbers.has(sectionNo) ||
+      typeof taxBasisPoints !== "number" ||
+      !Number.isInteger(taxBasisPoints) ||
+      taxBasisPoints < 0 ||
+      taxBasisPoints > 10000
+    )
+      throw new Error("Invalid TokenX fiscal section");
+    sectionNumbers.add(sectionNo);
+    return { sectionNo, taxBasisPoints };
+  });
+  return { status: "FISCAL_PARAMETERS_READ", sections } as const;
+}

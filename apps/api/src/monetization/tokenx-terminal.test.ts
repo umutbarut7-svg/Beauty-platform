@@ -153,3 +153,94 @@ describe("TokenX read-only pilot terminal", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("TokenX fiscal parameters preflight", () => {
+  const endpoint = "https://api.devtokeninc.com/synthetic-fiscal";
+
+  it("reads authorized fiscal sections and projects only section and VAT rate", async () => {
+    const { service, permissions, fetch } = setup();
+    vi.stubEnv("ORZELL_TOKENX_FISCAL_PARAMETERS_ENDPOINT", endpoint);
+    fetch.mockResolvedValueOnce(token()).mockResolvedValueOnce(
+      Response.json({
+        status: 0,
+        result: {
+          terminal: terminalId,
+          sections: [
+            {
+              sectionNo: 1,
+              taxPercent: 1000,
+              name: "Private section",
+              plus: [{ name: "Private item" }],
+            },
+          ],
+        },
+      }),
+    );
+
+    await expect(service.fiscalParameters(user, businessId)).resolves.toEqual({
+      businessId,
+      status: "FISCAL_PARAMETERS_READ",
+      sections: [{ sectionNo: 1, taxBasisPoints: 1000 }],
+    });
+    expect(permissions.assertBusinessAccess).toHaveBeenNthCalledWith(
+      2,
+      user,
+      businessId,
+      "financial:read",
+    );
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      new URL(endpoint),
+      expect.objectContaining({
+        method: "GET",
+        redirect: "error",
+        headers: expect.objectContaining({
+          "terminal-id": terminalId,
+          access_token: "synthetic-token",
+        }),
+      }),
+    );
+  });
+
+  it("uses no upstream request without the endpoint or for another tenant", async () => {
+    const { service, fetch } = setup();
+    vi.stubEnv("ORZELL_TOKENX_FISCAL_PARAMETERS_ENDPOINT", undefined);
+    await expect(service.fiscalParameters(user, businessId)).resolves.toEqual({
+      businessId,
+      status: "UNCONFIGURED",
+    });
+    vi.stubEnv("ORZELL_TOKENX_FISCAL_PARAMETERS_ENDPOINT", endpoint);
+    await expect(service.fiscalParameters(user, "foreign")).resolves.toEqual({
+      businessId: "foreign",
+      status: "UNCONFIGURED",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      terminal: "AT0000000002",
+      sections: [{ sectionNo: 1, taxPercent: 1000 }],
+    },
+    { terminal: terminalId, sections: [{ sectionNo: 1, taxPercent: "1000" }] },
+    {
+      terminal: terminalId,
+      sections: [
+        { sectionNo: 1, taxPercent: 1000 },
+        { sectionNo: 1, taxPercent: 0 },
+      ],
+    },
+  ])(
+    "rejects a foreign terminal or malformed fiscal inventory",
+    async (result) => {
+      const { service, fetch } = setup();
+      vi.stubEnv("ORZELL_TOKENX_FISCAL_PARAMETERS_ENDPOINT", endpoint);
+      fetch
+        .mockResolvedValueOnce(token())
+        .mockResolvedValueOnce(Response.json({ status: 0, result }));
+      await expect(
+        service.fiscalParameters(user, businessId),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    },
+  );
+});

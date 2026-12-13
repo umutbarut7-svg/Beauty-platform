@@ -132,6 +132,11 @@ onayladığı ortam bilgileri kullanılır. Uç noktalar TokenX HTTPS alan adlar
 olmalıdır. Finans okuma izni olan kullanıcı, panelden terminal modunu
 sorgulayabilir. Sorgu ödeme, ekstre alımı veya mutabakat kaydı oluşturmaz.
 
+`ORZELL_TOKENX_FISCAL_PARAMETERS_ENDPOINT` ayarlandığında aynı pilot
+işletmenin terminalindeki kısım numaraları ve KDV oranları ayrıca okunabilir.
+Sağlayıcının onaylı Get Fiscal Parameters HTTPS adresini kullanın. Canlı
+sorgu pilot için kapalı kalır. Hizmetler vergi kısımlarına otomatik eşlenmez.
+
 TokenX ödeme bildirimleri, ayrı `ORZELL_TOKENX_WEBHOOK_ENABLED=true` ayarıyla
 `POST /payment-webhooks/tokenx` rotasında kabul edilir. Pilot işletme, istemci
 ve terminal aynı sunucu ayarlarından doğrulanır. Sağlayıcı
