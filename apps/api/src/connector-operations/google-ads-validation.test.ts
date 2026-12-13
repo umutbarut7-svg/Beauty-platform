@@ -27,14 +27,12 @@ function fixture() {
   vi.stubEnv("ORZELL_PUBLIC_ORIGIN", "https://booking.example.test");
   const fetcher = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", fetcher);
-  const findDraft = vi
-    .fn()
-    .mockResolvedValue({
-      name: "Local draft",
-      currency: "TRY",
-      budgetMinor: 10000n,
-      qualificationRules: { serviceId: "svc" },
-    });
+  const findDraft = vi.fn().mockResolvedValue({
+    name: "Local draft",
+    currency: "TRY",
+    budgetMinor: 10000n,
+    qualificationRules: { serviceId: "svc" },
+  });
   const permission = vi.fn().mockResolvedValue(undefined);
   const token = vi.fn().mockResolvedValue("fixture-access");
   const offer = vi
