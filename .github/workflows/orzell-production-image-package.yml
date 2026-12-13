@@ -1,0 +1,84 @@
+name: ORZELL production image package
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: "Independently reviewed commit currently on protected main"
+        required: true
+        type: string
+      node_base:
+        description: "Reviewed node:24-bookworm-slim digest reference"
+        required: true
+        type: string
+      gateway_base:
+        description: "Reviewed caddy:2-alpine digest reference"
+        required: true
+        type: string
+      approved_build:
+        description: "Authorize the build runner and short-lived artifact storage only"
+        required: true
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: orzell-production-image-package
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved_build == true && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+      NODE_BASE: ${{ inputs.node_base }}
+      GATEWAY_BASE: ${{ inputs.gateway_base }}
+      WEB_HOST: ${{ vars.ORZELL_PRODUCTION_WEB_HOST }}
+      ADMIN_HOST: ${{ vars.ORZELL_PRODUCTION_ADMIN_HOST }}
+    steps:
+      - name: Check the protected candidate and production origins
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REVIEWED_SHA" =~ ^[a-f0-9]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$NODE_BASE" =~ ^node:24-bookworm-slim@sha256:[0-9a-f]{64}$ ]]
+          [[ "$GATEWAY_BASE" =~ ^caddy:2-alpine@sha256:[0-9a-f]{64}$ ]]
+          host_pattern='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*orzell\.app$'
+          [[ "$WEB_HOST" =~ $host_pattern && "$ADMIN_HOST" =~ $host_pattern && "$WEB_HOST" != "$ADMIN_HOST" ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build API, migration, customer web and admin images
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$REVIEWED_SHA" ]]
+          images=()
+          for service in api migration admin gateway; do
+            target="$service"
+            [[ "$service" != migration ]] || target=migrate
+            image="orzell-release-$service:$REVIEWED_SHA"
+            docker build --platform linux/amd64 -f infra/preview/Dockerfile \
+              --target "$target" --tag "$image" \
+              --label "org.opencontainers.image.revision=$REVIEWED_SHA" \
+              --label "app.orzell.release-service=$service" \
+              --label "app.orzell.public-web-host=$WEB_HOST" \
+              --label "app.orzell.admin-host=$ADMIN_HOST" \
+              --build-arg "NODE_BASE_IMAGE=$NODE_BASE" \
+              --build-arg "GATEWAY_BASE_IMAGE=$GATEWAY_BASE" \
+              --build-arg "ADMIN_API_URL=https://$ADMIN_HOST/api" \
+              --build-arg "WEB_API_URL=https://$WEB_HOST/api" .
+            images+=("$image")
+          done
+          mkdir -p "$RUNNER_TEMP/orzell-package"
+          docker save "${images[@]}" | gzip -1 >"$RUNNER_TEMP/orzell-package/images.tar.gz"
+          sha256sum "$RUNNER_TEMP/orzell-package/images.tar.gz" | cut -d " " -f 1 >"$RUNNER_TEMP/orzell-package/images.sha256"
+          cat "$RUNNER_TEMP/orzell-package/images.sha256" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92a4886f43607fa02
+        with:
+          name: orzell-production-${{ github.sha }}
+          path: ${{ runner.temp }}/orzell-package/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
