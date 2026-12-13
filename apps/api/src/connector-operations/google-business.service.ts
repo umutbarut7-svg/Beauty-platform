@@ -9,6 +9,7 @@ import {
   campaignLinks,
   createOrzellShareLink,
   hasAsciiControlCharacters,
+  sharedBookingEnabled,
 } from "@beauty-platform/types";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -120,6 +121,14 @@ function providerPage(
     return { id, name };
   });
   return { items, nextPageToken };
+}
+
+export interface GoogleAppointmentLinkInput {
+  accountId: string;
+  locationId: string;
+  serviceId: string;
+  approved: true;
+  idempotencyKey: string;
 }
 
 @Injectable()
@@ -287,6 +296,20 @@ export class GoogleBusinessOperations {
       locationId,
       "ORZELL_GOOGLE_BOOKING_ELIGIBILITY_ENABLED",
     );
+    return this.locationBookingEligibility(
+      token,
+      businessId,
+      accountId,
+      locationId,
+    );
+  }
+
+  private async locationBookingEligibility(
+    token: string,
+    businessId: string,
+    accountId: string,
+    locationId: string,
+  ) {
     const url = new URL(
       "https://mybusinessplaceactions.googleapis.com/v1/placeActionTypeMetadata",
     );
@@ -315,6 +338,9 @@ export class GoogleBusinessOperations {
           locationId,
           appointment: types.has("APPOINTMENT"),
           onlineAppointment: types.has("ONLINE_APPOINTMENT"),
+          ...(this.appointmentLinkPilotEnabled(businessId, locationId)
+            ? { appointmentLinkPilotEnabled: true }
+            : {}),
         };
       }
       if (
@@ -476,6 +502,117 @@ export class GoogleBusinessOperations {
       state: "LOCAL_DRAFT" as const,
       text,
     };
+  }
+
+  private appointmentLinkPilotEnabled(businessId: string, locationId: string) {
+    return (
+      process.env.ORZELL_GOOGLE_PLACE_ACTION_CREATE_ENABLED === "true" &&
+      process.env.ORZELL_GOOGLE_PLACE_ACTION_PILOT_BUSINESS_ID === businessId &&
+      process.env.ORZELL_GOOGLE_PLACE_ACTION_PILOT_LOCATION_ID === locationId &&
+      Boolean(process.env.ORZELL_PUBLIC_ORIGIN)
+    );
+  }
+
+  async createAppointmentLink(
+    user: AuthenticatedUser,
+    businessId: string,
+    input: GoogleAppointmentLinkInput,
+  ) {
+    const { accountId, locationId, serviceId } = input;
+    const origin = process.env.ORZELL_PUBLIC_ORIGIN;
+    if (!this.appointmentLinkPilotEnabled(businessId, locationId) || !origin)
+      throw providerUnavailable();
+    if (
+      input.approved !== true ||
+      !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(serviceId)
+    )
+      throw new BadRequestException("Invalid Google appointment link approval");
+
+    const { token } = await this.locationScope(
+      user,
+      businessId,
+      accountId,
+      locationId,
+      "ORZELL_GOOGLE_BOOKING_ELIGIBILITY_ENABLED",
+    );
+    const target = { businessId, serviceId };
+    if (
+      !sharedBookingEnabled(
+        process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED,
+        target,
+      )
+    )
+      throw new BadRequestException("Shared booking target is unavailable");
+    const offer = await this.published.resolve(target);
+    if (!offer.professionals.length || !offer.locations.length)
+      throw new BadRequestException("Shared booking target is unavailable");
+    const eligibility = await this.locationBookingEligibility(
+      token,
+      businessId,
+      accountId,
+      locationId,
+    );
+    if (!eligibility.appointment)
+      throw new BadRequestException(
+        "Google location does not support appointment links",
+      );
+
+    const parent = `locations/${locationId}/placeActionLinks`;
+    const content = {
+      uri: createOrzellShareLink(origin, target),
+      placeActionType: "APPOINTMENT",
+    };
+    const currentToken = await this.token(user, businessId);
+    if (token !== currentToken)
+      throw new ConflictException(
+        "Google connection changed; review appointment link again",
+      );
+    const reservation = await this.idempotency.reserve(
+      { businessId, actorId: user.id, operation: "GOOGLE_APPOINTMENT_LINK_V1" },
+      input.idempotencyKey,
+      JSON.stringify({ accountId, parent, content }),
+    );
+    if (reservation.statusCode === 201 && reservation.response)
+      return reservation.response;
+    if (reservation.statusCode !== null)
+      throw new ConflictException("Invalid Google appointment link receipt");
+
+    await this.audit.record({
+      businessId,
+      actorId: user.id,
+      actorType: user.role,
+      action: "GOOGLE_APPOINTMENT_LINK_DISPATCH_APPROVED",
+      resourceType: "GooglePlaceActionLink",
+      result: "SUCCEEDED",
+    });
+    const result = record(
+      await this.request(
+        new URL(`https://mybusinessplaceactions.googleapis.com/v1/${parent}`),
+        currentToken,
+        content,
+      ),
+    );
+    const linkId =
+      typeof result.name === "string" && result.name.startsWith(parent + "/")
+        ? result.name.slice(parent.length + 1)
+        : "";
+    if (
+      !/^[A-Za-z0-9_-]{1,200}$/.test(linkId) ||
+      result.uri !== content.uri ||
+      result.placeActionType !== content.placeActionType ||
+      result.isDisabled === true
+    )
+      throw providerUnavailable();
+    const receipt = {
+      businessId,
+      accountId,
+      locationId,
+      serviceId,
+      linkId,
+      state: "CREATED",
+    };
+    await this.idempotency.complete(reservation.id, 201, receipt);
+    return receipt;
   }
 
   async publish(

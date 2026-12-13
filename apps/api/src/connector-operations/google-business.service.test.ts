@@ -374,3 +374,110 @@ describe("Google booking-link eligibility", () => {
     expect(f.fetcher).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Google appointment link", () => {
+  const approved = {
+    accountId: "100",
+    locationId: "200",
+    serviceId: "service",
+    approved: true,
+    idempotencyKey: "appointment-link-01",
+  } as const;
+  const uri =
+    "https://booking.example.test/discover/service?businessId=business&serviceId=service";
+  const googleReceipt = {
+    name: "locations/200/placeActionLinks/verified-link",
+    placeActionType: "APPOINTMENT",
+    uri,
+  };
+  function pilot() {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_PLACE_ACTION_CREATE_ENABLED", "true");
+    vi.stubEnv("ORZELL_GOOGLE_PLACE_ACTION_PILOT_BUSINESS_ID", "business");
+    vi.stubEnv("ORZELL_GOOGLE_PLACE_ACTION_PILOT_LOCATION_ID", "200");
+    vi.stubEnv("ORZELL_GOOGLE_BOOKING_ELIGIBILITY_ENABLED", "true");
+    vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "business/service");
+    f.fetcher
+      .mockResolvedValueOnce(
+        Response.json({
+          locations: [{ name: "locations/200", title: "Branch" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          placeActionTypeMetadata: [{ placeActionType: "APPOINTMENT" }],
+        }),
+      );
+    return f;
+  }
+  it("blocks other tenants and locations before any Google request", async () => {
+    const f = pilot();
+    await expect(
+      f.service.createAppointmentLink(user, "other", approved),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      f.service.createAppointmentLink(user, "business", {
+        ...approved,
+        locationId: "201",
+      }),
+    ).rejects.toThrow("unavailable");
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(f.reserve).not.toHaveBeenCalled();
+  });
+  it("submits the approved canonical appointment link and stores the verified receipt", async () => {
+    const f = pilot();
+    f.fetcher.mockResolvedValueOnce(Response.json(googleReceipt));
+    const receipt = {
+      businessId: "business",
+      accountId: "100",
+      locationId: "200",
+      serviceId: "service",
+      linkId: "verified-link",
+      state: "CREATED",
+    };
+    await expect(
+      f.service.createAppointmentLink(user, "business", approved),
+    ).resolves.toEqual(receipt);
+    expect(f.resolve).toHaveBeenCalledWith({
+      businessId: "business",
+      serviceId: "service",
+    });
+    expect(f.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "GOOGLE_APPOINTMENT_LINK_DISPATCH_APPROVED",
+      }),
+    );
+    expect(f.reserve).toHaveBeenCalledWith(
+      {
+        businessId: "business",
+        actorId: "u1",
+        operation: "GOOGLE_APPOINTMENT_LINK_V1",
+      },
+      approved.idempotencyKey,
+      expect.stringContaining(uri),
+    );
+    const [url, options] = f.fetcher.mock.calls[2]!;
+    expect(String(url)).toBe(
+      "https://mybusinessplaceactions.googleapis.com/v1/locations/200/placeActionLinks",
+    );
+    expect(options?.method).toBe("POST");
+    expect(JSON.parse(String(options?.body))).toEqual({
+      uri,
+      placeActionType: "APPOINTMENT",
+    });
+    expect(f.complete).toHaveBeenCalledWith("reservation", 201, receipt);
+  });
+  it("does not finalize an appointment link receipt from a different location", async () => {
+    const f = pilot();
+    f.fetcher.mockResolvedValueOnce(
+      Response.json({
+        ...googleReceipt,
+        name: "locations/201/placeActionLinks/foreign",
+      }),
+    );
+    await expect(
+      f.service.createAppointmentLink(user, "business", approved),
+    ).rejects.toThrow("unavailable");
+    expect(f.complete).not.toHaveBeenCalled();
+  });
+});

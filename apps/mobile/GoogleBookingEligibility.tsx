@@ -1,7 +1,8 @@
 import { Button } from "react-native";
 import { AppText as Text } from "./ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
+  businessGrowth,
   providerConnections as provider,
   type MvpApiClient,
 } from "@beauty-platform/types";
@@ -27,6 +28,35 @@ export function GoogleBookingEligibility({
     useState<
       Awaited<ReturnType<typeof provider.readGoogleBookingEligibility>>
     >();
+  const [services, setServices] =
+    useState<Awaited<ReturnType<typeof businessGrowth.readShareCandidates>>>();
+  const [selected, setSelected] = useState<{ id: string; name: string }>();
+  const [receipt, setReceipt] = useState<string>();
+  const attempt = useRef<string | undefined>(undefined);
+  const [submitted, setSubmitted] = useState(false);
+  const load = () =>
+    run(async () => {
+      setServices(await businessGrowth.readShareCandidates(api, businessId));
+    });
+  const approve = () =>
+    run(async () => {
+      if (!selected || attempt.current) return;
+      attempt.current =
+        "mobile-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+      setSubmitted(true);
+      setReceipt(
+        (
+          await provider.createGoogleAppointmentLink(
+            api,
+            businessId,
+            accountId,
+            locationId,
+            selected.id,
+            attempt.current,
+          )
+        ).linkId,
+      );
+    });
   const check = () =>
     run(async () => {
       setEligibility(undefined);
@@ -56,6 +86,53 @@ export function GoogleBookingEligibility({
               ].join(" · ")
             : "Google bu konum için randevu bağlantısı türü döndürmedi."}
         </Text>
+      )}
+      {eligibility?.appointment && eligibility.appointmentLinkPilotEnabled && (
+        <>
+          {!services && (
+            <Button
+              title="Randevu bağlantısı için hizmet seç"
+              disabled={busy}
+              onPress={() => void load()}
+            />
+          )}
+          {services?.length === 0 && (
+            <Text>Yayınlanmış rezervasyon hizmeti bulunamadı.</Text>
+          )}
+          {!submitted &&
+            services?.map((item) => (
+              <Button
+                key={item.id}
+                title={item.name}
+                disabled={busy}
+                onPress={() => setSelected(item)}
+              />
+            ))}
+          {selected && !submitted && (
+            <>
+              <Text>
+                {selected.name} hizmetinin ORZELL rezervasyon bağlantısı{" "}
+                {locationName} için Google’a gönderilecek.
+              </Text>
+              <Button
+                title="Pilot randevu bağlantısını onayla"
+                disabled={busy}
+                onPress={() => void approve()}
+              />
+            </>
+          )}
+          {receipt && (
+            <Text accessibilityLiveRegion="polite">
+              Google randevu bağlantısını oluşturdu. Kayıt {receipt}
+            </Text>
+          )}
+          {submitted && !receipt && !busy && (
+            <Text accessibilityLiveRegion="polite">
+              Google sonucu doğrulanamadı. Yeniden göndermeden önce pilot
+              kaydını kontrol edin.
+            </Text>
+          )}
+        </>
       )}
     </>
   );
