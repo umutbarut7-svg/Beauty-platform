@@ -47,3 +47,11 @@ Expo SDK 57'nin çevrimdışı çözümlemesinde ORZELL, `com.orzell.app`, Apple
 - `ORZELL_IOS_APPROVED_API_URL` ve `EXPO_PUBLIC_API_URL` için aynı onaylı izole HTTPS API adresi
 
 Bu ön kontrol yapılandırma eşleşmesini denetler. API ortamının fiziksel izolasyonu, TestFlight hedefi ve imzalama yetkisi ayrıca doğrulanır. Onay değerleri config'i değiştirmez. Hedef kimlik, sürüm veya build değeri kaynaktan farklıysa önce korumalı PR zincirinde onaylı yapılandırma değişikliğini kaydedin. Normal geliştirme ve geçmiş imzasız aday iş akışları bu bayrağa bağlı değildir.
+
+## ORZELL 1.0.0 build 1242 hazırlığı
+
+Kullanıcının App Store Connect'te doğruladığı mevcut kayıt ORZELL, Apple uygulama ID `6826621993`, SKU `ORZELL-IOS-001` ve paket kimliği `com.orzell.app`. Son görünen build 1241. Build 1242 yeni aday olarak Expo'da ayarlandı. Kullanılabilirliği yükleme öncesi mevcut kayıttaki bekleyen yüklemelerle birlikte doğrulanır. Hedef mevcut `ORZELL iç test` grubu, doğrulanmış mevcut test kullanıcısı ve iPhone 17 Pro Max.
+
+`apps/mobile/assets/orzell-ios-icon.png`, onaylı JPEG'in üst O/Z monogramının `600x600+324+0` alanından kare kırpma ve orantılı ölçekleme ile elde edildi. Orijinal kaynak korunuyor. iOS yapılandırması 1024×1024 opak PNG'yi kullanıyor. Çevrimdışı Expo ön kontrolü kimliği, 1.0.0 build 1242 ve ikon yolunu sentetik HTTPS ortamıyla doğruladı. Gerçek izole hedef, arşivdeki profil/sertifika eşleşmesi ve iç dağıtım imzalama ortamında doğrulanacak.
+
+Tercih edilen kabul hedefi, uygun mevcut bilgisayarda ayrı sentetik PostgreSQL ve aday API'si ile yalnız test cihazına açık HTTPS erişimi. Bu yöntem yeni bulut sunucusu gerektirmez. Mevcut yetkili özel ağ kullanılır. Sonlandırılmış AWS ortamı kapsam dışı. Kurulum, harcama, imzalama ve yükleme ayrı onaya bağlıdır.

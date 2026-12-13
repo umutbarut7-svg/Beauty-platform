@@ -23,8 +23,9 @@
     },
     "ios": {
       "bundleIdentifier": "com.orzell.app",
+      "icon": "./assets/orzell-ios-icon.png",
       "appleTeamId": "CDL78S6U9A",
-      "buildNumber": "1"
+      "buildNumber": "1242"
     }
   }
 }
