@@ -1,4 +1,5 @@
 import { NestFactory } from "@nestjs/core";
+import { writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { AppModule } from "./app.module.js";
 import { BackgroundJobsService } from "./infrastructure/background-jobs.service.js";
@@ -14,6 +15,7 @@ async function main() {
     process.env.MVP_WORKER_ENABLED !== "true"
   )
     throw new Error("MVP_WORKER_DISABLED");
+  const heartbeat = process.env.ORZELL_WORKER_HEARTBEAT === "true";
   loadRuntimeConfig();
   const app = await NestFactory.createApplicationContext(AppModule);
   const jobs = app.get(BackgroundJobsService);
@@ -44,6 +46,8 @@ async function main() {
                 process.env.MVP_DEMAND_AUTO_CHECK_ENABLED === "true",
               stopping: () => abort.signal.aborted,
             });
+      if (heartbeat && !abort.signal.aborted)
+        await writeFile("/tmp/orzell-worker-heartbeat", "", { mode: 0o600 });
       if (process.argv.includes("--once")) break;
       if (!processed && !abort.signal.aborted)
         await delay(5000, undefined, { signal: abort.signal }).catch(
