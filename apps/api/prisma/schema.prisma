@@ -354,6 +354,8 @@ model User {
 }
 
 model Business {
+  providerConnections              ProviderConnection[]
+  connectorOAuthAttempts           ConnectorOAuthAttempt[]
   externalTenderLinks              ExternalTenderLink[]
   cashRecoveryOperations           CashRecoveryOperation[]
   id                               String                            @id @default(cuid())
@@ -4869,4 +4871,30 @@ model InvoiceHandoffIssuance {
 
   @@id([businessId, ticketId])
   @@unique([businessId, reference])
+}
+
+model ProviderConnection {
+  businessId String
+  provider   String
+  access     String   @db.Text
+  refresh    String   @db.Text
+  expiresAt  DateTime
+  updatedAt  DateTime @updatedAt
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, provider])
+}
+
+model ConnectorOAuthAttempt {
+  stateHash  String   @id
+  businessId String
+  provider   String
+  actorId    String
+  sessionId  String
+  verifier   String   @db.Text
+  expiresAt  DateTime
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, provider])
+  @@index([expiresAt])
 }

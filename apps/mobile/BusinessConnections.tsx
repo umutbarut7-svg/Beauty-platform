@@ -1,6 +1,11 @@
 import { useState } from "react";
-import { Button, View } from "react-native";
-import { businessConnections, type MvpApiClient } from "@beauty-platform/types";
+import { GooglePublish } from "./GooglePublish";
+import { Button, Linking, View } from "react-native";
+import {
+  businessConnections,
+  providerConnections as provider,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text } from "./ui";
 
 export function BusinessConnections({
@@ -22,6 +27,71 @@ export function BusinessConnections({
     useState<
       Awaited<ReturnType<typeof businessConnections.readBusinessConnections>>
     >();
+  const [google, setGoogle] =
+    useState<Awaited<ReturnType<typeof provider.readGoogleConnection>>>();
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [accounts, setAccounts] =
+    useState<Awaited<ReturnType<typeof provider.readGoogleAccounts>>>();
+  const [account, setAccount] = useState("");
+  const [locations, setLocations] =
+    useState<Awaited<ReturnType<typeof provider.readGoogleLocations>>>();
+  async function loadAccounts(cursor?: string) {
+    const next = await provider.readGoogleAccounts(api, businessId, cursor);
+    if (cursor && cursor === next.nextPageToken)
+      throw new Error("Provider cursor did not advance");
+    setAccounts((previous) =>
+      cursor && previous
+        ? {
+            ...next,
+            items: [
+              ...previous.items,
+              ...next.items.filter(
+                (item) => !previous.items.some(({ id }) => id === item.id),
+              ),
+            ],
+          }
+        : next,
+    );
+    if (!cursor) {
+      setAccount("");
+      setLocations(undefined);
+    }
+  }
+  async function loadLocations(accountId: string, cursor?: string) {
+    const next = await provider.readGoogleLocations(
+      api,
+      businessId,
+      accountId,
+      cursor,
+    );
+    if (cursor && cursor === next.nextPageToken)
+      throw new Error("Provider cursor did not advance");
+    setAccount(accountId);
+    setLocations((previous) =>
+      cursor && previous
+        ? {
+            ...next,
+            items: [
+              ...previous.items,
+              ...next.items.filter(
+                (item) => !previous.items.some(({ id }) => id === item.id),
+              ),
+            ],
+          }
+        : next,
+    );
+  }
+  async function refreshGoogle() {
+    setGoogle(await provider.readGoogleConnection(api, businessId));
+  }
+  async function disconnectGoogle() {
+    await provider.disconnectGoogleConnection(api, businessId);
+    setGoogle("DISCONNECTED");
+    setAccounts(undefined);
+    setLocations(undefined);
+    setAccount("");
+    setConfirmDisconnect(false);
+  }
   return (
     <View style={{ gap: 12 }}>
       <Text accessibilityRole="header">ORZELL ONE bağlantıları</Text>
@@ -41,6 +111,105 @@ export function BusinessConnections({
           })
         }
       />
+      <Text accessibilityRole="header">Google hesap yetkisi</Text>
+      {google && (
+        <Text accessibilityLiveRegion="polite">
+          {provider.googleConnectionLabels[google]}
+        </Text>
+      )}
+      <Button
+        title="Google yetkisini kontrol et"
+        disabled={busy}
+        onPress={() => void run(refreshGoogle)}
+      />
+      {google === "DISCONNECTED" && (
+        <Button
+          title="Google yetkilendirmesini aç"
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              await Linking.openURL(
+                await provider.authorizeGoogleConnection(api, businessId),
+              );
+            })
+          }
+        />
+      )}
+      {google === "CONNECTED" && (
+        <Button
+          title={
+            confirmDisconnect
+              ? "ORZELL yetki kaydını kaldırmayı onayla"
+              : "ORZELL yetki kaydını kaldır"
+          }
+          disabled={busy}
+          onPress={() => {
+            if (confirmDisconnect) void run(disconnectGoogle);
+            else setConfirmDisconnect(true);
+          }}
+        />
+      )}
+      {confirmDisconnect && (
+        <Button
+          title="Vazgeç"
+          disabled={busy}
+          onPress={() => setConfirmDisconnect(false)}
+        />
+      )}
+      {google === "CONNECTED" && (
+        <>
+          <Button
+            title="Google işletme hesaplarını getir"
+            disabled={busy}
+            onPress={() => void run(() => loadAccounts())}
+          />
+          {accounts?.items.map((item) => (
+            <Button
+              key={item.id}
+              title={item.name + " konumları"}
+              disabled={busy}
+              onPress={() => void run(() => loadLocations(item.id))}
+            />
+          ))}
+          {accounts?.nextPageToken && (
+            <Button
+              title="Daha fazla hesap"
+              disabled={busy}
+              onPress={() =>
+                void run(() =>
+                  loadAccounts(accounts.nextPageToken ?? undefined),
+                )
+              }
+            />
+          )}
+          {locations?.items.map((item) => (
+            <Text key={item.id}>{item.name}</Text>
+          ))}
+          {locations?.items.length === 0 && <Text>Konum bulunamadı.</Text>}
+          {locations?.nextPageToken && (
+            <Button
+              title="Daha fazla konum"
+              disabled={busy}
+              onPress={() =>
+                void run(() =>
+                  loadLocations(account, locations.nextPageToken ?? undefined),
+                )
+              }
+            />
+          )}
+        </>
+      )}
+      {google === "CONNECTED" && account && !!locations?.items.length && (
+        <GooglePublish
+          key={account}
+          api={api}
+          businessId={businessId}
+          accountId={account}
+          locations={locations.items}
+          busy={busy}
+          run={run}
+        />
+      )}
       {connections && (
         <>
           {connections.workflows.map((workflow) => (

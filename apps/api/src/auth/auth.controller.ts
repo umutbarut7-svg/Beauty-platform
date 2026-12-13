@@ -33,6 +33,6 @@ export class AuthController {
     return this.auth.logout(dto.refreshToken);
   }
   @Get("me") me(@CurrentUser() user: AuthenticatedUser): AuthenticatedUser {
-    return user;
+    return { id: user.id, email: user.email, role: user.role };
   }
 }

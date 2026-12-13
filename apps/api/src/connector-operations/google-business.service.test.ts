@@ -1,0 +1,185 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GoogleBusinessOperations } from "./google-business.service.js";
+
+const user = {
+  id: "u1",
+  role: "BUSINESS_OWNER",
+  email: "owner@example.test",
+} as const;
+const input = {
+  accountId: "100",
+  locationId: "200",
+  serviceId: "service",
+  professionalId: "staff",
+  summary: "Randevu seçeneklerini inceleyin.",
+  approved: true,
+  idempotencyKey: "localpost-01",
+};
+
+function fixture() {
+  vi.stubEnv("ORZELL_GOOGLE_SYNC_ENABLED", "true");
+  vi.stubEnv("ORZELL_GOOGLE_PUBLISH_ENABLED", "true");
+  vi.stubEnv("ORZELL_PUBLIC_ORIGIN", "https://booking.example.test");
+  const fetcher = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetcher);
+  const access = vi.fn().mockResolvedValue(undefined);
+  const token = vi.fn().mockResolvedValue("private-access");
+  const resolve = vi
+    .fn()
+    .mockResolvedValue({ locations: [{}], professionals: [{}] });
+  const campaign = vi.fn().mockResolvedValue(undefined);
+  const reserve = vi
+    .fn()
+    .mockResolvedValue({ id: "reservation", statusCode: null, response: null });
+  const complete = vi.fn().mockResolvedValue(undefined);
+  const audit = vi.fn().mockResolvedValue(undefined);
+  const service = new GoogleBusinessOperations(
+    { assertBusinessAccess: access } as never,
+    { getAccessToken: token } as never,
+    { resolve } as never,
+    { resolve: campaign } as never,
+    { reserve, complete } as never,
+    { record: audit } as never,
+  );
+  return {
+    service,
+    fetcher,
+    access,
+    token,
+    resolve,
+    campaign,
+    reserve,
+    complete,
+    audit,
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+describe("Google Business Profile managed operations", () => {
+  it("enforces tenant permission and projects only managed account metadata", async () => {
+    const f = fixture();
+    f.fetcher.mockResolvedValueOnce(
+      Response.json({
+        accounts: [
+          {
+            name: "accounts/100",
+            accountName: "Salon",
+            privateField: "internal",
+          },
+        ],
+        nextPageToken: "next",
+      }),
+    );
+    await expect(
+      f.service.accounts(user, "business", "cursor"),
+    ).resolves.toEqual({
+      businessId: "business",
+      items: [{ id: "100", name: "Salon" }],
+      nextPageToken: "next",
+    });
+    expect(f.access).toHaveBeenCalledWith(user, "business", "growth:manage");
+    expect(f.token).toHaveBeenCalledWith(user, "business", "GOOGLE");
+    const [url, request] = f.fetcher.mock.calls[0]!;
+    expect(String(url)).toBe(
+      "https://mybusinessaccountmanagement.googleapis.com/v1/accounts?pageSize=20&pageToken=cursor",
+    );
+    expect(request).toMatchObject({ method: "GET", redirect: "error" });
+    f.access.mockRejectedValueOnce(new Error("permissions denied"));
+    await expect(f.service.accounts(user, "other")).rejects.toThrow(
+      "permissions denied",
+    );
+    expect(f.fetcher).toHaveBeenCalledOnce();
+  });
+  it("withholds external writes unless the pilot flag and approval are present", async () => {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_PUBLISH_ENABLED", "false");
+    await expect(f.service.publish(user, "business", input)).rejects.toThrow(
+      "unavailable",
+    );
+    vi.stubEnv("ORZELL_GOOGLE_PUBLISH_ENABLED", "true");
+    await expect(
+      f.service.publish(user, "business", { ...input, approved: false }),
+    ).rejects.toThrow("approval");
+    expect(f.token).not.toHaveBeenCalled();
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+  it("dispatches one confirmed post with verified location, booking URL and campaign scope", async () => {
+    const f = fixture();
+    vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "true");
+    const campaignReference = "A".repeat(43);
+    f.fetcher.mockResolvedValueOnce(
+      Response.json({
+        locations: [{ name: "locations/200", title: "Branch" }],
+      }),
+    );
+    f.fetcher.mockResolvedValueOnce(
+      Response.json({
+        name: "accounts/100/locations/200/localPosts/300",
+        state: "PROCESSING",
+      }),
+    );
+    const receipt = {
+      businessId: "business",
+      accountId: "100",
+      locationId: "200",
+      postId: "300",
+      state: "PROCESSING",
+    };
+    await expect(
+      f.service.publish(user, "business", { ...input, campaignReference }),
+    ).resolves.toEqual(receipt);
+    expect(f.campaign).toHaveBeenCalledWith(
+      campaignReference,
+      "business",
+      "service",
+    );
+    const [url, request] = f.fetcher.mock.calls[1]!;
+    expect(String(url)).toBe(
+      "https://mybusiness.googleapis.com/v4/accounts/100/locations/200/localPosts",
+    );
+    expect(request?.method).toBe("POST");
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      summary: input.summary,
+      callToAction: {
+        actionType: "BOOK",
+        url:
+          "https://booking.example.test/discover/service?businessId=business&serviceId=service&professionalId=staff&campaign=" +
+          campaignReference,
+      },
+    });
+    expect(f.complete).toHaveBeenCalledWith("reservation", 201, receipt);
+    f.reserve.mockResolvedValueOnce({ statusCode: 201, response: receipt });
+    await expect(
+      f.service.publish(user, "business", { ...input, campaignReference }),
+    ).resolves.toEqual(receipt);
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+  it("never marks a foreign or ambiguous provider result as confirmed", async () => {
+    const f = fixture();
+    f.fetcher.mockResolvedValueOnce(
+      Response.json({
+        locations: [{ name: "locations/200", title: "Branch" }],
+      }),
+    );
+    f.fetcher.mockResolvedValueOnce(
+      Response.json({
+        name: "accounts/999/locations/200/localPosts/300",
+        state: "LIVE",
+      }),
+    );
+    await expect(f.service.publish(user, "business", input)).rejects.toThrow(
+      "unavailable",
+    );
+    expect(f.complete).not.toHaveBeenCalled();
+    f.reserve.mockRejectedValueOnce(
+      new Error("The original request has not completed"),
+    );
+    await expect(f.service.publish(user, "business", input)).rejects.toThrow(
+      "not completed",
+    );
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+});

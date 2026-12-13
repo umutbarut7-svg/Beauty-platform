@@ -27,6 +27,8 @@ import { GrowthModule } from "./growth/growth.module.js";
 import { GovernanceModule } from "./governance/governance.module.js";
 import { MvpModule } from "./mvp/mvp.module.js";
 import { InventoryModule } from "./inventory/inventory.module.js";
+import { ConnectorOperationsModule } from "./connector-operations/connector-operations.module.js";
+import { ConnectorsModule } from "./connectors/connectors.module.js";
 import { B2BModule } from "./b2b/b2b.module.js";
 
 @Module({
@@ -55,6 +57,8 @@ import { B2BModule } from "./b2b/b2b.module.js";
     MvpModule,
     InventoryModule,
     B2BModule,
+    ConnectorsModule,
+    ConnectorOperationsModule,
     ThrottlerModule.forRootAsync({
       imports: [],
       useFactory: () => {
