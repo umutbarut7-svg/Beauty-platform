@@ -6,6 +6,7 @@ import {
   type OrzellShareTarget,
 } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
+import { ServiceQr } from "./ServiceQr";
 import { prepareServiceShare } from "./service-share";
 
 export function ServiceShare({
@@ -140,6 +141,7 @@ ${current.url}`,
                 selectTextOnFocus
                 style={styles.link}
               />
+              <ServiceQr key={draft.url} url={draft.url} />
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
