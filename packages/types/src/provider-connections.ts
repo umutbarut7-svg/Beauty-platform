@@ -1206,3 +1206,61 @@ export async function createGoogleCalendarEvent(
   )
     throw new Error("Invalid Google Calendar event receipt");
 }
+
+export type GoogleCalendarReconciliationCandidate = GoogleCalendarCandidate & {
+  status: "CONFIRMED" | "CANCELLED";
+};
+
+export async function readGoogleCalendarReconciliationCandidates(
+  api: Api,
+  businessId: string,
+) {
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google-calendar/events/reconciliation-candidates",
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    typeof row.enabled !== "boolean" ||
+    !Array.isArray(row.items) ||
+    row.items.length > 20 ||
+    (!row.enabled && row.items.length !== 0)
+  )
+    throw new Error("Invalid Google Calendar reconciliation scope");
+  const items = row.items.map(
+    (input): GoogleCalendarReconciliationCandidate => {
+      const status = object(input).status;
+      if (status !== "CONFIRMED" && status !== "CANCELLED")
+        throw new Error("Invalid Google Calendar reconciliation status");
+      return { ...googleCalendarCandidate(input), status };
+    },
+  );
+  return { enabled: row.enabled, items };
+}
+
+export async function reconcileGoogleCalendarEvent(
+  api: Api,
+  businessId: string,
+  input: GoogleCalendarReconciliationCandidate,
+) {
+  const { appointmentId, fingerprint } = googleCalendarCandidate(input);
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google-calendar/events/reconcile",
+      "POST",
+      { appointmentId, fingerprint, approved: true },
+    ),
+  );
+  const state = row.state;
+  if (
+    row.businessId !== businessId ||
+    row.appointmentId !== appointmentId ||
+    (state === "CANCELLED"
+      ? input.status !== "CANCELLED"
+      : input.status !== "CONFIRMED" ||
+        (state !== "UPDATED" && state !== "ALREADY_CURRENT"))
+  )
+    throw new Error("Invalid Google Calendar reconciliation receipt");
+  return state as "CANCELLED" | "UPDATED" | "ALREADY_CURRENT";
+}
