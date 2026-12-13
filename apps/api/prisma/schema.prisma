@@ -322,6 +322,8 @@ model User {
   role                         UserRole                   @default(CUSTOMER)
   createdAt                    DateTime                   @default(now())
   updatedAt                    DateTime                   @updatedAt
+  accountDeletedAt             DateTime?
+  accountDeletionRequest       AccountDeletionRequest?
   memberships                  BusinessMember[]
   sessions                     RefreshSession[]
   customer                     Customer?
@@ -351,6 +353,18 @@ model User {
   mvpPhotos                    MvpPhoto[]
   mvpAnalyses                  MvpPhotoAnalysis[]
   mvpPrivacyEvents             MvpPrivacyEvent[]
+}
+
+model AccountDeletionRequest {
+  id          String    @id @default(cuid())
+  userId      String    @unique
+  requestedAt DateTime  @default(now())
+  completedAt DateTime?
+  completedBy String?
+  evidenceRef String?   @db.VarChar(80)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([completedAt, requestedAt])
 }
 
 model Business {
