@@ -12,15 +12,15 @@ AWS planlama aralığı ve geçici 0,40 USD kabul onayı üretim kaynağı açma
 
 ## Zorunlu hesap erişimleri
 
-| Yetkili rol | Gerekli kapsam |
-| --- | --- |
-| AWS fatura yetkilisi | Billing, Tax Settings ve fiyat doğrulaması; maliyet planının onayı |
+| Yetkili rol              | Gerekli kapsam                                                                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AWS fatura yetkilisi     | Billing, Tax Settings ve fiyat doğrulaması; maliyet planının onayı                                                                                                                             |
 | AWS altyapı uygulayıcısı | Yetkili üretim hesabında Stockholm değişiklik seti hazırlama; sadece ilgili CloudFormation servis rollerini PassRole; onaylı üretim rolleriyle ECR digest, EC2/VPC, RDS, alarm ve SNS yönetimi |
-| AWS üretim operatörü | SSM üzerinden ilgili EC2, yalnız üretim ECR pull, seçili RDS snapshot/restore ve tanım okuma, üretim sırlarının yetkili aktarımı; DNS kaydı değişiyorsa yalnız onaylı Route 53 kayıtları |
-| Uygulama runtime | Ayrı PostgreSQL app rolü, ilgili S3 öneki, onaylıysa üretim OpenAI SecureString; admin/migration sırlarına erişim yok. Health publisher yalnız ORZELL/Production namespace |
-| GitHub | Güncel başa yetkili bağımsız inceleme, zorunlu CI, birleştirme yetkisi ve ayrı kullanıcı kararı |
-| Apple | Mevcut takım ve uygulamada yetkili Xcode imzalama ortamı, Apple Distribution kimliği ve profil; mevcut iç gruba TestFlight yetkisi, ayrı imzalama/dağıtım kararları |
-| Garanti/Beko | #24'teki tek dış erişim paketi. Gerçek kanal aktive edilene kadar banka/POS durumunu otomatik gerçekleşmiş sayma |
+| AWS üretim operatörü     | SSM üzerinden ilgili EC2, yalnız üretim ECR pull, seçili RDS snapshot/restore ve tanım okuma, üretim sırlarının yetkili aktarımı; DNS kaydı değişiyorsa yalnız onaylı Route 53 kayıtları       |
+| Uygulama runtime         | Ayrı PostgreSQL app rolü, ilgili S3 öneki, onaylıysa üretim OpenAI SecureString; admin/migration sırlarına erişim yok. Health publisher yalnız ORZELL/Production namespace                     |
+| GitHub                   | Güncel başa yetkili bağımsız inceleme, zorunlu CI, birleştirme yetkisi ve ayrı kullanıcı kararı                                                                                                |
+| Apple                    | Mevcut takım ve uygulamada yetkili Xcode imzalama ortamı, Apple Distribution kimliği ve profil; mevcut iç gruba TestFlight yetkisi, ayrı imzalama/dağıtım kararları                            |
+| Garanti/Beko             | #24'teki tek dış erişim paketi. Gerçek kanal aktive edilene kadar banka/POS durumunu otomatik gerçekleşmiş sayma                                                                               |
 
 ## Uygulama sırası
 
