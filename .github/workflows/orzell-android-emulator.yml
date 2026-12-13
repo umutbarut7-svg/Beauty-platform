@@ -1,11 +1,13 @@
 name: ORZELL Android emulator launch
 
 on:
-  pull_request:
-    paths:
-      - .github/workflows/orzell-android-emulator.yml
-      - scripts/check-orzell-android-emulator.py
   workflow_dispatch:
+    inputs:
+      approved:
+        description: Reviewed offline emulator runner cost and exact candidate
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +18,7 @@ concurrency:
 
 jobs:
   launch:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -31,7 +34,7 @@ jobs:
       - name: Check out fixed reviewed application
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 589fe6ae579cf10beac4f045c9b6e26e2e13e2c0
+          ref: e56e838ba6014c205d801a0b9913284f3b78eaf0
           path: application
           persist-credentials: false
       - name: Enable hardware acceleration on disposable runner
@@ -61,10 +64,27 @@ jobs:
       - name: Install and prepare temporary Android project
         working-directory: application
         run: |
-          test "$(git rev-parse HEAD)" = 589fe6ae579cf10beac4f045c9b6e26e2e13e2c0
+          test "$(git rev-parse HEAD)" = e56e838ba6014c205d801a0b9913284f3b78eaf0
           pnpm install --frozen-lockfile
           pnpm --filter @beauty-platform/types build
-          node scripts/stage33-native-config.cjs
+          # Do not run legacy EPIFIZ overlays or require an absent candidate helper.
+          # Only the disposable Android package identity changes.
+          python3 - <<'PY'
+          import json, os, pathlib
+          if os.environ.get("CI") != "true" or os.environ.get("EXPO_PUBLIC_API_URL") != "https://127.0.0.1:9/api":
+              raise SystemExit("Offline CI fixture required")
+          path = pathlib.Path("apps/mobile/app.json")
+          data = json.loads(path.read_text())
+          expo = data["expo"]
+          if expo.get("name") != "ORZELL" or expo.get("android", {}).get("package") != "dev.epifiz.preview":
+              raise SystemExit("Reviewed application identity drift")
+          if expo.get("ios", {}).get("bundleIdentifier") != "com.orzell.app":
+              raise SystemExit("Reviewed iOS identity drift")
+          expo["android"]["package"] = "com.beautyplatform.stage33test"
+          path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+          PY
+          git diff --exit-code -- apps/mobile/App.tsx apps/mobile/app.config.js
+          python3 ../harness/scripts/check-orzell-android-emulator.py --self-test
           pnpm --filter @beauty-platform/mobile exec expo prebuild --platform android --no-install --skip-dependency-update expo,react,react-native
           git diff --exit-code -- pnpm-lock.yaml
       - name: Compile self-contained x86_64 emulator APK
