@@ -40,15 +40,23 @@ async function main() {
         (user.role !== UserRole.BUSINESS_OWNER ||
           !(await compare(password, user.passwordHash)))
       ) {
-        throw new Error("The existing demo account has different credentials or role.");
+        throw new Error(
+          "The existing demo account has different credentials or role.",
+        );
       }
       const business = await tx.business.upsert({
         where: { id: "demo-business" },
         update: {},
-        create: { id: "demo-business", name: "Demo Studio", slug: "demo-studio" },
+        create: {
+          id: "demo-business",
+          name: "Demo Studio",
+          slug: "demo-studio",
+        },
       });
       await tx.businessMember.upsert({
-        where: { userId_businessId: { userId: user.id, businessId: business.id } },
+        where: {
+          userId_businessId: { userId: user.id, businessId: business.id },
+        },
         update: {},
         create: {
           userId: user.id,
