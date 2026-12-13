@@ -23,6 +23,8 @@ export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
   > | null>(null);
   const [terminal, setTerminal] =
     useState<Awaited<ReturnType<typeof s.checkTokenxTerminal>>>();
+  const [fiscal, setFiscal] =
+    useState<Awaited<ReturnType<typeof s.readTokenxFiscalParameters>>>();
   return (
     <section aria-label="İmzalı finans kanıtı">
       <h3>İmzalı ekstre toplamlarının karşılaştırılması</h3>
@@ -69,6 +71,31 @@ export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
                 : "Anlık sepet modu") +
               ". Ödeme veya mutabakat durumu değişmedi."}
         </p>
+      )}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            setFiscal(undefined);
+            setFiscal(await s.readTokenxFiscalParameters(api, businessId));
+          })
+        }
+      >
+        TokenX vergi kısımlarını sorgula
+      </button>
+      {fiscal?.status === "UNCONFIGURED" && (
+        <p role="status">TokenX vergi kısımları pilot sorgusu kapalı.</p>
+      )}
+      {fiscal?.status === "FISCAL_PARAMETERS_READ" && (
+        <ul aria-label="TokenX terminal vergi kısımları">
+          {fiscal.sections.map(({ sectionNo, taxBasisPoints }) => (
+            <li key={sectionNo}>
+              Kısım {sectionNo} · KDV %
+              {(taxBasisPoints / 100).toLocaleString("tr-TR")}
+            </li>
+          ))}
+        </ul>
       )}
       {methods?.length === 0 && (
         <p>Bu işletmede imzalı kanıt doğrulaması etkin değil.</p>

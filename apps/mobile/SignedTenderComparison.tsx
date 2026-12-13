@@ -31,11 +31,16 @@ export function SignedTenderComparison({
   const lock = useRef(false);
   const [terminal, setTerminal] =
     useState<Awaited<ReturnType<typeof signedTender.checkTokenxTerminal>>>();
+  const [fiscal, setFiscal] =
+    useState<
+      Awaited<ReturnType<typeof signedTender.readTokenxFiscalParameters>>
+    >();
   const epoch = useRef(0);
 
   useEffect(() => {
     setMethods(null);
     setTerminal(undefined);
+    setFiscal(undefined);
     setProof("");
     setResult(null);
     return () => {
@@ -118,6 +123,36 @@ export function SignedTenderComparison({
               ". Ödeme veya mutabakat durumu değişmedi."}
         </Text>
       )}
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() =>
+          submit(async (current) => {
+            setFiscal(undefined);
+            const value = await signedTender.readTokenxFiscalParameters(
+              api,
+              businessId,
+            );
+            if (current === epoch.current) setFiscal(value);
+          })
+        }
+      >
+        <Text style={{ color: palette.lavender }}>
+          TokenX vergi kısımlarını sorgula
+        </Text>
+      </Pressable>
+      {fiscal?.status === "UNCONFIGURED" && (
+        <Text accessibilityLiveRegion="polite">
+          TokenX vergi kısımları pilot sorgusu kapalı.
+        </Text>
+      )}
+      {fiscal?.status === "FISCAL_PARAMETERS_READ" &&
+        fiscal.sections.map(({ sectionNo, taxBasisPoints }) => (
+          <Text key={sectionNo}>
+            Kısım {sectionNo} · KDV %
+            {(taxBasisPoints / 100).toLocaleString("tr-TR")}
+          </Text>
+        ))}
       {methods?.length === 0 && (
         <Text>Bu işletmede imzalı doğrulama kapalı.</Text>
       )}

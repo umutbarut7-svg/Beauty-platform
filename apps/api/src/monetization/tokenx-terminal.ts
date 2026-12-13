@@ -33,22 +33,25 @@ function providerUrl(value: string) {
   return url;
 }
 
-function pilotConfig(businessId: string) {
+function pilotConfig(businessId: string, kind: "terminal" | "fiscal") {
   const {
     ORZELL_TOKENX_TERMINAL_READ_ENABLED: enabled,
     ORZELL_TOKENX_PILOT_BUSINESS_ID: tenant,
     ORZELL_TOKENX_PILOT_TERMINAL_ID: terminalId,
     ORZELL_TOKENX_AUTH_ORIGIN: authOrigin,
     ORZELL_TOKENX_TERMINAL_ENDPOINT: terminalEndpoint,
+    ORZELL_TOKENX_FISCAL_PARAMETERS_ENDPOINT: fiscalEndpoint,
     ORZELL_TOKENX_CLIENT_ID: clientId,
     ORZELL_TOKENX_CLIENT_SECRET: clientSecret,
   } = process.env;
   if (enabled !== "true" || !tenant || tenant !== businessId) return null;
+  if (kind === "fiscal" && !fiscalEndpoint) return null;
+  const endpoint = kind === "fiscal" ? fiscalEndpoint : terminalEndpoint;
   if (
     !terminalId ||
     !/^(?:AV|AT)[A-Z0-9]{4,30}$/.test(terminalId) ||
     !authOrigin ||
-    !terminalEndpoint ||
+    !endpoint ||
     !clientId ||
     !/^[A-Za-z0-9_.-]{1,128}$/.test(clientId) ||
     !clientSecret ||
@@ -57,12 +60,12 @@ function pilotConfig(businessId: string) {
     throw unavailable();
   try {
     const origin = providerUrl(authOrigin);
-    const terminal = providerUrl(terminalEndpoint);
-    if (origin.pathname !== "/" || terminal.pathname === "/")
+    const resource = providerUrl(endpoint);
+    if (origin.pathname !== "/" || resource.pathname === "/")
       throw unavailable();
     return {
       auth: new URL("/v1/auth/token", origin),
-      terminal,
+      resource,
       terminalId,
       credential: Buffer.from(`${clientId}:${clientSecret}`).toString("base64"),
     };
@@ -81,14 +84,18 @@ function record(value: unknown) {
 export class TokenxTerminalService {
   constructor(private readonly permissions: PermissionsService) {}
 
-  async check(user: AuthenticatedUser, businessId: string) {
+  private async read(
+    user: AuthenticatedUser,
+    businessId: string,
+    kind: "terminal" | "fiscal",
+  ) {
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "financial:read",
     );
-    const pilot = pilotConfig(businessId);
-    if (!pilot) return { businessId, status: "UNCONFIGURED" as const };
+    const pilot = pilotConfig(businessId, kind);
+    if (!pilot) return null;
     const auth = record(
       await connectorRequestJson(pilot.auth, {
         method: "POST",
@@ -113,7 +120,7 @@ export class TokenxTerminalService {
       "financial:read",
     );
     const response = record(
-      await connectorRequestJson(pilot.terminal, {
+      await connectorRequestJson(pilot.resource, {
         method: "GET",
         headers: {
           "terminal-id": pilot.terminalId,
@@ -122,15 +129,18 @@ export class TokenxTerminalService {
         },
       }),
     );
-    if (
-      response.status !== 0 ||
-      !Array.isArray(response.result) ||
-      response.result.length !== 1
-    )
+    if (response.status !== 0) throw unavailable();
+    return { terminalId: pilot.terminalId, result: response.result };
+  }
+
+  async check(user: AuthenticatedUser, businessId: string) {
+    const response = await this.read(user, businessId, "terminal");
+    if (!response) return { businessId, status: "UNCONFIGURED" as const };
+    if (!Array.isArray(response.result) || response.result.length !== 1)
       throw unavailable();
     const terminal = record(response.result[0]);
     if (
-      terminal.id !== pilot.terminalId ||
+      terminal.id !== response.terminalId ||
       (terminal.mode !== 0 && terminal.mode !== 1)
     )
       throw unavailable();
@@ -139,6 +149,38 @@ export class TokenxTerminalService {
       status: "TERMINAL_VERIFIED" as const,
       mode: terminal.mode === 0 ? ("LIST" as const) : ("IMMEDIATE" as const),
     };
+  }
+
+  async fiscalParameters(user: AuthenticatedUser, businessId: string) {
+    const response = await this.read(user, businessId, "fiscal");
+    if (!response) return { businessId, status: "UNCONFIGURED" as const };
+
+    const fiscal = record(response.result);
+    if (
+      fiscal.terminal !== response.terminalId ||
+      !Array.isArray(fiscal.sections) ||
+      fiscal.sections.length === 0 ||
+      fiscal.sections.length > 100
+    )
+      throw unavailable();
+    const sectionNumbers = new Set<number>();
+    const sections = fiscal.sections.map((value) => {
+      const { sectionNo, taxPercent } = record(value);
+      if (
+        typeof sectionNo !== "number" ||
+        !Number.isSafeInteger(sectionNo) ||
+        sectionNo < 1 ||
+        sectionNumbers.has(sectionNo) ||
+        typeof taxPercent !== "number" ||
+        !Number.isInteger(taxPercent) ||
+        taxPercent < 0 ||
+        taxPercent > 10000
+      )
+        throw unavailable();
+      sectionNumbers.add(sectionNo);
+      return { sectionNo, taxBasisPoints: taxPercent };
+    });
+    return { businessId, status: "FISCAL_PARAMETERS_READ" as const, sections };
   }
 }
 
@@ -154,5 +196,14 @@ export class TokenxTerminalController {
     @Param("businessId", ResourceIdPipe) businessId: string,
   ) {
     return this.service.check(user, businessId);
+  }
+
+  @Get("fiscal-parameters")
+  @Header("Cache-Control", "no-store")
+  fiscalParameters(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.fiscalParameters(user, businessId);
   }
 }
