@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -29,6 +30,22 @@ def run(*args, capture=False):
 
 def compose(*args, capture=False):
     return run(*COMPOSE, *args, capture=capture)
+
+
+def pull_release(account):
+    registry = f"{account}.dkr.ecr.eu-north-1.amazonaws.com"
+    with tempfile.TemporaryDirectory(prefix="orzell-ecr-") as config:
+        commands = ("docker", "--config", config)
+        password = subprocess.run(
+            ["aws", "--no-cli-pager", "--region", "eu-north-1",
+             "ecr", "get-login-password"],
+            check=True, capture_output=True, timeout=30,
+        ).stdout
+        subprocess.run(
+            [*commands, "login", "--username", "AWS", "--password-stdin", registry],
+            input=password, check=True, capture_output=True, timeout=30,
+        )
+        run(*commands, *COMPOSE[1:], "pull", "api", "worker", "migrate", "admin", "gateway")
 
 
 def verify_snapshot(snapshot, database, now):
@@ -76,7 +93,7 @@ def stage(directory, release, snapshot, database):
             raise ValueError("A prior launch or migration exists; reconcile it before proceeding.")
     else:
         check_snapshot(snapshot, database)
-        compose("pull", "api", "worker", "migrate", "admin", "gateway")
+        pull_release(release["account"])
         write_state(directory, release, "migration-started")
         compose("run", "--rm", "--no-deps", "--pull", "never", "migrate")
         write_state(directory, release, "migration-complete")
@@ -146,6 +163,7 @@ def main():
         )
         release = {
             "manifest": json.loads(manifest.read_text()),
+            "account": args.account,
             "database": args.database,
             "databaseHost": os.environ["ORZELL_DB_HOST"],
             "webHost": os.environ["ORZELL_WEB_HOST"],
@@ -162,7 +180,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         if isinstance(error, ValueError) and not isinstance(error, json.JSONDecodeError):
             print(f"Initial launch stopped: {error}", file=sys.stderr)
         else:
