@@ -1,16 +1,22 @@
 import { ServiceUnavailableException } from "@nestjs/common";
 
 export async function connectorJson(url: URL, token: string, body?: unknown) {
+  return connectorRequestJson(url, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+export async function connectorRequestJson(url: URL, options: RequestInit) {
   const unavailable = () =>
     new ServiceUnavailableException("Provider operation unavailable");
   try {
     const response = await fetch(url, {
-      method: body === undefined ? "GET" : "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...options,
       redirect: "error",
       signal: AbortSignal.timeout(8_000),
     });

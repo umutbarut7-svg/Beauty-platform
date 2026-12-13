@@ -632,7 +632,13 @@ export class NotificationsService {
       },
       select: { enabled: true, secretReference: true },
     });
-    if (!config?.enabled || !config.secretReference?.trim()) return undefined;
+    if (
+      !config?.enabled ||
+      !config.secretReference?.trim() ||
+      (transport.allows &&
+        !transport.allows(channel, b, config.secretReference))
+    )
+      return undefined;
     return {
       channel,
       provider,

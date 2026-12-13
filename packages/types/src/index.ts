@@ -359,3 +359,5 @@ export * as businessConnections from "./business-connections.js";
 export * as providerConnections from "./provider-connections.js";
 
 export { hasAsciiControlCharacters } from "./control-characters.js";
+
+export * as adDrafts from "./ad-drafts.js";

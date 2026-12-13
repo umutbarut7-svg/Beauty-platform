@@ -16,6 +16,7 @@ import {
   SignedTenderController,
   SignedTenderService,
 } from "./signed-tender.service.js";
+import { TokenxTerminalController, TokenxTerminalService } from "./tokenx-terminal.js";
 import { TenderLinkController } from "./tender-link.controller.js";
 import {
   OperatingExpensesController,
@@ -43,6 +44,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     SalesRecoveryController,
     RecoveryReviewController,
     TenderLinkController,
+    TokenxTerminalController,
     SignedTenderController,
     OperatingExpensesController,
     InvoiceHandoffController,
@@ -58,6 +60,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     SalesRecoveryService,
     RecoveryReviewService,
     TenderLinkService,
+    TokenxTerminalService,
     SignedTenderService,
     OperatingExpensesService,
     InvoiceHandoffService,

@@ -14,7 +14,8 @@ function path(businessId: string) {
   return `/businesses/${businessId}/connectors`;
 }
 
-export type ConnectionProvider = "GOOGLE" | "META" | "YOUTUBE" | "TIKTOK";
+export type ConnectionProvider =
+  "GOOGLE" | "META" | "YOUTUBE" | "TIKTOK" | "GOOGLE_CALENDAR";
 
 export async function readProviderConnection(
   api: Api,
@@ -530,4 +531,48 @@ export async function readMetaAdInsights(
     startDate: row.startDate,
     endDate: row.endDate,
   };
+}
+
+export async function readGoogleCalendarList(
+  api: Api,
+  businessId: string,
+  cursor?: string,
+) {
+  const query = cursor ? "?" + new URLSearchParams({ pageToken: cursor }) : "";
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google-calendar/calendars" + query,
+    ),
+  );
+  const nextPageToken = row.nextPageToken;
+  if (
+    row.businessId !== businessId ||
+    !Array.isArray(row.items) ||
+    row.items.length > 25 ||
+    !(
+      nextPageToken === null ||
+      (typeof nextPageToken === "string" &&
+        nextPageToken.length > 0 &&
+        nextPageToken.length <= 1024 &&
+        nextPageToken !== cursor)
+    )
+  )
+    throw new Error("Invalid Google Calendar inventory");
+  const ids = new Set<string>();
+  const items = row.items.map((input) => {
+    const item = object(input);
+    if (
+      typeof item.id !== "string" ||
+      !/^[a-f0-9]{64}$/.test(item.id) ||
+      ids.has(item.id) ||
+      typeof item.summary !== "string" ||
+      !item.summary.trim() ||
+      item.summary.length > 500 ||
+      typeof item.primary !== "boolean"
+    )
+      throw new Error("Invalid Google Calendar item");
+    ids.add(item.id);
+    return { id: item.id, summary: item.summary, primary: item.primary };
+  });
+  return { items, nextPageToken };
 }

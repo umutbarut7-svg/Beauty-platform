@@ -13,11 +13,18 @@ const KEY_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const SECRET = /^[\x21-\x7e]{1,8192}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
-export const oauthProviders = ["GOOGLE", "YOUTUBE", "META", "TIKTOK"] as const;
+export const oauthProviders = [
+  "GOOGLE",
+  "YOUTUBE",
+  "META",
+  "TIKTOK",
+  "GOOGLE_CALENDAR",
+] as const;
 export type OAuthProvider = (typeof oauthProviders)[number];
 const clientIds: Record<OAuthProvider, RegExp> = {
   GOOGLE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   YOUTUBE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
+  GOOGLE_CALENDAR: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   META: /^[0-9]{1,32}$/,
   TIKTOK: /^[A-Za-z0-9_-]{1,128}$/,
 };
@@ -38,6 +45,9 @@ export function oauthConfig(
   const scopes = {
     GOOGLE: [SCOPE],
     YOUTUBE: ["https://www.googleapis.com/auth/youtube.readonly"],
+    GOOGLE_CALENDAR: [
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    ],
     TIKTOK: ["user.info.basic", "video.list"],
     META: [
       "pages_show_list",
@@ -47,7 +57,12 @@ export function oauthConfig(
         ? ["pages_manage_posts"]
         : []),
       ...(env.ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED === "true"
-        ? ["instagram_basic"]
+        ? [
+            "instagram_basic",
+            ...(env.ORZELL_META_INSTAGRAM_PUBLISH_ENABLED === "true"
+              ? ["instagram_content_publish"]
+              : []),
+          ]
         : []),
     ],
   }[provider];

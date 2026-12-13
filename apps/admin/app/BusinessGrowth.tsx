@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ServiceQr } from "./discover/service/ServiceQr";
+import { AdDrafts } from "./AdDrafts";
 import { CampaignLinksPanel } from "./CampaignLinksPanel";
 import { businessGrowth as g, type MvpApiClient } from "@beauty-platform/types";
 type Props = {
@@ -236,6 +237,13 @@ export function BusinessGrowth({
           <p>Tahminler gerçekleşmiş randevu, müşteri veya gelir değildir.</p>
         </>
       )}
+      <AdDrafts
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       <CampaignLinksPanel
         api={api}
         businessId={businessId}

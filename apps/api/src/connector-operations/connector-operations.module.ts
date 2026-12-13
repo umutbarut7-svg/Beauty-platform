@@ -3,6 +3,8 @@ import { AuthModule } from "../auth/auth.module.js";
 import { ConnectorsModule } from "../connectors/connectors.module.js";
 import { DiscoveryModule } from "../discovery/discovery.module.js";
 import { GrowthModule } from "../growth/growth.module.js";
+import { GoogleCalendarController } from "./google-calendar.controller.js";
+import { GoogleCalendarService } from "./google-calendar.service.js";
 import { GoogleBusinessController } from "./google-business.controller.js";
 import { GoogleBusinessOperations } from "./google-business.service.js";
 import { MetaAdsController } from "./meta-ads.controller.js";
@@ -20,6 +22,7 @@ import { YouTubeService } from "./youtube.service.js";
   imports: [AuthModule, ConnectorsModule, DiscoveryModule, GrowthModule],
   controllers: [
     GoogleBusinessController,
+    GoogleCalendarController,
     MetaBusinessController,
     MetaAdsController,
     YouTubeController,
@@ -28,6 +31,7 @@ import { YouTubeService } from "./youtube.service.js";
   ],
   providers: [
     GoogleBusinessOperations,
+    GoogleCalendarService,
     MetaBusinessOperations,
     MetaAdsService,
     YouTubeService,
