@@ -32,7 +32,38 @@ def read(region, service, operation, *args, query=None):
     return json.loads(result.stdout)
 
 
-def collect(expected_account, call=read):
+def invoice_evidence(account, period, call):
+    match = re.fullmatch(r"([0-9]{4})-(0[1-9]|1[0-2])", period)
+    if not match:
+        raise ValueError("Invoice month must use YYYY-MM.")
+    year, month = (int(value) for value in match.groups())
+    filtered = call(
+        "us-east-1", "invoicing", "list-invoice-summaries",
+        "--selector", f"ResourceType=ACCOUNT_ID,Value={account}",
+        "--filter", json.dumps({"BillingPeriod": {"Year": year, "Month": month}}),
+        query="InvoiceSummaries[].{payment:PaymentCurrencyAmount.{currency:CurrencyCode,"
+        "before_tax:TotalAmountBeforeTax,tax:AmountBreakdown.Taxes.TotalAmount},"
+        "tax_currency:TaxCurrencyAmount.CurrencyCode}",
+    )
+    result = []
+    for item in filtered:
+        payment = item.get("payment") or {}
+        currency = payment.get("currency") or ""
+        if not re.fullmatch(r"[A-Z]{3}", currency):
+            continue
+        row = {"payment_currency": currency}
+        for key in ("before_tax", "tax"):
+            value = payment.get(key)
+            if isinstance(value, str) and re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value):
+                row[key] = value
+        tax_currency = item.get("tax_currency") or ""
+        if re.fullmatch(r"[A-Z]{3}", tax_currency):
+            row["tax_currency"] = tax_currency
+        result.append(row)
+    return result
+
+
+def collect(expected_account, call=read, invoice_month=None):
     if not re.fullmatch(r"[0-9]{12}", expected_account):
         raise ValueError("Enter the approved AWS account number locally.")
     if call(REGION, "sts", "get-caller-identity")["Account"] != expected_account:
@@ -54,6 +85,13 @@ def collect(expected_account, call=read):
             }
     except (OSError, ValueError, subprocess.SubprocessError):
         result["unavailable"].append("tax_registration")
+    if invoice_month:
+        try:
+            result["invoice_currency_and_tax"] = invoice_evidence(expected_account, invoice_month, call)
+            if not result["invoice_currency_and_tax"]:
+                result["unavailable"].append("invoice_currency_and_tax")
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            result["unavailable"].append("invoice_currency_and_tax")
     for name, (service, operation, query, *args) in INVENTORY.items():
         try:
             value = call(REGION, service, operation, *args, query=query)
@@ -68,8 +106,9 @@ def collect(expected_account, call=read):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--account", required=True)
+    parser.add_argument("--invoice-month", help="Optional finalized invoice period, YYYY-MM")
     args = parser.parse_args()
     try:
-        print(json.dumps(collect(args.account), indent=2))
+        print(json.dumps(collect(args.account, invoice_month=args.invoice_month), indent=2))
     except (OSError, ValueError, subprocess.SubprocessError):
         parser.exit(1, "AWS identity could not be verified; no account data returned.\n")
