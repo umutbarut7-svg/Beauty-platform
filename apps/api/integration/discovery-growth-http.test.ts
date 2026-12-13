@@ -78,6 +78,7 @@ it("connects published service discovery, consented demand and observed growth m
     data: {
       key: "ci-sector-" + key,
       name: "CI Wellness",
+      capabilities: { create: [{ capability: "BOOKING" }] },
       subcategories: {
         create: [
           { key: "movement", name: "CI Movement" },
@@ -565,6 +566,16 @@ it("connects published service discovery, consented demand and observed growth m
     await expect(
       anonymous.request(bookingEndpoint, "POST", bookingInput),
     ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      customer.request(bookingEndpoint, "POST", bookingInput),
+    ).rejects.toMatchObject({ status: 403 });
+    await db.tenantCategoryConfiguration.create({
+      data: {
+        businessId: business.id,
+        categoryId: sector.id,
+        enabled: true,
+      },
+    });
     const receipt = await customer.request<{ id: string }>(
       bookingEndpoint,
       "POST",
