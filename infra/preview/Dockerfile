@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
+ARG NODE_BASE_IMAGE=node:24-bookworm-slim
+ARG GATEWAY_BASE_IMAGE=caddy:2-alpine
 # Node supplies a bundled public CA store even when the slim image lacks Debian's
 # ca-certificates package. Bootstrap HTTPS without disabling certificate checks.
-FROM node:24-bookworm-slim AS tls-base
+FROM ${NODE_BASE_IMAGE} AS tls-base
 RUN node -e "const f=require('node:fs'),p='/etc/ssl/certs/ca-certificates.crt';f.mkdirSync('/etc/ssl/certs',{recursive:true});if(!f.existsSync(p))f.writeFileSync(p,require('node:tls').rootCertificates.join('\n')+'\n')" \
     && sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
 
@@ -51,7 +53,7 @@ RUN NODE_OPTIONS=--max-old-space-size=1024 pnpm --filter @beauty-platform/admin 
     && pnpm --filter @beauty-platform/admin --prod deploy --legacy --frozen-lockfile /out/admin \
     && mkdir -p /out/admin/.next && cp -a apps/admin/.next/. /out/admin/.next/
 
-FROM node:24-bookworm-slim AS admin
+FROM ${NODE_BASE_IMAGE} AS admin
 ENV NODE_ENV=production
 WORKDIR /application
 COPY --from=admin-build --chown=node:node /out/admin/ ./
@@ -65,7 +67,7 @@ RUN test -n "$WEB_API_URL"
 ENV EXPO_PUBLIC_API_URL=$WEB_API_URL
 RUN pnpm --filter @beauty-platform/mobile build
 
-FROM caddy:2-alpine AS gateway
+FROM ${GATEWAY_BASE_IMAGE} AS gateway
 COPY --from=web-build /repo/apps/mobile/dist/ /srv/web/
 COPY infra/preview/Caddyfile /etc/caddy/Caddyfile
 EXPOSE 80 443
