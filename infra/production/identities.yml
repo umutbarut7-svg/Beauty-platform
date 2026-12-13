@@ -4,7 +4,7 @@ Parameters:
   GitHubOidcProviderArn:
     Type: String
     Description: Existing reviewed GitHub Actions OIDC provider in the production AWS account.
-    AllowedPattern: '^arn:aws:iam::[0-9]{12}:oidc-provider/token.actions.githubusercontent.com$'
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:oidc-provider/token.actions.githubusercontent.com$"
 Resources:
   HostRole:
     Type: AWS::IAM::Role
