@@ -101,16 +101,19 @@ export class MonetizationService {
           actorId: user.id,
         },
       });
-      await this.audit.record({
-        businessId,
-        actorId: user.id,
-        actorType: user.role,
-        action: "financial.subscription_transition",
-        resourceType: "MonetizationSubscription",
-        resourceId: subscriptionId,
-        result: "SUCCEEDED",
-        metadata: { fromStatus: current.status, toStatus: next, reason },
-      });
+      await this.audit.record(
+        {
+          businessId,
+          actorId: user.id,
+          actorType: user.role,
+          action: "financial.subscription_transition",
+          resourceType: "MonetizationSubscription",
+          resourceId: subscriptionId,
+          result: "SUCCEEDED",
+          metadata: { fromStatus: current.status, toStatus: next, reason },
+        },
+        tx,
+      );
       return updated;
     });
   }
@@ -149,6 +152,8 @@ export class MonetizationService {
     );
     if (input.quantity <= 0n)
       throw new BadRequestException("Usage quantity must be positive");
+    if (!Number.isFinite(input.occurredAt.getTime()))
+      throw new BadRequestException("Invalid usage timestamp");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
@@ -158,6 +163,14 @@ export class MonetizationService {
         where: { businessId, idempotencyKey: input.idempotencyKey },
       });
       if (prior) {
+        if (
+          prior.marketId !== input.marketId ||
+          prior.metric !== input.metric ||
+          BigInt(prior.quantity) !== input.quantity ||
+          prior.source !== input.source ||
+          prior.occurredAt.getTime() !== input.occurredAt.getTime()
+        )
+          throw new ConflictException("Usage idempotency payload mismatch");
         this.logger.log({
           event: "financial_idempotent_replay",
           businessId,
@@ -166,6 +179,14 @@ export class MonetizationService {
         });
         return prior;
       }
+      const profile = await tx.tenantGlobalizationProfile.findFirst({
+        where: { businessId },
+        select: { marketId: true },
+      });
+      if (!profile || profile.marketId !== input.marketId)
+        throw new ConflictException(
+          "Usage market does not match tenant market",
+        );
       return tx.monetizationUsageRecord.create({
         data: {
           businessId,
@@ -206,7 +227,29 @@ export class MonetizationService {
       const prior = await tx.financialLedgerEntry.findFirst({
         where: { businessId, idempotencyKey: input.idempotencyKey },
       });
-      if (prior) return prior;
+      if (prior) {
+        if (
+          prior.type !== input.type ||
+          BigInt(prior.amountMinor) !== input.amountMinor ||
+          prior.currency !== input.currency ||
+          prior.sourceType !== input.sourceType ||
+          prior.sourceId !== input.sourceId ||
+          prior.reason !== input.reason ||
+          prior.actorId !== user.id ||
+          (prior.revenueStream ?? null) !== (input.revenueStream ?? null) ||
+          (prior.reversalOfId ?? null) !== (input.reversalOfId ?? null)
+        )
+          throw new ConflictException("Ledger idempotency payload mismatch");
+        return prior;
+      }
+      if (
+        input.type === "REFUND" ||
+        input.type === "REVERSAL" ||
+        input.reversalOfId != null
+      )
+        throw new ConflictException(
+          "Refunds and reversals require a dedicated workflow",
+        );
       const entry = await tx.financialLedgerEntry.create({
         data: {
           businessId,
@@ -215,21 +258,24 @@ export class MonetizationService {
           correlationId: requestContext.get()?.requestId,
         },
       });
-      await this.audit.record({
-        businessId,
-        actorId: user.id,
-        actorType: user.role,
-        action: "financial.ledger_entry_created",
-        resourceType: "FinancialLedgerEntry",
-        resourceId: entry.id,
-        result: "SUCCEEDED",
-        metadata: {
-          type: input.type,
-          reason: input.reason,
-          sourceType: input.sourceType,
-          sourceId: input.sourceId,
+      await this.audit.record(
+        {
+          businessId,
+          actorId: user.id,
+          actorType: user.role,
+          action: "financial.ledger_entry_created",
+          resourceType: "FinancialLedgerEntry",
+          resourceId: entry.id,
+          result: "SUCCEEDED",
+          metadata: {
+            type: input.type,
+            reason: input.reason,
+            sourceType: input.sourceType,
+            sourceId: input.sourceId,
+          },
         },
-      });
+        tx,
+      );
       return entry;
     });
   }
@@ -256,7 +302,16 @@ export class MonetizationService {
       const prior = await tx.refundRecord.findFirst({
         where: { businessId, idempotencyKey: input.idempotencyKey },
       });
-      if (prior) return prior;
+      if (prior) {
+        if (
+          prior.originalEntryId !== input.originalEntryId ||
+          BigInt(prior.amountMinor) !== input.amountMinor ||
+          prior.reason !== input.reason ||
+          prior.actorId !== user.id
+        )
+          throw new ConflictException("Refund idempotency payload mismatch");
+        return prior;
+      }
       const original = await tx.financialLedgerEntry.findFirst({
         where: { id: input.originalEntryId, businessId, type: "CHARGE" },
       });
@@ -297,16 +352,19 @@ export class MonetizationService {
           actorId: user.id,
         },
       });
-      await this.audit.record({
-        businessId,
-        actorId: user.id,
-        actorType: user.role,
-        action: "financial.refund_created",
-        resourceType: "RefundRecord",
-        resourceId: record.id,
-        result: "SUCCEEDED",
-        metadata: { originalEntryId: original.id, reason: input.reason },
-      });
+      await this.audit.record(
+        {
+          businessId,
+          actorId: user.id,
+          actorType: user.role,
+          action: "financial.refund_created",
+          resourceType: "RefundRecord",
+          resourceId: record.id,
+          result: "SUCCEEDED",
+          metadata: { originalEntryId: original.id, reason: input.reason },
+        },
+        tx,
+      );
       return record;
     });
   }
@@ -410,7 +468,17 @@ export class MonetizationService {
       const existing = await tx.paymentWebhookEvent.findFirst({
         where: { eventId: event.eventId },
       });
-      if (existing) return existing;
+      if (existing) {
+        if (
+          existing.businessId !== event.tenantReference ||
+          existing.eventType !== event.type ||
+          existing.resourceReference !== event.resourceReference
+        )
+          throw new ConflictException(
+            "Payment webhook replay payload mismatch",
+          );
+        return existing;
+      }
       const business = await tx.business.findUnique({
         where: { id: event.tenantReference },
         select: { id: true },
