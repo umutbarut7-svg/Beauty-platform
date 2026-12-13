@@ -1,0 +1,50 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: One-time external cleanup guard for the temporary ORZELL 1242 stack.
+Parameters:
+  DeleteAtUtc:
+    Type: String
+    Description: UTC deletion time 15 minutes before the approved four-hour cutoff.
+    AllowedPattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$'
+Resources:
+  CleanupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: Orzell1242AcceptanceCleanup
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: { Ref: "AWS::AccountId" }
+              ArnEquals:
+                aws:SourceArn:
+                  Fn::Sub: "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/default"
+      Policies:
+        - PolicyName: DeleteExactAcceptanceStack
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: cloudformation:DeleteStack
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/Orzell1242Acceptance/*"
+  Cleanup:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: Orzell1242Acceptance
+      GroupName: default
+      State: ENABLED
+      FlexibleTimeWindow: { Mode: "OFF" }
+      ScheduleExpression:
+        Fn::Sub: "at(${DeleteAtUtc})"
+      ScheduleExpressionTimezone: UTC
+      Target:
+        Arn: "arn:aws:scheduler:::aws-sdk:cloudformation:deleteStack"
+        RoleArn: { Fn::GetAtt: [CleanupRole, Arn] }
+        Input: '{"StackName":"Orzell1242Acceptance"}'
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 300
+          MaximumRetryAttempts: 3
