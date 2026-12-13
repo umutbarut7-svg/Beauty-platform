@@ -1,0 +1,71 @@
+name: orzell-production
+
+x-ca: &rds-ca
+  type: bind
+  source: ${ORZELL_RDS_CA_FILE:?Set the verified AWS RDS CA bundle}
+  target: /run/orzell/rds-ca.pem
+  read_only: true
+  bind: { create_host_path: false }
+x-entrypoint: &entrypoint
+  type: bind
+  source: ./entrypoint.cjs
+  target: /run/orzell/entrypoint.cjs
+  read_only: true
+  bind: { create_host_path: false }
+x-app-password: &app-password
+  type: bind
+  source: ${ORZELL_APP_DB_PASSWORD_FILE:?Set the application role secret file}
+  target: /run/orzell/orzell_app-password
+  read_only: true
+  bind: { create_host_path: false }
+x-database-env: &database-env
+  NODE_ENV: production
+  DATABASE_URL: ""
+  ORZELL_DB_HOST: ${ORZELL_DB_HOST:?Set the Stockholm RDS endpoint}
+x-runtime: &runtime
+  image: ${ORZELL_API_IMAGE:?Set the reviewed app image digest}
+  entrypoint: [node, /run/orzell/entrypoint.cjs]
+  init: true
+  restart: unless-stopped
+  network_mode: host
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  env_file:
+    - ${ORZELL_RUNTIME_ENV_FILE:?Set the protected runtime env file}
+  environment:
+    <<: *database-env
+    PORT: "3001"
+  volumes: [*entrypoint, *rds-ca, *app-password]
+services:
+  api:
+    <<: *runtime
+    command: [api]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+  worker:
+    <<: *runtime
+    command: [worker]
+  migrate:
+    image: ${ORZELL_MIGRATION_IMAGE:?Set the reviewed migration image digest}
+    profiles: [migration]
+    entrypoint: [node, /run/orzell/entrypoint.cjs]
+    command: [migrate]
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment: *database-env
+    volumes:
+      - *entrypoint
+      - *rds-ca
+      - type: bind
+        source: ${ORZELL_MIGRATION_DB_PASSWORD_FILE:-/run/orzell/disabled-migration-password}
+        target: /run/orzell/orzell_migrate-password
+        read_only: true
+        bind: { create_host_path: false }
