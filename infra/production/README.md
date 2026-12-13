@@ -29,6 +29,12 @@ Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker comp
 - Worker varsayılan olarak yalnız gizlilik temizliği yapar. `ORZELL_WORKER_MODE=full` ancak ilgili iş ve sağlayıcı onaylarıyla kullanılır. Sağlık kontrolü son tamamlanan döngüyü izler ve fiziksel silme teslimatını kanıtlamaz. Docker'ın unhealthy durumunu operatöre ileten alarm bağlantısını canlı öncesi doğrula.
 - API, worker ve migration log dosyaları konteyner başına 30 MB civarında sınırlandırılır. RDS bağlantı ve EC2 CPU kredi alarmlarının gerçek hesapta SNS hedefine ulaştığını doğrula.
 
+## İmaj ve AWS açılış doğrulaması
+
+İnceleme kaydından uygulama SHA'sını ve dört ECR referansını içeren, sır taşımayan release manifestini kullan. Beklenen şekil `{"applicationSha":"<40 hex>","images":{"api":"...@sha256:...","migration":"...@sha256:...","admin":"...@sha256:...","gateway":"...@sha256:..."}}`. Üretim imaj ve hostname değişkenleriyle `verify-release.py --manifest <manifest> --expected-sha <incelenen-sha> --account <hesap>` çalıştır. Manifest üretici imzası yerine geçmez; digest kaynağı bağımsız inceleme kanıtında yer alır.
+
+Yetkili AWS oturumunda imajlar mevcut olduğunda `--check-ecr` ile gerçek digest kayıtlarını doğrula. RDS oluşturulmuşsa `--rds-id` ayrıca özel ağ, şifreleme, silme koruması, TLS parametresi, yedek saklama ve güncel PITR zamanını okur. PITR zamanının bulunması, geri yükleme denemesinin tamamlandığını göstermez. Bu komutlar kaynak açmaz, yükleme veya geri yükleme başlatmaz.
+
 ## Yayın öncesi doğrulama
 
 1. Stockholm'da PostgreSQL 17'nin desteklenen minor sürümünü ve pgvector uzantısını doğrula. App ve worker için ayrı yetkili uygulama DB rolü, migration için ayrı DDL rolü hazırla. RDS master sırrı yalnız yetkili bootstrap işlemi için kullanılır.
