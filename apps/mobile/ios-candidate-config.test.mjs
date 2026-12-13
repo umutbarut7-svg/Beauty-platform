@@ -76,6 +76,36 @@ describe("signed iOS candidate Expo configuration", () => {
     },
   );
 
+  it("accepts the signed release on the approved ORZELL production API", () => {
+    approveTarget();
+    vi.stubEnv("ORZELL_IOS_APPROVED_PRODUCTION_HOST", "orzell.app");
+    vi.stubEnv("ORZELL_IOS_APPROVED_API_URL", "https://orzell.app/api");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://orzell.app/api");
+    expect(resolve({ config })).toBe(config);
+  });
+
+  it.each([
+    ["https://orzell.app/api?flag=1", "orzell.app", undefined],
+    ["https://orzell.app/api", "other.orzell.app", undefined],
+    ["http://orzell.app/api", "orzell.app", undefined],
+    ["https://orzell.app:8443/api", "orzell.app", undefined],
+    ["https://outside.example/api", "outside.example", undefined],
+    ["https://orzell.app/api", "orzell.app", "192.168.1.106"],
+  ])("rejects an unexpected production API %s", (endpoint, host, lanIp) => {
+    approveTarget();
+    vi.stubEnv("ORZELL_IOS_APPROVED_PRODUCTION_HOST", host);
+    vi.stubEnv("ORZELL_IOS_APPROVED_API_URL", endpoint);
+    vi.stubEnv("EXPO_PUBLIC_API_URL", endpoint);
+    vi.stubEnv("ORZELL_IOS_ACCEPTANCE_LAN_IP", lanIp);
+    expect(() => resolve({ config })).toThrow(/production API/);
+  });
+
+  it("keeps signed target checks mandatory in production mode", () => {
+    vi.stubEnv("ORZELL_SIGNED_IOS_CANDIDATE", "false");
+    vi.stubEnv("ORZELL_IOS_APPROVED_PRODUCTION_HOST", "orzell.app");
+    expect(() => resolve({ config })).toThrow(/requires signed iOS/);
+  });
+
   it("fails before packaging on a missing or substituted API URL", () => {
     approveTarget();
     vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);

@@ -828,11 +828,7 @@ export class AppointmentsService {
           /userCustomerId|BusinessCustomer_booking_profile_key/.test(
             String(prismaError.meta?.target),
           );
-        if (
-          !publicBooking &&
-          attempt < 2 &&
-          (identityRace || prismaError?.code === "P2034")
-        )
+        if (attempt < 2 && (identityRace || prismaError?.code === "P2034"))
           continue;
         if (identityRace)
           throw new ConflictException(

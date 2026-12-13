@@ -1,4 +1,18 @@
 /* global module, process, URL */
+function validateProductionApi(env, endpoint) {
+  const host = env.ORZELL_IOS_APPROVED_PRODUCTION_HOST;
+  const dns = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*orzell\.app$/;
+  if (
+    !dns.test(host) ||
+    env.ORZELL_IOS_ACCEPTANCE_LAN_IP !== undefined ||
+    endpoint !== "https://" + host + "/api" ||
+    endpoint !== env.ORZELL_IOS_APPROVED_API_URL
+  )
+    throw new Error(
+      "Signed iOS production API must match the approved ORZELL web host and /api path.",
+    );
+}
+
 function validateSignedIosCandidate(config, env) {
   const fields = [
     [
@@ -24,6 +38,10 @@ function validateSignedIosCandidate(config, env) {
   }
 
   const endpoint = env.EXPO_PUBLIC_API_URL;
+  if (env.ORZELL_IOS_APPROVED_PRODUCTION_HOST !== undefined) {
+    validateProductionApi(env, endpoint);
+    return;
+  }
   let url;
   try {
     url = new URL(endpoint);
@@ -59,6 +77,13 @@ function validateSignedIosCandidate(config, env) {
 
 // Expo merges the checked-in app.json before invoking this build-time config.
 module.exports = ({ config }) => {
+  if (
+    process.env.ORZELL_IOS_APPROVED_PRODUCTION_HOST !== undefined &&
+    process.env.ORZELL_SIGNED_IOS_CANDIDATE !== "true"
+  )
+    throw new Error(
+      "Production API binding requires signed iOS candidate checks.",
+    );
   if (process.env.ORZELL_SIGNED_IOS_CANDIDATE === "true")
     validateSignedIosCandidate(config, process.env);
   if (process.env.EXPO_PUBLIC_ORZELL_NATIVE_SERVICE_LINKS_ENABLED !== "true")

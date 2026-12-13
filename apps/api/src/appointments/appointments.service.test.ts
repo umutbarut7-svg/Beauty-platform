@@ -272,6 +272,37 @@ describe("AppointmentsService", () => {
     expect(complete).toHaveBeenCalledTimes(1);
   });
 
+  it("retries an aborted public booking in a fresh transaction", async () => {
+    const { service, prisma, history } = fixture();
+    const transaction = prisma.$transaction;
+    const retry = vi
+      .fn(transaction)
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Serialization failure"), { code: "P2034" }),
+      );
+    prisma.$transaction = retry;
+    const prepare = vi.fn(async () => null);
+    const complete = vi.fn(async () => {});
+    await expect(
+      service.create(
+        customerUser,
+        "business",
+        {
+          serviceId: "service",
+          locationId: "location",
+          staffMemberId: "staff-member",
+          startsAt: "2030-01-07T10:00:00.000Z",
+          bookForSelf: true,
+        },
+        { prepare, complete },
+      ),
+    ).resolves.toMatchObject({ id: "created", customerId: "customer" });
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(history).toHaveLength(1);
+  });
+
   it("returns only an owned, tenant-scoped replay without creating history", async () => {
     const { service, appointment, history } = fixture();
     const prepare = vi.fn(async () => "appointment");
