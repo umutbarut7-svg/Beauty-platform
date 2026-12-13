@@ -32,7 +32,7 @@ function validateSignedIosCandidate(config, env) {
       "Signed iOS candidate requires an explicit isolated HTTPS API.",
     );
   }
-  const hostname = url.hostname;
+  const hostname = url.hostname.replace(/\.$/, "");
   if (
     url.protocol !== "https:" ||
     url.username ||

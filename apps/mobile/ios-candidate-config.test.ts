@@ -50,9 +50,10 @@ describe("signed iOS candidate Expo configuration", () => {
     "http://pilot.orzell.app/api",
     "https://127.0.0.1:9/api",
     "https://orzell.app/api",
+    "https://orzell.app./api",
     "https://pilot.orzell.app/api?secret=value",
     "https://user:secret@pilot.orzell.app/api",
-  ])("rejects an unsafe endpoint even when explicitly supplied", (url) => {
+  ])("rejects unsafe endpoint %s even when explicitly supplied", (url) => {
     approveTarget();
     vi.stubEnv("EXPO_PUBLIC_API_URL", url);
     vi.stubEnv("ORZELL_IOS_APPROVED_API_URL", url);
