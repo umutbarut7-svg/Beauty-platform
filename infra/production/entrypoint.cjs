@@ -1,5 +1,6 @@
 const { readFileSync } = require("node:fs");
 const { spawn } = require("node:child_process");
+const { createRequire } = require("node:module");
 const console = require("node:console");
 const process = require("node:process");
 const { URLSearchParams } = require("node:url");
@@ -55,6 +56,62 @@ function productionEnvironment(mode, input, read = readFileSync) {
   return { ...input, DATABASE_URL: databaseUrl };
 }
 
+const runtimeRequire = createRequire("/bootstrap/entrypoint.cjs");
+
+async function readOpenAiParameter() {
+  const { SSMClient, GetParameterCommand } = runtimeRequire(
+    "@aws-sdk/client-ssm",
+  );
+  const client = new SSMClient({
+    region: "eu-north-1",
+    endpoint: "https://ssm.eu-north-1.amazonaws.com",
+    maxAttempts: 1,
+  });
+  try {
+    return (
+      await client.send(
+        new GetParameterCommand({
+          Name: "/orzell/production/openai-api-key",
+          WithDecryption: true,
+        }),
+        { abortSignal: globalThis.AbortSignal.timeout(10000) },
+      )
+    ).Parameter;
+  } finally {
+    client.destroy();
+  }
+}
+
+async function bindOpenAi(mode, input, read = readOpenAiParameter) {
+  if (input.OPENAI_API_KEY) {
+    throw new Error(
+      "Production OpenAI credentials must come from the production parameter.",
+    );
+  }
+  const enabled =
+    input.MVP_AI_ENABLED === "true" ||
+    input.MVP_AI_LIVE_EMBEDDING_PILOT_ENABLED === "true";
+  if (mode === "migrate" || !enabled) return input;
+  if (
+    input.ORZELL_OPENAI_SSM_ENABLED !== "true" ||
+    !/^\d{12}$/.test(input.ORZELL_AWS_ACCOUNT ?? "")
+  ) {
+    throw new Error("No approved production OpenAI parameter binding.");
+  }
+  const parameter = await read();
+  const name = "/orzell/production/openai-api-key";
+  if (
+    parameter?.Name !== name ||
+    parameter.ARN !==
+      `arn:aws:ssm:eu-north-1:${input.ORZELL_AWS_ACCOUNT}:parameter${name}` ||
+    parameter.Type !== "SecureString" ||
+    !/^sk-[A-Za-z0-9_-]+$/.test(parameter.Value ?? "")
+  ) {
+    throw new Error("Production OpenAI parameter binding failed.");
+  }
+  return { ...input, OPENAI_API_KEY: parameter.Value };
+}
+
 function runMigration(input) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, commands.migrate, {
@@ -83,7 +140,10 @@ function runMigration(input) {
 
 async function main() {
   const mode = process.argv[2];
-  const checked = productionEnvironment(mode, process.env);
+  const checked = await bindOpenAi(
+    mode,
+    productionEnvironment(mode, process.env),
+  );
   const workerMode = checked.ORZELL_WORKER_MODE ?? "privacy-cleanup";
   if (mode === "worker" && !["privacy-cleanup", "full"].includes(workerMode))
     throw new Error("Invalid production worker mode.");
@@ -114,4 +174,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { productionEnvironment, runMigration };
+module.exports = { bindOpenAi, productionEnvironment, runMigration };

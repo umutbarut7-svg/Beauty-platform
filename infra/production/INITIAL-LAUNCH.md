@@ -10,6 +10,31 @@ AWS planlama aralığı ve geçici 0,40 USD kabul onayı üretim kaynağı açma
 - [AWS EMEA KDV tablosu](https://aws.amazon.com/tax-help/emea-vat-tables/)
 - [CloudWatch fiyatlandırması](https://aws.amazon.com/cloudwatch/pricing/)
 
+## AWS fiyat kataloğunda doğrulanan taban
+
+14 Aralık 2026 İstanbul, Stockholm On-Demand, ayda 730 saat:
+
+| Kalem                                                 | USD/ay, vergi hariç |
+| ----------------------------------------------------- | ------------------: |
+| EC2 Linux t3.medium, 0,0432 USD/saat                  |              31,536 |
+| RDS PostgreSQL db.t4g.small Single-AZ, 0,033 USD/saat |              24,090 |
+| 30 GB gp3 EBS, 0,0836 USD/GB-ay                       |               2,508 |
+| 30 GB RDS gp3, 0,12 USD/GB-ay                         |               3,600 |
+| Bir IPv4, 0,005 USD/saat                              |               3,650 |
+| **Sabit AWS tabanı**                                  |          **65,384** |
+
+%20 KDV ile taban **78,46 USD/ay karşılığı TRY**. ECR private depolama için örnek 10 GB yaklaşık 1 USD/ay. Aynı bölge ECR→EC2 transferi ücretlendirilmez. Değişken giderlerle mevcut AWS planı 85,20–103,20 USD/ay KDV dahil kalır; AWS Billing hesabı/vergi/kur kontrolü ve ayrı kaynak açılış onayı gerekir.
+
+- [Stockholm EC2 fiyat listesi](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-north-1/index.json)
+- [Stockholm RDS fiyat listesi](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-north-1/index.json)
+- [IPv4](https://aws.amazon.com/vpc/pricing/) ve [ECR](https://aws.amazon.com/ecr/pricing/)
+
+## İmaj ve sağlayıcı teslimi
+
+`registry.yml` kalıcı özel `orzell/production` deposunu, ayrı `OrzellProductionPublisher` push ve `OrzellProductionHost` pull izinlerini tanımlar. Yayıncı incelenen aynı SHA'dan `api-<SHA>`, `migration-<SHA>`, `admin-<SHA>` ve `gateway-<SHA>` olarak dört değiştirilemez etiket basar. Manifest gerçek digest'leri kaydeder. Host hazırlama aşaması bu etiket/digest kayıtlarını denetler ve ECR parolasını yalnız geçici Docker config ve stdin üzerinden kullanır.
+
+`#362` sağlayıcı rolü aynı üretim hostuna bağlanabilir. AI işlevi açık ve `ORZELL_OPENAI_SSM_ENABLED=true` ayarlanmışsa API/worker yalnız aynı Stockholm hesabındaki `/orzell/production/openai-api-key` SecureString'ini okur. Anahtar işlem ortamındadır. Dev/preview anahtarları ve doğrudan ortam anahtarı kabul edilmez. İşlev kapalıyken SSM okuması olmaz. Migration sır almaz. Canlı model çağrısı ve üretim bütçesi ayrı onaylıdır.
+
 ## Zorunlu hesap erişimleri
 
 | Yetkili rol              | Gerekli kapsam                                                                                                                                                                                 |

@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: ORZELL production delivery registry and role separation in Stockholm.
+Parameters:
+  ReaderRole:
+    Type: String
+    Description: Existing role of the authorized ORZELL production host.
+    AllowedValues: [OrzellProductionHost]
+  PublisherRole:
+    Type: String
+    Description: Existing role scoped to the reviewed artifact publisher.
+    AllowedValues: [OrzellProductionPublisher]
+Resources:
+  ReleaseRegistry:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: orzell/production
+      ImageTagMutability: IMMUTABLE
+      EncryptionConfiguration: { EncryptionType: AES256 }
+      ImageScanningConfiguration: { ScanOnPush: true }
+  RegistryRead:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: OrzellProductionRegistryRead
+      Roles: [{ Ref: ReaderRole }]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          - Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:BatchGetImage
+              - ecr:DescribeImages
+              - ecr:GetDownloadUrlForLayer
+            Resource: { Fn::GetAtt: [ReleaseRegistry, Arn] }
+  RegistryPublish:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: OrzellProductionRegistryPublish
+      Roles: [{ Ref: PublisherRole }]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          - Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:CompleteLayerUpload
+              - ecr:InitiateLayerUpload
+              - ecr:PutImage
+              - ecr:UploadLayerPart
+            Resource: { Fn::GetAtt: [ReleaseRegistry, Arn] }
+Outputs:
+  RegistryUri:
+    Value: { Fn::GetAtt: [ReleaseRegistry, RepositoryUri] }

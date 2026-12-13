@@ -30,7 +30,7 @@ def verify_inputs(manifest, expected_sha, account, environ):
         raise ValueError("Expected reviewed API, migration, admin and gateway images.")
     pattern = re.compile(
         rf"{account}\.dkr\.ecr\.{REGION}\.amazonaws\.com/"
-        r"(?P<repo>[a-z0-9]+(?:[._/-][a-z0-9]+)*)"
+        r"(?P<repo>orzell/production)"
         r"@(?P<digest>sha256:[0-9a-f]{64})"
     )
     refs = []
@@ -39,7 +39,9 @@ def verify_inputs(manifest, expected_sha, account, environ):
         match = pattern.fullmatch(reference)
         if not match or environ.get(key) != reference:
             raise ValueError(f"{key} must match the reviewed Stockholm ECR digest.")
-        refs.append((match["repo"], match["digest"]))
+        refs.append((match["repo"], match["digest"], f"{service}-{expected_sha}"))
+    if len({digest for _, digest, _ in refs}) != len(IMAGES):
+        raise ValueError("The four reviewed release images must have distinct digests.")
 
     hosts = [environ.get(key, "") for key in HOST_KEYS]
     if len(set(hosts)) != 3 or any(
@@ -82,13 +84,16 @@ def aws(*args):
 def verify_ecr(refs, account, read=aws):
     if read("sts", "get-caller-identity")["Account"] != account:
         raise ValueError("AWS account differs from the authorized production account.")
-    for repo, digest in set(refs):
+    for repo, digest, tag in refs:
         result = read(
             "ecr", "describe-images", "--registry-id", account, "--repository-name",
             repo, "--image-ids", f"imageDigest={digest}",
         )
-        if not any(row["imageDigest"] == digest for row in result["imageDetails"]):
-            raise ValueError("A reviewed image is missing from ECR.")
+        if not any(
+            row["imageDigest"] == digest and tag in (row.get("imageTags") or [])
+            for row in result["imageDetails"]
+        ):
+            raise ValueError("A reviewed image or its immutable role/SHA tag is missing.")
 
 
 def main():
