@@ -1,7 +1,8 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   MvpApiClient,
+  type discoveryCategories,
   serviceMatch as m,
   type PublishedShareService,
 } from "@beauty-platform/types";
@@ -10,11 +11,18 @@ import {
   type CatalogSearchMode,
 } from "./discovery-catalog";
 
+import { DiscoverySectorPicker } from "./DiscoverySectorPicker";
+
 type SearchMode = "service" | CatalogSearchMode;
 type DiscoveryMatch = m.ServiceMatch & {
   professionals?: { id: string; displayName: string }[];
 };
 
+const searchModes = [
+  ["service", "Hizmet"],
+  ["business", "İşletme"],
+  ["professional", "Uzman"],
+] as const;
 const labels: Record<SearchMode, string> = {
   service: "Hizmet adı",
   business: "İşletme adı",
@@ -44,6 +52,8 @@ export function ServiceMatchPanel({
     } | null>(null),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
+  const [category, setCategory] =
+    useState<discoveryCategories.DiscoveryCategoryFilter | null>(null);
   const lock = useRef(false);
   function clear() {
     setResults(null);
@@ -73,13 +83,21 @@ export function ServiceMatchPanel({
     }
     const cursor = prior?.nextCursor ?? undefined;
     const next =
-      mode === "service"
+      mode === "service" && !category
         ? await m.readServiceMatches(
             api,
             { service: name, city, verifiedOnly },
             cursor,
           )
-        : await readCatalogMatches(api, mode, name, city, verifiedOnly, cursor);
+        : await readCatalogMatches(
+            api,
+            mode,
+            name,
+            city,
+            verifiedOnly,
+            cursor,
+            category,
+          );
     const seen = new Set(prior?.items.map((x) => x.businessId) ?? []);
     if (
       prior &&
@@ -94,6 +112,10 @@ export function ServiceMatchPanel({
     });
   }
   const publication = selected?.publication;
+  const offerHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (publication) offerHeading.current?.focus();
+  }, [publication]);
   const specialists = publication?.professionals.filter(
     (professional) =>
       !selected?.specialistIds ||
@@ -101,63 +123,77 @@ export function ServiceMatchPanel({
   );
 
   return (
-    <section aria-label="Keşif araması">
-      <p>Arama alanına iletişim veya sağlık bilgilerinizi yazmayın.</p>
+    <section className="public-discovery-search" aria-label="Keşif araması">
       <form
+        aria-describedby="discovery-search-guidance"
         onSubmit={(e) => {
           e.preventDefault();
           void run(() => search());
         }}
       >
-        <label>
-          Arama türü
-          <select
-            value={mode}
-            disabled={busy}
-            onChange={(event) => {
-              const nextMode = event.target.value;
-              if (
-                nextMode === "service" ||
-                nextMode === "business" ||
-                nextMode === "professional"
-              ) {
+        <fieldset className="discovery-mode">
+          <legend>Arama türü</legend>
+          {searchModes.map(([value, label]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="discovery-mode"
+                value={value}
+                checked={mode === value}
+                disabled={busy}
+                onChange={() => {
+                  clear();
+                  setMode(value);
+                  setCategory(null);
+                  setName("");
+                }}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+        {mode === "service" && (
+          <DiscoverySectorPicker
+            api={api}
+            busy={busy}
+            selected={category}
+            onChange={(value) => {
+              clear();
+              setCategory(value);
+            }}
+          />
+        )}
+        <div className="discovery-criteria">
+          <label>
+            {labels[mode]}
+            <input
+              required={!category}
+              minLength={2}
+              maxLength={120}
+              disabled={busy}
+              value={name}
+              onChange={(e) => {
                 clear();
-                setMode(nextMode);
-                setName("");
-              }
-            }}
-          >
-            <option value="service">Hizmet</option>
-            <option value="business">İşletme</option>
-            <option value="professional">Uzman</option>
-          </select>
-        </label>
-        <label>
-          {labels[mode]}
-          <input
-            required
-            minLength={2}
-            maxLength={120}
-            disabled={busy}
-            value={name}
-            onChange={(e) => {
-              clear();
-              setName(e.target.value);
-            }}
-          />
-        </label>
-        <label>
-          Şehir (isteğe bağlı)
-          <input
-            maxLength={100}
-            disabled={busy}
-            value={city}
-            onChange={(e) => {
-              clear();
-              setCity(e.target.value);
-            }}
-          />
-        </label>
+                setName(e.target.value);
+              }}
+            />
+          </label>
+          <label>
+            Şehir (isteğe bağlı)
+            <input
+              maxLength={100}
+              disabled={busy}
+              value={city}
+              onChange={(e) => {
+                clear();
+                setCity(e.target.value);
+              }}
+            />
+          </label>
+        </div>
+        <p id="discovery-search-guidance">
+          Arama alanına iletişim veya sağlık bilgilerinizi yazmayın.
+        </p>
         <label>
           <input
             type="checkbox"
@@ -170,7 +206,14 @@ export function ServiceMatchPanel({
           />
           Yalnızca doğrulanmış işletmeler
         </label>
-        <button disabled={busy || name.trim().length < 2}>Ara</button>
+        <button
+          disabled={
+            busy ||
+            ((!category || name.trim().length > 0) && name.trim().length < 2)
+          }
+        >
+          Ara
+        </button>
       </form>
       {notice && <p role="alert">{notice}</p>}
       {busy && <p role="status">Kontrol ediliyor…</p>}
@@ -183,77 +226,87 @@ export function ServiceMatchPanel({
           )}
         </p>
       )}
-      {results?.items.map((b) => (
-        <article key={b.businessId}>
-          <h2>{b.name}</h2>
-          <p>
-            {b.city ?? "Şehir bilgisi yok"} ·{" "}
-            {b.verified ? "İşletme doğrulanmış" : "İşletme doğrulaması yok"}
-          </p>
-          {mode === "professional" &&
-            b.professionals?.map((professional) => (
-              <p key={professional.id}>{professional.displayName}</p>
-            ))}
-          {b.services.length === 0 && (
-            <p>Rezervasyona açık hizmet bulunamadı.</p>
-          )}
-          {b.services.map((s) => (
-            <p key={s.id}>
-              {s.name} · Katalog fiyatı {s.price} {s.currency} ·{" "}
-              {s.durationMinutes} dakika{" "}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    setSelected(null);
-                    setSelected({
-                      publication: await m.readMatchPublication(api, b, s.id),
-                      specialistIds:
-                        mode === "professional"
-                          ? (b.professionals?.map(
-                              (professional) => professional.id,
-                            ) ?? [])
-                          : undefined,
-                    });
-                  })
-                }
-              >
-                Güncel uzmanları incele
-              </button>
+      <div className="discovery-results">
+        {results?.items.map((b) => (
+          <article className="discovery-result" key={b.businessId}>
+            <h2>{b.name}</h2>
+            <p>
+              {b.city ?? "Şehir bilgisi yok"} ·{" "}
+              {b.verified ? "İşletme doğrulanmış" : "İşletme doğrulaması yok"}
             </p>
-          ))}
-          {publication?.business.id === b.businessId && specialists && (
-            <section aria-label="Güncel hizmet" aria-live="polite">
-              <h2>
-                {publication.business.name} · {publication.service.name}
-              </h2>
-              {!specialists.length && (
-                <p>
-                  Bu hizmet için aramaya uyan güncel uzman ataması bulunamadı.
-                </p>
-              )}
-              {!publication.locations.length && <p>Aktif konum bulunamadı.</p>}
-              {specialists.map((p) => (
-                <p key={p.id}>
-                  {p.displayName} · {p.price} {publication.service.currency} ·{" "}
-                  {p.durationMinutes} dakika{" "}
-                  {publication.locations.length > 0 && (
-                    <a href={m.matchBookingPath(publication, p.id)}>
-                      Hizmet ve randevu seçenekleri
-                    </a>
-                  )}
-                </p>
+            {mode === "professional" &&
+              b.professionals?.map((professional) => (
+                <p key={professional.id}>{professional.displayName}</p>
               ))}
-              {specialists.length > 0 && publication.locations.length > 0 && (
-                <p>
-                  Saat ve konum uygunluğu rezervasyon ekranında kontrol edilir.
-                </p>
-              )}
-            </section>
-          )}
-        </article>
-      ))}
+            {b.services.length === 0 && (
+              <p>Rezervasyona açık hizmet bulunamadı.</p>
+            )}
+            {b.services.map((s) => (
+              <div className="discovery-service" key={s.id}>
+                <div>
+                  <h3>{s.name}</h3>
+                  <p>
+                    Katalog fiyatı {s.price} {s.currency} · {s.durationMinutes}{" "}
+                    dakika
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      setSelected(null);
+                      setSelected({
+                        publication: await m.readMatchPublication(api, b, s.id),
+                        specialistIds:
+                          mode === "professional"
+                            ? (b.professionals?.map(
+                                (professional) => professional.id,
+                              ) ?? [])
+                            : undefined,
+                      });
+                    })
+                  }
+                >
+                  Uzmanları ve randevuyu incele
+                </button>
+              </div>
+            ))}
+            {publication?.business.id === b.businessId && specialists && (
+              <section aria-label="Güncel hizmet" aria-live="polite">
+                <h3 ref={offerHeading} tabIndex={-1}>
+                  {publication.business.name} · {publication.service.name}
+                </h3>
+                {!specialists.length && (
+                  <p>
+                    Bu hizmet için aramaya uyan güncel uzman ataması bulunamadı.
+                  </p>
+                )}
+                {!publication.locations.length && (
+                  <p>Aktif konum bulunamadı.</p>
+                )}
+                {specialists.map((p) => (
+                  <p key={p.id}>
+                    {p.displayName} · {p.price} {publication.service.currency} ·{" "}
+                    {p.durationMinutes} dakika{" "}
+                    {publication.locations.length > 0 && (
+                      <a href={m.matchBookingPath(publication, p.id)}>
+                        Hizmet ve randevu seçenekleri
+                      </a>
+                    )}
+                  </p>
+                ))}
+                {specialists.length > 0 && publication.locations.length > 0 && (
+                  <p>
+                    Saat ve konum uygunluğu rezervasyon ekranında kontrol
+                    edilir.
+                  </p>
+                )}
+              </section>
+            )}
+          </article>
+        ))}
+      </div>
       {results?.nextCursor && (
         <button
           type="button"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles } from "./ui";
 import { socialTouchSummary } from "./social-growth-summary";
 import { AdDrafts } from "./AdDrafts";
 import { CampaignLinks } from "./CampaignLinks";
@@ -41,6 +41,7 @@ function GrowthSummary({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
   const [data, setData] = useState<Summary | null>(null);
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
@@ -163,9 +164,11 @@ function GrowthSummary({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 12, marginVertical: 16 },
-  heading: { fontSize: 18, fontWeight: "600", color: palette.text },
-  button: { padding: 12, backgroundColor: palette.primary, borderRadius: 8 },
-  white: { color: "white" },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12, marginVertical: 16 },
+    heading: { fontSize: 18, fontWeight: "600", color: palette.text },
+    button: { padding: 12, backgroundColor: palette.primary, borderRadius: 8 },
+    white: { color: "white" },
+  }),
+);

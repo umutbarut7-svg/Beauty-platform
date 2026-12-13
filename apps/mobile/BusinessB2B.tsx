@@ -9,7 +9,12 @@ import type {
   SupplierKind,
   SupplierProfile,
 } from "@beauty-platform/types";
-import { AppText as Text, formatPrice, palette } from "./ui";
+import {
+  AppText as Text,
+  formatPrice,
+  createThemedStyles,
+  useOrzellPalette,
+} from "./ui";
 const kinds: Record<SupplierKind, string> = {
   BRAND: "Marka",
   MANUFACTURER: "Üretici",
@@ -34,6 +39,8 @@ export function BusinessB2B({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [query, setQuery] = useState("");
   const [suppliers, setSuppliers] = useState<B2BSupplier[]>([]);
   const [supplierCursor, setSupplierCursor] = useState<string | null>(null);
@@ -485,46 +492,53 @@ export function BusinessB2B({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 16 },
-  title: { color: palette.text, fontSize: 25, fontWeight: "600" },
-  heading: {
-    color: palette.text,
-    fontSize: 17,
-    fontWeight: "600",
-    lineHeight: 25,
-  },
-  body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
-  price: {
-    color: palette.lavender,
-    fontSize: 16,
-    fontWeight: "600",
-    lineHeight: 25,
-  },
-  card: {
-    padding: 16,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: palette.border,
-    backgroundColor: palette.field,
-    gap: 12,
-  },
-  selected: { borderColor: palette.lavender },
-  button: {
-    backgroundColor: palette.primary,
-    padding: 14,
-    borderRadius: 14,
-    minHeight: 48,
-  },
-  action: { color: "#fff", textAlign: "center", fontSize: 14, lineHeight: 21 },
-  input: {
-    backgroundColor: palette.surface,
-    color: palette.text,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    minHeight: 50,
-  },
-  disabled: { opacity: 0.5 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 16 },
+    title: { color: palette.text, fontSize: 25, fontWeight: "600" },
+    heading: {
+      color: palette.text,
+      fontSize: 17,
+      fontWeight: "600",
+      lineHeight: 25,
+    },
+    body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
+    price: {
+      color: palette.lavender,
+      fontSize: 16,
+      fontWeight: "600",
+      lineHeight: 25,
+    },
+    card: {
+      padding: 16,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.field,
+      gap: 12,
+    },
+    selected: { borderColor: palette.lavender },
+    button: {
+      backgroundColor: palette.primary,
+      padding: 14,
+      borderRadius: 14,
+      minHeight: 48,
+    },
+    action: {
+      color: "#fff",
+      textAlign: "center",
+      fontSize: 14,
+      lineHeight: 21,
+    },
+    input: {
+      backgroundColor: palette.surface,
+      color: palette.text,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 14,
+      minHeight: 50,
+    },
+    disabled: { opacity: 0.5 },
+  }),
+);

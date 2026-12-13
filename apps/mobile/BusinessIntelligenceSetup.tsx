@@ -1,4 +1,4 @@
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import type {
@@ -28,6 +28,8 @@ export function BusinessIntelligenceSetup({
   run: (action: () => Promise<void>) => Promise<void>;
   choose?: (id: string) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [policy, setPolicy] = useState<MvpVerificationPolicy | null>(null);
   const [requests, setRequests] = useState<MvpVerificationRequest[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -181,17 +183,19 @@ export function BusinessIntelligenceSetup({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 12, marginVertical: 16 },
-  heading: { fontSize: 18, fontWeight: "600", color: palette.text },
-  button: { padding: 12, backgroundColor: palette.primary, borderRadius: 8 },
-  white: { color: "white" },
-  input: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 8,
-    backgroundColor: palette.field,
-    color: palette.text,
-  },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12, marginVertical: 16 },
+    heading: { fontSize: 18, fontWeight: "600", color: palette.text },
+    button: { padding: 12, backgroundColor: palette.primary, borderRadius: 8 },
+    white: { color: "white" },
+    input: {
+      padding: 12,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 8,
+      backgroundColor: palette.field,
+      color: palette.text,
+    },
+  }),
+);

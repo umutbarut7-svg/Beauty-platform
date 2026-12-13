@@ -5,7 +5,7 @@ import {
   businessGrowth as growth,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function CampaignLinks({
   api,
@@ -18,6 +18,7 @@ export function CampaignLinks({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const palette = useOrzellPalette();
   const origin = process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN;
   const [options, setOptions] =
     useState<Awaited<ReturnType<typeof campaign.readCampaignOptions>>>();

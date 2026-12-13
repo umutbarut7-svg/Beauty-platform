@@ -7,7 +7,12 @@ import type {
   ProductPage,
   StockMovement,
 } from "@beauty-platform/types";
-import { AppText as Text, formatPrice, palette } from "./ui";
+import {
+  AppText as Text,
+  formatPrice,
+  createThemedStyles,
+  useOrzellPalette,
+} from "./ui";
 import { parseProductRows } from "./product-import";
 import { ApiError, businessInventory } from "@beauty-platform/types";
 export const unitLabel = { UNIT: "adet", ML: "ml", G: "g" };
@@ -29,6 +34,8 @@ export function ProductInventory({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [products, setProducts] = useState<businessInventory.ScopedProduct[]>(
     [],
   );
@@ -516,44 +523,46 @@ export function ProductInventory({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 14 },
-  title: { color: palette.text, fontSize: 24, fontWeight: "600" },
-  heading: {
-    color: palette.text,
-    fontSize: 17,
-    lineHeight: 24,
-    fontWeight: "600",
-  },
-  body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
-  price: { color: palette.lavender, fontSize: 18, fontWeight: "600" },
-  card: {
-    padding: 16,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 18,
-    backgroundColor: palette.field,
-    gap: 10,
-  },
-  selected: { borderColor: palette.lavender },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  button: {
-    padding: 14,
-    backgroundColor: palette.primary,
-    borderRadius: 14,
-    minHeight: 48,
-    alignItems: "center",
-  },
-  buttonText: { color: "#fff", fontSize: 14, textAlign: "center" },
-  input: {
-    backgroundColor: palette.field,
-    color: palette.text,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 14,
-    padding: 14,
-    minHeight: 50,
-  },
-  paste: { minHeight: 140, textAlignVertical: "top" },
-  disabled: { opacity: 0.5 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 14 },
+    title: { color: palette.text, fontSize: 24, fontWeight: "600" },
+    heading: {
+      color: palette.text,
+      fontSize: 17,
+      lineHeight: 24,
+      fontWeight: "600",
+    },
+    body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
+    price: { color: palette.lavender, fontSize: 18, fontWeight: "600" },
+    card: {
+      padding: 16,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 18,
+      backgroundColor: palette.field,
+      gap: 10,
+    },
+    selected: { borderColor: palette.lavender },
+    row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    button: {
+      padding: 14,
+      backgroundColor: palette.primary,
+      borderRadius: 14,
+      minHeight: 48,
+      alignItems: "center",
+    },
+    buttonText: { color: "#fff", fontSize: 14, textAlign: "center" },
+    input: {
+      backgroundColor: palette.field,
+      color: palette.text,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 14,
+      padding: 14,
+      minHeight: 50,
+    },
+    paste: { minHeight: 140, textAlignVertical: "top" },
+    disabled: { opacity: 0.5 },
+  }),
+);

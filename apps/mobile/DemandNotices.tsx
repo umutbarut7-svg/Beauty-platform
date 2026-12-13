@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import { demandNoticeClient, type DemandInbox } from "./demand-notices";
 
 type Props = {
@@ -15,6 +15,7 @@ export function DemandNotices(props: Props) {
   return <Inbox key={props.authScopeKey} {...props} />;
 }
 function Inbox({ api, onCheck, onError }: Props) {
+  const palette = useOrzellPalette();
   const [inbox, setInbox] = useState<DemandInbox | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);

@@ -54,7 +54,11 @@ export function CustomerDemands({ api, busy, run }: Props) {
     setMatches(next);
   }
   return (
-    <section aria-label="Hizmet taleplerim">
+    <section
+      id="hizmet-taleplerim"
+      tabIndex={-1}
+      aria-label="Hizmet taleplerim"
+    >
       <h2>Hizmet taleplerim</h2>
       <p>
         Aradığınız hizmeti bulamadıysanız talep bırakabilirsiniz. Yalnızca

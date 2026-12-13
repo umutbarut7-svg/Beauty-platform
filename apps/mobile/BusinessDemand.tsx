@@ -1,4 +1,4 @@
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { businessGrowth as g, type MvpApiClient } from "@beauty-platform/types";
@@ -17,6 +17,7 @@ export function BusinessDemand({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
   const [window, setWindow] = useState<g.DemandWindow>("ROLLING_30_DAYS");
   const [data, setData] = useState<g.DemandDashboard | null>(null);
   const [failed, setFailed] = useState(false);
@@ -129,16 +130,18 @@ export function BusinessDemand({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 12, marginVertical: 16 },
-  heading: { fontSize: 18, fontWeight: "600", color: palette.text },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  button: { padding: 12, backgroundColor: palette.primary, borderRadius: 8 },
-  white: { color: "white" },
-  signal: {
-    gap: 6,
-    padding: 12,
-    backgroundColor: palette.raised,
-    borderRadius: 8,
-  },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12, marginVertical: 16 },
+    heading: { fontSize: 18, fontWeight: "600", color: palette.text },
+    row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    button: { padding: 12, backgroundColor: palette.primary, borderRadius: 8 },
+    white: { color: "white" },
+    signal: {
+      gap: 6,
+      padding: 12,
+      backgroundColor: palette.raised,
+      borderRadius: 8,
+    },
+  }),
+);

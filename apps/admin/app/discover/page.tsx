@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { launchGrowth } from "@beauty-platform/types";
 import { publicApiBase } from "./service/published-service";
 import { ServiceMatchPanel } from "./ServiceMatchPanel";
+import "./discovery.css";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "ORZELL · İşletme, hizmet ve uzman keşfi",
@@ -30,7 +31,7 @@ export default function DiscoverPage() {
     process.env.ORZELL_PUBLIC_API_PATH_PREFIX ?? "",
   );
   return (
-    <main>
+    <main className="public-discovery">
       <div className="brand" role="img" aria-label="ORZELL">
         <span className="brand-emblem" aria-hidden="true" />
         <span className="brand-letters" aria-hidden="true">

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   FORECAST_HORIZONS,
   readForecast,
@@ -25,6 +25,7 @@ export function FinancialForecast(props: Props) {
   );
 }
 function Panel({ businessId, api, busy, run }: Props) {
+  const palette = useOrzellPalette();
   const [horizon, setHorizon] = useState<ForecastHorizon>(30);
   const [result, setResult] = useState<Forecast | null>(null);
   const [failed, setFailed] = useState(false);
@@ -80,7 +81,7 @@ function Panel({ businessId, api, busy, run }: Props) {
               padding: 10,
               borderRadius: 8,
               backgroundColor:
-                days === horizon ? palette.primary : palette.surface,
+                days === horizon ? palette.raised : palette.surface,
             }}
           >
             <Text>{days} gün</Text>

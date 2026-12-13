@@ -8,7 +8,7 @@ import {
   type IncomingServiceLink,
 } from "./incoming-links";
 import { prepareServiceShare } from "./service-share";
-import { AppText, palette } from "./ui";
+import { AppText, useOrzellPalette } from "./ui";
 
 type NativeBooking = (target: OrzellShareTarget) => Promise<boolean>;
 
@@ -67,6 +67,7 @@ function Preview({
   onOpenNative: NativeBooking;
   dismiss: () => void;
 }) {
+  const palette = useOrzellPalette();
   const { target } = link;
   const [draft, setDraft] = useState<Awaited<
     ReturnType<typeof prepareServiceShare>

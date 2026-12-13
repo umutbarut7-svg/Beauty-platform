@@ -1,3 +1,4 @@
+import { discoveryCategories } from "@beauty-platform/types";
 import type {
   DiscoverySearchResponse,
   MvpApiClient,
@@ -7,21 +8,27 @@ export type CatalogSearchMode = "business" | "professional";
 
 export async function readCatalogMatches(
   api: Pick<MvpApiClient, "request">,
-  mode: CatalogSearchMode,
+  mode: CatalogSearchMode | "service",
   name: string,
   city: string,
   verifiedOnly: boolean,
   cursor?: string,
+  filter: discoveryCategories.DiscoveryCategoryFilter | null = null,
 ) {
-  const query = new URLSearchParams({
-    [mode]: name.trim(),
-    verifiedOnly: String(verifiedOnly),
-    limit: "20",
-  });
+  const query = discoveryCategories.discoveryQueryParams(
+    mode,
+    name,
+    filter,
+    cursor,
+  );
+  query.set("verifiedOnly", String(verifiedOnly));
   if (city.trim()) query.set("city", city.trim());
-  if (cursor) query.set("cursor", cursor);
 
-  const path = mode === "business" ? "businesses" : "professionals";
+  const path = {
+    service: "services",
+    business: "businesses",
+    professional: "professionals",
+  }[mode];
   const result = await api.request<DiscoverySearchResponse>(
     `/discovery/${path}?${query}`,
   );

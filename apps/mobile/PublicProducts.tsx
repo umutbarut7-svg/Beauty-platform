@@ -5,7 +5,7 @@ import type {
   ProductPage,
   PublicProduct,
 } from "@beauty-platform/types";
-import { AppText as Text, formatPrice, palette } from "./ui";
+import { AppText as Text, formatPrice, createThemedStyles } from "./ui";
 export function PublicProducts({
   api,
   businessId,
@@ -17,6 +17,7 @@ export function PublicProducts({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
   const [items, setItems] = useState<PublicProduct[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -74,29 +75,31 @@ export function PublicProducts({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 14 },
-  title: {
-    color: palette.text,
-    fontSize: 18,
-    fontWeight: "600",
-    lineHeight: 26,
-  },
-  body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
-  price: { color: palette.lavender, fontSize: 18, fontWeight: "600" },
-  button: {
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  action: { color: palette.lavender, textAlign: "center" },
-  card: {
-    borderRadius: 16,
-    backgroundColor: palette.field,
-    borderWidth: 1,
-    borderColor: palette.border,
-    padding: 16,
-    gap: 10,
-  },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 14 },
+    title: {
+      color: palette.text,
+      fontSize: 18,
+      fontWeight: "600",
+      lineHeight: 26,
+    },
+    body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
+    price: { color: palette.lavender, fontSize: 18, fontWeight: "600" },
+    button: {
+      padding: 14,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    action: { color: palette.lavender, textAlign: "center" },
+    card: {
+      borderRadius: 16,
+      backgroundColor: palette.field,
+      borderWidth: 1,
+      borderColor: palette.border,
+      padding: 16,
+      gap: 10,
+    },
+  }),
+);

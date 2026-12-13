@@ -1,60 +1,99 @@
+/* The system choice applies before JavaScript and after a visit with no override. */
 :root {
-  color-scheme: light dark;
-  --background: #f6f1e9;
-  --surface: #fffcf7;
-  --text: #382c26;
-  --muted: #78675c;
-  --border: #dfd1c1;
-  --accent: #825b49;
-  --accent-text: #fffcf7;
-  --focus: #a47760;
-  --alert: #f3e4d6;
-  font-family: Arial, sans-serif;
+  font-family: system-ui, sans-serif;
   background: var(--background);
   color: var(--text);
+  accent-color: var(--accent);
+}
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f7f1e7;
+  --surface: #fffcf6;
+  --raised: #eee2f5;
+  --champagne: #f0e2d0;
+  --text: #282033;
+  --muted: #65566b;
+  --border: #d5c4d2;
+  --accent: #634182;
+  --accent-text: #fffcf6;
+  --focus: #78499a;
+  --alert: #f4e2d8;
+  --panel-shadow: 0 14px 34px #49374c0a;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b090f;
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --background: #0b0910;
     --surface: #17121f;
-    --text: #f1e8fb;
-    --muted: #b7a6c8;
-    --border: #44334f;
-    --accent: #d4b4f2;
+    --raised: #2a2038;
+    --champagne: #2d2330;
+    --text: #f5efff;
+    --muted: #bfb0ce;
+    --border: #584769;
+    --accent: #e0c0f2;
     --accent-text: #21112e;
-    --focus: #c99cf0;
+    --focus: #d1a4ee;
     --alert: #38233c;
+    --panel-shadow: 0 14px 34px #0003;
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0b0910;
+  --surface: #17121f;
+  --raised: #2a2038;
+  --champagne: #2d2330;
+  --text: #f5efff;
+  --muted: #bfb0ce;
+  --border: #584769;
+  --accent: #e0c0f2;
+  --accent-text: #21112e;
+  --focus: #d1a4ee;
+  --alert: #38233c;
+  --panel-shadow: 0 14px 34px #0003;
 }
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
+  min-width: 0;
 }
-.workspace-navigation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  width: min(100%, 68rem);
-  margin: 0 auto;
-  padding: 0.75rem clamp(1.25rem, 4vw, 3rem) 0;
-}
-.workspace-navigation a {
-  color: var(--text);
-  padding: 0.55rem 0.75rem;
-  border-radius: 8px;
-  text-decoration-thickness: 0.08em;
-  text-underline-offset: 0.2em;
-}
-.workspace-navigation a[aria-current="page"] {
-  background: var(--surface);
+a {
   color: var(--accent);
-  font-weight: 700;
+  text-underline-offset: 0.18em;
 }
-.workspace-navigation a:focus-visible {
+:where(a, button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 3px;
+}
+.theme-preference {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.theme-preference select {
+  width: auto;
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  min-height: 2.75rem;
+  background: var(--surface);
+}
+.skip-content {
+  position: absolute;
+  inset: 0 auto auto 0.75rem;
+  z-index: 5;
+  transform: translateY(-120%);
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border-radius: 0.5rem;
+}
+.skip-content:focus {
+  transform: none;
 }
 main {
   width: min(100%, 68rem);
@@ -107,7 +146,8 @@ section {
   padding: clamp(1rem, 3vw, 1.75rem);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 18px;
+  box-shadow: var(--panel-shadow);
 }
 label {
   display: block;
@@ -140,8 +180,9 @@ button {
   background: var(--accent);
   color: var(--accent-text);
   border: 0;
-  border-radius: 8px;
-  padding: 0.85rem 1.1rem;
+  border-radius: 10px;
+  min-height: 2.75rem;
+  padding: 0.75rem 1.1rem;
   margin: 0.4rem 0.6rem 0.4rem 0;
   cursor: pointer;
   font: inherit;
@@ -193,4 +234,10 @@ dd {
 button[aria-pressed="true"] {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(a, button, input, select, textarea) {
+    transition: none !important;
+  }
 }

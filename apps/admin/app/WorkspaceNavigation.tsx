@@ -1,6 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { ThemePreference } from "./ThemePreference";
+import styles from "./business-workspace.module.css";
 
 export function WorkspaceNavigation({
   customerEnabled,
@@ -15,7 +17,7 @@ export function WorkspaceNavigation({
     path?.startsWith("/discover/") ||
     path === "/book/service";
   return (
-    <nav className="workspace-navigation" aria-label="ORZELL çalışma alanları">
+    <nav className={styles.switcher} aria-label="ORZELL çalışma alanları">
       {discoveryEnabled && (
         <a href="/discover" aria-current={discoveryActive ? "page" : undefined}>
           Keşfet
@@ -24,7 +26,11 @@ export function WorkspaceNavigation({
       {customerEnabled && (
         <a
           href="/customer"
-          aria-current={path === "/customer" ? "page" : undefined}
+          aria-current={
+            path === "/customer" || path?.startsWith("/customer/")
+              ? "page"
+              : undefined
+          }
         >
           Hesabım
         </a>
@@ -35,6 +41,7 @@ export function WorkspaceNavigation({
       >
         İşletme paneli
       </a>
+      <ThemePreference />
     </nav>
   );
 }

@@ -7,7 +7,12 @@ import {
   type MvpApiClient,
   type MvpBooking,
 } from "@beauty-platform/types";
-import { AppText as Text, formatPrice, palette, statusLabels } from "./ui";
+import {
+  AppText as Text,
+  formatPrice,
+  useOrzellPalette,
+  statusLabels,
+} from "./ui";
 import {
   customerPaymentAmount,
   hasCustomerActivity,
@@ -271,6 +276,7 @@ function ProfileField({
   editable: boolean;
   change: (value: string) => void;
 }) {
+  const palette = useOrzellPalette();
   return (
     <TextInput
       accessibilityLabel={label}
@@ -312,6 +318,7 @@ function CustomerCard({
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
 }) {
+  const palette = useOrzellPalette();
   const { customer, summary } = detail;
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
   const [activity, setActivity] = useState<{
@@ -688,6 +695,7 @@ export function BusinessCustomers({
     change: (value: string) => void,
   ) => ReactNode;
 }) {
+  const palette = useOrzellPalette();
   const [search, setSearch] = useState("");
   const [newCustomer, setNewCustomer] = useState<crm.NewCustomerDraft | null>(
     null,

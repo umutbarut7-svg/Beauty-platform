@@ -8,7 +8,7 @@ import {
   View,
 } from "react-native";
 import { accountingExport, type MvpApiClient } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 
 export function AccountingExport({
   api,
@@ -21,6 +21,8 @@ export function AccountingExport({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [from, setFrom] = useState("");
   const [through, setThrough] = useState("");
   const [notice, setNotice] = useState("");
@@ -102,16 +104,18 @@ export function AccountingExport({
   );
 }
 
-const styles = StyleSheet.create({
-  panel: { gap: 12 },
-  title: { fontSize: 18, fontWeight: "600" },
-  input: {
-    padding: 12,
-    color: palette.text,
-    backgroundColor: palette.field,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 12,
-  },
-  button: { backgroundColor: palette.primary, padding: 14, borderRadius: 12 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12 },
+    title: { fontSize: 18, fontWeight: "600" },
+    input: {
+      padding: 12,
+      color: palette.text,
+      backgroundColor: palette.field,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 12,
+    },
+    button: { backgroundColor: palette.primary, padding: 14, borderRadius: 12 },
+  }),
+);

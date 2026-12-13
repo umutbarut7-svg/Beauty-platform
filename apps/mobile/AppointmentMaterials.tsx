@@ -8,7 +8,7 @@ import {
   type MvpApiClient,
   type ProductPage,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { unitLabel } from "./ProductInventory";
 
 type DraftLine = { product: CatalogProduct; quantity: string };
@@ -25,6 +25,8 @@ export function AppointmentMaterials({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [loaded, setLoaded] = useState(false);
   const [receipt, setReceipt] = useState<AppointmentConsumption | null>(null);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -321,40 +323,42 @@ export function AppointmentMaterials({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { gap: 12, marginTop: 16 },
-  heading: {
-    color: palette.text,
-    fontSize: 17,
-    fontWeight: "600",
-    lineHeight: 24,
-  },
-  body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
-  card: {
-    padding: 14,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 16,
-    gap: 10,
-    backgroundColor: palette.field,
-  },
-  selected: { borderColor: palette.lavender },
-  line: { gap: 8 },
-  button: {
-    padding: 14,
-    backgroundColor: palette.primary,
-    borderRadius: 14,
-    minHeight: 48,
-    alignItems: "center",
-  },
-  buttonText: { color: "#fff", fontSize: 14, textAlign: "center" },
-  input: {
-    color: palette.text,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 14,
-    minHeight: 50,
-  },
-  disabled: { opacity: 0.5 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    panel: { gap: 12, marginTop: 16 },
+    heading: {
+      color: palette.text,
+      fontSize: 17,
+      fontWeight: "600",
+      lineHeight: 24,
+    },
+    body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
+    card: {
+      padding: 14,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 16,
+      gap: 10,
+      backgroundColor: palette.field,
+    },
+    selected: { borderColor: palette.lavender },
+    line: { gap: 8 },
+    button: {
+      padding: 14,
+      backgroundColor: palette.primary,
+      borderRadius: 14,
+      minHeight: 48,
+      alignItems: "center",
+    },
+    buttonText: { color: "#fff", fontSize: 14, textAlign: "center" },
+    input: {
+      color: palette.text,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 14,
+      minHeight: 50,
+    },
+    disabled: { opacity: 0.5 },
+  }),
+);

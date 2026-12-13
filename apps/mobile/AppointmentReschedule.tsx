@@ -4,7 +4,12 @@ import {
   businessAppointments as appointments,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, bookingDateError, palette } from "./ui";
+import {
+  AppText as Text,
+  bookingDateError,
+  createThemedStyles,
+  useOrzellPalette,
+} from "./ui";
 
 type Props = {
   api: MvpApiClient;
@@ -30,6 +35,8 @@ export function AppointmentReschedule({
   run,
   onChangeAttempt,
 }: Props) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState("");
   const [slots, setSlots] = useState<appointments.RescheduleSlot[] | null>(
@@ -145,20 +152,25 @@ export function AppointmentReschedule({
   );
 }
 
-const styles = StyleSheet.create({
-  form: { gap: 8 },
-  input: {
-    color: palette.text,
-    padding: 10,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 8,
-  },
-  button: {
-    padding: 10,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 8,
-  },
-  selected: { backgroundColor: palette.raised, borderColor: palette.lavender },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    form: { gap: 8 },
+    input: {
+      color: palette.text,
+      padding: 10,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 8,
+    },
+    button: {
+      padding: 10,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 8,
+    },
+    selected: {
+      backgroundColor: palette.raised,
+      borderColor: palette.lavender,
+    },
+  }),
+);

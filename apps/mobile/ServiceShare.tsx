@@ -5,7 +5,7 @@ import {
   type MvpApiClient,
   type OrzellShareTarget,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles } from "./ui";
 import { ServiceQr } from "./ServiceQr";
 import { prepareServiceShare } from "./service-share";
 
@@ -22,6 +22,7 @@ export function ServiceShare({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const styles = useStyles();
   const [draft, setDraft] = useState<Awaited<
     ReturnType<typeof prepareServiceShare>
   > | null>(null);
@@ -158,23 +159,25 @@ ${current.url}`,
     </View>
   );
 }
-const styles = StyleSheet.create({
-  box: {
-    gap: 12,
-    padding: 16,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 16,
-  },
-  heading: { fontSize: 18, fontWeight: "700" },
-  channels: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  selected: { borderWidth: 1, borderColor: palette.lavender },
-  button: { padding: 14, borderRadius: 12, backgroundColor: palette.raised },
-  link: {
-    padding: 12,
-    color: palette.text,
-    backgroundColor: palette.field,
-    borderRadius: 10,
-  },
-  disabled: { opacity: 0.5 },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    box: {
+      gap: 12,
+      padding: 16,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 16,
+    },
+    heading: { fontSize: 18, fontWeight: "700" },
+    channels: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    selected: { borderWidth: 1, borderColor: palette.lavender },
+    button: { padding: 14, borderRadius: 12, backgroundColor: palette.raised },
+    link: {
+      padding: 12,
+      color: palette.text,
+      backgroundColor: palette.field,
+      borderRadius: 10,
+    },
+    disabled: { opacity: 0.5 },
+  }),
+);

@@ -4,7 +4,7 @@ import {
   businessSchedule as s,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, palette } from "./ui";
+import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 
 const weekdays: Record<s.Hour["dayOfWeek"], string> = {
   MONDAY: "Pazartesi",
@@ -37,6 +37,8 @@ export function PersonnelSchedule({
   busy,
   run,
 }: Props) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
   const [snapshot, setSnapshot] = useState<s.Schedule | null>(null);
   const [day, setDay] = useState<s.Hour["dayOfWeek"]>("MONDAY");
   const [hours, setHours] = useState<s.Hour[] | null>(null);
@@ -354,19 +356,21 @@ export function PersonnelSchedule({
   );
 }
 
-const styles = StyleSheet.create({
-  section: { gap: 10 },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  heading: { fontSize: 17, fontWeight: "600" },
-  button: { padding: 12, borderRadius: 8, backgroundColor: palette.primary },
-  buttonText: { color: "white" },
-  input: {
-    minHeight: 48,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 8,
-    color: palette.text,
-    backgroundColor: palette.field,
-  },
-});
+const useStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    section: { gap: 10 },
+    row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    heading: { fontSize: 17, fontWeight: "600" },
+    button: { padding: 12, borderRadius: 8, backgroundColor: palette.primary },
+    buttonText: { color: "white" },
+    input: {
+      minHeight: 48,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 8,
+      color: palette.text,
+      backgroundColor: palette.field,
+    },
+  }),
+);

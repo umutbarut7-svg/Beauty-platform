@@ -8,6 +8,7 @@ import {
   Logger,
   NotFoundException,
 } from "@nestjs/common";
+import type { PrismaClient } from "@prisma/client";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -32,7 +33,8 @@ export class CategoryEngineService {
   }
 
   async registry() {
-    return this.categoryDb.platformCategory.findMany({
+    const db: Pick<PrismaClient, "platformCategory"> = this.categoryDb;
+    return db.platformCategory.findMany({
       where: { isActive: true },
       select: {
         id: true,

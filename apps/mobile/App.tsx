@@ -19,6 +19,7 @@ import {
   customerAssistant,
   customerDemand,
   customerPanel,
+  discoveryCategories,
   serviceMatch,
   type MvpBooking,
   type MvpCatalog,
@@ -32,6 +33,21 @@ import {
   preferredStaffForBooking,
   staffForBooking,
 } from "./booking-options";
+import {
+  connectionDestination,
+  tabs,
+  tabForScreen,
+  type BusinessView,
+  type InsightSection,
+  type Mode,
+  type Screen,
+} from "./navigation";
+import {
+  InsightNavigation,
+  NavigationPane,
+  WorkspaceNavigation,
+} from "./WorkspaceNavigation";
+import { DiscoveryCategories } from "./DiscoveryCategories";
 import { IncomingService } from "./IncomingService";
 import { KeyboardScreen } from "./KeyboardScreen";
 import { OrzellBrand } from "./OrzellBrand";
@@ -81,7 +97,9 @@ import { VisualJourney } from "./VisualJourney";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
 import {
   AppText as Text,
-  palette,
+  createThemedStyles,
+  useOrzellColorScheme,
+  useOrzellPalette,
   todayIso,
   bookingDateError,
   statusLabels,
@@ -112,24 +130,13 @@ type MobileDiscoveryMatch = Pick<
   DiscoverySearchResponse["items"][number],
   "businessId" | "name" | "verified" | "city" | "services" | "professionals"
 >;
-type Screen =
-  | "discover"
-  | "consultation"
-  | "bookings"
-  | "passport"
-  | "account"
-  | "workspace"
-  | "setup"
-  | "inventory"
-  | "customers"
-  | "b2b"
-  | "insights";
 const transitions: Record<string, string[]> = {
   PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
   CONFIRMED: ["CHECKED_IN", "CANCELLED", "NO_SHOW"],
   CHECKED_IN: ["IN_PROGRESS", "CANCELLED"],
   IN_PROGRESS: ["COMPLETED"],
 };
+type DiscoveryCategoryFilter = discoveryCategories.DiscoveryCategoryFilter;
 type MobileBooking = MvpBooking & {
   own?: customerPanel.OwnBooking;
   endsAt?: string;
@@ -180,12 +187,17 @@ const dateLabel = (value: string) =>
   });
 
 export default function App() {
+  const palette = useOrzellPalette();
+  const styles = useAppStyles();
+  const scheme = useOrzellColorScheme();
   const [user, setUser] = useState<{ id: string; role: string } | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [mode, setMode] = useState<"customer" | "business">("customer");
+  const [mode, setMode] = useState<Mode>("customer");
   const [screen, setScreen] = useState<Screen>("discover");
+  const [businessView, setBusinessView] = useState<BusinessView>("daily");
+  const [insightSection, setInsightSection] = useState<InsightSection>("cash");
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
   const [loading, setLoading] = useState(false);
@@ -195,6 +207,8 @@ export default function App() {
   const [target, setTarget] = useState("");
   const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>("service");
   const [discoveryQuery, setDiscoveryQuery] = useState("");
+  const [discoveryCategory, setDiscoveryCategory] =
+    useState<DiscoveryCategoryFilter | null>(null);
   const [matchCity, setMatchCity] = useState("");
   const [verifiedMatchesOnly, setVerifiedMatchesOnly] = useState(true);
   const [matches, setMatches] = useState<MobileDiscoveryMatch[]>([]);
@@ -250,6 +264,8 @@ export default function App() {
   const reset = () => {
     setMode("customer");
     setScreen("discover");
+    setBusinessView("daily");
+    setInsightSection("cash");
     setName("");
     setCreatingBusiness(false);
     setServiceId("");
@@ -261,6 +277,7 @@ export default function App() {
     setDate(todayIso());
     setDiscoveryMode("service");
     setDiscoveryQuery("");
+    setDiscoveryCategory(null);
     setMatchCity("");
     setVerifiedMatchesOnly(true);
     setDiscoveryCursor(null);
@@ -503,17 +520,20 @@ export default function App() {
     setDiscoveryCursor(null);
     setSearched(false);
   }
-  async function search(after?: string) {
-    const value = discoveryQuery.trim();
-    if (!value) {
+  async function search(
+    after?: string,
+    selectedCategory?: DiscoveryCategoryFilter,
+  ) {
+    const mode = selectedCategory ? "service" : discoveryMode;
+    const value = selectedCategory ? "" : discoveryQuery.trim();
+    const category = selectedCategory ?? discoveryCategory;
+    if (!value && !(mode === "service" && category)) {
       setNotice("Aramak istediğin adı yaz.");
       return;
     }
     if (!after) clearDiscoveryResults();
-    const query = new URLSearchParams({ [discoveryMode]: value, limit: "20" });
-    if (after) query.set("cursor", after);
     const response =
-      discoveryMode === "smart"
+      mode === "smart"
         ? await serviceMatch
             .readServiceMatches(
               api,
@@ -529,7 +549,7 @@ export default function App() {
               nextCursor,
             }))
         : await api.request<DiscoverySearchResponse>(
-            `/discovery/${discoveryModes[discoveryMode].path}?${query}`,
+            `/discovery/${discoveryModes[mode].path}?${discoveryCategories.discoveryQueryParams(mode, value, category, after)}`,
           );
     if (after && response.nextCursor === after)
       throw new Error("Discovery cursor did not advance");
@@ -549,6 +569,7 @@ export default function App() {
     setCatalog(null);
     setDiscoveryMode("smart");
     setDiscoveryQuery("");
+    setDiscoveryCategory(null);
     setMatchCity("");
     setVerifiedMatchesOnly(false);
     setDiscoveryCursor(null);
@@ -705,36 +726,27 @@ export default function App() {
   const resultPath = selected
     ? `/mvp/v1/businesses/${selected.businessId}/appointments/${selected.id}`
     : "";
-  const tabs: Array<{ screen: Screen; label: string; mark: string }> =
-    mode === "customer"
-      ? [
-          { screen: "discover", label: "Keşfet", mark: "◇" },
-          { screen: "bookings", label: "Randevular", mark: "▤" },
-          { screen: "passport", label: "Bakımım", mark: "✧" },
-          { screen: "account", label: "Hesabım", mark: "○" },
-        ]
-      : [
-          { screen: "workspace", label: "İşletmem", mark: "◇" },
-          { screen: "bookings", label: "Randevular", mark: "▤" },
-          { screen: "insights", label: "Özet", mark: "▥" },
-          { screen: "account", label: "Hesabım", mark: "○" },
-        ];
-  const activeTab =
-    screen === "consultation"
-      ? "discover"
-      : screen === "setup" || screen === "inventory" || screen === "b2b"
-        ? "workspace"
-        : screen;
+  const activeTab = tabForScreen(screen);
+  function openWorkspaceDestination(route: {
+    screen: Screen;
+    section?: InsightSection;
+  }) {
+    if (busy) return;
+    if (route.section) setInsightSection(route.section);
+    navigate(route.screen);
+  }
   return (
     <KeyboardScreen>
       <StatusBar
-        barStyle="light-content"
+        barStyle={scheme === "dark" ? "light-content" : "dark-content"}
         backgroundColor={palette.background}
       />
       {user && (
         <View style={styles.header}>
           <OrzellBrand compact />
-          <Text style={styles.beta}>ERKEN ERİŞİM</Text>
+          <Text style={styles.modeLabel}>
+            {mode === "customer" ? "Kişisel alan" : "İşletme alanı"}
+          </Text>
         </View>
       )}
       <IncomingService
@@ -755,8 +767,8 @@ export default function App() {
               <Text style={styles.eyebrow}>SANA AİT BİR BAKIM YOLCULUĞU</Text>
               <Text style={styles.title}>İyi hissetmenin{"\n"}yeni yolu.</Text>
               <Text style={styles.body}>
-                Salonunu bul. Randevunu planla. Bakım geçmişini tek yerden takip
-                et.
+                Güzellik, sağlık ve spor hizmetlerini keşfet. Randevularını ve
+                bakım geçmişini tek yerden takip et.
               </Text>
             </View>
             <View style={styles.card}>
@@ -887,6 +899,7 @@ export default function App() {
                               ]}
                               onPress={() => {
                                 setDiscoveryMode(mode);
+                                setDiscoveryCategory(null);
                                 clearDiscoveryResults();
                               }}
                             >
@@ -953,8 +966,29 @@ export default function App() {
                         </>
                       )}
                       {button(
-                        discoveryMode === "smart" ? "Eşleştir" : "Ara",
+                        discoveryMode === "smart"
+                          ? "Eşleştir"
+                          : discoveryCategory && !discoveryQuery.trim()
+                            ? "Hizmetleri göster"
+                            : "Ara",
                         () => search(),
+                      )}
+                      {discoveryMode === "service" && (
+                        <DiscoveryCategories
+                          api={api}
+                          busy={busy}
+                          run={run}
+                          filter={discoveryCategory}
+                          onChoose={async (category) => {
+                            setDiscoveryCategory(category);
+                            setDiscoveryQuery("");
+                            await search(undefined, category);
+                          }}
+                          onClear={() => {
+                            setDiscoveryCategory(null);
+                            clearDiscoveryResults();
+                          }}
+                        />
                       )}
                     </View>
                     <Pressable
@@ -1633,53 +1667,38 @@ export default function App() {
                   )}
                 </View>
                 {business && (
-                  <View style={styles.featureCard}>
-                    <View style={styles.grow}>
+                  <>
+                    <View style={styles.card}>
                       <Text style={styles.heading}>{business.name}</Text>
                       <Text style={styles.small}>
                         {business.isVerified
                           ? "Doğrulanmış işletme"
                           : "Doğrulama bekleniyor"}
                       </Text>
-                      {button("İşletme ayarları", async () => {
-                        setScreen("setup");
-                      })}
-                      {button("Müşteriler (CRM)", async () => {
-                        navigate("customers");
-                      })}
-                      {button("Ürünler ve stok", async () => {
-                        setScreen("inventory");
-                      })}
-                      {button("Tedarikçiler ve B2B", async () =>
-                        setScreen("b2b"),
-                      )}
-                      {button(
-                        "İşletme randevularını gör",
-                        async () => {
-                          setScreen("bookings");
-                        },
-                        true,
-                      )}
+                      <WorkspaceNavigation
+                        view={businessView}
+                        onView={setBusinessView}
+                        onOpen={openWorkspaceDestination}
+                        busy={busy}
+                      />
                     </View>
-                  </View>
-                )}
-                {business && (
-                  <View style={styles.card}>
-                    <BusinessConnections
-                      key={JSON.stringify([user.id, business.id])}
-                      api={api}
-                      businessId={business.id}
-                      busy={busy}
-                      run={run}
-                      onOpen={(destination) =>
-                        navigate(
-                          destination === "bookings" || destination === "b2b"
-                            ? destination
-                            : "insights",
-                        )
-                      }
-                    />
-                  </View>
+                    <NavigationPane visible={businessView === "professional"}>
+                      <View style={styles.card}>
+                        <BusinessConnections
+                          key={JSON.stringify([user.id, business.id])}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                          onOpen={(destination) =>
+                            openWorkspaceDestination(
+                              connectionDestination(destination),
+                            )
+                          }
+                        />
+                      </View>
+                    </NavigationPane>
+                  </>
                 )}
                 {button(
                   "Yeni işletme ekle",
@@ -1863,8 +1882,7 @@ export default function App() {
             {mode === "business" && screen === "insights" && (
               <>
                 <View style={styles.hero}>
-                  <Text style={styles.eyebrow}>İŞLETMENİN NABZI</Text>
-                  <Text style={styles.title}>Genel özet</Text>
+                  <Text style={styles.title}>Kasa ve işletme özeti</Text>
                   <Text style={styles.body}>
                     {business?.name ??
                       "Önce İşletmem ekranından bir işletme seç."}
@@ -1872,203 +1890,215 @@ export default function App() {
                 </View>
                 {business && (
                   <>
-                    <View style={styles.card}>
-                      <Text style={styles.heading}>Gelir özeti</Text>
-                      {revenue?.status === "AVAILABLE" ? (
-                        <>
-                          <Text style={styles.small}>Kayıtlı brüt gelir</Text>
-                          <Text style={styles.amount}>
-                            {formatMinorUnits(
-                              revenue.grossRevenueMinor,
-                              revenue.currency,
-                            )}
-                          </Text>
-                          <Text style={styles.small}>
-                            Net gelir ·{" "}
-                            {formatMinorUnits(
-                              revenue.netRevenueMinor,
-                              revenue.currency,
-                            )}
-                          </Text>
-                        </>
-                      ) : (
-                        !loading && (
-                          <Text style={styles.body}>
-                            {revenue?.status === "INSUFFICIENT_DATA"
-                              ? "Henüz kayıtlı tahsilat yok."
-                              : revenue
-                                ? "Farklı para birimleri ayrı değerlendirilmelidir."
-                                : "Gelir özeti yüklenemedi. Yeniden deneyebilirsin."}
-                          </Text>
-                        )
-                      )}
-                      {button(
-                        "Gelir özetini yenile",
-                        async () => {
-                          setRefresh((value) => value + 1);
-                        },
-                        true,
-                      )}
-                    </View>
-                    <View style={styles.card}>
-                      <CashDesk
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <DailyClose
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <FinancialReconciliation
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <FinanceIntegrity
-                        key={user.id + ":" + business.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <RecoveryReview
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <StaffFinance
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <AICostOverview
-                        key={user.id + ":" + business.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <AccountingExport
-                        key={business.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <OperatingExpenses
-                        key={user.id + ":" + business.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <FinancialForecast
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <BusinessGrowthSummary
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <AssistantPanel
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        kind="BUSINESS_GROWTH"
-                        busy={busy}
-                        run={run}
-                        renderResult={(kind, value) => {
-                          if (
-                            kind !== "business_intelligence.insights" &&
-                            kind !== "business_intelligence.opportunities" &&
-                            kind !== "business_intelligence.recommendations" &&
-                            kind !== "marketplace.demand" &&
-                            kind !== "marketplace.capacity"
+                    <InsightNavigation
+                      section={insightSection}
+                      onSelect={setInsightSection}
+                      busy={busy}
+                    />
+                    <NavigationPane visible={insightSection === "cash"}>
+                      <View style={styles.card}>
+                        <Text style={styles.heading}>Gelir özeti</Text>
+                        {revenue?.status === "AVAILABLE" ? (
+                          <>
+                            <Text style={styles.small}>Kayıtlı brüt gelir</Text>
+                            <Text style={styles.amount}>
+                              {formatMinorUnits(
+                                revenue.grossRevenueMinor,
+                                revenue.currency,
+                              )}
+                            </Text>
+                            <Text style={styles.small}>
+                              Net gelir ·{" "}
+                              {formatMinorUnits(
+                                revenue.netRevenueMinor,
+                                revenue.currency,
+                              )}
+                            </Text>
+                          </>
+                        ) : (
+                          !loading && (
+                            <Text style={styles.body}>
+                              {revenue?.status === "INSUFFICIENT_DATA"
+                                ? "Henüz kayıtlı tahsilat yok."
+                                : revenue
+                                  ? "Farklı para birimleri ayrı değerlendirilmelidir."
+                                  : "Gelir özeti yüklenemedi. Yeniden deneyebilirsin."}
+                            </Text>
                           )
-                            return null;
-                          return (
-                            <BusinessAssistantResult
-                              kind={kind}
-                              result={value}
-                            />
-                          );
-                        }}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <AssistantPanel
-                        authScopeKey={user.id}
-                        api={api}
-                        businessId={business.id}
-                        kind="PROFESSIONAL_COPILOT"
-                        busy={busy}
-                        run={run}
-                        renderResult={(kind, value) => {
-                          if (
-                            kind !== "professional_intelligence.context" &&
-                            kind !== "professional_intelligence.timeline"
-                          )
-                            return null;
-                          return (
-                            <ProfessionalAssistantResult
-                              kind={kind}
-                              result={value}
-                              skillNames={{}}
-                              eventNames={{}}
-                            />
-                          );
-                        }}
-                      />
-                    </View>
-                    <View style={styles.card}>
-                      <BusinessDemand
-                        key={business.id}
-                        api={api}
-                        businessId={business.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    </View>
+                        )}
+                        {button(
+                          "Gelir özetini yenile",
+                          async () => {
+                            setRefresh((value) => value + 1);
+                          },
+                          true,
+                        )}
+                      </View>
+                      <View style={styles.card}>
+                        <CashDesk
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <DailyClose
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                    </NavigationPane>
+                    <NavigationPane visible={insightSection === "accounting"}>
+                      <View style={styles.card}>
+                        <FinancialReconciliation
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <FinanceIntegrity
+                          key={user.id + ":" + business.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <RecoveryReview
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <StaffFinance
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <AICostOverview
+                          key={user.id + ":" + business.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <AccountingExport
+                          key={business.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <OperatingExpenses
+                          key={user.id + ":" + business.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                    </NavigationPane>
+                    <NavigationPane visible={insightSection === "growth"}>
+                      <View style={styles.card}>
+                        <FinancialForecast
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <BusinessGrowthSummary
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <AssistantPanel
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          kind="BUSINESS_GROWTH"
+                          busy={busy}
+                          run={run}
+                          renderResult={(kind, value) => {
+                            if (
+                              kind !== "business_intelligence.insights" &&
+                              kind !== "business_intelligence.opportunities" &&
+                              kind !==
+                                "business_intelligence.recommendations" &&
+                              kind !== "marketplace.demand" &&
+                              kind !== "marketplace.capacity"
+                            )
+                              return null;
+                            return (
+                              <BusinessAssistantResult
+                                kind={kind}
+                                result={value}
+                              />
+                            );
+                          }}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <AssistantPanel
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          kind="PROFESSIONAL_COPILOT"
+                          busy={busy}
+                          run={run}
+                          renderResult={(kind, value) => {
+                            if (
+                              kind !== "professional_intelligence.context" &&
+                              kind !== "professional_intelligence.timeline"
+                            )
+                              return null;
+                            return (
+                              <ProfessionalAssistantResult
+                                kind={kind}
+                                result={value}
+                                skillNames={{}}
+                                eventNames={{}}
+                              />
+                            );
+                          }}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <BusinessDemand
+                          key={business.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                    </NavigationPane>
                   </>
                 )}
               </>
@@ -2502,7 +2532,7 @@ export default function App() {
       </ScrollView>
       {user && (
         <View style={styles.tabBar} accessibilityRole="tablist">
-          {tabs.map((tab) => (
+          {tabs[mode].map((tab) => (
             <Pressable
               key={tab.screen}
               accessibilityRole="tab"
@@ -2539,254 +2569,256 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: palette.border,
-  },
-  beta: { fontSize: 9, letterSpacing: 1.5, color: palette.muted },
-  content: {
-    padding: 20,
-    paddingTop: 24,
-    paddingBottom: 36,
-    maxWidth: 760,
-    width: "100%",
-    alignSelf: "center",
-    gap: 20,
-    flexGrow: 1,
-  },
-  hero: { gap: 12, paddingVertical: 8 },
-  eyebrow: {
-    color: palette.lavender,
-    fontSize: 10,
-    letterSpacing: 2,
-    fontWeight: "600",
-  },
-  title: {
-    color: palette.text,
-    fontSize: 34,
-    lineHeight: 42,
-    fontWeight: "600",
-    letterSpacing: -1,
-  },
-  heading: {
-    color: palette.text,
-    fontSize: 19,
-    lineHeight: 26,
-    fontWeight: "600",
-  },
-  body: { color: palette.muted, fontSize: 14, lineHeight: 23 },
-  small: { color: palette.muted, fontSize: 12, lineHeight: 20 },
-  fieldLabel: {
-    color: palette.text,
-    fontSize: 14,
-    fontWeight: "500",
-    lineHeight: 21,
-  },
-  footerNote: {
-    color: palette.muted,
-    fontSize: 12,
-    lineHeight: 20,
-    textAlign: "center",
-    paddingHorizontal: 12,
-  },
-  card: {
-    padding: 20,
-    backgroundColor: palette.surface,
-    borderRadius: 22,
-    gap: 14,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  confirmCard: {
-    padding: 22,
-    backgroundColor: palette.raised,
-    borderRadius: 22,
-    gap: 16,
-    borderWidth: 1,
-    borderColor: palette.lavender,
-  },
-  featureCard: {
-    backgroundColor: palette.raised,
-    borderRadius: 22,
-    padding: 20,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  featureMark: { color: palette.lavender, fontSize: 34 },
-  arrow: { color: palette.lavender, fontSize: 28 },
-  grow: { flex: 1, gap: 5, minWidth: 0 },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: palette.raised,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { color: palette.lavender, fontSize: 17, fontWeight: "600" },
-  input: {
-    color: palette.text,
-    backgroundColor: palette.field,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 15,
-    minHeight: 52,
-    fontSize: 15,
-  },
-  button: {
-    backgroundColor: palette.primary,
-    borderRadius: 14,
-    padding: 16,
-    minHeight: 52,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonText: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "600",
-    textAlign: "center",
-    lineHeight: 20,
-  },
-  secondaryButton: {
-    backgroundColor: "transparent",
-    borderColor: palette.border,
-    borderWidth: 1,
-  },
-  secondaryText: { color: palette.lavender },
-  disabled: { opacity: 0.5 },
-  notice: {
-    color: palette.text,
-    backgroundColor: palette.raised,
-    borderLeftWidth: 3,
-    borderLeftColor: palette.lavender,
-    borderRadius: 12,
-    padding: 15,
-    lineHeight: 22,
-  },
-  segmented: {
-    backgroundColor: palette.field,
-    borderRadius: 12,
-    flexDirection: "row",
-    padding: 4,
-  },
-  segment: {
-    flex: 1,
-    minHeight: 42,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 9,
-    padding: 8,
-  },
-  segmentActive: { backgroundColor: palette.raised },
-  segmentTextActive: {
-    color: palette.lavender,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  searchCard: { gap: 12 },
-  searchInput: {
-    backgroundColor: palette.surface,
-    borderRadius: 16,
-    color: palette.text,
-    borderColor: palette.border,
-    borderWidth: 1,
-    padding: 17,
-    minHeight: 56,
-    fontSize: 15,
-  },
-  empty: {
-    padding: 24,
-    backgroundColor: palette.surface,
-    borderRadius: 22,
-    gap: 12,
-    alignItems: "flex-start",
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  emptyMark: { color: palette.lavender, fontSize: 36, marginBottom: 8 },
-  step: {
-    color: palette.lavender,
-    fontSize: 11,
-    fontWeight: "600",
-    letterSpacing: 1.5,
-  },
-  choice: {
-    padding: 16,
-    borderRadius: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: palette.field,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  choiceSelected: {
-    borderColor: palette.lavender,
-    backgroundColor: palette.raised,
-  },
-  price: { color: palette.lavender, fontSize: 17, fontWeight: "600" },
-  badge: {
-    color: palette.lavender,
-    fontSize: 12,
-    fontWeight: "500",
-    lineHeight: 20,
-  },
-  dateRow: { gap: 8, paddingVertical: 4 },
-  dateChip: {
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 14,
-    padding: 12,
-    gap: 3,
-    minWidth: 78,
-    alignItems: "center",
-  },
-  timeChip: {
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 12,
-    minWidth: 76,
-    padding: 13,
-    alignItems: "center",
-  },
-  amount: { color: palette.lavender, fontSize: 32, fontWeight: "600" },
-  tabBar: {
-    flexDirection: "row",
-    paddingHorizontal: 8,
-    paddingTop: 8,
-    paddingBottom: 10,
-    backgroundColor: palette.surface,
-    borderTopWidth: 1,
-    borderTopColor: palette.border,
-  },
-  tab: {
-    flex: 1,
-    minHeight: 58,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    borderRadius: 16,
-    paddingHorizontal: 2,
-  },
-  activeTab: { backgroundColor: palette.raised },
-  tabMark: { color: palette.muted, fontSize: 23, lineHeight: 27 },
-  tabLabel: { color: palette.muted, fontSize: 10, fontWeight: "500" },
-  activeTabText: { color: palette.lavender },
-});
+const useAppStyles = createThemedStyles((palette) =>
+  StyleSheet.create({
+    header: {
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      borderBottomWidth: 1,
+      borderBottomColor: palette.border,
+    },
+    modeLabel: { fontSize: 12, color: palette.muted },
+    content: {
+      padding: 20,
+      paddingTop: 24,
+      paddingBottom: 36,
+      maxWidth: 760,
+      width: "100%",
+      alignSelf: "center",
+      gap: 20,
+      flexGrow: 1,
+    },
+    hero: { gap: 12, paddingVertical: 8 },
+    eyebrow: {
+      color: palette.lavender,
+      fontSize: 10,
+      letterSpacing: 2,
+      fontWeight: "600",
+    },
+    title: {
+      color: palette.text,
+      fontSize: 34,
+      lineHeight: 42,
+      fontWeight: "600",
+      letterSpacing: -1,
+    },
+    heading: {
+      color: palette.text,
+      fontSize: 19,
+      lineHeight: 26,
+      fontWeight: "600",
+    },
+    body: { color: palette.muted, fontSize: 14, lineHeight: 23 },
+    small: { color: palette.muted, fontSize: 12, lineHeight: 20 },
+    fieldLabel: {
+      color: palette.text,
+      fontSize: 14,
+      fontWeight: "500",
+      lineHeight: 21,
+    },
+    footerNote: {
+      color: palette.muted,
+      fontSize: 12,
+      lineHeight: 20,
+      textAlign: "center",
+      paddingHorizontal: 12,
+    },
+    card: {
+      padding: 20,
+      backgroundColor: palette.surface,
+      borderRadius: 22,
+      gap: 14,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    confirmCard: {
+      padding: 22,
+      backgroundColor: palette.raised,
+      borderRadius: 22,
+      gap: 16,
+      borderWidth: 1,
+      borderColor: palette.lavender,
+    },
+    featureCard: {
+      backgroundColor: palette.raised,
+      borderRadius: 22,
+      padding: 20,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 16,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    featureMark: { color: palette.lavender, fontSize: 34 },
+    arrow: { color: palette.lavender, fontSize: 28 },
+    grow: { flex: 1, gap: 5, minWidth: 0 },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: 10,
+    },
+    avatar: {
+      width: 48,
+      height: 48,
+      borderRadius: 16,
+      backgroundColor: palette.raised,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    avatarText: { color: palette.lavender, fontSize: 17, fontWeight: "600" },
+    input: {
+      color: palette.text,
+      backgroundColor: palette.field,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 15,
+      minHeight: 52,
+      fontSize: 15,
+    },
+    button: {
+      backgroundColor: palette.primary,
+      borderRadius: 14,
+      padding: 16,
+      minHeight: 52,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    buttonText: {
+      color: "#ffffff",
+      fontSize: 14,
+      fontWeight: "600",
+      textAlign: "center",
+      lineHeight: 20,
+    },
+    secondaryButton: {
+      backgroundColor: "transparent",
+      borderColor: palette.border,
+      borderWidth: 1,
+    },
+    secondaryText: { color: palette.lavender },
+    disabled: { opacity: 0.5 },
+    notice: {
+      color: palette.text,
+      backgroundColor: palette.raised,
+      borderLeftWidth: 3,
+      borderLeftColor: palette.lavender,
+      borderRadius: 12,
+      padding: 15,
+      lineHeight: 22,
+    },
+    segmented: {
+      backgroundColor: palette.field,
+      borderRadius: 12,
+      flexDirection: "row",
+      padding: 4,
+    },
+    segment: {
+      flex: 1,
+      minHeight: 42,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 9,
+      padding: 8,
+    },
+    segmentActive: { backgroundColor: palette.raised },
+    segmentTextActive: {
+      color: palette.lavender,
+      fontSize: 13,
+      fontWeight: "600",
+    },
+    searchCard: { gap: 12 },
+    searchInput: {
+      backgroundColor: palette.surface,
+      borderRadius: 16,
+      color: palette.text,
+      borderColor: palette.border,
+      borderWidth: 1,
+      padding: 17,
+      minHeight: 56,
+      fontSize: 15,
+    },
+    empty: {
+      padding: 24,
+      backgroundColor: palette.surface,
+      borderRadius: 22,
+      gap: 12,
+      alignItems: "flex-start",
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    emptyMark: { color: palette.lavender, fontSize: 36, marginBottom: 8 },
+    step: {
+      color: palette.lavender,
+      fontSize: 11,
+      fontWeight: "600",
+      letterSpacing: 1.5,
+    },
+    choice: {
+      padding: 16,
+      borderRadius: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      backgroundColor: palette.field,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    choiceSelected: {
+      borderColor: palette.lavender,
+      backgroundColor: palette.raised,
+    },
+    price: { color: palette.lavender, fontSize: 17, fontWeight: "600" },
+    badge: {
+      color: palette.lavender,
+      fontSize: 12,
+      fontWeight: "500",
+      lineHeight: 20,
+    },
+    dateRow: { gap: 8, paddingVertical: 4 },
+    dateChip: {
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 14,
+      padding: 12,
+      gap: 3,
+      minWidth: 78,
+      alignItems: "center",
+    },
+    timeChip: {
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 12,
+      minWidth: 76,
+      padding: 13,
+      alignItems: "center",
+    },
+    amount: { color: palette.lavender, fontSize: 32, fontWeight: "600" },
+    tabBar: {
+      flexDirection: "row",
+      paddingHorizontal: 8,
+      paddingTop: 8,
+      paddingBottom: 10,
+      backgroundColor: palette.surface,
+      borderTopWidth: 1,
+      borderTopColor: palette.border,
+    },
+    tab: {
+      flex: 1,
+      minHeight: 58,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+      borderRadius: 16,
+      paddingHorizontal: 2,
+    },
+    activeTab: { backgroundColor: palette.raised },
+    tabMark: { color: palette.muted, fontSize: 23, lineHeight: 27 },
+    tabLabel: { color: palette.muted, fontSize: 10, fontWeight: "500" },
+    activeTabText: { color: palette.lavender },
+  }),
+);

@@ -1,0 +1,135 @@
+.public-discovery a {
+  color: var(--accent);
+  text-underline-offset: 0.18em;
+}
+
+.public-discovery-search {
+  margin-block: 1.25rem;
+}
+
+.public-discovery-search form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.discovery-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.discovery-mode legend {
+  margin-bottom: 0.5rem;
+}
+
+.discovery-mode label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+}
+
+.discovery-mode input {
+  margin: 0;
+  width: auto;
+  accent-color: var(--accent);
+}
+
+.discovery-mode label:has(:checked) {
+  border-color: var(--focus);
+  background: var(--background);
+  color: var(--accent);
+}
+
+.discovery-criteria {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0 1rem;
+}
+
+.discovery-criteria input {
+  width: 100%;
+}
+
+#discovery-search-guidance {
+  color: var(--muted);
+  margin-block: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.discovery-results {
+  display: grid;
+  gap: 1rem;
+}
+
+.discovery-results:not(:empty) {
+  margin-block: 1.25rem;
+}
+
+.discovery-result {
+  padding: clamp(0.85rem, 2vw, 1.35rem);
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--background);
+  overflow-wrap: anywhere;
+}
+
+.discovery-result h2,
+.discovery-service h3 {
+  margin: 0;
+}
+
+.discovery-service {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.discovery-service p {
+  margin: 0.35rem 0;
+  color: var(--muted);
+}
+
+.discovery-service button {
+  margin: 0;
+}
+
+.discovery-result section {
+  margin: 0.5rem 0 0;
+}
+
+.public-booking-grid {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+  margin-top: 1.25rem;
+}
+
+.public-booking-grid > * {
+  min-width: 0;
+  margin: 0;
+}
+
+.public-booking-details section {
+  margin-block: 1rem 0;
+}
+
+@media (min-width: 54rem) {
+  .public-booking-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.52fr);
+  }
+}
