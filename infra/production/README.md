@@ -9,6 +9,14 @@ Bu şablon, tek uygulama sunucusu ve yönetilen PostgreSQL ile ilk kontrollü ü
 - API ve worker, mevcut EC2 uygulama kimliğini kullanabilmek için host ağına bağlanır. Yalnız güvenilir ve digest ile sabitlenen üretim süreçleri bu ağda çalıştırılır. Güvenlik grubunda 3001 kapalı kalır. Mevcut HTTPS gateway API'ye host loopback üzerinden bağlanır. Migration özel profildedir ve ayrı sır dosyasını kullanır.
 - Onaylı snapshot ve yayın penceresi hazırken `docker compose --profile migration run --rm migrate` tek seferlik geçişi çalıştırır. Başarılı çıkış ve migration durumu doğrulandıktan sonra `docker compose up -d api worker` süreçleri başlatır. Başlangıç ve kesinti kontrolleri canlıdan önce kaydedilir.
 
+## Müşteri ve işletme HTTPS katmanı
+
+`compose.ingress.yml`, onaylı müşteri web/gateway ve işletme paneli imajlarını mevcut API'ye bağlar. Yönetim paneli hostta yalnız loopback port 3000 üzerinden erişilebilir. Gateway API'ye 3001 üzerinden ulaşır. Web ve yönetim hostları kendi `/api` bağlantısını kullanır. İmajları ilgili HTTPS API adresleriyle derle ve onaylı digest değerlerini kullan.
+
+`ORZELL_WEB_HOST`, `ORZELL_ADMIN_HOST` ve `ORZELL_LINKS_HOST` için doğrulanmış ayrı üretim DNS adları gerekir. Mevcut canlı link adresi veya DNS kaydı ancak yönlendirme, rollback ve dağıtım ayrı ayrı onaylandığında değiştirilir. Bağlantı hostu yalnız hizmet keşfi, rezervasyon sayfası, gerekli statik dosyalar ve onaylı iOS ilişkilendirme dosyasını sunar. Android dağıtım hedefi ayrı kabul aşamasında doğrulanır.
+
+Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker compose -f compose.yml -f compose.ingress.yml up -d api worker admin gateway` mevcut imajları birlikte başlatır. Gateway üretim TLS durumunu ayrı kalıcı volume'da tutar. DNS, sertifika ve gerçek HTTPS /health/ready sonucu canlı kabulde doğrulanır.
+
 ## Kapasite ve süreklilik
 
 - Her API süreci için en çok 8, worker için 4 ve migration için 1 Prisma bağlantısı ayrılır. Havuz bekleme sınırı 10 saniyedir. Replika eklemeden önce toplam havuz bütçesi ile yönetim/göç rezervini ölçülen PostgreSQL `max_connections` ve yük sonuçlarıyla karşılaştır. Host ağındaki 3001 portu nedeniyle aynı makinede ikinci API kopyası açılmaz. Birden fazla host için giriş katmanı ve kapasite bütçesi ayrı doğrulanır.
