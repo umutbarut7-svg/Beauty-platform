@@ -47,6 +47,22 @@ AWS planlama aralığı ve geçici 0,40 USD kabul onayı üretim kaynağı açma
 | Apple                    | Mevcut takım ve uygulamada yetkili Xcode imzalama ortamı, Apple Distribution kimliği ve profil; mevcut iç gruba TestFlight yetkisi, ayrı imzalama/dağıtım kararları                            |
 | Garanti/Beko             | #24'teki tek dış erişim paketi. Gerçek kanal aktive edilene kadar banka/POS durumunu otomatik gerçekleşmiş sayma                                                                               |
 
+## Yeni üretim sunucusunun kurulumu
+
+CloudFormation temelini `OrzellProduction` stack adıyla ve ayrı AWS onayıyla aç. Yetkili operatör SSM üzerinden `ApplicationHost` üzerinde çalışır. Operatör imaj hazırlığı sırasında incelenmiş x86-64 Compose eklentisini ve doğrulanmış SHA-256 değerini sunucuya taşır. Host kurulumu hesabı/instance'ı IMDSv2 ve CloudFormation'dan doğrular; yetkili oturumun STS okuması ve bu stack için `cloudformation:DescribeStackResource` erişimi gerekir.
+
+```sh
+sudo python3 /opt/orzell/infra/production/bootstrap-host.py \
+  --account ACCOUNT --instance INSTANCE \
+  --compose-binary /path/to/reviewed/docker-compose-linux-x86_64 \
+  --compose-sha256 REVIEWED_SHA256 --approved
+```
+
+AL2023 Docker paketini yalnız eksikse kurar, farklı var olan eklentiyi korur ve özel açılış durum dizinini hazırlar. Üretim imajı çalıştırma, DNS açma, metric zamanlayıcısını başlatma ve test grubuna dağıtım ayrı adımlardır. İmajı çalıştırmadan önce sır dosyalarına ait erişimleri ilgili konteyner UID'leri üzerinden doğrula.
+
+- [AWS AL2023 üzerinde Docker](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-docker.html)
+- [Docker Compose sistem geneli eklenti kurulumu](https://docs.docker.com/compose/install/linux/)
+
 ## Uygulama sırası
 
 1. #362, #363, #364 ve #365 zincirinin güncel başlarını, bağımsız onayı ve CI sonuçlarını doğrula. #366'yı mevcut Build 1242 mağaza kabulü için kullan. Uygulamanın onaylı SHA'sından API, migration, yönetim ve gateway imajlarını derle; digest manifestini inceleme kanıtına bağla. Eski imajları yeniden etiketleyerek kanıt üretme.
