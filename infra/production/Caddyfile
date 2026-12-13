@@ -1,0 +1,70 @@
+{
+	admin off
+}
+
+{$ORZELL_WEB_HOST} {
+	encode gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	request_body {
+		max_size 6MB
+	}
+
+	@servicePages {
+		method GET HEAD
+		path /discover/service /book/service /_next/static/* /orzell-original-reference.jpg
+	}
+	handle @servicePages {
+		reverse_proxy 127.0.0.1:3000
+	}
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:3001
+	}
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+{$ORZELL_ADMIN_HOST} {
+	encode gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	request_body {
+		max_size 6MB
+	}
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:3001
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}
+
+{$ORZELL_LINKS_HOST} {
+	header X-Content-Type-Options nosniff
+	@association {
+		method GET HEAD
+		path /.well-known/apple-app-site-association
+	}
+	handle @association {
+		header Content-Type application/json
+		header Cache-Control "no-store"
+		respond `{"applinks":{"details":[{"appIDs":["CDL78S6U9A.com.orzell.app"],"components":[{"/":"/discover/service"}]}]}}` 200
+	}
+	@publicPages {
+		method GET HEAD
+		path /discover/service /book/service /_next/static/* /orzell-original-reference.jpg
+	}
+	handle @publicPages {
+		reverse_proxy 127.0.0.1:3000
+	}
+	handle {
+		respond 404
+	}
+}
