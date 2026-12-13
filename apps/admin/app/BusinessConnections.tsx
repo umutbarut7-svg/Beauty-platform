@@ -277,6 +277,13 @@ export function BusinessConnections({
       <ExternalConnection
         api={api}
         businessId={businessId}
+        kind="GOOGLE_ADS"
+        busy={busy}
+        run={run}
+      />
+      <ExternalConnection
+        api={api}
+        businessId={businessId}
         kind="META"
         busy={busy}
         run={run}

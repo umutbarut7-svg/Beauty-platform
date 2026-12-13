@@ -15,6 +15,7 @@ import { AuditService } from "../infrastructure/audit.service.js";
 import {
   authorizationUrl,
   oauthConfig,
+  oauthAllowedForBusiness,
   oauthProviders,
   type OAuthProvider,
   oauthUnavailable,
@@ -29,6 +30,7 @@ import { tiktokAuthorizationUrl, requestTiktokToken } from "./tiktok-oauth.js";
 
 const authorizationUrls = {
   GOOGLE: authorizationUrl,
+  GOOGLE_ADS: authorizationUrl,
   YOUTUBE: authorizationUrl,
   GOOGLE_CALENDAR: authorizationUrl,
   GOOGLE_ANALYTICS: authorizationUrl,
@@ -37,6 +39,7 @@ const authorizationUrls = {
 };
 const refreshGrant = {
   GOOGLE: requestGoogleToken,
+  GOOGLE_ADS: requestGoogleToken,
   YOUTUBE: requestGoogleToken,
   GOOGLE_CALENDAR: requestGoogleToken,
   GOOGLE_ANALYTICS: requestGoogleToken,
@@ -99,7 +102,9 @@ export class ConnectorsService {
     );
     const connections = await Promise.all(
       oauthProviders.map(async (provider) => {
-        const config = oauthConfig(provider);
+        const config = oauthAllowedForBusiness(provider, businessId)
+          ? oauthConfig(provider)
+          : null;
         const connection = config
           ? await this.prisma.providerConnection.findUnique({
               where: { businessId_provider: { businessId, provider } },
@@ -137,7 +142,8 @@ export class ConnectorsService {
       "settings:update",
     );
     const config = oauthConfig(provider);
-    if (!config) throw oauthUnavailable();
+    if (!config || !oauthAllowedForBusiness(provider, businessId))
+      throw oauthUnavailable();
     const state = randomBytes(32).toString("base64url");
     const verifier = randomBytes(32).toString("base64url");
     const stateHash = stateDigest(state);
@@ -199,6 +205,7 @@ export class ConnectorsService {
     });
     if (!attempt || attempt.provider !== provider) return false;
     const businessId = attempt.businessId;
+    if (!oauthAllowedForBusiness(provider, businessId)) return false;
     return this.prisma.$transaction(
       async (tx: Prisma.TransactionClient) => {
         await lockConnector(tx, businessId, provider);
@@ -323,7 +330,8 @@ export class ConnectorsService {
   ): Promise<string> {
     requireProvider(provider);
     const config = oauthConfig(provider);
-    if (!config) throw oauthUnavailable();
+    if (!config || !oauthAllowedForBusiness(provider, businessId))
+      throw oauthUnavailable();
     await this.permissions.assertBusinessAccess(
       user,
       businessId,

@@ -12,6 +12,7 @@ export function ProviderPublish({
   businessId,
   accountId,
   instagramAccounts,
+  instagramReel = false,
   youtube,
   locations,
   busy,
@@ -21,6 +22,7 @@ export function ProviderPublish({
   businessId: string;
   accountId?: string;
   youtube?: boolean;
+  instagramReel?: boolean;
   instagramAccounts?: Readonly<Record<string, string>>;
   locations: { id: string; name: string }[];
   busy: boolean;
@@ -37,7 +39,7 @@ export function ProviderPublish({
   const [status, setStatus] = useState<
     "LIVE" | "PROCESSING" | "REJECTED" | "ACCEPTED"
   >();
-  const [imageUrl, setImageUrl] = useState("");
+  const [instagramAsset, setInstagramAsset] = useState("");
   const [instagramKey, setInstagramKey] = useState("");
   const [title, setTitle] = useState("");
   const [videoAsset, setVideoAsset] =
@@ -47,13 +49,15 @@ export function ProviderPublish({
   const label = youtube
     ? "YouTube"
     : instagramAccounts
-      ? "Instagram"
+      ? instagramReel
+        ? "Instagram Reels"
+        : "Instagram"
       : accountId
         ? "Google"
         : "Facebook";
   const instagramId = instagramAccounts?.[locationId];
   async function checkInstagram(key: string) {
-    if (!instagramId || !imageUrl)
+    if (!instagramId || !instagramAsset)
       throw new Error("Instagram draft unavailable");
     setStatus(
       await providerConnections.publishApprovedInstagramPost(
@@ -61,9 +65,10 @@ export function ProviderPublish({
         businessId,
         locationId,
         instagramId,
-        imageUrl,
+        instagramAsset,
         { serviceId, summary },
         key,
+        instagramReel,
       ),
     );
   }
@@ -84,8 +89,13 @@ export function ProviderPublish({
                 businessId,
               );
               if (instagramAccounts)
-                setImageUrl(
-                  await providerConnections.readInstagramDraft(api, businessId),
+                setInstagramAsset(
+                  await (instagramReel
+                    ? providerConnections.readInstagramReelDraft(
+                        api,
+                        businessId,
+                      )
+                    : providerConnections.readInstagramDraft(api, businessId)),
                 );
               if (youtube)
                 setVideoAsset(
@@ -99,13 +109,17 @@ export function ProviderPublish({
           }
         />
       )}
-      {instagramAccounts && imageUrl && (
+      {instagramAccounts && instagramAsset && (
         <Button
-          title="Onaylı pilot görselini aç"
+          title={
+            instagramReel
+              ? "Onaylı pilot Reels videosunu aç"
+              : "Onaylı pilot görselini aç"
+          }
           disabled={busy}
           onPress={() =>
             void run(async () => {
-              await Linking.openURL(imageUrl);
+              await Linking.openURL(instagramAsset);
             })
           }
         />
@@ -269,7 +283,7 @@ export function ProviderPublish({
       )}
       {instagramKey && status === "PROCESSING" && (
         <Button
-          title="Instagram durumunu kontrol et"
+          title="Hazırsa onaylı yayını tamamla"
           disabled={busy || submitting}
           onPress={() =>
             void run(async () => {

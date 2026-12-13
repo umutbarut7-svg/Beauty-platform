@@ -35,7 +35,7 @@ class LocationsQuery extends AccountsQuery {
   @IsString() @Matches(GOOGLE_ID) accountId!: string;
 }
 
-class ReviewsQuery extends LocationsQuery {
+class ManagedLocationQuery extends LocationsQuery {
   @IsString() @Matches(GOOGLE_ID) locationId!: string;
 }
 
@@ -66,6 +66,22 @@ class PublishBody implements GooglePublishInput {
 export class GoogleBusinessController {
   constructor(private readonly google: GoogleBusinessOperations) {}
 
+  @Get("booking-eligibility")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  bookingEligibility(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: ManagedLocationQuery,
+  ) {
+    return this.google.bookingEligibility(
+      user,
+      businessId,
+      query.accountId,
+      query.locationId,
+    );
+  }
+
   @Get("accounts")
   @Header("Cache-Control", "no-store")
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
@@ -93,13 +109,30 @@ export class GoogleBusinessController {
     );
   }
 
+  @Get("photos")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  photos(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: ManagedLocationQuery,
+  ) {
+    return this.google.photos(
+      user,
+      businessId,
+      query.accountId,
+      query.locationId,
+      query.pageToken,
+    );
+  }
+
   @Get("reviews")
   @Header("Cache-Control", "no-store")
   @Throttle({ default: { limit: 8, ttl: 60_000 } })
   reviews(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
-    @Query() query: ReviewsQuery,
+    @Query() query: ManagedLocationQuery,
   ) {
     return this.google.reviews(
       user,

@@ -51,6 +51,17 @@ reklam ölçümlerini okumak için `ORZELL_META_ADS_SYNC_ENABLED=true`
 ek OAuth izni gerektirir. Yetki kapsamı değiştiğinde hesap yeniden bağlanır.
 Süresi dolan Meta yetkisi yeniden bağlanarak alınır.
 
+Instagram Reels pilotu için bağlı profesyonel hesap, Instagram içerik
+yayınlama izni ve `ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED=true`,
+`ORZELL_META_INSTAGRAM_PUBLISH_ENABLED=true`,
+`ORZELL_META_INSTAGRAM_REELS_ENABLED=true` gerekir.
+`ORZELL_INSTAGRAM_PILOT_BUSINESS_ID` tek yetkili işletmeyi,
+`ORZELL_INSTAGRAM_PILOT_REEL_URL` ise önceden onaylanan herkese açık
+`.mp4` veya `.mov` dosyasını belirtir. Video adresi
+`ORZELL_PUBLIC_ORIGIN` ile aynı HTTPS kökeninde olmalıdır. Yayın açık
+işletme onayıyla başlar. Sağlayıcı videoyu işledikten sonra panel onaylanan
+yayını ilk medya kapsayıcısını kullanarak tamamlar.
+
 YouTube ayrı salt okunur yetki kullanır. Google İşletme Profili yetki
 kayıtlarıyla paylaşılmaz. ORZELL içinden bağlantıyı kaldırmak yalnızca
 seçili işletme ve sağlayıcının yerel kayıtlarını siler. Sağlayıcı
@@ -98,3 +109,22 @@ Google Places doğrulaması için `ORZELL_GOOGLE_PLACES_ENABLED=true`,
 `ORZELL_GOOGLE_PLACES_PILOT_BUSINESS_ID`, `ORZELL_GOOGLE_PLACES_PLACE_ID`
 ve Places API ile sınırlandırılmış sunucu anahtarı
 `ORZELL_GOOGLE_PLACES_API_KEY` gerekir. Canlı sorgu pilot onayıyla açılır.
+
+Google Ads hesap envanteri için ayrı `ORZELL_GOOGLE_ADS_OAUTH_`
+yapılandırması ve `/connectors/oauth/google_ads/callback` dönüş yolu gerekir.
+`ORZELL_GOOGLE_ADS_SYNC_ENABLED=true`,
+`ORZELL_GOOGLE_ADS_PILOT_BUSINESS_ID`,
+`ORZELL_GOOGLE_ADS_API_VERSION` ve `ORZELL_GOOGLE_ADS_DEVELOPER_TOKEN`
+pilot envanter sorgusunu açar. Kampanya değişikliği ve harcama yapmaz.
+
+Google İşletme Profili değerlendirmeleri, işletme fotoğraf kayıtları ve
+rezervasyon bağlantısı uygunluk sorgusu mevcut Google yetkisiyle çalışır.
+Pilot için ayrı ayrı `ORZELL_GOOGLE_REVIEW_SYNC_ENABLED`,
+`ORZELL_GOOGLE_MEDIA_SYNC_ENABLED` ve
+`ORZELL_GOOGLE_BOOKING_ELIGIBILITY_ENABLED` kullanılır.
+
+WhatsApp teslimat bildirimleri pilotta `/connector-webhooks/whatsapp`
+üzerinden alınır. `ORZELL_WHATSAPP_WEBHOOK_ENABLED=true`,
+`ORZELL_WHATSAPP_WEBHOOK_APP_SECRET` ve
+`ORZELL_WHATSAPP_WEBHOOK_VERIFY_TOKEN` gerekir. Bildirimler kayıtlı pilot
+WABA ve gönderen numarasına ve mevcut ORZELL hatırlatma makbuzuna bağlanır.

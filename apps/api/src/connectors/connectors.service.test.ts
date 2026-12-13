@@ -356,3 +356,36 @@ describe("isolated external provider authorization", () => {
     ).toBe("meta-long-fixture");
   });
 });
+
+it("keeps Google Ads consent and token access on the exact pilot and Ads-only scope", async () => {
+  vi.stubEnv("ORZELL_GOOGLE_ADS_SYNC_ENABLED", "true");
+  vi.stubEnv("ORZELL_GOOGLE_ADS_PILOT_BUSINESS_ID", "tenant-a");
+  vi.stubEnv("ORZELL_GOOGLE_ADS_OAUTH_ENABLED", "true");
+  vi.stubEnv(
+    "ORZELL_GOOGLE_ADS_OAUTH_CLIENT_ID",
+    "ads.apps.googleusercontent.com",
+  );
+  vi.stubEnv("ORZELL_GOOGLE_ADS_OAUTH_CLIENT_SECRET", "fixture-ads-secret");
+  vi.stubEnv(
+    "ORZELL_GOOGLE_ADS_OAUTH_REDIRECT_URI",
+    "https://api.example.test/connectors/oauth/google_ads/callback",
+  );
+  const { service, request, tx } = fixture();
+  await expect(
+    service.authorize(user, "tenant-b", "GOOGLE_ADS"),
+  ).rejects.toThrow("connection is unavailable");
+  await expect(
+    service.getAccessToken(user, "tenant-b", "GOOGLE_ADS"),
+  ).rejects.toThrow("connection is unavailable");
+  expect(tx.connectorOAuthAttempt.upsert).not.toHaveBeenCalled();
+  const link = new URL(
+    (await service.authorize(user, "tenant-a", "GOOGLE_ADS")).authorizationUrl,
+  );
+  expect(link.searchParams.get("scope")).toBe(
+    "https://www.googleapis.com/auth/adwords",
+  );
+  expect(link.searchParams.get("redirect_uri")).toBe(
+    "https://api.example.test/connectors/oauth/google_ads/callback",
+  );
+  expect(request).not.toHaveBeenCalled();
+});

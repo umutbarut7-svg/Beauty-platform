@@ -36,10 +36,15 @@ export interface MetaPublishInput {
   idempotencyKey: string;
 }
 
-export interface InstagramPublishInput extends MetaPublishInput {
-  instagramId: string;
+type InstagramTarget = MetaPublishInput & { instagramId: string };
+export interface InstagramPublishInput extends InstagramTarget {
   imageUrl: string;
 }
+export interface InstagramReelInput extends InstagramTarget {
+  videoUrl: string;
+}
+type InstagramMedia =
+  { image_url: string } | { video_url: string; media_type: "REELS" };
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -179,40 +184,50 @@ export class MetaBusinessOperations {
     throw new BadRequestException("Facebook page could not be verified");
   }
 
-  private instagramImage(businessId: string) {
+  private instagramAsset(businessId: string, reel = false) {
     if (
       process.env.ORZELL_META_INSTAGRAM_PUBLISH_ENABLED !== "true" ||
       process.env.ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED !== "true" ||
+      (reel && process.env.ORZELL_META_INSTAGRAM_REELS_ENABLED !== "true") ||
       process.env.ORZELL_INSTAGRAM_PILOT_BUSINESS_ID !== businessId
     )
       throw unavailable();
-    const configured = process.env.ORZELL_INSTAGRAM_PILOT_IMAGE_URL;
+    const configured = reel
+      ? process.env.ORZELL_INSTAGRAM_PILOT_REEL_URL
+      : process.env.ORZELL_INSTAGRAM_PILOT_IMAGE_URL;
     const publicOrigin = process.env.ORZELL_PUBLIC_ORIGIN;
     if (!configured || !publicOrigin) throw unavailable();
     try {
-      const image = new URL(configured);
+      const asset = new URL(configured);
+      const extension = reel ? /\.(?:mp4|mov)$/i : /\.jpe?g$/i;
       const origin = new URL(publicOrigin);
       if (
-        image.protocol !== "https:" ||
-        image.origin !== origin.origin ||
-        image.username ||
-        image.password ||
-        image.search ||
-        image.hash ||
-        image.href !== configured ||
-        !/\.jpe?g$/i.test(image.pathname)
+        asset.protocol !== "https:" ||
+        asset.origin !== origin.origin ||
+        asset.username ||
+        asset.password ||
+        asset.search ||
+        asset.hash ||
+        asset.href !== configured ||
+        !extension.test(asset.pathname)
       )
         throw unavailable();
-      return image.href;
+      return asset.href;
     } catch {
       throw unavailable();
     }
   }
 
   async instagramDraft(user: AuthenticatedUser, businessId: string) {
-    const imageUrl = this.instagramImage(businessId);
+    const imageUrl = this.instagramAsset(businessId);
     await this.token(user, businessId);
     return { businessId, imageUrl };
+  }
+
+  async instagramReelDraft(user: AuthenticatedUser, businessId: string) {
+    const videoUrl = this.instagramAsset(businessId, true);
+    await this.token(user, businessId);
+    return { businessId, videoUrl };
   }
 
   private async verifyInstagramTarget(
@@ -223,10 +238,15 @@ export class MetaBusinessOperations {
     const seen = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < 10; page++) {
-      const { items, nextCursor } = await this.pageList(token, cursor);
+      const { items, nextCursor } = await this.pageList(token, cursor, true);
       const match = items.find(({ id }) => id === pageId);
       if (match) {
-        if (match.canPublish && match.instagramId === instagramId) return;
+        if (
+          match.canPublish &&
+          match.instagramId === instagramId &&
+          match.pageToken
+        )
+          return match.pageToken;
         break;
       }
       if (!nextCursor || seen.has(nextCursor)) break;
@@ -243,13 +263,40 @@ export class MetaBusinessOperations {
     businessId: string,
     input: InstagramPublishInput,
   ) {
-    const imageUrl = this.instagramImage(businessId);
+    const asset = this.instagramAsset(businessId);
+    if (input.imageUrl !== asset)
+      throw new BadRequestException("Invalid Instagram publication approval");
+    return this.publishInstagramMedia(user, businessId, input, {
+      image_url: asset,
+    });
+  }
+
+  async publishInstagramReel(
+    user: AuthenticatedUser,
+    businessId: string,
+    input: InstagramReelInput,
+  ) {
+    const asset = this.instagramAsset(businessId, true);
+    if (input.videoUrl !== asset)
+      throw new BadRequestException("Invalid Instagram publication approval");
+    return this.publishInstagramMedia(user, businessId, input, {
+      video_url: asset,
+      media_type: "REELS",
+    });
+  }
+
+  private async publishInstagramMedia(
+    user: AuthenticatedUser,
+    businessId: string,
+    input: InstagramTarget,
+    asset: InstagramMedia,
+  ) {
+    const reel = "video_url" in asset;
     const summary = input.summary.trim();
     if (
       input.approved !== true ||
       !META_ID.test(input.pageId) ||
       !META_ID.test(input.instagramId) ||
-      input.imageUrl !== imageUrl ||
       !summary ||
       summary.length > 1500 ||
       hasAsciiControlCharacters(summary.replace(/[\n\t]/g, ""))
@@ -273,7 +320,7 @@ export class MetaBusinessOperations {
         input.serviceId,
       );
     }
-    const origin = new URL(imageUrl).origin;
+    const origin = new URL(reel ? asset.video_url : asset.image_url).origin;
     const link = input.campaignReference
       ? campaignLinks.campaignShareLink(origin, target, input.campaignReference)
       : createOrzellShareLink(origin, target);
@@ -286,12 +333,21 @@ export class MetaBusinessOperations {
     const fingerprint = JSON.stringify({
       pageId,
       instagramId,
-      imageUrl,
+      ...(reel ? { videoUrl: asset.video_url } : { imageUrl: asset.image_url }),
       caption,
     });
-    await this.verifyInstagramTarget(token, pageId, instagramId);
+    const pageToken = await this.verifyInstagramTarget(
+      token,
+      pageId,
+      instagramId,
+    );
     const reservation = await this.idempotency.reserve(
-      { ...scope, operation: "META_INSTAGRAM_CONTAINER_V1" },
+      {
+        ...scope,
+        operation: reel
+          ? "META_INSTAGRAM_REEL_CONTAINER_V1"
+          : "META_INSTAGRAM_CONTAINER_V1",
+      },
       input.idempotencyKey,
       fingerprint,
     );
@@ -305,8 +361,8 @@ export class MetaBusinessOperations {
           "Meta connection changed; review publication again",
         );
       const media = record(
-        await connectorJson(graph(`${instagramId}/media`), token, {
-          image_url: imageUrl,
+        await connectorJson(graph(`${instagramId}/media`), pageToken, {
+          ...asset,
           caption,
         }),
       );
@@ -321,7 +377,7 @@ export class MetaBusinessOperations {
     // Processing can be checked again with the same approved draft, without creating another container.
     const container = graph(creationId);
     container.searchParams.set("fields", "id,status_code");
-    const readiness = record(await connectorJson(container, token));
+    const readiness = record(await connectorJson(container, pageToken));
     if (readiness.id !== creationId) throw unavailable();
     if (readiness.status_code === "IN_PROGRESS")
       return { businessId, pageId, instagramId, state: "PROCESSING" as const };
@@ -332,7 +388,12 @@ export class MetaBusinessOperations {
       throw unavailable();
 
     const dispatch = await this.idempotency.reserve(
-      { ...scope, operation: "META_INSTAGRAM_PUBLISH_V1" },
+      {
+        ...scope,
+        operation: reel
+          ? "META_INSTAGRAM_REEL_PUBLISH_V1"
+          : "META_INSTAGRAM_PUBLISH_V1",
+      },
       input.idempotencyKey,
       fingerprint,
     );
@@ -348,12 +409,14 @@ export class MetaBusinessOperations {
       businessId,
       actorId: user.id,
       actorType: user.role,
-      action: "INSTAGRAM_IMAGE_DISPATCH_APPROVED",
+      action: reel
+        ? "INSTAGRAM_REEL_DISPATCH_APPROVED"
+        : "INSTAGRAM_IMAGE_DISPATCH_APPROVED",
       resourceType: "InstagramPost",
       result: "SUCCEEDED",
     });
     const result = record(
-      await connectorJson(graph(`${instagramId}/media_publish`), token, {
+      await connectorJson(graph(`${instagramId}/media_publish`), pageToken, {
         creation_id: creationId,
       }),
     );

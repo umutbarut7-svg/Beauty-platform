@@ -1,6 +1,7 @@
 import { Button, TextInput, View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
+import { GoogleBookingEligibility } from "./GoogleBookingEligibility";
 import {
   providerConnections as provider,
   type MvpApiClient,
@@ -33,6 +34,26 @@ export function GoogleReviews({
     ? page
     : undefined;
 
+  const [photos, setPhotos] = useState<
+    Awaited<ReturnType<typeof provider.readGooglePhotos>> & {
+      locationId: string;
+    }
+  >();
+  const currentPhotos = locations.find(({ id }) => photos?.locationId === id)
+    ? photos
+    : undefined;
+
+  async function loadPhotos(locationId: string, cursor?: string) {
+    const next = await provider.readGooglePhotos(
+      api,
+      businessId,
+      accountId,
+      locationId,
+      cursor,
+    );
+    setPhotos({ ...next, locationId });
+  }
+
   async function load(locationId: string, cursor?: string) {
     setDraft(undefined);
     const next = await provider.readGoogleReviews(
@@ -61,6 +82,45 @@ export function GoogleReviews({
   );
   return (
     <View style={{ gap: 8 }}>
+      <Text accessibilityRole="header">
+        Google İşletme Profili fotoğraf envanteri
+      </Text>
+      {locations.map(({ id, name }) => (
+        <View key={id}>
+          {action(name + " fotoğraf kayıtlarını getir", () => loadPhotos(id))}
+          <GoogleBookingEligibility
+            api={api}
+            businessId={businessId}
+            accountId={accountId}
+            locationId={id}
+            locationName={name}
+            busy={busy}
+            run={run}
+          />
+        </View>
+      ))}
+      {currentPhotos && (
+        <>
+          <Text>
+            {locations.find(({ id }) => currentPhotos.locationId === id)?.name}
+          </Text>
+          {currentPhotos.items.length === 0 && (
+            <Text>Bu sayfada işletmeye ait fotoğraf kaydı bulunamadı.</Text>
+          )}
+          {currentPhotos.items.map(({ id, category }) => (
+            <Text key={id}>
+              {provider.googlePhotoCategoryLabel(category)} · {id}
+            </Text>
+          ))}
+          {currentPhotos.nextPageToken &&
+            action("Sonraki fotoğraf kayıtları", () =>
+              loadPhotos(
+                currentPhotos.locationId,
+                currentPhotos.nextPageToken ?? undefined,
+              ),
+            )}
+        </>
+      )}
       <Text accessibilityRole="header">Google değerlendirmeleri</Text>
       {locations.map(({ id, name }) => (
         <View key={id}>

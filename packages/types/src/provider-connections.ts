@@ -20,7 +20,8 @@ export type ConnectionProvider =
   | "YOUTUBE"
   | "TIKTOK"
   | "GOOGLE_CALENDAR"
-  | "GOOGLE_ANALYTICS";
+  | "GOOGLE_ANALYTICS"
+  | "GOOGLE_ADS";
 
 export async function readProviderConnection(
   api: Api,
@@ -598,14 +599,40 @@ export async function readInstagramDraft(api: Api, businessId: string) {
   return result.imageUrl;
 }
 
+export async function readInstagramReelDraft(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(
+      path(businessId) + "/meta/instagram/reels/draft",
+    ),
+  );
+  if (
+    result.businessId !== businessId ||
+    typeof result.videoUrl !== "string" ||
+    result.videoUrl.length > 2048
+  )
+    throw new Error("Invalid Instagram Reel draft");
+  const url = new URL(result.videoUrl);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !/\.(?:mp4|mov)$/i.test(url.pathname)
+  )
+    throw new Error("Invalid Instagram Reel asset");
+  return url.href;
+}
+
 export async function publishApprovedInstagramPost(
   api: Api,
   businessId: string,
   pageId: string,
   instagramId: string,
-  imageUrl: string,
+  assetUrl: string,
   draft: Pick<GooglePostDraft, "serviceId" | "summary" | "professionalId">,
   idempotencyKey: string,
+  reel = false,
 ) {
   if (
     !remoteId(pageId) ||
@@ -618,12 +645,13 @@ export async function publishApprovedInstagramPost(
     throw new Error("Invalid Instagram post draft");
   const result = object(
     await api.request<unknown>(
-      path(businessId) + "/meta/instagram/publish",
+      path(businessId) +
+        (reel ? "/meta/instagram/reels/publish" : "/meta/instagram/publish"),
       "POST",
       {
         pageId,
         instagramId,
-        imageUrl,
+        ...(reel ? { videoUrl: assetUrl } : { imageUrl: assetUrl }),
         serviceId: draft.serviceId,
         summary: draft.summary,
         ...(draft.professionalId
@@ -815,7 +843,7 @@ export type GoogleReview = {
 
 const googleReviewId = /^[A-Za-z0-9_-]{1,200}$/;
 
-function googleReviewScope(
+function googleLocationScope(
   businessId: string,
   accountId: string,
   locationId: string,
@@ -832,7 +860,7 @@ export async function readGoogleReviews(
   locationId: string,
   cursor?: string,
 ) {
-  googleReviewScope(businessId, accountId, locationId);
+  googleLocationScope(businessId, accountId, locationId);
   const query = new URLSearchParams({ accountId, locationId });
   if (cursor) query.set("pageToken", cursor);
   const row = object(
@@ -888,7 +916,7 @@ export async function createGoogleReviewReplyDraft(
   locationId: string,
   reviewId: string,
 ) {
-  googleReviewScope(businessId, accountId, locationId);
+  googleLocationScope(businessId, accountId, locationId);
   if (!googleReviewId.test(reviewId)) throw new Error("Invalid Google review");
   const row = object(
     await api.request<unknown>(
@@ -909,4 +937,159 @@ export async function createGoogleReviewReplyDraft(
   )
     throw new Error("Invalid Google review draft");
   return row.text;
+}
+
+export async function readGooglePhotos(
+  api: Api,
+  businessId: string,
+  accountId: string,
+  locationId: string,
+  cursor?: string,
+) {
+  googleLocationScope(businessId, accountId, locationId);
+  const query = new URLSearchParams({ accountId, locationId });
+  if (cursor) query.set("pageToken", cursor);
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google/photos?" + query.toString(),
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.accountId !== accountId ||
+    row.locationId !== locationId ||
+    !Array.isArray(row.items) ||
+    row.items.length > 25 ||
+    !(
+      row.nextPageToken === null ||
+      (typeof row.nextPageToken === "string" &&
+        row.nextPageToken.length > 0 &&
+        row.nextPageToken.length <= 1024 &&
+        row.nextPageToken !== cursor)
+    )
+  )
+    throw new Error("Invalid Google photo page");
+  const items = row.items.map((value) => {
+    const item = object(value);
+    if (
+      typeof item.id !== "string" ||
+      !/^[A-Za-z0-9_=-]{1,512}$/.test(item.id) ||
+      !(
+        item.category === null ||
+        (typeof item.category === "string" &&
+          /^[A-Z_]{1,32}$/.test(item.category))
+      )
+    )
+      throw new Error("Invalid Google photo");
+    return { id: item.id, category: item.category };
+  });
+  return { items, nextPageToken: row.nextPageToken };
+}
+
+const googlePhotoCategoryLabels: Record<string, string> = {
+  COVER: "Kapak",
+  PROFILE: "Profil",
+  LOGO: "Logo",
+  EXTERIOR: "Dış mekân",
+  INTERIOR: "İç mekân",
+  TEAM: "Ekip",
+  AT_WORK: "İş başında",
+  FOOD_AND_DRINK: "Yiyecek ve içecek",
+  MENU: "Menü",
+  PRODUCT: "Ürün",
+  ROOMS: "Odalar",
+  COMMON_AREA: "Ortak alan",
+};
+
+export function googlePhotoCategoryLabel(category: string | null) {
+  return category
+    ? (googlePhotoCategoryLabels[category] ?? "Diğer fotoğraf")
+    : "Fotoğraf";
+}
+
+export async function readGoogleBookingEligibility(
+  api: Api,
+  businessId: string,
+  accountId: string,
+  locationId: string,
+) {
+  const query = new URLSearchParams({ accountId, locationId });
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google/booking-eligibility?" + query,
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.accountId !== accountId ||
+    row.locationId !== locationId ||
+    typeof row.appointment !== "boolean" ||
+    typeof row.onlineAppointment !== "boolean"
+  )
+    throw new Error("Invalid Google booking eligibility");
+  return {
+    appointment: row.appointment,
+    onlineAppointment: row.onlineAppointment,
+  };
+}
+
+export async function readGoogleAdAccounts(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/google-ads/accounts"),
+  );
+  if (
+    result.businessId !== businessId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 500
+  )
+    throw new Error("Invalid Google Ads account scope");
+  const seen = new Set<string>();
+  return result.items.map((item) => {
+    const { id } = object(item);
+    if (typeof id !== "string" || !/^[0-9]{10}$/.test(id) || seen.has(id))
+      throw new Error("Invalid Google Ads account");
+    seen.add(id);
+    return { id };
+  });
+}
+
+export const whatsappDeliveryLabels = {
+  SENT: "WhatsApp gönderildi olarak bildirdi.",
+  FAILED: "WhatsApp teslimatın başarısız olduğunu bildirdi.",
+  DELIVERED: "WhatsApp teslimatı doğruladı.",
+  READ: "WhatsApp iletinin okunduğunu bildirdi.",
+} as const;
+
+export async function readWhatsappReminderDelivery(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+) {
+  if (!resourceId(appointmentId)) throw new Error("Invalid appointment scope");
+  const response = await api.request<unknown>(
+    path(businessId) +
+      "/whatsapp/booking-reminder/" +
+      appointmentId +
+      "/delivery",
+  );
+  if (response === null) return null;
+  const row = object(response);
+  const status = row.status;
+  const delivery = row.deliveryStatus;
+  if (
+    row.businessId !== businessId ||
+    row.appointmentId !== appointmentId ||
+    (status !== "ACCEPTED" && status !== "HELD") ||
+    (delivery === null
+      ? row.deliveryUpdatedAt !== null
+      : typeof delivery !== "string" ||
+        !Object.hasOwn(whatsappDeliveryLabels, delivery) ||
+        typeof row.deliveryUpdatedAt !== "string" ||
+        !Number.isFinite(Date.parse(row.deliveryUpdatedAt)))
+  )
+    throw new Error("Invalid WhatsApp delivery receipt");
+  return {
+    status: status as "ACCEPTED" | "HELD",
+    delivery: delivery as keyof typeof whatsappDeliveryLabels | null,
+  };
 }

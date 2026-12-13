@@ -15,7 +15,15 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { AuditService } from "../infrastructure/audit.service.js";
 import { IdempotencyService } from "../infrastructure/idempotency.service.js";
 import { connectorJson } from "./connector-http.js";
+import {
+  advanceDelivery,
+  whatsappMessageId,
+  type WhatsAppDelivery,
+} from "./whatsapp-webhook.js";
+import type { Prisma } from "@prisma/client";
+import { createHash } from "node:crypto";
 
+const reminderOperation = "WHATSAPP_BOOKING_REMINDER_V1";
 const reminderWindowMs = 24 * 60 * 60 * 1000;
 const unavailable = () =>
   new ServiceUnavailableException("WhatsApp Business account unavailable");
@@ -92,7 +100,7 @@ export class WhatsAppBusinessService {
       {
         businessId,
         actorId: businessId,
-        operation: "WHATSAPP_BOOKING_REMINDER_V1",
+        operation: reminderOperation,
       },
       "whatsapp-booking:" + appointmentId,
       JSON.stringify([
@@ -177,7 +185,7 @@ export class WhatsAppBusinessService {
     const { id, message_status: status } = message;
     if (
       typeof id !== "string" ||
-      !/^wamid\.[A-Za-z0-9._+/=-]{1,192}$/.test(id) ||
+      !whatsappMessageId.test(id) ||
       (status !== undefined &&
         status !== "accepted" &&
         status !== "held_for_quality_assessment")
@@ -191,6 +199,105 @@ export class WhatsAppBusinessService {
     };
     await this.idempotency.complete(reservation.id, 201, receipt);
     return receipt;
+  }
+
+  async reminderDelivery(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+  ) {
+    if (process.env.ORZELL_WHATSAPP_PILOT_BUSINESS_ID !== businessId)
+      throw unavailable();
+    await this.assertReminderAccess(user, businessId);
+    const keyHash = createHash("sha256")
+      .update("whatsapp-booking:" + appointmentId)
+      .digest("hex");
+    const row = await this.db.idempotencyRecord.findUnique({
+      where: {
+        businessId_actorId_operation_keyHash: {
+          businessId,
+          actorId: businessId,
+          operation: reminderOperation,
+          keyHash,
+        },
+      },
+      select: { response: true, statusCode: true },
+    });
+    if (row?.statusCode !== 201 || !row.response) return null;
+    const receipt = this.record(row.response);
+    if (
+      receipt.businessId !== businessId ||
+      receipt.appointmentId !== appointmentId ||
+      (receipt.status !== "ACCEPTED" && receipt.status !== "HELD")
+    )
+      return null;
+    const deliveryStatus = receipt.deliveryStatus;
+    const deliveryUpdatedAt = receipt.deliveryUpdatedAt;
+    const verifiedDelivery =
+      (deliveryStatus === "SENT" ||
+        deliveryStatus === "FAILED" ||
+        deliveryStatus === "DELIVERED" ||
+        deliveryStatus === "READ") &&
+      typeof deliveryUpdatedAt === "string" &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(deliveryUpdatedAt) &&
+      Number.isFinite(Date.parse(deliveryUpdatedAt)) &&
+      new Date(deliveryUpdatedAt).toISOString() === deliveryUpdatedAt;
+    return {
+      businessId,
+      appointmentId,
+      status: receipt.status,
+      deliveryStatus: verifiedDelivery ? deliveryStatus : null,
+      deliveryUpdatedAt: verifiedDelivery ? deliveryUpdatedAt : null,
+    };
+  }
+
+  async recordDelivery(businessId: string, delivery: WhatsAppDelivery) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const rows = await this.db.idempotencyRecord.findMany({
+        where: {
+          businessId,
+          actorId: businessId,
+          operation: reminderOperation,
+          statusCode: 201,
+          response: { path: ["messageId"], equals: delivery.messageId },
+        },
+        select: { id: true, response: true },
+        take: 2,
+      });
+      if (rows.length !== 1 || !rows[0]?.response) return;
+      const row = rows[0];
+      const receipt = this.record(row.response);
+      if (
+        receipt.businessId !== businessId ||
+        receipt.messageId !== delivery.messageId ||
+        typeof receipt.appointmentId !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(receipt.appointmentId) ||
+        (receipt.status !== "ACCEPTED" && receipt.status !== "HELD") ||
+        !advanceDelivery(receipt.deliveryStatus, delivery.status)
+      )
+        return;
+
+      const result = await this.db.idempotencyRecord.updateMany({
+        where: {
+          id: row.id,
+          businessId,
+          operation: reminderOperation,
+          response: { equals: row.response as Prisma.InputJsonValue },
+        },
+        data: {
+          response: {
+            businessId,
+            appointmentId: receipt.appointmentId,
+            messageId: delivery.messageId,
+            status: receipt.status,
+            deliveryStatus: delivery.status,
+            deliveryUpdatedAt: delivery.at,
+          },
+        },
+      });
+      if (result.count === 1) return;
+    }
+    throw unavailable();
   }
 
   private record(value: unknown): Record<string, unknown> {

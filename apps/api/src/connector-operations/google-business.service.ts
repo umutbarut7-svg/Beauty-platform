@@ -253,22 +253,144 @@ export class GoogleBusinessOperations {
     throw new BadRequestException("Google location could not be verified");
   }
 
-  private async reviewScope(
+  private async locationScope(
     user: AuthenticatedUser,
     businessId: string,
     accountId: string,
     locationId: string,
+    flag:
+      | "ORZELL_GOOGLE_REVIEW_SYNC_ENABLED"
+      | "ORZELL_GOOGLE_MEDIA_SYNC_ENABLED"
+      | "ORZELL_GOOGLE_BOOKING_ELIGIBILITY_ENABLED",
   ) {
-    if (process.env.ORZELL_GOOGLE_REVIEW_SYNC_ENABLED !== "true")
-      throw providerUnavailable();
+    if (process.env[flag] !== "true") throw providerUnavailable();
     if (!GOOGLE_ID.test(accountId) || !GOOGLE_ID.test(locationId))
-      throw new BadRequestException("Invalid Google review location");
+      throw new BadRequestException("Invalid Google location");
     const token = await this.token(user, businessId);
     await this.assertLocation(accountId, locationId, token);
     return {
       token,
       parent: `accounts/${accountId}/locations/${locationId}`,
     };
+  }
+
+  async bookingEligibility(
+    user: AuthenticatedUser,
+    businessId: string,
+    accountId: string,
+    locationId: string,
+  ) {
+    const { token } = await this.locationScope(
+      user,
+      businessId,
+      accountId,
+      locationId,
+      "ORZELL_GOOGLE_BOOKING_ELIGIBILITY_ENABLED",
+    );
+    const url = new URL(
+      "https://mybusinessplaceactions.googleapis.com/v1/placeActionTypeMetadata",
+    );
+    url.search = new URLSearchParams({
+      filter: "location=locations/" + locationId,
+      pageSize: "25",
+    }).toString();
+    const seen = new Set<string>();
+    const types = new Set<string>();
+    for (let page = 0; page < 4; page++) {
+      const result = record(await this.request(url, token));
+      const items = result.placeActionTypeMetadata ?? [];
+      if (!Array.isArray(items) || items.length > 25)
+        throw providerUnavailable();
+      for (const item of items) {
+        const type = record(item).placeActionType;
+        if (typeof type !== "string" || !/^[A-Z_]{1,64}$/.test(type))
+          throw providerUnavailable();
+        types.add(type);
+      }
+      const cursor = result.nextPageToken;
+      if (cursor === undefined || cursor === "") {
+        return {
+          businessId,
+          accountId,
+          locationId,
+          appointment: types.has("APPOINTMENT"),
+          onlineAppointment: types.has("ONLINE_APPOINTMENT"),
+        };
+      }
+      if (
+        typeof cursor !== "string" ||
+        cursor.length > 1024 ||
+        hasAsciiControlCharacters(cursor) ||
+        seen.has(cursor)
+      )
+        throw providerUnavailable();
+      seen.add(cursor);
+      url.searchParams.set("pageToken", cursor);
+    }
+    throw providerUnavailable();
+  }
+
+  async photos(
+    user: AuthenticatedUser,
+    businessId: string,
+    accountId: string,
+    locationId: string,
+    cursor?: string,
+  ) {
+    if (
+      cursor !== undefined &&
+      (!cursor || cursor.length > 1024 || hasAsciiControlCharacters(cursor))
+    )
+      throw new BadRequestException("Invalid Google media cursor");
+    const { token, parent } = await this.locationScope(
+      user,
+      businessId,
+      accountId,
+      locationId,
+      "ORZELL_GOOGLE_MEDIA_SYNC_ENABLED",
+    );
+    const url = new URL(`https://mybusiness.googleapis.com/v4/${parent}/media`);
+    url.searchParams.set("pageSize", "25");
+    if (cursor) url.searchParams.set("pageToken", cursor);
+    const response = record(await this.request(url, token));
+    const media = response.mediaItems ?? [];
+    const nextPageToken = response.nextPageToken ?? null;
+    if (
+      !Array.isArray(media) ||
+      media.length > 25 ||
+      !(
+        nextPageToken === null ||
+        (typeof nextPageToken === "string" &&
+          !!nextPageToken &&
+          nextPageToken.length <= 1024 &&
+          nextPageToken !== cursor &&
+          !hasAsciiControlCharacters(nextPageToken))
+      )
+    )
+      throw providerUnavailable();
+    const items = [];
+    const prefix = parent + "/media/";
+    for (const value of media) {
+      const item = record(value);
+      if (typeof item.name !== "string" || !item.name.startsWith(prefix))
+        throw providerUnavailable();
+      const id = item.name.slice(prefix.length);
+      if (!/^[A-Za-z0-9_=-]{1,512}$/.test(id)) throw providerUnavailable();
+      if (item.mediaFormat !== "PHOTO" || item.attribution != null) continue;
+      const category =
+        item.locationAssociation == null
+          ? null
+          : (record(item.locationAssociation).category ?? null);
+      if (!(
+        category === null ||
+        (typeof category === "string" && /^[A-Z_]{1,32}$/.test(category))
+      ))
+        throw providerUnavailable();
+      items.push({ id, category });
+    }
+    if (new Set(items.map(({ id }) => id)).size !== items.length)
+      throw providerUnavailable();
+    return { businessId, accountId, locationId, items, nextPageToken };
   }
 
   async reviews(
@@ -283,11 +405,12 @@ export class GoogleBusinessOperations {
       (!cursor || cursor.length > 1024 || hasAsciiControlCharacters(cursor))
     )
       throw new BadRequestException("Invalid Google review cursor");
-    const { token, parent } = await this.reviewScope(
+    const { token, parent } = await this.locationScope(
       user,
       businessId,
       accountId,
       locationId,
+      "ORZELL_GOOGLE_REVIEW_SYNC_ENABLED",
     );
     const url = new URL(
       `https://mybusiness.googleapis.com/v4/${parent}/reviews`,
@@ -325,11 +448,12 @@ export class GoogleBusinessOperations {
   ) {
     if (!GOOGLE_REVIEW_ID.test(reviewId))
       throw new BadRequestException("Invalid Google review");
-    const { token, parent } = await this.reviewScope(
+    const { token, parent } = await this.locationScope(
       user,
       businessId,
       accountId,
       locationId,
+      "ORZELL_GOOGLE_REVIEW_SYNC_ENABLED",
     );
     const url = new URL(
       `https://mybusiness.googleapis.com/v4/${parent}/reviews/${reviewId}`,

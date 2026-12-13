@@ -17,11 +17,16 @@ export function ExternalConnection({
 }: {
   api: MvpApiClient;
   businessId: string;
-  kind: "META" | "YOUTUBE" | "TIKTOK";
+  kind: "META" | "YOUTUBE" | "TIKTOK" | "GOOGLE_ADS";
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
-  const title = { META: "Meta", YOUTUBE: "YouTube", TIKTOK: "TikTok" }[kind];
+  const title = {
+    META: "Meta",
+    YOUTUBE: "YouTube",
+    TIKTOK: "TikTok",
+    GOOGLE_ADS: "Google Ads",
+  }[kind];
   const [status, setStatus] =
     useState<Awaited<ReturnType<typeof provider.readProviderConnection>>>();
   const [confirm, setConfirm] = useState(false);
@@ -81,7 +86,10 @@ export function ExternalConnection({
       setAdName("");
     }
   }
+  const [googleAdAccounts, setGoogleAdAccounts] =
+    useState<Awaited<ReturnType<typeof provider.readGoogleAdAccounts>>>();
   function clearInventory() {
+    setGoogleAdAccounts(undefined);
     setPages(undefined);
     setChannels(undefined);
     setVideos(undefined);
@@ -184,6 +192,27 @@ export function ExternalConnection({
           },
         )}
       {confirm && action("Vazgeç", () => setConfirm(false))}
+      {status === "CONNECTED" && kind === "GOOGLE_ADS" && (
+        <>
+          <Button
+            title="Erişilebilir Google Ads hesaplarını getir"
+            disabled={busy}
+            onPress={() =>
+              void run(async () => {
+                setGoogleAdAccounts(
+                  await provider.readGoogleAdAccounts(api, businessId),
+                );
+              })
+            }
+          />
+          {googleAdAccounts &&
+            (googleAdAccounts.length > 0 ? (
+              googleAdAccounts.map(({ id }) => <Text key={id}>{id}</Text>)
+            ) : (
+              <Text>Doğrudan erişilebilen hesap yok.</Text>
+            ))}
+        </>
+      )}
       {status === "CONNECTED" && kind === "TIKTOK" && (
         <>
           {action(
@@ -293,6 +322,39 @@ export function ExternalConnection({
               run={run}
             />
           )}
+          {pages?.items.some((item) => item.canPublish && item.instagramId) && (
+            <ProviderPublish
+              api={api}
+              businessId={businessId}
+              locations={pages.items.filter(
+                (item) => item.canPublish && !!item.instagramId,
+              )}
+              instagramAccounts={Object.fromEntries(
+                pages.items.flatMap((item) =>
+                  item.instagramId ? [[item.id, item.instagramId]] : [],
+                ),
+              )}
+              busy={busy}
+              run={run}
+            />
+          )}
+          {pages?.items.some((item) => item.canPublish && item.instagramId) && (
+            <ProviderPublish
+              api={api}
+              businessId={businessId}
+              locations={pages.items.filter(
+                (item) => item.canPublish && !!item.instagramId,
+              )}
+              instagramReel
+              instagramAccounts={Object.fromEntries(
+                pages.items.flatMap((item) =>
+                  item.instagramId ? [[item.id, item.instagramId]] : [],
+                ),
+              )}
+              busy={busy}
+              run={run}
+            />
+          )}
         </>
       )}
       {status === "CONNECTED" && kind === "YOUTUBE" && (
@@ -332,22 +394,6 @@ export function ExternalConnection({
                   loadYoutube(channelId, videos.nextPageToken ?? undefined),
                 ),
             )}
-          {pages?.items.some((item) => item.canPublish && item.instagramId) && (
-            <ProviderPublish
-              api={api}
-              businessId={businessId}
-              locations={pages.items.filter(
-                (item) => item.canPublish && !!item.instagramId,
-              )}
-              instagramAccounts={Object.fromEntries(
-                pages.items.flatMap((item) =>
-                  item.instagramId ? [[item.id, item.instagramId]] : [],
-                ),
-              )}
-              busy={busy}
-              run={run}
-            />
-          )}
           {!!channels?.items.length && (
             <ProviderPublish
               api={api}
