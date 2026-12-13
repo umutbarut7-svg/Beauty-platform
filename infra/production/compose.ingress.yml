@@ -1,4 +1,7 @@
 services:
+  api:
+    environment:
+      CORS_ORIGINS: https://${ORZELL_WEB_HOST:?Set the approved web DNS name},https://${ORZELL_ADMIN_HOST:?Set the approved admin DNS name},https://${ORZELL_LINKS_HOST:?Set the approved links DNS name}
   admin:
     image: ${ORZELL_ADMIN_IMAGE:?Set the reviewed admin image digest}
     init: true
@@ -6,6 +9,15 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     ports: ["127.0.0.1:3000:3000"]
+    environment:
+      ORZELL_PUBLIC_ORIGIN: https://${ORZELL_LINKS_HOST:?Set the approved links DNS name}
+      ORZELL_PUBLIC_API_ORIGIN: https://${ORZELL_WEB_HOST:?Set the approved web DNS name}
+      ORZELL_PUBLIC_API_PATH_PREFIX: /api
+      ORZELL_WEB_CUSTOMER_ENABLED: ${ORZELL_WEB_CUSTOMER_ENABLED:-false}
+      ORZELL_WEB_DISCOVERY_ENABLED: ${ORZELL_WEB_DISCOVERY_ENABLED:-false}
+      ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED: ${ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED:-false}
+      ORZELL_CAMPAIGN_LINKS_ENABLED: ${ORZELL_CAMPAIGN_LINKS_ENABLED:-false}
+      ORZELL_PUBLIC_SEO_ENABLED: ${ORZELL_PUBLIC_SEO_ENABLED:-false}
     logging: &bounded-logs
       driver: json-file
       options:
