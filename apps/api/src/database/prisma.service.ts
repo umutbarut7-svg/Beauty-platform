@@ -139,6 +139,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     financialSettlement: any;
     financialPayout: any;
     aiCostConfiguration: any;
+    aiCostReceipt: any;
     financialMetricSnapshot: any;
     unitEconomicsSnapshot: any;
     paymentWebhookEvent: any;
