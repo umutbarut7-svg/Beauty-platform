@@ -2,9 +2,7 @@ import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const requireConfig = createRequire(import.meta.url);
-const resolve = requireConfig("./app.config.js") as (input: {
-  config: typeof config;
-}) => typeof config;
+const resolve = requireConfig("./app.config.js");
 const config = {
   version: "1.0.0",
   ios: {
