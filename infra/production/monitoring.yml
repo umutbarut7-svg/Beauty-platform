@@ -1,0 +1,50 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: ORZELL production process health alarms and scoped publisher access.
+Parameters:
+  AlarmTopicArn:
+    Type: String
+    Description: Existing authorized SNS topic.
+  PublisherRoleName:
+    Type: String
+    Description: The explicitly authorized production host metric publisher IAM role.
+    AllowedPattern: '^OrzellProduction[A-Za-z0-9+=,.@_-]{1,45}$'
+Resources:
+  HealthMetricsPublisher:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: OrzellProductionHealthMetrics
+      Roles: [{ Ref: PublisherRoleName }]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: cloudwatch:PutMetricData
+            Resource: "*"
+            Condition:
+              StringEquals: { "cloudwatch:namespace": "ORZELL/Production" }
+  ApiReadinessAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: ORZELL/Production
+      MetricName: ApiReady
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [{ Ref: AlarmTopicArn }]
+  WorkerHealthAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: ORZELL/Production
+      MetricName: WorkerHealthy
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [{ Ref: AlarmTopicArn }]
