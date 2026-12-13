@@ -1,0 +1,15 @@
+# ORZELL Stockholm üretim temeli
+
+Bu şablon, tek uygulama sunucusu ve yönetilen PostgreSQL ile ilk kontrollü üretim trafiğini hedefler. Uygulama/worker imajları ve migration mevcut Docker hedeflerinden üretilir. Preview bootstrap betiği preview veritabanı ve dev sırlarını kullanır. Üretim dağıtımında bu giriş noktası yerine üretim sırlarıyla doğrulanmış giriş noktası gerekir.
+
+## Yayın öncesi doğrulama
+
+1. Stockholm'da PostgreSQL 17'nin desteklenen minor sürümünü ve pgvector uzantısını doğrula. App ve worker için ayrı yetkili uygulama DB rolü, migration için ayrı DDL rolü hazırla. RDS master sırrı yalnız yetkili bootstrap işlemi için kullanılır.
+2. Mevcut sertifika/DNS ve HTTPS gateway akışını üretim hostlarına bağla. DB bağlantısında AWS RDS CA ile sertifika kontrolünü ve TLS'i zorunlu tut. EC2 IMDSv2 hop limiti 1; sağlayıcı erişimini yalnız yetkili süreçlere teslim eden kimlik bağlaması doğrulanmalı.
+3. İmajları SHA/digest ile sabitle. Migration öncesi snapshot al. Ayrı geri yükleme denemesinde kapsamlı migration ve veri bütünlüğü kontrolü yap. Bir sürüm geri alınırken şema geriye uyumlu kalmalı. Geriye uyumsuz değişikliklerde DBA onayı ve doğrulanmış veri uzlaştırma planı gerekir.
+4. Mevcut SSM yönetim yolunu, EC2 ve RDS alarm teslimini, ayrıca HTTPS readiness, worker heartbeat, kuyruk ve kasa/mutabakat ölçümlerini doğrula. Tarih/SHA/kanıt ekle. Gerçek sağlayıcılar yalnız ayrı yetki ve mevcut test kanıtı ile açılır.
+5. DB snapshot, PITR geri yükleme, uygulama ve worker kontrollü yeniden başlatma ve iPhone bütünleşik kabulü geçmeden gerçek kullanıcı erişimini açma. Android kabulü son fiziksel adımdır.
+
+## İşletme maliyeti
+
+Aylık 730 saat, tek AZ, On-Demand, kredi veya taahhüt indirimi yok. EC2 t3.medium yaklaşık 31,54 USD, RDS db.t4g.small yaklaşık 24,09 USD ve IPv4 yaklaşık 3,65 USD. 30 GiB EBS ve 30 GiB RDS depolamayla temel yaklaşık 65 USD/ay. Düşük pilot hacmi için toplam AWS planlama aralığı 70–85 USD/ay (vergi hariç). Depolama, ağ, yedekleme, log, alarm, kayıt deposu ve DNS ücretleri kullanıma bağlıdır. OpenAI, ödeme ve mesajlaşma ücretleri ayrıdır. Gerçek hesap/vergi tahmini ayrıştırılmadan provision etme. Tek EC2 ve tek-AZ DB arızasında kesinti beklenir; bu yapılandırma çok-AZ yüksek erişilebilirlik sağlamaz.
