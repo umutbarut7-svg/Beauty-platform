@@ -1,0 +1,201 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: ORZELL Stockholm initial production network and durable database.
+Parameters:
+  AlarmTopicArn:
+    Type: String
+    Description: Existing authorized SNS topic for operational alarms.
+  PostgreSqlEngineVersion:
+    Type: String
+    Description: Verify the exact PostgreSQL 17 minor version in eu-north-1 before deployment.
+    AllowedPattern: '^17\.[0-9]+$'
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  ApplicationInstanceProfile:
+    Type: String
+    Description: Existing production-only EC2 instance profile, with SSM access.
+Resources:
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.48.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+  Internet:
+    Type: AWS::EC2::InternetGateway
+  AttachInternet:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: { Ref: Network }
+      InternetGatewayId: { Ref: Internet }
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: { Ref: Network }
+      CidrBlock: 10.48.0.0/26
+      AvailabilityZone: { Fn::Select: [0, { Fn::GetAZs: "" }] }
+      MapPublicIpOnLaunch: false
+  DatabaseSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: { Ref: Network }
+      CidrBlock: 10.48.0.64/26
+      AvailabilityZone: { Fn::Select: [0, { Fn::GetAZs: "" }] }
+      MapPublicIpOnLaunch: false
+  DatabaseSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: { Ref: Network }
+      CidrBlock: 10.48.0.128/26
+      AvailabilityZone: { Fn::Select: [1, { Fn::GetAZs: "" }] }
+      MapPublicIpOnLaunch: false
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: { Ref: Network }
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachInternet
+    Properties:
+      RouteTableId: { Ref: PublicRouteTable }
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: { Ref: Internet }
+  PublicRouting:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: { Ref: PublicRouteTable }
+      SubnetId: { Ref: PublicSubnet }
+  ApplicationSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Public HTTPS and ACME challenge; SSH is closed.
+      VpcId: { Ref: Network }
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+      SecurityGroupEgress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: PostgreSQL ingress from the ORZELL application group only.
+      VpcId: { Ref: Network }
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: { Ref: ApplicationSecurityGroup }
+  ApplicationDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: { Ref: ApplicationSecurityGroup }
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      DestinationSecurityGroupId: { Ref: DatabaseSecurityGroup }
+  ApplicationHost:
+    Type: AWS::EC2::Instance
+    DependsOn: PublicRouting
+    Properties:
+      ImageId: { Ref: AmiId }
+      InstanceType: t3.medium
+      IamInstanceProfile: { Ref: ApplicationInstanceProfile }
+      CreditSpecification: { CPUCredits: standard }
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      SubnetId: { Ref: PublicSubnet }
+      SecurityGroupIds: [{ Ref: ApplicationSecurityGroup }]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 30
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - { Key: Name, Value: OrzellProduction }
+  ApplicationAddress:
+    Type: AWS::EC2::EIP
+    DependsOn: AttachInternet
+    Properties:
+      Domain: vpc
+  AddressBinding:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: { Fn::GetAtt: [ApplicationAddress, AllocationId] }
+      InstanceId: { Ref: ApplicationHost }
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Isolated database subnets in two AZs.
+      SubnetIds: [{ Ref: DatabaseSubnetA }, { Ref: DatabaseSubnetB }]
+  DatabaseParameters:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: ORZELL PostgreSQL 17 with required transport encryption.
+      Family: postgres17
+      Parameters:
+        rds.force_ssl: "1"
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: { Ref: PostgreSqlEngineVersion }
+      DBInstanceClass: db.t4g.small
+      DBName: orzell
+      MasterUsername: orzell_admin
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: { Ref: DatabaseSubnets }
+      DBParameterGroupName: { Ref: DatabaseParameters }
+      VPCSecurityGroups: [{ Ref: DatabaseSecurityGroup }]
+      PubliclyAccessible: false
+      MultiAZ: false
+      StorageEncrypted: true
+      StorageType: gp3
+      AllocatedStorage: "30"
+      BackupRetentionPeriod: 7
+      DeletionProtection: true
+      CopyTagsToSnapshot: true
+  DatabaseLowStorage:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 2
+      ComparisonOperator: LessThanThreshold
+      Threshold: 5368709120
+      TreatMissingData: missing
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value: { Ref: Database }
+      AlarmActions: [{ Ref: AlarmTopicArn }]
+  InstanceUnhealthy:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 1
+      TreatMissingData: breaching
+      Dimensions:
+        - Name: InstanceId
+          Value: { Ref: ApplicationHost }
+      AlarmActions: [{ Ref: AlarmTopicArn }]
+Outputs:
+  ApplicationInstanceId:
+    Value: { Ref: ApplicationHost }
+  ApplicationIpv4:
+    Value: { Ref: ApplicationAddress }
+  DatabaseEndpoint:
+    Value: { Fn::GetAtt: [Database, Endpoint.Address] }
+  DatabaseMasterSecretArn:
+    Description: For database bootstrap operators only; applications use separate credentials.
+    Value: { Fn::GetAtt: [Database, MasterUserSecret.SecretArn] }
