@@ -9,6 +9,12 @@ Bu şablon, tek uygulama sunucusu ve yönetilen PostgreSQL ile ilk kontrollü ü
 - API ve worker, mevcut EC2 uygulama kimliğini kullanabilmek için host ağına bağlanır. Yalnız güvenilir ve digest ile sabitlenen üretim süreçleri bu ağda çalıştırılır. Güvenlik grubunda 3001 kapalı kalır. Mevcut HTTPS gateway API'ye host loopback üzerinden bağlanır. Migration özel profildedir ve ayrı sır dosyasını kullanır.
 - Onaylı snapshot ve yayın penceresi hazırken `docker compose --profile migration run --rm migrate` tek seferlik geçişi çalıştırır. Başarılı çıkış ve migration durumu doğrulandıktan sonra `docker compose up -d api worker` süreçleri başlatır. Başlangıç ve kesinti kontrolleri canlıdan önce kaydedilir.
 
+## Kapasite ve süreklilik
+
+- Her API süreci için en çok 8, worker için 4 ve migration için 1 Prisma bağlantısı ayrılır. Havuz bekleme sınırı 10 saniyedir. Replika eklemeden önce toplam havuz bütçesi ile yönetim/göç rezervini ölçülen PostgreSQL `max_connections` ve yük sonuçlarıyla karşılaştır. Host ağındaki 3001 portu nedeniyle aynı makinede ikinci API kopyası açılmaz. Birden fazla host için giriş katmanı ve kapasite bütçesi ayrı doğrulanır.
+- Worker varsayılan olarak yalnız gizlilik temizliği yapar. `ORZELL_WORKER_MODE=full` ancak ilgili iş ve sağlayıcı onaylarıyla kullanılır. Sağlık kontrolü son tamamlanan döngüyü izler ve fiziksel silme teslimatını kanıtlamaz. Docker'ın unhealthy durumunu operatöre ileten alarm bağlantısını canlı öncesi doğrula.
+- API, worker ve migration log dosyaları konteyner başına 30 MB civarında sınırlandırılır. RDS bağlantı ve EC2 CPU kredi alarmlarının gerçek hesapta SNS hedefine ulaştığını doğrula.
+
 ## Yayın öncesi doğrulama
 
 1. Stockholm'da PostgreSQL 17'nin desteklenen minor sürümünü ve pgvector uzantısını doğrula. App ve worker için ayrı yetkili uygulama DB rolü, migration için ayrı DDL rolü hazırla. RDS master sırrı yalnız yetkili bootstrap işlemi için kullanılır.
