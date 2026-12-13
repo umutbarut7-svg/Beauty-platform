@@ -13,7 +13,9 @@ const commands = {
 
 function productionEnvironment(mode, input, read = readFileSync) {
   if (!Object.hasOwn(commands, mode) || input.NODE_ENV !== "production") {
-    throw new Error("Expected a production api, worker, or migrate invocation.");
+    throw new Error(
+      "Expected a production api, worker, or migrate invocation.",
+    );
   }
   if (
     !/^[a-z0-9-]+\.[a-z0-9-]+\.eu-north-1\.rds\.amazonaws\.com$/.test(
@@ -33,7 +35,10 @@ function productionEnvironment(mode, input, read = readFileSync) {
   }
   const migration = mode === "migrate";
   const user = migration ? "orzell_migrate" : "orzell_app";
-  const password = read(`${base}/${user}-password`, "utf8").replace(/\r?\n$/, "");
+  const password = read(`${base}/${user}-password`, "utf8").replace(
+    /\r?\n$/,
+    "",
+  );
   if (!password || /[\r\n\0]/.test(password)) {
     throw new Error("The mounted database credential is empty or invalid.");
   }
