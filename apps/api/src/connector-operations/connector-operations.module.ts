@@ -1,3 +1,7 @@
+import {
+  GoogleAdsValidationController,
+  GoogleAdsValidationService,
+} from "./google-ads-validation.js";
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module.js";
 import { ConnectorsModule } from "../connectors/connectors.module.js";
@@ -36,6 +40,7 @@ import { YouTubeService } from "./youtube.service.js";
   controllers: [
     GoogleBusinessController,
     GoogleAdsController,
+    GoogleAdsValidationController,
     GoogleCalendarController,
     GoogleAnalyticsController,
     GooglePlacesController,
@@ -51,6 +56,7 @@ import { YouTubeService } from "./youtube.service.js";
   providers: [
     GoogleBusinessOperations,
     GoogleAdsService,
+    GoogleAdsValidationService,
     GoogleCalendarService,
     GoogleAnalyticsService,
     GooglePlacesService,

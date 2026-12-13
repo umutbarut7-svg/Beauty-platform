@@ -7,6 +7,8 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 
+import { GoogleAdsValidation } from "./GoogleAdsValidation";
+
 const fields = [
   ["name", "Taslak adı", 100],
   ["copy", "Reklam metni", 500],
@@ -76,7 +78,7 @@ export function AdDrafts({
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header">Reklam taslakları</Text>
       <Text>
-        ORZELL içinde taslak kaydı. Sağlayıcıya gönderim ve harcama başlatılmaz.
+        Taslak ORZELL’de kaydedilir. Pilot doğrulama ayrıca onay ister.
       </Text>
       <Button
         title="Hizmet ve taslakları getir"
@@ -126,10 +128,21 @@ export function AdDrafts({
         </>
       )}
       {items?.map((item) => (
-        <Text key={item.id}>
-          {item.name} · {item.channel === "META" ? "Meta" : "Google Ads"} ·{" "}
-          {item.budgetMinor} alt birim {item.currency}
-        </Text>
+        <View key={item.id}>
+          <Text>
+            {item.name} · {item.channel === "META" ? "Meta" : "Google Ads"} ·{" "}
+            {item.budgetMinor} alt birim {item.currency}
+          </Text>
+          {item.channel === "GOOGLE_ADS" && item.currency === "TRY" && (
+            <GoogleAdsValidation
+              api={api}
+              businessId={businessId}
+              draftId={item.id}
+              busy={busy}
+              run={run}
+            />
+          )}
+        </View>
       ))}
     </View>
   );

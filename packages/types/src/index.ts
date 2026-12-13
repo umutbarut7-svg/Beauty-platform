@@ -363,3 +363,5 @@ export { hasAsciiControlCharacters } from "./control-characters.js";
 export * as adDrafts from "./ad-drafts.js";
 
 export * as googlePlaces from "./google-places.js";
+
+export * as googleAdsValidation from "./google-ads-validation.js";
