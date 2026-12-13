@@ -30,6 +30,21 @@ def frame(value):
 
 
 class OwnerSessionTests(unittest.TestCase):
+    def test_preparation_stage_reports_and_times_out_without_leaking_input(self):
+        import signal
+        import time
+
+        events = []
+        previous = signal.getsignal(signal.SIGALRM)
+        with self.assertRaisesRegex(ValueError, "^PREPARATION_TIMEOUT_SIGNED_PACKAGE$"):
+            with RUN.preparation_stage(events.append, "SIGNED_PACKAGE", 0.02):
+                time.sleep(1)
+        self.assertEqual(events, [{
+            "status": "RECOVERY_PREPARATION", "stage": "SIGNED_PACKAGE", "timeoutSeconds": 0.02,
+        }])
+        self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0, 0))
+        self.assertEqual(signal.getsignal(signal.SIGALRM), previous)
+
     def test_framing_rejects_private_pem_oversize_noncanonical_and_trailing_commands(self):
         for raw in (b'-----BEGIN PRIVATE KEY-----\nx', frame(b'capsule')+b'echo ignored\n',
                     frame(b'') , frame(b'x'*40001), b'x'*56001,

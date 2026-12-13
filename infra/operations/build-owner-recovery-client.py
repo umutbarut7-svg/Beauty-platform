@@ -2,6 +2,7 @@
 """Build the fixed-snapshot phone-local owner client; no server or upload endpoint."""
 import base64
 import hashlib
+import json
 from pathlib import Path
 import re
 import sys
@@ -83,9 +84,28 @@ PAGE = '''<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name=
 </main><script type="module">@@SCRIPT@@</script></body></html>'''
 
 
-def build():
+def crm_context():
+    ops = OPS.resolve().parents[1] / ".github/operations"
+    binding = json.loads((ops / "recovery-snapshot-20261129.json").read_text())
+    reference = json.loads((ops / "recovery-schema-reference-dd101550.json").read_text())
+    if any(binding[field] != reference[field] for field in ("applicationSha", "sourceImage")):
+        raise ValueError("CRM_SCHEMA_REFERENCE_MISMATCH")
+    return dict(applicationSha=binding["applicationSha"], backupId=binding["backupId"],
+                backupCreatedNotBefore=binding["notBefore"], backupCreatedNotAfter=binding["notAfter"],
+                recipientCertificateSha256=binding["expectedRecipient"],
+                signingPublicKeySha256=binding["expectedSigner"], schemaReferenceSha256=reference["schemaSha256"],
+                snapshotBoundary=binding["snapshotBoundary"])
+
+
+def build(*, crm_snapshot=False):
     script = '\n'.join(re.sub(r'^export ', '', (OPS/name).read_text(), flags=re.M)
                        for name in ('wrap-recovery-handoff.mjs', 'recovery-owner-client.mjs')) + '\n' + APP
+    if crm_snapshot:
+        script, count = re.subn(r"^const OWNER_CONTEXT = \{.*?^\};",
+                                lambda _: "const OWNER_CONTEXT = " + json.dumps(crm_context()) + ";",
+                                script, flags=re.M | re.S)
+        if count != 1:
+            raise ValueError("ONE_OWNER_CONTEXT_REQUIRED")
     if re.search(r'^\s*(import|export)\s', script, re.M) or '</script' in script.lower():
         raise ValueError('SELF_CONTAINED_SCRIPT_REQUIRED')
     digest = lambda text: base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
@@ -95,4 +115,9 @@ def build():
 
 
 if __name__ == '__main__':
-    Path(sys.argv[1]).write_text(build())
+    if len(sys.argv) == 3 and sys.argv[1] == "--crm-snapshot":
+        Path(sys.argv[2]).write_text(build(crm_snapshot=True))
+    elif len(sys.argv) == 2:
+        Path(sys.argv[1]).write_text(build())
+    else:
+        sys.exit("Expected an output path, optionally preceded by --crm-snapshot")
