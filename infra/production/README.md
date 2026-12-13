@@ -1,0 +1,42 @@
+# ORZELL Stockholm üretim temeli
+
+Bu şablon, tek uygulama sunucusu ve yönetilen PostgreSQL ile ilk kontrollü üretim trafiğini hedefler. Uygulama/worker imajları ve migration mevcut Docker hedeflerinden üretilir. Preview bootstrap betiği preview veritabanı ve dev sırlarını kullanır. Üretim Compose dosyası bu giriş noktasını `entrypoint.cjs` ile değiştirir. AI ve diğer canlı sağlayıcıları açma yetkisi bu dağıtım tanımından bağımsızdır.
+
+## Veritabanı yetkileri
+
+Yalnız üretim `orzell` veritabanında, doğrulanmış TLS üzerinden bootstrap sahibi `orzell_admin` ile `bootstrap-roles.sql` çalıştırılır. SQL parola almaz ve yeni rolleri NOLOGIN oluşturur. Yetkili operatör ayrı SCRAM parolalarını güvenli oturumda atayıp rollere LOGIN verir ve yalnız ilgili konteynerlere salt okunur sır dosyası bağlar. Mevcut nesnelerin farklı sahibinden otomatik devir yapılmaz.
+
+Migration konteyneri Prisma geçişi başarılı olduktan sonra `runtime-grants.sql` ile uygulama rolüne tablolar için DML, diziler için kullanım izni verir. `_prisma_migrations`, görüşler ve DDL bu yetkilerin dışında kalır. Görüş kullanan özellikler için gereken erişim tenant etkisi incelenerek açıkça eklenir.
+
+## Üretim süreçleri
+
+- Mevcut API ve migration imajlarını onaylı digest değerleriyle `ORZELL_API_IMAGE` ve `ORZELL_MIGRATION_IMAGE` olarak ver. `ORZELL_DB_HOST` RDS uç noktasını, `ORZELL_RDS_CA_FILE` doğrulanmış AWS CA paketini göstermeli.
+- Uygulama ve migration parolalarını ayrı, yalnız ilgili süreçlere okunabilir dosyalarda tut. Mevcut API/worker çalışma ayarlarını korumalı `ORZELL_RUNTIME_ENV_FILE` üzerinden sağla. `DATABASE_URL` üretim giriş noktasında, parolayı yazdırmadan üretilir. API ve worker için `orzell_app`, migration için `orzell_migrate` kullanılır.
+- API ve worker, mevcut EC2 uygulama kimliğini kullanabilmek için host ağına bağlanır. Yalnız güvenilir ve digest ile sabitlenen üretim süreçleri bu ağda çalıştırılır. Güvenlik grubunda 3001 kapalı kalır. Mevcut HTTPS gateway API'ye host loopback üzerinden bağlanır. Migration özel profildedir ve ayrı sır dosyasını kullanır.
+- Onaylı snapshot ve yayın penceresi hazırken `docker compose --profile migration run --rm migrate` tek seferlik geçişi çalıştırır. Başarılı çıkış ve migration durumu doğrulandıktan sonra `docker compose up -d api worker` süreçleri başlatır. Başlangıç ve kesinti kontrolleri canlıdan önce kaydedilir.
+
+## Müşteri ve işletme HTTPS katmanı
+
+`compose.ingress.yml`, onaylı müşteri web/gateway ve işletme paneli imajlarını mevcut API'ye bağlar. Yönetim paneli hostta yalnız loopback port 3000 üzerinden erişilebilir. Gateway API'ye 3001 üzerinden ulaşır. Web ve yönetim hostları kendi `/api` bağlantısını kullanır. İmajları ilgili HTTPS API adresleriyle derle ve onaylı digest değerlerini kullan.
+
+`ORZELL_WEB_HOST`, `ORZELL_ADMIN_HOST` ve `ORZELL_LINKS_HOST` için doğrulanmış ayrı üretim DNS adları gerekir. Mevcut canlı link adresi veya DNS kaydı ancak yönlendirme, rollback ve dağıtım ayrı ayrı onaylandığında değiştirilir. Bağlantı hostu yalnız hizmet keşfi, rezervasyon sayfası, gerekli statik dosyalar ve onaylı iOS ilişkilendirme dosyasını sunar. Android dağıtım hedefi ayrı kabul aşamasında doğrulanır.
+
+Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker compose -f compose.yml -f compose.ingress.yml up -d api worker admin gateway` mevcut imajları birlikte başlatır. Gateway üretim TLS durumunu ayrı kalıcı volume'da tutar. DNS, sertifika ve gerçek HTTPS /health/ready sonucu canlı kabulde doğrulanır. Katalog açıldığında `verify-public-release.py` seçilen yayınlanmış işletme/hizmet kimliğiyle katalog, CORS, hizmet sayfası ve iOS bağlantısını salt okunur kontrol eder. İlk rezervasyon kabulü için mevcut işletme/hizmet kapsamını `ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED` üzerinden API ve web birlikte kullanır. Kampanya ve rezervasyon ayarları varsayılan olarak kapalıdır.
+
+## Kapasite ve süreklilik
+
+- Her API süreci için en çok 8, worker için 4 ve migration için 1 Prisma bağlantısı ayrılır. Havuz bekleme sınırı 10 saniyedir. Replika eklemeden önce toplam havuz bütçesi ile yönetim/göç rezervini ölçülen PostgreSQL `max_connections` ve yük sonuçlarıyla karşılaştır. Host ağındaki 3001 portu nedeniyle aynı makinede ikinci API kopyası açılmaz. Birden fazla host için giriş katmanı ve kapasite bütçesi ayrı doğrulanır.
+- Worker varsayılan olarak yalnız gizlilik temizliği yapar. `ORZELL_WORKER_MODE=full` ancak ilgili iş ve sağlayıcı onaylarıyla kullanılır. Sağlık kontrolü son tamamlanan döngüyü izler ve fiziksel silme teslimatını kanıtlamaz. Docker'ın unhealthy durumunu operatöre ileten alarm bağlantısını canlı öncesi doğrula.
+- API, worker ve migration log dosyaları konteyner başına 30 MB civarında sınırlandırılır. RDS bağlantı ve EC2 CPU kredi alarmlarının gerçek hesapta SNS hedefine ulaştığını doğrula.
+
+## Yayın öncesi doğrulama
+
+1. Stockholm'da PostgreSQL 17'nin desteklenen minor sürümünü ve pgvector uzantısını doğrula. App ve worker için ayrı yetkili uygulama DB rolü, migration için ayrı DDL rolü hazırla. RDS master sırrı yalnız yetkili bootstrap işlemi için kullanılır.
+2. Mevcut sertifika/DNS ve HTTPS gateway akışını üretim hostlarına bağla. DB bağlantısında AWS RDS CA ile sertifika kontrolünü ve TLS'i zorunlu tut. EC2 IMDSv2 hop limiti 1; sağlayıcı erişimini yalnız yetkili süreçlere teslim eden kimlik bağlaması doğrulanmalı.
+3. İmajları SHA/digest ile sabitle. Migration öncesi snapshot al. Ayrı geri yükleme denemesinde kapsamlı migration ve veri bütünlüğü kontrolü yap. Bir sürüm geri alınırken şema geriye uyumlu kalmalı. Geriye uyumsuz değişikliklerde DBA onayı ve doğrulanmış veri uzlaştırma planı gerekir.
+4. Mevcut SSM yönetim yolunu, EC2 ve RDS alarm teslimini, ayrıca HTTPS readiness, worker heartbeat, kuyruk ve kasa/mutabakat ölçümlerini doğrula. Tarih/SHA/kanıt ekle. Gerçek sağlayıcılar yalnız ayrı yetki ve mevcut test kanıtı ile açılır.
+5. DB snapshot, PITR geri yükleme, uygulama ve worker kontrollü yeniden başlatma ve iPhone bütünleşik kabulü geçmeden gerçek kullanıcı erişimini açma. Android kabulü son fiziksel adımdır.
+
+## İşletme maliyeti
+
+Aylık 730 saat, tek AZ, On-Demand, kredi veya taahhüt indirimi yok. EC2 t3.medium yaklaşık 31,54 USD, RDS db.t4g.small yaklaşık 24,09 USD ve IPv4 yaklaşık 3,65 USD. 30 GiB EBS ve 30 GiB RDS depolamayla temel yaklaşık 65 USD/ay. Düşük pilot hacmi için toplam AWS planlama aralığı 70–85 USD/ay (vergi hariç). Depolama, ağ, yedekleme, log, alarm, kayıt deposu ve DNS ücretleri kullanıma bağlıdır. OpenAI, ödeme ve mesajlaşma ücretleri ayrıdır. Gerçek hesap/vergi tahmini ayrıştırılmadan provision etme. Tek EC2 ve tek-AZ DB arızasında kesinti beklenir; bu yapılandırma çok-AZ yüksek erişilebilirlik sağlamaz.

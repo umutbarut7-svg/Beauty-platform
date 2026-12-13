@@ -1,0 +1,55 @@
+services:
+  api:
+    environment:
+      CORS_ORIGINS: https://${ORZELL_WEB_HOST:?Set the approved web DNS name},https://${ORZELL_ADMIN_HOST:?Set the approved admin DNS name},https://${ORZELL_LINKS_HOST:?Set the approved links DNS name}
+      ORZELL_EVERYWHERE_ENABLED: ${ORZELL_EVERYWHERE_ENABLED:-false}
+      ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED: ${ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED:-false}
+      ORZELL_CAMPAIGN_LINKS_ENABLED: ${ORZELL_CAMPAIGN_LINKS_ENABLED:-false}
+  admin:
+    image: ${ORZELL_ADMIN_IMAGE:?Set the reviewed admin image digest}
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      ORZELL_PUBLIC_ORIGIN: https://${ORZELL_LINKS_HOST:?Set the approved links DNS name}
+      ORZELL_PUBLIC_API_ORIGIN: https://${ORZELL_WEB_HOST:?Set the approved web DNS name}
+      ORZELL_PUBLIC_API_PATH_PREFIX: /api
+      ORZELL_WEB_CUSTOMER_ENABLED: ${ORZELL_WEB_CUSTOMER_ENABLED:-false}
+      ORZELL_WEB_DISCOVERY_ENABLED: ${ORZELL_WEB_DISCOVERY_ENABLED:-false}
+      ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED: ${ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED:-false}
+      ORZELL_CAMPAIGN_LINKS_ENABLED: ${ORZELL_CAMPAIGN_LINKS_ENABLED:-false}
+      ORZELL_PUBLIC_SEO_ENABLED: ${ORZELL_PUBLIC_SEO_ENABLED:-false}
+    logging: &bounded-logs
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+  gateway:
+    image: ${ORZELL_GATEWAY_IMAGE:?Set the reviewed gateway image digest}
+    init: true
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ORZELL_WEB_HOST: ${ORZELL_WEB_HOST:?Set the approved web DNS name}
+      ORZELL_ADMIN_HOST: ${ORZELL_ADMIN_HOST:?Set the approved admin DNS name}
+      ORZELL_LINKS_HOST: ${ORZELL_LINKS_HOST:?Set the approved links DNS name}
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind: { create_host_path: false }
+      - gateway_data:/data
+      - gateway_config:/config
+    logging: *bounded-logs
+    depends_on:
+      api: { condition: service_healthy }
+      admin: { condition: service_started }
+volumes:
+  gateway_data:
+  gateway_config:
