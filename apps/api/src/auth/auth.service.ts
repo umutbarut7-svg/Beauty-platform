@@ -60,7 +60,11 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { email: email.trim().toLowerCase() },
     });
-    if (!user || !(await compare(password, user.passwordHash)))
+    if (
+      !user ||
+      user.accountDeletedAt ||
+      !(await compare(password, user.passwordHash))
+    )
       throw new UnauthorizedException("Invalid email or password");
     return this.issue(user);
   }
@@ -74,6 +78,7 @@ export class AuthService {
     if (
       !session ||
       session.revokedAt ||
+      session.user.accountDeletedAt ||
       session.expiresAt <= new Date() ||
       !safeEqual(session.tokenHash, digest(rawToken))
     )
