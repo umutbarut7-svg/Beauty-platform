@@ -15,6 +15,7 @@ import { AuditService } from "../infrastructure/audit.service.js";
 import {
   authorizationUrl,
   oauthConfig,
+  isMetaProvider,
   oauthAllowedForBusiness,
   oauthProviders,
   type OAuthProvider,
@@ -33,17 +34,22 @@ const authorizationUrls = {
   GOOGLE_ADS: authorizationUrl,
   YOUTUBE: authorizationUrl,
   GOOGLE_CALENDAR: authorizationUrl,
+  GOOGLE_CALENDAR_EVENTS: authorizationUrl,
   GOOGLE_ANALYTICS: authorizationUrl,
   META: metaAuthorizationUrl,
+  META_ADS_WRITE: metaAuthorizationUrl,
   TIKTOK: tiktokAuthorizationUrl,
+  TIKTOK_DIRECT: tiktokAuthorizationUrl,
 };
 const refreshGrant = {
   GOOGLE: requestGoogleToken,
   GOOGLE_ADS: requestGoogleToken,
   YOUTUBE: requestGoogleToken,
   GOOGLE_CALENDAR: requestGoogleToken,
+  GOOGLE_CALENDAR_EVENTS: requestGoogleToken,
   GOOGLE_ANALYTICS: requestGoogleToken,
   TIKTOK: requestTiktokToken,
+  TIKTOK_DIRECT: requestTiktokToken,
 };
 const transactionOptions = { maxWait: 2_000, timeout: 9_000 };
 const stateFormat = /^[A-Za-z0-9_-]{43}$/;
@@ -113,7 +119,7 @@ export class ConnectorsService {
           : null;
         const active =
           connection &&
-          (provider !== "META" ||
+          (!isMetaProvider(provider) ||
             connection.expiresAt.getTime() > Date.now() + 60_000);
         return {
           provider,
@@ -246,10 +252,9 @@ export class ConnectorsService {
             "oauth:" + stateHash,
             pending.verifier,
           );
-          token =
-            provider === "META"
-              ? await requestMetaToken(config, code)
-              : await refreshGrant[provider](config, { code, verifier });
+          token = isMetaProvider(provider)
+            ? await requestMetaToken(config, code)
+            : await refreshGrant[provider](config, { code, verifier });
           await requireSession(tx, user.id, pending.sessionId);
           await this.permissions.assertBusinessAccess(
             user,
@@ -261,7 +266,8 @@ export class ConnectorsService {
           return false;
         }
         // A reconnect may use a different Google account. Never reuse the old refresh grant.
-        if (!token || (provider !== "META" && !token.refresh)) return false;
+        if (!token || (!isMetaProvider(provider) && !token.refresh))
+          return false;
         const data = {
           access: seal(config, businessId, "access", token.access),
           refresh: token.refresh
@@ -283,7 +289,7 @@ export class ConnectorsService {
         );
         return true;
       },
-      provider === "META"
+      isMetaProvider(provider)
         ? { ...transactionOptions, timeout: 13_000 }
         : transactionOptions,
     );
@@ -353,7 +359,7 @@ export class ConnectorsService {
         if (connection.expiresAt.getTime() > Date.now() + 60_000)
           return unseal(config, businessId, "access", connection.access);
 
-        if (provider === "META" || !connection.refresh) {
+        if (isMetaProvider(provider) || !connection.refresh) {
           await tx.providerConnection.delete({ where });
           await this.record(
             tx,

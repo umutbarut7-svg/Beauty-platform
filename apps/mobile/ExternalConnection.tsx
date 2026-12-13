@@ -1,3 +1,4 @@
+import { TiktokDirect } from "./TiktokDirect";
 import { Button, Linking, View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
@@ -212,6 +213,15 @@ export function ExternalConnection({
               <Text>Doğrudan erişilebilen hesap yok.</Text>
             ))}
         </>
+      )}
+      {kind === "TIKTOK" && (
+        <TiktokDirect
+          key={businessId}
+          api={api}
+          businessId={businessId}
+          busy={busy}
+          run={run}
+        />
       )}
       {status === "CONNECTED" && kind === "TIKTOK" && (
         <>

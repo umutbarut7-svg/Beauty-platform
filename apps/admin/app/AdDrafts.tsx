@@ -9,6 +9,8 @@ import {
 
 import { GoogleAdsValidation } from "./GoogleAdsValidation";
 
+import { MetaAdsDraft } from "./MetaAdsDraft";
+
 const fields = [
   ["name", "Taslak adı", 100],
   ["copy", "Reklam metni", 500],
@@ -138,6 +140,15 @@ export function AdDrafts({
             {item.name} · {item.channel === "META" ? "Meta" : "Google Ads"} ·{" "}
             {item.budgetMinor} alt birim {item.currency}
           </p>
+          {item.channel === "META" && (
+            <MetaAdsDraft
+              api={api}
+              businessId={businessId}
+              draftId={item.id}
+              busy={busy}
+              run={run}
+            />
+          )}
           {item.channel === "GOOGLE_ADS" && item.currency === "TRY" && (
             <GoogleAdsValidation
               api={api}

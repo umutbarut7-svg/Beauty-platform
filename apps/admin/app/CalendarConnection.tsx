@@ -1,5 +1,6 @@
 "use client";
 
+import { CalendarEventsPilot } from "./CalendarEventsPilot";
 import { useState } from "react";
 import {
   providerConnections as provider,
@@ -115,6 +116,13 @@ export function CalendarConnection({
           {confirm && action("Vazgeç", () => setConfirm(false))}
         </>
       )}
+      <CalendarEventsPilot
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
     </section>
   );
 }

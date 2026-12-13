@@ -17,9 +17,12 @@ function path(businessId: string) {
 export type ConnectionProvider =
   | "GOOGLE"
   | "META"
+  | "META_ADS_WRITE"
   | "YOUTUBE"
   | "TIKTOK"
+  | "TIKTOK_DIRECT"
   | "GOOGLE_CALENDAR"
+  | "GOOGLE_CALENDAR_EVENTS"
   | "GOOGLE_ANALYTICS"
   | "GOOGLE_ADS";
 
@@ -32,7 +35,7 @@ export async function readProviderConnection(
   if (
     result.businessId !== businessId ||
     !Array.isArray(result.connections) ||
-    result.connections.length > 8
+    result.connections.length > 10
   )
     throw new Error("Invalid provider connection scope");
   const matching = result.connections
@@ -66,13 +69,13 @@ export async function authorizeProviderConnection(
     throw new Error("Invalid provider authorization URL");
   const url = new URL(result.authorizationUrl);
   const valid =
-    provider === "META"
+    provider === "META" || provider === "META_ADS_WRITE"
       ? url.origin === "https://www.facebook.com" &&
         /^\/v[0-9]+\.[0-9]+\/dialog\/oauth$/.test(url.pathname)
       : url.origin === "https://accounts.google.com" &&
         url.pathname === "/o/oauth2/v2/auth";
   const allowed =
-    provider === "TIKTOK"
+    provider === "TIKTOK" || provider === "TIKTOK_DIRECT"
       ? url.origin === "https://www.tiktok.com" &&
         url.pathname === "/v2/auth/authorize/"
       : valid;
@@ -1134,4 +1137,72 @@ export async function createGoogleAppointmentLink(
   )
     throw new Error("Invalid Google appointment link receipt");
   return { linkId: row.linkId };
+}
+
+function googleCalendarCandidate(input: unknown) {
+  const row = object(input);
+  if (
+    !resourceId(row.appointmentId) ||
+    typeof row.startsAt !== "string" ||
+    typeof row.endsAt !== "string" ||
+    !Number.isFinite(Date.parse(row.startsAt)) ||
+    !Number.isFinite(Date.parse(row.endsAt)) ||
+    Date.parse(row.startsAt) >= Date.parse(row.endsAt) ||
+    typeof row.fingerprint !== "string" ||
+    !/^[0-9a-f]{64}$/.test(row.fingerprint)
+  )
+    throw new Error("Invalid Google Calendar event candidate");
+  return {
+    appointmentId: row.appointmentId,
+    startsAt: row.startsAt,
+    endsAt: row.endsAt,
+    fingerprint: row.fingerprint,
+  };
+}
+
+export type GoogleCalendarCandidate = ReturnType<
+  typeof googleCalendarCandidate
+>;
+
+export async function readGoogleCalendarCandidates(
+  api: Api,
+  businessId: string,
+) {
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google-calendar/events/candidates",
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    !Array.isArray(row.items) ||
+    row.items.length > 20
+  )
+    throw new Error("Invalid Google Calendar event candidate scope");
+  return row.items.map(googleCalendarCandidate);
+}
+
+export async function createGoogleCalendarEvent(
+  api: Api,
+  businessId: string,
+  input: GoogleCalendarCandidate,
+) {
+  const { appointmentId, fingerprint } = googleCalendarCandidate(input);
+  const row = object(
+    await api.request<unknown>(
+      path(businessId) + "/google-calendar/events",
+      "POST",
+      {
+        appointmentId,
+        fingerprint,
+        approved: true,
+      },
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.appointmentId !== appointmentId ||
+    row.state !== "VERIFIED"
+  )
+    throw new Error("Invalid Google Calendar event receipt");
 }

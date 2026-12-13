@@ -5,6 +5,7 @@ import {
   randomBytes,
 } from "node:crypto";
 import { ServiceUnavailableException } from "@nestjs/common";
+import { tiktokDirectAllowed } from "./tiktok-direct-config.js";
 
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const AUTHORIZE_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -17,9 +18,12 @@ export const oauthProviders = [
   "GOOGLE",
   "YOUTUBE",
   "META",
+  "META_ADS_WRITE",
   "TIKTOK",
+  "TIKTOK_DIRECT",
   "GOOGLE_ADS",
   "GOOGLE_CALENDAR",
+  "GOOGLE_CALENDAR_EVENTS",
   "GOOGLE_ANALYTICS",
 ] as const;
 export type OAuthProvider = (typeof oauthProviders)[number];
@@ -29,8 +33,11 @@ const clientIds: Record<OAuthProvider, RegExp> = {
   YOUTUBE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   GOOGLE_ANALYTICS: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   GOOGLE_CALENDAR: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
+  GOOGLE_CALENDAR_EVENTS: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   META: /^[0-9]{1,32}$/,
+  META_ADS_WRITE: /^[0-9]{1,32}$/,
   TIKTOK: /^[A-Za-z0-9_-]{1,128}$/,
+  TIKTOK_DIRECT: /^[A-Za-z0-9_-]{1,128}$/,
 };
 export function oauthConfig(
   provider: OAuthProvider,
@@ -59,6 +66,10 @@ export function oauthConfig(
     GOOGLE_CALENDAR: [
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     ],
+    GOOGLE_CALENDAR_EVENTS: [
+      "https://www.googleapis.com/auth/calendar.events.owned",
+    ],
+    TIKTOK_DIRECT: ["user.info.basic", "video.publish"],
     TIKTOK: [
       "user.info.basic",
       "video.list",
@@ -66,6 +77,7 @@ export function oauthConfig(
         ? ["video.upload"]
         : []),
     ],
+    META_ADS_WRITE: ["ads_management"],
     META: [
       "pages_show_list",
       "pages_read_engagement",
@@ -94,7 +106,7 @@ export function oauthConfig(
     return null;
   if (
     !clientIds[provider].test(clientId) ||
-    (provider === "META" &&
+    (isMetaProvider(provider) &&
       (!graphVersion || !/^v[1-9][0-9]\.0$/.test(graphVersion))) ||
     !SECRET.test(clientSecret) ||
     !KEY_ID.test(activeKey)
@@ -146,10 +158,41 @@ export function oauthConfig(
   }
 }
 
+export function isMetaProvider(
+  provider: OAuthProvider,
+): provider is "META" | "META_ADS_WRITE" {
+  return provider === "META" || provider === "META_ADS_WRITE";
+}
+
+export function googleCalendarPilotId(businessId: string) {
+  const calendarId =
+    process.env.ORZELL_GOOGLE_CALENDAR_EVENTS_PILOT_CALENDAR_ID;
+  return process.env.ORZELL_GOOGLE_CALENDAR_EVENTS_ENABLED === "true" &&
+    process.env.ORZELL_GOOGLE_CALENDAR_EVENTS_PILOT_BUSINESS_ID ===
+      businessId &&
+    calendarId &&
+    calendarId.length <= 254 &&
+    /^[A-Za-z0-9_-]+@group\.calendar\.google\.com$/.test(calendarId)
+    ? calendarId
+    : null;
+}
+
 export function oauthAllowedForBusiness(
   provider: OAuthProvider,
   businessId: string,
 ) {
+  if (provider === "GOOGLE_CALENDAR_EVENTS")
+    return googleCalendarPilotId(businessId) !== null;
+  if (provider === "META_ADS_WRITE")
+    return (
+      process.env.ORZELL_META_ADS_DRAFT_ENABLED === "true" &&
+      process.env.ORZELL_META_ADS_DRAFT_PILOT_BUSINESS_ID === businessId &&
+      /^[0-9]{1,32}$/.test(
+        process.env.ORZELL_META_ADS_DRAFT_PILOT_ACCOUNT_ID ?? "",
+      ) &&
+      process.env.ORZELL_META_GRAPH_VERSION === "v27.0"
+    );
+  if (provider === "TIKTOK_DIRECT") return tiktokDirectAllowed(businessId);
   if (provider === "GOOGLE_ANALYTICS")
     return (
       process.env.ORZELL_GOOGLE_ANALYTICS_REPORT_ENABLED === "true" &&
