@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ApiError, MvpApiClient } from "@beauty-platform/types";
 import {
   parseSession,
@@ -30,6 +30,36 @@ const workspaceAreas = [
 type WorkspaceArea = (typeof workspaceAreas)[number]["id"];
 type WorkspaceMode = "simple" | "professional";
 
+function workspaceFor(business: Business | null) {
+  return {
+    business,
+    area: "appointments" as WorkspaceArea,
+    visitedAreas: new Set<WorkspaceArea>(["appointments"]),
+  };
+}
+
+function WorkspacePanel({
+  id,
+  area,
+  visitedAreas,
+  children,
+}: {
+  id: WorkspaceArea;
+  area: WorkspaceArea;
+  visitedAreas: ReadonlySet<WorkspaceArea>;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      id={`workspace-${id}`}
+      hidden={area !== id}
+      className={styles.toolGroup}
+    >
+      {visitedAreas.has(id) && children}
+    </div>
+  );
+}
+
 function configuredApi() {
   const url =
     process.env.NEXT_PUBLIC_API_URL ??
@@ -49,27 +79,38 @@ export default function HomePage() {
       null,
     ),
     [businesses, setBusinesses] = useState<Business[]>([]);
-  const [selected, setSelected] = useState<Business | null>(null),
+  const [workspace, setWorkspace] = useState(() => workspaceFor(null)),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<WorkspaceMode>("simple");
-  const [area, setArea] = useState<WorkspaceArea>("appointments");
+  const { business: selected, area, visitedAreas } = workspace;
   const running = useRef(false);
 
   function selectBusiness(business: Business | null) {
-    setSelected(business);
-    setArea("appointments");
+    setWorkspace(workspaceFor(business));
+  }
+
+  function visitArea(nextArea: WorkspaceArea) {
+    setWorkspace((current) => ({
+      ...current,
+      area: nextArea,
+      visitedAreas: current.visitedAreas.has(nextArea)
+        ? current.visitedAreas
+        : new Set([...current.visitedAreas, nextArea]),
+    }));
   }
 
   async function loadBusinesses(client: MvpApiClient) {
     const list = await readBusinesses(client);
     setBusinesses(list);
     const onlyBusiness = list.length === 1 ? (list[0] ?? null) : null;
-    setSelected((current) =>
-      current
-        ? (list.find(({ id }) => id === current.id) ?? onlyBusiness)
-        : onlyBusiness,
-    );
+    setWorkspace((current) => {
+      const business =
+        list.find(({ id }) => id === current.business?.id) ?? onlyBusiness;
+      return business?.id === current.business?.id
+        ? { ...current, business }
+        : workspaceFor(business);
+    });
     if (!list.length) setMessage("Yetkili olduğunuz işletme bulunamadı.");
   }
 
@@ -79,15 +120,14 @@ export default function HomePage() {
       nextMode === "simple" &&
       !workspaceAreas.some((item) => item.id === area && item.simple)
     )
-      setArea("appointments");
+      visitArea("appointments");
   }
   function clear() {
     api?.clear();
     setUser(null);
     setBusinesses([]);
-    setSelected(null);
+    selectBusiness(null);
     setPassword("");
-    setArea("appointments");
     setMode("simple");
   }
   async function run(action: () => Promise<void>) {
@@ -138,11 +178,10 @@ export default function HomePage() {
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                setSelected(null);
+                selectBusiness(null);
                 setBusinesses([]);
                 setUser(null);
                 setPassword("");
-                setArea("appointments");
                 setMode("simple");
                 await api.logout();
               })
@@ -273,7 +312,7 @@ export default function HomePage() {
                         disabled={busy}
                         aria-current={area === item.id ? "true" : undefined}
                         aria-controls={`workspace-${item.id}`}
-                        onClick={() => setArea(item.id)}
+                        onClick={() => visitArea(item.id)}
                       >
                         {item.label}
                       </button>
@@ -281,10 +320,10 @@ export default function HomePage() {
                 </nav>
               </aside>
               <div className={styles.content}>
-                <div
-                  id="workspace-appointments"
-                  hidden={area !== "appointments"}
-                  className={styles.toolGroup}
+                <WorkspacePanel
+                  id="appointments"
+                  area={area}
+                  visitedAreas={visitedAreas}
                 >
                   <BusinessAppointments
                     api={api}
@@ -300,11 +339,11 @@ export default function HomePage() {
                     busy={busy}
                     run={run}
                   />
-                </div>
-                <div
-                  id="workspace-customers"
-                  hidden={area !== "customers"}
-                  className={styles.toolGroup}
+                </WorkspacePanel>
+                <WorkspacePanel
+                  id="customers"
+                  area={area}
+                  visitedAreas={visitedAreas}
                 >
                   <BusinessCrm
                     api={api}
@@ -313,11 +352,11 @@ export default function HomePage() {
                     busy={busy}
                     run={run}
                   />
-                </div>
-                <div
-                  id="workspace-finance"
-                  hidden={area !== "finance"}
-                  className={styles.toolGroup}
+                </WorkspacePanel>
+                <WorkspacePanel
+                  id="finance"
+                  area={area}
+                  visitedAreas={visitedAreas}
                 >
                   <BusinessFinance
                     api={api}
@@ -327,11 +366,11 @@ export default function HomePage() {
                     busy={busy}
                     run={run}
                   />
-                </div>
-                <div
-                  id="workspace-management"
-                  hidden={area !== "management"}
-                  className={styles.toolGroup}
+                </WorkspacePanel>
+                <WorkspacePanel
+                  id="management"
+                  area={area}
+                  visitedAreas={visitedAreas}
                 >
                   <BusinessManagement
                     api={api}
@@ -360,11 +399,11 @@ export default function HomePage() {
                     busy={busy}
                     run={run}
                   />
-                </div>
-                <div
-                  id="workspace-growth"
-                  hidden={area !== "growth"}
-                  className={styles.toolGroup}
+                </WorkspacePanel>
+                <WorkspacePanel
+                  id="growth"
+                  area={area}
+                  visitedAreas={visitedAreas}
                 >
                   <BusinessGrowth
                     api={api}
@@ -386,7 +425,7 @@ export default function HomePage() {
                     busy={busy}
                     run={run}
                   />
-                </div>
+                </WorkspacePanel>
               </div>
             </div>
           )}
