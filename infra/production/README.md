@@ -1,6 +1,13 @@
 # ORZELL Stockholm üretim temeli
 
-Bu şablon, tek uygulama sunucusu ve yönetilen PostgreSQL ile ilk kontrollü üretim trafiğini hedefler. Uygulama/worker imajları ve migration mevcut Docker hedeflerinden üretilir. Preview bootstrap betiği preview veritabanı ve dev sırlarını kullanır. Üretim dağıtımında bu giriş noktası yerine üretim sırlarıyla doğrulanmış giriş noktası gerekir.
+Bu şablon, tek uygulama sunucusu ve yönetilen PostgreSQL ile ilk kontrollü üretim trafiğini hedefler. Uygulama/worker imajları ve migration mevcut Docker hedeflerinden üretilir. Preview bootstrap betiği preview veritabanı ve dev sırlarını kullanır. Üretim Compose dosyası bu giriş noktasını `entrypoint.cjs` ile değiştirir. AI ve diğer canlı sağlayıcıları açma yetkisi bu dağıtım tanımından bağımsızdır.
+
+## Üretim süreçleri
+
+- Mevcut API ve migration imajlarını onaylı digest değerleriyle `ORZELL_API_IMAGE` ve `ORZELL_MIGRATION_IMAGE` olarak ver. `ORZELL_DB_HOST` RDS uç noktasını, `ORZELL_RDS_CA_FILE` doğrulanmış AWS CA paketini göstermeli.
+- Uygulama ve migration parolalarını ayrı, yalnız ilgili süreçlere okunabilir dosyalarda tut. Mevcut API/worker çalışma ayarlarını korumalı `ORZELL_RUNTIME_ENV_FILE` üzerinden sağla. `DATABASE_URL` üretim giriş noktasında, parolayı yazdırmadan üretilir. API ve worker için `orzell_app`, migration için `orzell_migrate` kullanılır.
+- API ve worker, mevcut EC2 uygulama kimliğini kullanabilmek için host ağına bağlanır. Yalnız güvenilir ve digest ile sabitlenen üretim süreçleri bu ağda çalıştırılır. Güvenlik grubunda 3001 kapalı kalır. Mevcut HTTPS gateway API'ye host loopback üzerinden bağlanır. Migration özel profildedir ve ayrı sır dosyasını kullanır.
+- Onaylı snapshot ve yayın penceresi hazırken `docker compose --profile migration run --rm migrate` tek seferlik geçişi çalıştırır. Başarılı çıkış ve migration durumu doğrulandıktan sonra `docker compose up -d api worker` süreçleri başlatır. Başlangıç ve kesinti kontrolleri canlıdan önce kaydedilir.
 
 ## Yayın öncesi doğrulama
 
