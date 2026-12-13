@@ -59,10 +59,17 @@ export function AccountDeletion({ api }: { api: MvpApiClient }) {
     setBusy(true);
     setMessage("");
     try {
-      const result = await api.request<Receipt | null>(path);
+      const { request } = await api.request<{ request: Receipt | null }>(
+        path,
+      );
       if (mounted.current) {
-        setReceipt(result);
-        if (!result) setMessage("Kayıtlı hesap silme talebiniz yok.");
+        setReceipt(request);
+        if (request) {
+          setPassword("");
+          setConfirming(false);
+        } else {
+          setMessage("Kayıtlı hesap silme talebiniz yok.");
+        }
       }
     } catch {
       if (mounted.current) setMessage("Talep durumu şu anda doğrulanamadı.");

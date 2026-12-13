@@ -37,8 +37,8 @@ export class AccountDeletionController {
   constructor(private readonly deletion: AccountDeletionService) {}
 
   @Get()
-  current(@CurrentUser() user: AuthenticatedUser) {
-    return this.deletion.current(user);
+  async current(@CurrentUser() user: AuthenticatedUser) {
+    return { request: await this.deletion.current(user) };
   }
 
   @Post()
