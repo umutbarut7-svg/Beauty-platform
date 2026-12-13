@@ -2,6 +2,9 @@ services:
   api:
     environment:
       CORS_ORIGINS: https://${ORZELL_WEB_HOST:?Set the approved web DNS name},https://${ORZELL_ADMIN_HOST:?Set the approved admin DNS name},https://${ORZELL_LINKS_HOST:?Set the approved links DNS name}
+      ORZELL_EVERYWHERE_ENABLED: ${ORZELL_EVERYWHERE_ENABLED:-false}
+      ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED: ${ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED:-false}
+      ORZELL_CAMPAIGN_LINKS_ENABLED: ${ORZELL_CAMPAIGN_LINKS_ENABLED:-false}
   admin:
     image: ${ORZELL_ADMIN_IMAGE:?Set the reviewed admin image digest}
     init: true
