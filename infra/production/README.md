@@ -2,6 +2,12 @@
 
 Bu şablon, tek uygulama sunucusu ve yönetilen PostgreSQL ile ilk kontrollü üretim trafiğini hedefler. Uygulama/worker imajları ve migration mevcut Docker hedeflerinden üretilir. Preview bootstrap betiği preview veritabanı ve dev sırlarını kullanır. Üretim Compose dosyası bu giriş noktasını `entrypoint.cjs` ile değiştirir. AI ve diğer canlı sağlayıcıları açma yetkisi bu dağıtım tanımından bağımsızdır.
 
+## Veritabanı yetkileri
+
+Yalnız üretim `orzell` veritabanında, doğrulanmış TLS üzerinden bootstrap sahibi `orzell_admin` ile `bootstrap-roles.sql` çalıştırılır. SQL parola almaz ve yeni rolleri NOLOGIN oluşturur. Yetkili operatör ayrı SCRAM parolalarını güvenli oturumda atayıp rollere LOGIN verir ve yalnız ilgili konteynerlere salt okunur sır dosyası bağlar. Mevcut nesnelerin farklı sahibinden otomatik devir yapılmaz.
+
+Migration konteyneri Prisma geçişi başarılı olduktan sonra `runtime-grants.sql` ile uygulama rolüne tablolar için DML, diziler için kullanım izni verir. `_prisma_migrations`, görüşler ve DDL bu yetkilerin dışında kalır. Görüş kullanan özellikler için gereken erişim tenant etkisi incelenerek açıkça eklenir.
+
 ## Üretim süreçleri
 
 - Mevcut API ve migration imajlarını onaylı digest değerleriyle `ORZELL_API_IMAGE` ve `ORZELL_MIGRATION_IMAGE` olarak ver. `ORZELL_DB_HOST` RDS uç noktasını, `ORZELL_RDS_CA_FILE` doğrulanmış AWS CA paketini göstermeli.
@@ -15,7 +21,7 @@ Bu şablon, tek uygulama sunucusu ve yönetilen PostgreSQL ile ilk kontrollü ü
 
 `ORZELL_WEB_HOST`, `ORZELL_ADMIN_HOST` ve `ORZELL_LINKS_HOST` için doğrulanmış ayrı üretim DNS adları gerekir. Mevcut canlı link adresi veya DNS kaydı ancak yönlendirme, rollback ve dağıtım ayrı ayrı onaylandığında değiştirilir. Bağlantı hostu yalnız hizmet keşfi, rezervasyon sayfası, gerekli statik dosyalar ve onaylı iOS ilişkilendirme dosyasını sunar. Android dağıtım hedefi ayrı kabul aşamasında doğrulanır.
 
-Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker compose -f compose.yml -f compose.ingress.yml up -d api worker admin gateway` mevcut imajları birlikte başlatır. Gateway üretim TLS durumunu ayrı kalıcı volume'da tutar. DNS, sertifika ve gerçek HTTPS /health/ready sonucu canlı kabulde doğrulanır.
+Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker compose -f compose.yml -f compose.ingress.yml up -d api worker admin gateway` mevcut imajları birlikte başlatır. Gateway üretim TLS durumunu ayrı kalıcı volume'da tutar. DNS, sertifika ve gerçek HTTPS /health/ready sonucu canlı kabulde doğrulanır. Katalog açıldığında `verify-public-release.py` seçilen yayınlanmış işletme/hizmet kimliğiyle katalog, CORS, hizmet sayfası ve iOS bağlantısını salt okunur kontrol eder. İlk rezervasyon kabulü için mevcut işletme/hizmet kapsamını `ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED` üzerinden API ve web birlikte kullanır. Kampanya ve rezervasyon ayarları varsayılan olarak kapalıdır.
 
 ## Kapasite ve süreklilik
 
