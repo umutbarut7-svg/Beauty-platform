@@ -33,6 +33,12 @@ function validateSignedIosCandidate(config, env) {
     );
   }
   const hostname = url.hostname.replace(/\.$/, "");
+  const isIpv4 = /^(?:\d+\.){3}\d+$/.test(hostname);
+  const isApprovedLanIp =
+    isIpv4 &&
+    /^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(hostname) &&
+    hostname === env.ORZELL_IOS_ACCEPTANCE_LAN_IP &&
+    endpoint === "https://" + hostname + ":8443";
   if (
     url.protocol !== "https:" ||
     url.username ||
@@ -41,7 +47,7 @@ function validateSignedIosCandidate(config, env) {
     url.hash ||
     endpoint !== env.ORZELL_IOS_APPROVED_API_URL ||
     !hostname.includes(".") ||
-    /^(?:\d+\.){3}\d+$/.test(hostname) ||
+    (isIpv4 && !isApprovedLanIp) ||
     /\.(?:localhost|local|test|invalid|example)$/.test(hostname) ||
     hostname === "orzell.app" ||
     hostname === "www.orzell.app"
