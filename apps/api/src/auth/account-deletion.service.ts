@@ -42,7 +42,7 @@ export class AccountDeletionService {
     )
       throw new ForbiddenException("Hesap parolası doğrulanamadı.");
 
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
       const locked = await this.lockAccount(tx, user.id);
       if (
         !locked ||
@@ -105,7 +105,7 @@ export class AccountDeletionService {
     await this.requireOperator(this.db, actor.id);
     const unusablePassword = await hash(randomUUID(), 12);
 
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
       await this.requireOperator(tx, actor.id);
       const request = await tx.accountDeletionRequest.findUnique({
         where: { id: requestId },
@@ -203,7 +203,10 @@ export class AccountDeletionService {
     });
   }
 
-  private async requireOperator(db: Prisma.TransactionClient, id: string) {
+  private async requireOperator(
+    db: Pick<Prisma.TransactionClient, "user">,
+    id: string,
+  ) {
     const operator = await db.user.findUnique({
       where: { id },
       select: { role: true, accountDeletedAt: true },

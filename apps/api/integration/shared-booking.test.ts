@@ -211,7 +211,7 @@ beforeAll(async () => {
       { provide: PRISMA_SERVICE, useValue: db },
       { provide: AvailabilityService, useValue: availability },
       { provide: AppointmentsService, useValue: appointments },
-      { provide: APP_GUARD, useValue: new AuthGuard(new Reflector(), jwt) },
+      { provide: APP_GUARD, useValue: new AuthGuard(new Reflector(), jwt, database) },
     ],
   }).compile();
   app = module.createNestApplication<NestFastifyApplication>(
