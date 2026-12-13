@@ -13,15 +13,44 @@ const KEY_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const SECRET = /^[\x21-\x7e]{1,8192}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
-export function googleOAuthConfig(env: NodeJS.ProcessEnv = process.env) {
+export const oauthProviders = ["GOOGLE", "YOUTUBE", "META", "TIKTOK"] as const;
+export type OAuthProvider = (typeof oauthProviders)[number];
+const clientIds: Record<OAuthProvider, RegExp> = {
+  GOOGLE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
+  YOUTUBE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
+  META: /^[0-9]{1,32}$/,
+  TIKTOK: /^[A-Za-z0-9_-]{1,128}$/,
+};
+export function oauthConfig(
+  provider: OAuthProvider,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  const prefix = `ORZELL_${provider}_OAUTH_`;
+  const enabled = env[prefix + "ENABLED"];
+  const clientId = env[prefix + "CLIENT_ID"];
+  const clientSecret = env[prefix + "CLIENT_SECRET"];
+  const redirectUri = env[prefix + "REDIRECT_URI"];
   const {
-    ORZELL_GOOGLE_OAUTH_ENABLED: enabled,
-    ORZELL_GOOGLE_OAUTH_CLIENT_ID: clientId,
-    ORZELL_GOOGLE_OAUTH_CLIENT_SECRET: clientSecret,
-    ORZELL_GOOGLE_OAUTH_REDIRECT_URI: redirectUri,
     ORZELL_CONNECTOR_KEYS: rawKeys,
     ORZELL_CONNECTOR_ACTIVE_KEY: activeKey,
   } = env;
+  const graphVersion = env.ORZELL_META_GRAPH_VERSION;
+  const scopes = {
+    GOOGLE: [SCOPE],
+    YOUTUBE: ["https://www.googleapis.com/auth/youtube.readonly"],
+    TIKTOK: ["user.info.basic", "video.list"],
+    META: [
+      "pages_show_list",
+      "pages_read_engagement",
+      ...(env.ORZELL_META_ADS_SYNC_ENABLED === "true" ? ["ads_read"] : []),
+      ...(env.ORZELL_META_PUBLISH_ENABLED === "true"
+        ? ["pages_manage_posts"]
+        : []),
+      ...(env.ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED === "true"
+        ? ["instagram_basic"]
+        : []),
+    ],
+  }[provider];
   if (
     enabled !== "true" ||
     !clientId ||
@@ -32,7 +61,9 @@ export function googleOAuthConfig(env: NodeJS.ProcessEnv = process.env) {
   )
     return null;
   if (
-    !/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(clientId) ||
+    !clientIds[provider].test(clientId) ||
+    (provider === "META" &&
+      (!graphVersion || !/^v[1-9][0-9]\.0$/.test(graphVersion))) ||
     !SECRET.test(clientSecret) ||
     !KEY_ID.test(activeKey)
   )
@@ -45,7 +76,9 @@ export function googleOAuthConfig(env: NodeJS.ProcessEnv = process.env) {
       redirect.password ||
       redirect.search ||
       redirect.hash ||
-      !redirect.pathname.endsWith("/connectors/oauth/google/callback") ||
+      !redirect.pathname.endsWith(
+        `/connectors/oauth/${provider.toLowerCase()}/callback`,
+      ) ||
       redirect.href !== redirectUri
     )
       return null;
@@ -65,16 +98,26 @@ export function googleOAuthConfig(env: NodeJS.ProcessEnv = process.env) {
       keys.set(id, decoded);
     }
     return keys.has(activeKey)
-      ? { clientId, clientSecret, redirectUri, activeKey, keys }
+      ? {
+          provider,
+          clientId,
+          clientSecret,
+          redirectUri,
+          activeKey,
+          keys,
+          scopes,
+          graphVersion,
+        }
       : null;
   } catch {
     return null;
   }
 }
 
-export type GoogleOAuthConfig = NonNullable<
-  ReturnType<typeof googleOAuthConfig>
->;
+export function googleOAuthConfig(env: NodeJS.ProcessEnv = process.env) {
+  return oauthConfig("GOOGLE", env);
+}
+export type OAuthConfig = NonNullable<ReturnType<typeof oauthConfig>>;
 
 export function oauthUnavailable() {
   return new ServiceUnavailableException("Google connection is unavailable");
@@ -84,7 +127,7 @@ export const stateDigest = (value: string) =>
   createHash("sha256").update(value).digest("base64url");
 
 export function authorizationUrl(
-  config: GoogleOAuthConfig,
+  config: OAuthConfig,
   state: string,
   verifier: string,
 ) {
@@ -93,7 +136,7 @@ export function authorizationUrl(
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     response_type: "code",
-    scope: SCOPE,
+    scope: config.scopes.join(" "),
     access_type: "offline",
     prompt: "consent",
     state,
@@ -103,14 +146,18 @@ export function authorizationUrl(
   return url.href;
 }
 
-function boundData(businessId: string, purpose: string) {
+function boundData(
+  businessId: string,
+  provider: OAuthProvider,
+  purpose: string,
+) {
   return Buffer.from(
-    JSON.stringify(["ORZELL_CONNECTOR_V1", businessId, "GOOGLE", purpose]),
+    JSON.stringify(["ORZELL_CONNECTOR_V1", businessId, provider, purpose]),
   );
 }
 
 export function seal(
-  config: GoogleOAuthConfig,
+  config: OAuthConfig,
   businessId: string,
   purpose: string,
   secret: string,
@@ -119,7 +166,7 @@ export function seal(
   if (!key || !SECRET.test(secret)) throw oauthUnavailable();
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
-  cipher.setAAD(boundData(businessId, purpose));
+  cipher.setAAD(boundData(businessId, config.provider, purpose));
   const encrypted = Buffer.concat([
     cipher.update(secret, "utf8"),
     cipher.final(),
@@ -133,7 +180,7 @@ export function seal(
 }
 
 export function unseal(
-  config: GoogleOAuthConfig,
+  config: OAuthConfig,
   businessId: string,
   purpose: string,
   value: string,
@@ -156,7 +203,7 @@ export function unseal(
     if (iv.length !== 12 || tag.length !== 16 || data.length > 8192)
       throw oauthUnavailable();
     const decipher = createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAAD(boundData(businessId, purpose));
+    decipher.setAAD(boundData(businessId, config.provider, purpose));
     decipher.setAuthTag(tag);
     const clear = Buffer.concat([
       decipher.update(data),
@@ -170,7 +217,7 @@ export function unseal(
 }
 
 export async function requestGoogleToken(
-  config: GoogleOAuthConfig,
+  config: OAuthConfig,
   grant: { code: string; verifier: string } | { refresh: string },
   request: typeof fetch = fetch,
 ) {
@@ -218,7 +265,9 @@ export async function requestGoogleToken(
       token.expires_in > 86_400 ||
       (token.scope !== undefined &&
         (typeof token.scope !== "string" ||
-          !token.scope.split(/\s+/).includes(SCOPE))) ||
+          !config.scopes.every((scope) =>
+            (token.scope as string).split(/\s+/).includes(scope),
+          ))) ||
       (token.refresh_token !== undefined &&
         (typeof token.refresh_token !== "string" ||
           !SECRET.test(token.refresh_token)))

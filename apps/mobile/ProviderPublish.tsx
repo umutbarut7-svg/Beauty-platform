@@ -7,7 +7,7 @@ import {
 } from "@beauty-platform/types";
 import { AppText as Text, palette } from "./ui";
 
-export function GooglePublish({
+export function ProviderPublish({
   api,
   businessId,
   accountId,
@@ -17,7 +17,7 @@ export function GooglePublish({
 }: {
   api: MvpApiClient;
   businessId: string;
-  accountId: string;
+  accountId?: string;
   locations: { id: string; name: string }[];
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -30,16 +30,16 @@ export function GooglePublish({
   const [campaignUrl, setCampaignUrl] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [status, setStatus] =
-    useState<
-      Awaited<ReturnType<typeof providerConnections.publishApprovedGooglePost>>
-    >();
+  const [status, setStatus] = useState<
+    "LIVE" | "PROCESSING" | "REJECTED" | "ACCEPTED"
+  >();
+  const label = accountId ? "Google" : "Facebook";
   const location = locations.find(({ id }) => id === locationId);
   const service = services?.find(({ id }) => id === serviceId);
   const editable = !busy && !submitting && !status;
   return (
     <View style={{ gap: 8 }}>
-      <Text accessibilityRole="header">Google yayın pilotu</Text>
+      <Text accessibilityRole="header">{label} yayın pilotu</Text>
       {!services && (
         <Button
           title="Yayın taslağı hazırla"
@@ -55,7 +55,7 @@ export function GooglePublish({
       )}
       {services && (
         <>
-          <Text>Google konumu</Text>
+          <Text>{label} hedefi</Text>
           {locations.map((item) => (
             <Button
               key={item.id}
@@ -121,10 +121,10 @@ export function GooglePublish({
               <>
                 <Text>
                   {location.name} · {service.name}. Onayladığınızda metin
-                  Google’a gönderilir.
+                  {label} sağlayıcısına gönderilir.
                 </Text>
                 <Button
-                  title="Google’a göndermeyi onayla"
+                  title="Göndermeyi onayla"
                   onPress={() =>
                     void run(async () => {
                       const key = `mobile-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -136,20 +136,26 @@ export function GooglePublish({
                       );
                       setSubmitting(true);
                       setConfirm(false);
-                      const result =
-                        await providerConnections.publishApprovedGooglePost(
+                      const draft = { serviceId, summary, ...campaign };
+                      if (accountId) {
+                        setStatus(
+                          await providerConnections.publishApprovedGooglePost(
+                            api,
+                            businessId,
+                            { accountId, locationId, ...draft },
+                            key,
+                          ),
+                        );
+                      } else {
+                        await providerConnections.publishApprovedMetaPost(
                           api,
                           businessId,
-                          {
-                            accountId,
-                            locationId,
-                            serviceId,
-                            summary,
-                            ...campaign,
-                          },
+                          locationId,
+                          draft,
                           key,
                         );
-                      setStatus(result);
+                        setStatus("ACCEPTED");
+                      }
                       setSubmitting(false);
                     })
                   }
@@ -161,18 +167,20 @@ export function GooglePublish({
       )}
       {submitting && !busy && (
         <Text accessibilityRole="alert">
-          Yayın sonucu doğrulanamadı. Yeni bir gönderim yapmadan önce Google
-          İşletme Profilini kontrol edin.
+          Yayın sonucu doğrulanamadı. Yeni bir gönderim yapmadan önce {label}
+          hesabınızı kontrol edin.
         </Text>
       )}
       {status && (
         <Text accessibilityLiveRegion="polite">
-          Google durumu ·{" "}
+          {label} durumu ·{" "}
           {status === "LIVE"
             ? "Yayında"
             : status === "PROCESSING"
               ? "İşleniyor"
-              : "Reddedildi"}
+              : status === "ACCEPTED"
+                ? "Gönderim kaydı alındı"
+                : "Reddedildi"}
         </Text>
       )}
     </View>

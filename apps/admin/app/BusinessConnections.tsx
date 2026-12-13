@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { GooglePublish } from "./GooglePublish";
+import { ExternalConnection } from "./ExternalConnection";
+import { ProviderPublish } from "./ProviderPublish";
 import {
   businessConnections,
   providerConnections as provider,
@@ -23,6 +24,12 @@ export function BusinessConnections({
     useState<
       Awaited<ReturnType<typeof businessConnections.readBusinessConnections>>
     >();
+  const [whatsapp, setWhatsapp] =
+    useState<Awaited<ReturnType<typeof provider.readWhatsappAccount>>>();
+  async function refreshWhatsapp() {
+    setWhatsapp(undefined);
+    setWhatsapp(await provider.readWhatsappAccount(api, businessId));
+  }
   const [google, setGoogle] =
     useState<Awaited<ReturnType<typeof provider.readGoogleConnection>>>();
   const [authorizationUrl, setAuthorizationUrl] = useState("");
@@ -222,7 +229,7 @@ export function BusinessConnections({
         </>
       )}
       {google === "CONNECTED" && account && !!locations?.items.length && (
-        <GooglePublish
+        <ProviderPublish
           key={account}
           api={api}
           businessId={businessId}
@@ -232,6 +239,35 @@ export function BusinessConnections({
           run={run}
         />
       )}
+      <ExternalConnection
+        api={api}
+        businessId={businessId}
+        kind="META"
+        busy={busy}
+        run={run}
+      />
+      <ExternalConnection
+        api={api}
+        businessId={businessId}
+        kind="YOUTUBE"
+        busy={busy}
+        run={run}
+      />
+      <ExternalConnection
+        api={api}
+        businessId={businessId}
+        kind="TIKTOK"
+        busy={busy}
+        run={run}
+      />
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void run(refreshWhatsapp)}
+      >
+        WhatsApp işletme hesabını kontrol et
+      </button>
+      {whatsapp && <p>WhatsApp Business · {whatsapp.name}</p>}
       {connections && (
         <>
           <h4>ORZELL iş akışları</h4>

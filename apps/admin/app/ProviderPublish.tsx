@@ -7,7 +7,7 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 
-export function GooglePublish({
+export function ProviderPublish({
   api,
   businessId,
   accountId,
@@ -17,7 +17,7 @@ export function GooglePublish({
 }: {
   api: MvpApiClient;
   businessId: string;
-  accountId: string;
+  accountId?: string;
   locations: { id: string; name: string }[];
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -30,16 +30,16 @@ export function GooglePublish({
   const [campaignUrl, setCampaignUrl] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [status, setStatus] =
-    useState<
-      Awaited<ReturnType<typeof providerConnections.publishApprovedGooglePost>>
-    >();
+  const [status, setStatus] = useState<
+    "LIVE" | "PROCESSING" | "REJECTED" | "ACCEPTED"
+  >();
+  const label = accountId ? "Google" : "Facebook";
   const location = locations.find(({ id }) => id === locationId);
   const service = services?.find(({ id }) => id === serviceId);
   const editable = !busy && !submitting && !status;
   return (
-    <section aria-label="Google yayın pilotu">
-      <h5>Google yayın pilotu</h5>
+    <section aria-label={label + " yayın pilotu"}>
+      <h5>{label} yayın pilotu</h5>
       {!services && (
         <button
           type="button"
@@ -58,7 +58,7 @@ export function GooglePublish({
       {services && (
         <>
           <label>
-            Google konumu{" "}
+            {label} hedefi{" "}
             <select
               disabled={!editable}
               value={locationId}
@@ -130,7 +130,7 @@ export function GooglePublish({
               <>
                 <p>
                   {location.name} · {service.name}. Onayladığınızda metin
-                  Google’a gönderilir.
+                  {label} sağlayıcısına gönderilir.
                 </p>
                 <button
                   type="button"
@@ -145,25 +145,31 @@ export function GooglePublish({
                       );
                       setSubmitting(true);
                       setConfirm(false);
-                      const result =
-                        await providerConnections.publishApprovedGooglePost(
+                      const draft = { serviceId, summary, ...campaign };
+                      if (accountId) {
+                        setStatus(
+                          await providerConnections.publishApprovedGooglePost(
+                            api,
+                            businessId,
+                            { accountId, locationId, ...draft },
+                            key,
+                          ),
+                        );
+                      } else {
+                        await providerConnections.publishApprovedMetaPost(
                           api,
                           businessId,
-                          {
-                            accountId,
-                            locationId,
-                            serviceId,
-                            summary,
-                            ...campaign,
-                          },
+                          locationId,
+                          draft,
                           key,
                         );
-                      setStatus(result);
+                        setStatus("ACCEPTED");
+                      }
                       setSubmitting(false);
                     })
                   }
                 >
-                  Google’a göndermeyi onayla
+                  Göndermeyi onayla
                 </button>
                 <button type="button" onClick={() => setConfirm(false)}>
                   Vazgeç
@@ -174,18 +180,20 @@ export function GooglePublish({
       )}
       {submitting && !busy && (
         <p role="alert">
-          Yayın sonucu doğrulanamadı. Yeni bir gönderim yapmadan önce Google
-          İşletme Profilini kontrol edin.
+          Yayın sonucu doğrulanamadı. Yeni bir gönderim yapmadan önce {label}
+          hesabınızı kontrol edin.
         </p>
       )}
       {status && (
         <p role="status">
-          Google durumu ·{" "}
+          {label} durumu ·{" "}
           {status === "LIVE"
             ? "Yayında"
             : status === "PROCESSING"
               ? "İşleniyor"
-              : "Reddedildi"}
+              : status === "ACCEPTED"
+                ? "Gönderim kaydı alındı"
+                : "Reddedildi"}
         </p>
       )}
     </section>

@@ -5,10 +5,34 @@ import { DiscoveryModule } from "../discovery/discovery.module.js";
 import { GrowthModule } from "../growth/growth.module.js";
 import { GoogleBusinessController } from "./google-business.controller.js";
 import { GoogleBusinessOperations } from "./google-business.service.js";
+import { MetaAdsController } from "./meta-ads.controller.js";
+import { MetaAdsService } from "./meta-ads.service.js";
+import { MetaBusinessController } from "./meta-business.controller.js";
+import { MetaBusinessOperations } from "./meta-business.service.js";
+import { TikTokController } from "./tiktok.controller.js";
+import { TikTokService } from "./tiktok.service.js";
+import { WhatsAppBusinessController } from "./whatsapp-business.controller.js";
+import { WhatsAppBusinessService } from "./whatsapp-business.service.js";
+import { YouTubeController } from "./youtube.controller.js";
+import { YouTubeService } from "./youtube.service.js";
 
 @Module({
   imports: [AuthModule, ConnectorsModule, DiscoveryModule, GrowthModule],
-  controllers: [GoogleBusinessController],
-  providers: [GoogleBusinessOperations],
+  controllers: [
+    GoogleBusinessController,
+    MetaBusinessController,
+    MetaAdsController,
+    YouTubeController,
+    TikTokController,
+    WhatsAppBusinessController,
+  ],
+  providers: [
+    GoogleBusinessOperations,
+    MetaBusinessOperations,
+    MetaAdsService,
+    YouTubeService,
+    TikTokService,
+    WhatsAppBusinessService,
+  ],
 })
 export class ConnectorOperationsModule {}

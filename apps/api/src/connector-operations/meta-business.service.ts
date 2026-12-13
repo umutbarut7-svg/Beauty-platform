@@ -1,0 +1,252 @@
+/* eslint-disable @typescript-eslint/consistent-type-imports */
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import {
+  campaignLinks,
+  createOrzellShareLink,
+  hasAsciiControlCharacters,
+} from "@beauty-platform/types";
+import type { AuthenticatedUser } from "../auth/auth.types.js";
+import { PermissionsService } from "../auth/permissions.service.js";
+import { ConnectorsService } from "../connectors/connectors.service.js";
+import { SharedServiceService } from "../discovery/shared-service.service.js";
+import {
+  campaignLinksEnabled,
+  CampaignReferenceService,
+} from "../growth/campaign-reference.service.js";
+import { AuditService } from "../infrastructure/audit.service.js";
+import { IdempotencyService } from "../infrastructure/idempotency.service.js";
+import { connectorJson } from "./connector-http.js";
+
+export const META_ID = /^[0-9]{1,32}$/;
+const unavailable = () =>
+  new ServiceUnavailableException("Meta Business operation unavailable");
+
+export interface MetaPublishInput {
+  pageId: string;
+  serviceId: string;
+  professionalId?: string;
+  campaignReference?: string;
+  summary: string;
+  approved: boolean;
+  idempotencyKey: string;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw unavailable();
+  return value as Record<string, unknown>;
+}
+
+function graph(path: string) {
+  const version = process.env.ORZELL_META_GRAPH_VERSION;
+  if (!version || !/^v[1-9][0-9]\.0$/.test(version)) throw unavailable();
+  return new URL(`https://graph.facebook.com/${version}/${path}`);
+}
+
+@Injectable()
+export class MetaBusinessOperations {
+  constructor(
+    private readonly permissions: PermissionsService,
+    private readonly connectors: ConnectorsService,
+    private readonly published: SharedServiceService,
+    private readonly campaigns: CampaignReferenceService,
+    private readonly idempotency: IdempotencyService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async token(user: AuthenticatedUser, businessId: string) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:manage",
+    );
+    if (process.env.ORZELL_META_SYNC_ENABLED !== "true") throw unavailable();
+    return this.connectors.getAccessToken(user, businessId, "META");
+  }
+
+  private async pageList(token: string, cursor?: string, includeToken = false) {
+    const instagram =
+      process.env.ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED === "true";
+    const fields = ["id", "name", "tasks"];
+    if (includeToken) fields.push("access_token");
+    if (instagram) fields.push("instagram_business_account{id}");
+    const url = graph("me/accounts");
+    url.search = new URLSearchParams({
+      fields: fields.join(","),
+      limit: "25",
+      ...(cursor ? { after: cursor } : {}),
+    }).toString();
+    const data = record(await connectorJson(url, token));
+    if (!Array.isArray(data.data) || data.data.length > 25) throw unavailable();
+    const seen = new Set<string>();
+    const items = data.data.map((item) => {
+      const page = record(item);
+      const { id, name, tasks } = page;
+      if (
+        typeof id !== "string" ||
+        !META_ID.test(id) ||
+        seen.has(id) ||
+        typeof name !== "string" ||
+        !name.trim() ||
+        name.length > 500 ||
+        hasAsciiControlCharacters(name) ||
+        !Array.isArray(tasks) ||
+        tasks.length > 30 ||
+        tasks.some((task) => typeof task !== "string")
+      )
+        throw unavailable();
+      seen.add(id);
+      const instagramId =
+        instagram && page.instagram_business_account != null
+          ? record(page.instagram_business_account).id
+          : null;
+      if (
+        instagramId !== null &&
+        (typeof instagramId !== "string" || !META_ID.test(instagramId))
+      )
+        throw unavailable();
+      const pageToken = includeToken ? page.access_token : undefined;
+      if (
+        pageToken !== undefined &&
+        (typeof pageToken !== "string" || !/^[!-~]{1,8192}$/.test(pageToken))
+      )
+        throw unavailable();
+      return {
+        id,
+        name,
+        canPublish: tasks.includes("CREATE_CONTENT"),
+        instagramId,
+        pageToken,
+      };
+    });
+    const paging = data.paging === undefined ? null : record(data.paging);
+    // Use only the cursor. Provider-supplied continuation URLs can contain access tokens.
+    const nextCursor = paging?.next ? record(paging.cursors).after : null;
+    if (
+      nextCursor !== null &&
+      (typeof nextCursor !== "string" ||
+        !nextCursor ||
+        nextCursor.length > 512 ||
+        hasAsciiControlCharacters(nextCursor) ||
+        nextCursor === cursor)
+    )
+      throw unavailable();
+    return { items, nextCursor };
+  }
+
+  async pages(user: AuthenticatedUser, businessId: string, cursor?: string) {
+    const token = await this.token(user, businessId);
+    const { items, nextCursor } = await this.pageList(token, cursor);
+    return {
+      businessId,
+      items: items.map(({ id, name, canPublish, instagramId }) => ({
+        id,
+        name,
+        canPublish,
+        instagramId,
+      })),
+      nextCursor,
+    };
+  }
+
+  private async pageToken(token: string, pageId: string) {
+    let cursor: string | undefined;
+    const seen = new Set<string>();
+    for (let page = 0; page < 10; page++) {
+      const { items, nextCursor } = await this.pageList(token, cursor, true);
+      const match = items.find(({ id }) => id === pageId);
+      if (match) {
+        if (!match.canPublish || !match.pageToken)
+          throw new BadRequestException(
+            "Facebook page publication permission unavailable",
+          );
+        return match.pageToken;
+      }
+      if (!nextCursor || seen.has(nextCursor)) break;
+      seen.add(nextCursor);
+      cursor = nextCursor;
+    }
+    throw new BadRequestException("Facebook page could not be verified");
+  }
+
+  async publish(
+    user: AuthenticatedUser,
+    businessId: string,
+    input: MetaPublishInput,
+  ) {
+    const origin = process.env.ORZELL_PUBLIC_ORIGIN;
+    if (process.env.ORZELL_META_PUBLISH_ENABLED !== "true" || !origin)
+      throw unavailable();
+    const summary = input.summary.trim();
+    if (
+      input.approved !== true ||
+      !META_ID.test(input.pageId) ||
+      !summary ||
+      summary.length > 1500 ||
+      hasAsciiControlCharacters(summary.replace(/[\n\t]/g, ""))
+    )
+      throw new BadRequestException("Invalid Facebook publication approval");
+
+    const token = await this.token(user, businessId);
+    const target = {
+      businessId,
+      serviceId: input.serviceId,
+      professionalId: input.professionalId,
+    };
+    const offer = await this.published.resolve(target);
+    if (!offer.professionals.length || !offer.locations.length)
+      throw new BadRequestException("Shared booking target is unavailable");
+    if (input.campaignReference) {
+      campaignLinksEnabled();
+      await this.campaigns.resolve(
+        input.campaignReference,
+        businessId,
+        input.serviceId,
+      );
+    }
+    const link = input.campaignReference
+      ? campaignLinks.campaignShareLink(origin, target, input.campaignReference)
+      : createOrzellShareLink(origin, target);
+    const pageId = input.pageId;
+    const url = graph(`${pageId}/feed`);
+    const content = { message: summary, link, published: true };
+    const reservation = await this.idempotency.reserve(
+      { businessId, actorId: user.id, operation: "META_PAGE_POST_V1" },
+      input.idempotencyKey,
+      JSON.stringify({ pageId, content }),
+    );
+    if (reservation.statusCode === 201 && reservation.response)
+      return reservation.response;
+    if (reservation.statusCode !== null)
+      throw new ConflictException("Invalid publication receipt");
+
+    const pageToken = await this.pageToken(token, pageId);
+    if (token !== (await this.token(user, businessId)))
+      throw new ConflictException(
+        "Meta connection changed; review publication again",
+      );
+    await this.audit.record({
+      businessId,
+      actorId: user.id,
+      actorType: user.role,
+      action: "META_PAGE_POST_DISPATCH_APPROVED",
+      resourceType: "FacebookPagePost",
+      result: "SUCCEEDED",
+    });
+    const result = record(await connectorJson(url, pageToken, content));
+    if (
+      typeof result.id !== "string" ||
+      !result.id.startsWith(pageId + "_") ||
+      !META_ID.test(result.id.slice(pageId.length + 1))
+    )
+      throw unavailable();
+    const receipt = { businessId, pageId, postId: result.id };
+    await this.idempotency.complete(reservation.id, 201, receipt);
+    return receipt;
+  }
+}

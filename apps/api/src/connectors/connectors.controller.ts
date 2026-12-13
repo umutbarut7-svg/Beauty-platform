@@ -14,6 +14,7 @@ import { CurrentUser, Public } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { ConnectorsService } from "./connectors.service.js";
+import { oauthProviders } from "./google-oauth.js";
 
 @Controller("businesses/:businessId/connectors")
 export class ConnectorsController {
@@ -50,7 +51,7 @@ export class ConnectorsController {
   }
 }
 
-@Controller("connectors/oauth/google")
+@Controller("connectors/oauth/:provider")
 export class ConnectorCallbackController {
   constructor(private readonly service: ConnectorsService) {}
 
@@ -61,13 +62,19 @@ export class ConnectorCallbackController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Redirect()
   async callback(
+    @Param("provider") rawProvider: string,
     @Query("state") state: unknown,
     @Query("code") code: unknown,
     @Query("error") error: unknown,
   ) {
-    const ok = await this.service
-      .finish(state, error === undefined ? code : undefined)
-      .catch(() => false);
+    const provider = oauthProviders.find(
+      (item) => item.toLowerCase() === rawProvider,
+    );
+    const ok =
+      provider &&
+      (await this.service
+        .finish(state, error === undefined ? code : undefined, provider)
+        .catch(() => false));
     // Relative same-origin redirect removes the provider code from the visible URL.
     return { url: ok ? "./connected" : "./failed", statusCode: 303 };
   }
@@ -77,7 +84,7 @@ export class ConnectorCallbackController {
   @Header("Cache-Control", "no-store")
   @Header("Content-Type", "text/plain; charset=utf-8")
   connected() {
-    return "Google yetkilendirmesi kaydedildi. ORZELL işletme paneline dönüp bağlantı durumunu yenileyin.";
+    return "Sağlayıcı yetkilendirmesi kaydedildi. ORZELL işletme paneline dönüp bağlantı durumunu yenileyin.";
   }
 
   @Public()
@@ -85,6 +92,6 @@ export class ConnectorCallbackController {
   @Header("Cache-Control", "no-store")
   @Header("Content-Type", "text/plain; charset=utf-8")
   failed() {
-    return "Google yetkilendirmesi tamamlanamadı. ORZELL işletme paneline dönün.";
+    return "Sağlayıcı yetkilendirmesi tamamlanamadı. ORZELL işletme paneline dönün.";
   }
 }

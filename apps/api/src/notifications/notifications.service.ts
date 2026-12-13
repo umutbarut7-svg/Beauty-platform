@@ -25,7 +25,11 @@ import type {
 } from "./notification.dto.js";
 import {
   InAppNotificationProvider,
+  TRANSACTIONAL_DELIVERY_TRANSPORT,
+  type TransactionalChannel,
+  type TransactionalDeliveryTransport,
   type NotificationProvider,
+  type ProviderMessage,
 } from "./provider.js";
 import { TemplateRendererService } from "./template-renderer.service.js";
 export const MAX_DELIVERY_ATTEMPTS = 3;
@@ -41,6 +45,9 @@ export class NotificationsService {
     private readonly permissions: PermissionsService,
     private readonly renderer: TemplateRendererService,
     @Optional() private readonly metrics?: MetricsService,
+    @Optional()
+    @Inject(TRANSACTIONAL_DELIVERY_TRANSPORT)
+    private readonly transactionalTransport?: TransactionalDeliveryTransport,
   ) {}
   async createTemplate(u: AuthenticatedUser, b: string, d: CreateTemplateDto) {
     await this.allow(u, b, "notification:template:manage");
@@ -336,13 +343,30 @@ export class NotificationsService {
       throw new ConflictException("Notification is not due");
     if (["SENT", "DELIVERED", "CANCELLED", "SKIPPED"].includes(n.status))
       return n;
-    if (await this.optedOut(b, n)) {
-      const skipped = await this.db.notification.update({
-        where: { id },
+    const externalChannel: TransactionalChannel | undefined =
+      n.channel === "EMAIL" || n.channel === "SMS" ? n.channel : undefined;
+    const external =
+      externalChannel && this.transactionalTransport
+        ? await this.transactionalProvider(b, externalChannel)
+        : undefined;
+    if (
+      (await this.optedOut(b, n)) ||
+      (external &&
+        !(await this.transactionalRecipientAllowed(b, n, external.channel)))
+    ) {
+      const skipped = await this.db.notification.updateMany({
+        where: {
+          id,
+          businessId: b,
+          status: { in: ["PENDING", "SCHEDULED", "FAILED"] },
+        },
         data: { status: "SKIPPED" },
       });
-      await this.audit(b, skipped, "NOTIFICATION_SKIPPED");
-      return skipped;
+      if (skipped.count !== 1)
+        throw new ConflictException("Notification is no longer pending");
+      const row = await this.scoped(b, id);
+      await this.audit(b, row, "NOTIFICATION_SKIPPED");
+      return row;
     }
     const claimed = await this.db.notification.updateMany({
       where: {
@@ -354,6 +378,24 @@ export class NotificationsService {
     });
     if (claimed.count !== 1)
       throw new ConflictException("Notification is already processing");
+    if (
+      externalChannel &&
+      this.transactionalTransport &&
+      (await this.db.notificationDelivery.findFirst({
+        where: {
+          businessId: b,
+          notificationId: id,
+          provider: { not: "unconfigured" },
+        },
+        select: { id: true },
+      }))
+    ) {
+      await this.db.notification.update({
+        where: { id },
+        data: { status: "FAILED" },
+      });
+      throw new ConflictException("External delivery already attempted");
+    }
     const attempts = await this.db.notificationDelivery.count({
       where: { businessId: b, notificationId: id },
     });
@@ -370,25 +412,28 @@ export class NotificationsService {
       data: {
         businessId: b,
         notificationId: id,
-        provider: provider?.name ?? "unconfigured",
+        provider: external?.provider ?? provider?.name ?? "unconfigured",
         attempt,
         status: "PENDING",
         metadata: {},
       },
     });
     try {
-      if (!provider)
+      if (!provider && !external)
         throw Object.assign(
           new Error(`No provider configured for ${n.channel}`),
           { retryable: false },
         );
-      const result = await provider.send({
+      const message = {
         notificationId: id,
         channel: n.channel,
         recipient: n.recipient,
         subject: n.subject ?? undefined,
         body: n.body,
-      });
+      };
+      const result = external
+        ? await this.dispatchTransactional(b, n, external, message)
+        : await provider!.send(message);
       await this.db.notificationDelivery.update({
         where: { id: delivery.id },
         data: {
@@ -412,7 +457,11 @@ export class NotificationsService {
       this.metrics?.notification(true);
       return sent;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Provider failed";
+      const msg = external
+        ? "External delivery not confirmed"
+        : e instanceof Error
+          ? e.message
+          : "Provider failed";
       await this.db.notificationDelivery.update({
         where: { id: delivery.id },
         data: {
@@ -423,7 +472,7 @@ export class NotificationsService {
               : "PROVIDER_ERROR",
           errorMessage: msg,
           failedAt: new Date(),
-          metadata: { retryAfterMs: retryDelayMs(attempt) },
+          metadata: external ? {} : { retryAfterMs: retryDelayMs(attempt) },
         },
       });
       const failed = await this.db.notification.update({
@@ -437,13 +486,18 @@ export class NotificationsService {
   }
   async cancel(u: AuthenticatedUser, b: string, id: string) {
     await this.allow(u, b, "notification:manage");
-    const n = await this.scoped(b, id);
-    if (["SENT", "DELIVERED", "CANCELLED"].includes(n.status))
-      throw new ConflictException("Notification cannot be cancelled");
-    const v = await this.db.notification.update({
-      where: { id },
+    await this.scoped(b, id);
+    const cancelled = await this.db.notification.updateMany({
+      where: {
+        id,
+        businessId: b,
+        status: { in: ["PENDING", "SCHEDULED", "FAILED", "SKIPPED"] },
+      },
       data: { status: "CANCELLED" },
     });
+    if (cancelled.count !== 1)
+      throw new ConflictException("Notification cannot be cancelled");
+    const v = await this.scoped(b, id);
     await this.audit(b, v, "NOTIFICATION_CANCELLED");
     return v;
   }
@@ -564,6 +618,111 @@ export class NotificationsService {
       },
     });
   }
+  private async transactionalProvider(
+    b: string,
+    channel: TransactionalChannel,
+  ) {
+    const transport = this.transactionalTransport;
+    if (!transport) return undefined;
+    const provider = transport.providers[channel];
+    if (!provider || provider === "unconfigured") return undefined;
+    const config = await this.db.notificationProviderConfig.findUnique({
+      where: {
+        businessId_channel_provider: { businessId: b, channel, provider },
+      },
+      select: { enabled: true, secretReference: true },
+    });
+    if (!config?.enabled || !config.secretReference?.trim()) return undefined;
+    return {
+      channel,
+      provider,
+      secretReference: config.secretReference,
+      transport,
+    };
+  }
+
+  private async transactionalRecipientAllowed(
+    b: string,
+    n: any,
+    channel: TransactionalChannel,
+  ) {
+    if (n.kind !== "TRANSACTIONAL" || !n.customerId) return false;
+    const customer = await this.db.businessCustomer.findFirst({
+      where: {
+        businessId: b,
+        id: n.customerId,
+        archivedAt: null,
+        mergedIntoId: null,
+      },
+      select: {
+        email: true,
+        phone: true,
+        emailConsent: true,
+        smsConsent: true,
+      },
+    });
+    const matches =
+      channel === "EMAIL"
+        ? customer?.emailConsent &&
+          typeof customer.email === "string" &&
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email) &&
+          customer.email.toLowerCase() === String(n.recipient).toLowerCase()
+        : customer?.smsConsent &&
+          typeof customer.phone === "string" &&
+          /^\+[1-9]\d{7,14}$/.test(customer.phone) &&
+          customer.phone === n.recipient;
+    if (!matches) return false;
+    const preference = await this.db.notificationPreference.findUnique({
+      where: {
+        businessId_scopeKey_channel_category: {
+          businessId: b,
+          scopeKey: "customer:" + n.customerId,
+          channel,
+          category: n.category,
+        },
+      },
+      select: { transactionalEnabled: true },
+    });
+    return preference?.transactionalEnabled === true;
+  }
+
+  private async dispatchTransactional(
+    businessId: string,
+    n: any,
+    external: NonNullable<
+      Awaited<ReturnType<NotificationsService["transactionalProvider"]>>
+    >,
+    message: ProviderMessage,
+  ) {
+    if (
+      !(await this.transactionalRecipientAllowed(
+        businessId,
+        n,
+        external.channel,
+      ))
+    )
+      throw new Error("Consent changed before dispatch");
+    const current = await this.transactionalProvider(
+      businessId,
+      external.channel,
+    );
+    if (!current || current.secretReference !== external.secretReference)
+      throw new Error("Provider changed before dispatch");
+    const { providerMessageId } = await external.transport.send({
+      ...message,
+      businessId,
+      channel: external.channel,
+      secretReference: external.secretReference,
+      idempotencyKey: "orzell-notification:" + message.notificationId,
+    });
+    if (
+      typeof providerMessageId !== "string" ||
+      !/^[A-Za-z0-9._:-]{1,200}$/.test(providerMessageId)
+    )
+      throw new Error("Invalid provider receipt");
+    return { providerMessageId, delivered: false };
+  }
+
   private async optedOut(b: string, n: any) {
     if (n.category === "SECURITY") return false;
     const scopeKey = n.customerId

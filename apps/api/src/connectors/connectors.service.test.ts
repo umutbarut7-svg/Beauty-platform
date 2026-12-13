@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectorsService } from "./connectors.service.js";
 import {
   googleOAuthConfig,
+  oauthConfig,
   seal,
   stateDigest,
   unseal,
@@ -80,14 +81,12 @@ describe("Google connector authorization and credentials", () => {
   it("fails closed when configuration is disabled and prevents tenants denied by policy from starting OAuth", async () => {
     const { permissions, service, tx, request } = fixture();
     vi.stubEnv("ORZELL_GOOGLE_OAUTH_ENABLED", "false");
-    expect((await service.list(user, "tenant-a")).connections).toEqual([
-      {
-        provider: "GOOGLE",
-        status: "UNCONFIGURED",
-        expiresAt: null,
-        updatedAt: null,
-      },
-    ]);
+    expect((await service.list(user, "tenant-a")).connections).toContainEqual({
+      provider: "GOOGLE",
+      status: "UNCONFIGURED",
+      expiresAt: null,
+      updatedAt: null,
+    });
     await expect(service.authorize(user, "tenant-a", "GOOGLE")).rejects.toThrow(
       "unavailable",
     );
@@ -224,5 +223,136 @@ describe("Google connector authorization and credentials", () => {
       where: { businessId: "tenant-a", provider: "GOOGLE" },
     });
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("isolated external provider authorization", () => {
+  it("keeps YouTube authorization and encrypted storage distinct from the Google Business grant", async () => {
+    vi.stubEnv("ORZELL_YOUTUBE_OAUTH_ENABLED", "true");
+    vi.stubEnv(
+      "ORZELL_YOUTUBE_OAUTH_CLIENT_ID",
+      "youtube.apps.googleusercontent.com",
+    );
+    vi.stubEnv("ORZELL_YOUTUBE_OAUTH_CLIENT_SECRET", "youtube-fixture-secret");
+    vi.stubEnv(
+      "ORZELL_YOUTUBE_OAUTH_REDIRECT_URI",
+      "https://api.example.test/connectors/oauth/youtube/callback",
+    );
+    const { service, tx, request } = fixture();
+    const response = await service.authorize(user, "tenant-a", "YOUTUBE");
+    const url = new URL(response.authorizationUrl);
+    expect(url.searchParams.get("scope")).toBe(
+      "https://www.googleapis.com/auth/youtube.readonly",
+    );
+    const pending = tx.connectorOAuthAttempt.upsert.mock.calls[0]![0].create;
+    tx.connectorOAuthAttempt.findUnique.mockResolvedValue(pending);
+    const state = url.searchParams.get("state");
+    expect(await service.finish(state, "fixture-code", "GOOGLE")).toBe(false);
+    expect(tx.connectorOAuthAttempt.delete).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    expect(() =>
+      unseal(
+        googleOAuthConfig()!,
+        "tenant-a",
+        "oauth:" + pending.stateHash,
+        pending.verifier,
+      ),
+    ).toThrow();
+    expect(
+      unseal(
+        oauthConfig("YOUTUBE")!,
+        "tenant-a",
+        "oauth:" + pending.stateHash,
+        pending.verifier,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("disconnects only the selected tenant and provider without external side effects", async () => {
+    const { service, tx, request } = fixture();
+    await expect(service.disconnect(user, "tenant-a", "META")).resolves.toEqual(
+      { disconnected: true },
+    );
+    expect(tx.connectorOAuthAttempt.deleteMany).toHaveBeenCalledExactlyOnceWith(
+      { where: { businessId: "tenant-a", provider: "META" } },
+    );
+    expect(tx.providerConnection.deleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { businessId: "tenant-a", provider: "META" },
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("requires confirmed Meta app and scopes and stores no refresh grant", async () => {
+    vi.stubEnv("ORZELL_META_OAUTH_ENABLED", "true");
+    vi.stubEnv("ORZELL_META_OAUTH_CLIENT_ID", "12345");
+    vi.stubEnv("ORZELL_META_OAUTH_CLIENT_SECRET", "fixture-meta-secret");
+    vi.stubEnv("ORZELL_META_GRAPH_VERSION", "v27.0");
+    vi.stubEnv(
+      "ORZELL_META_OAUTH_REDIRECT_URI",
+      "https://api.example.test/connectors/oauth/meta/callback",
+    );
+    vi.stubEnv("ORZELL_META_PUBLISH_ENABLED", "false");
+    vi.stubEnv("ORZELL_META_ADS_SYNC_ENABLED", "false");
+    vi.stubEnv("ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED", "false");
+    const { service, tx, request } = fixture();
+    const url = new URL(
+      (await service.authorize(user, "tenant-a", "META")).authorizationUrl,
+    );
+    expect(url.origin + url.pathname).toBe(
+      "https://www.facebook.com/v27.0/dialog/oauth",
+    );
+    expect(url.searchParams.get("scope")).toBe(
+      "pages_show_list,pages_read_engagement",
+    );
+    const pending = tx.connectorOAuthAttempt.upsert.mock.calls[0]![0].create;
+    tx.connectorOAuthAttempt.findUnique.mockResolvedValue(pending);
+    request
+      .mockResolvedValueOnce(
+        Response.json({ access_token: "meta-short-fixture" }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ access_token: "meta-long-fixture" }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          data: {
+            app_id: "other",
+            type: "USER",
+            is_valid: true,
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            scopes: ["pages_show_list", "pages_read_engagement"],
+          },
+        }),
+      );
+    const state = url.searchParams.get("state");
+    expect(await service.finish(state, "fixture-code", "META")).toBe(false);
+    expect(tx.providerConnection.upsert).not.toHaveBeenCalled();
+    request
+      .mockResolvedValueOnce(
+        Response.json({ access_token: "meta-short-fixture" }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ access_token: "meta-long-fixture" }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          data: {
+            app_id: "12345",
+            type: "USER",
+            is_valid: true,
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            scopes: ["pages_show_list", "pages_read_engagement"],
+          },
+        }),
+      );
+    expect(await service.finish(state, "fixture-code", "META")).toBe(true);
+    const stored = tx.providerConnection.upsert.mock.calls[0]![0].create;
+    expect(stored).toMatchObject({
+      businessId: "tenant-a",
+      provider: "META",
+      refresh: null,
+    });
+    expect(
+      unseal(oauthConfig("META")!, "tenant-a", "access", stored.access),
+    ).toBe("meta-long-fixture");
   });
 });

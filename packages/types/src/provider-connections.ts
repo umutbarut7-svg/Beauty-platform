@@ -14,18 +14,26 @@ function path(businessId: string) {
   return `/businesses/${businessId}/connectors`;
 }
 
-export async function readGoogleConnection(api: Api, businessId: string) {
+export type ConnectionProvider = "GOOGLE" | "META" | "YOUTUBE" | "TIKTOK";
+
+export async function readProviderConnection(
+  api: Api,
+  businessId: string,
+  provider: ConnectionProvider,
+) {
   const result = object(await api.request<unknown>(path(businessId)));
   if (
     result.businessId !== businessId ||
     !Array.isArray(result.connections) ||
-    result.connections.length !== 1
+    result.connections.length > 8
   )
     throw new Error("Invalid provider connection scope");
-  const row = object(result.connections[0]);
-  const status = row.status;
+  const matching = result.connections
+    .map(object)
+    .filter((row) => row.provider === provider);
+  const status = matching[0]?.status;
   if (
-    row.provider !== "GOOGLE" ||
+    matching.length !== 1 ||
     typeof status !== "string" ||
     !Object.hasOwn(googleConnectionLabels, status)
   )
@@ -33,34 +41,57 @@ export async function readGoogleConnection(api: Api, businessId: string) {
   return status as keyof typeof googleConnectionLabels;
 }
 
-export async function authorizeGoogleConnection(api: Api, businessId: string) {
+export async function authorizeProviderConnection(
+  api: Api,
+  businessId: string,
+  provider: ConnectionProvider,
+) {
   const result = object(
-    await api.request<unknown>(path(businessId) + "/GOOGLE/authorize", "POST"),
+    await api.request<unknown>(
+      path(businessId) + "/" + provider + "/authorize",
+      "POST",
+    ),
   );
   if (
     typeof result.authorizationUrl !== "string" ||
     result.authorizationUrl.length > 4096
   )
-    throw new Error("Invalid Google authorization URL");
+    throw new Error("Invalid provider authorization URL");
   const url = new URL(result.authorizationUrl);
-  if (
-    url.origin !== "https://accounts.google.com" ||
-    url.pathname !== "/o/oauth2/v2/auth" ||
-    url.username ||
-    url.password ||
-    url.hash
-  )
-    throw new Error("Invalid Google authorization origin");
+  const valid =
+    provider === "META"
+      ? url.origin === "https://www.facebook.com" &&
+        /^\/v[0-9]+\.[0-9]+\/dialog\/oauth$/.test(url.pathname)
+      : url.origin === "https://accounts.google.com" &&
+        url.pathname === "/o/oauth2/v2/auth";
+  const allowed =
+    provider === "TIKTOK"
+      ? url.origin === "https://www.tiktok.com" &&
+        url.pathname === "/v2/auth/authorize/"
+      : valid;
+  if (!allowed || url.username || url.password || url.hash)
+    throw new Error("Invalid provider authorization origin");
   return url.href;
 }
 
-export async function disconnectGoogleConnection(api: Api, businessId: string) {
+export async function disconnectProviderConnection(
+  api: Api,
+  businessId: string,
+  provider: ConnectionProvider,
+) {
   const result = object(
-    await api.request<unknown>(path(businessId) + "/GOOGLE", "DELETE"),
+    await api.request<unknown>(path(businessId) + "/" + provider, "DELETE"),
   );
   if (result.disconnected !== true)
     throw new Error("Provider disconnection not confirmed");
 }
+
+export const readGoogleConnection = (api: Api, businessId: string) =>
+  readProviderConnection(api, businessId, "GOOGLE");
+export const authorizeGoogleConnection = (api: Api, businessId: string) =>
+  authorizeProviderConnection(api, businessId, "GOOGLE");
+export const disconnectGoogleConnection = (api: Api, businessId: string) =>
+  disconnectProviderConnection(api, businessId, "GOOGLE");
 
 type GoogleResource = { id: string; name: string };
 type GooglePage = { items: GoogleResource[]; nextPageToken: string | null };
@@ -211,4 +242,292 @@ export async function publishApprovedGooglePost(
   )
     throw new Error("Provider publish receipt not verified");
   return receipt.state;
+}
+
+export async function readMetaPages(
+  api: Api,
+  businessId: string,
+  cursor?: string,
+) {
+  const query = cursor ? "?" + new URLSearchParams({ cursor }) : "";
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/meta/pages" + query),
+  );
+  if (
+    result.businessId !== businessId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 100 ||
+    !(
+      result.nextCursor === null ||
+      (typeof result.nextCursor === "string" &&
+        result.nextCursor.length > 0 &&
+        result.nextCursor.length <= 512)
+    )
+  )
+    throw new Error("Invalid Meta page inventory");
+  const seen = new Set<string>();
+  const items = result.items.map((value) => {
+    const item = object(value);
+    if (
+      !remoteId(item.id) ||
+      seen.has(item.id) ||
+      typeof item.name !== "string" ||
+      !item.name.trim() ||
+      item.name.length > 500 ||
+      typeof item.canPublish !== "boolean" ||
+      !(item.instagramId === null || remoteId(item.instagramId))
+    )
+      throw new Error("Invalid Meta page");
+    seen.add(item.id);
+    return {
+      id: item.id,
+      name: item.name,
+      canPublish: item.canPublish,
+      instagramId: item.instagramId,
+    };
+  });
+  return { items, nextCursor: result.nextCursor };
+}
+
+export async function publishApprovedMetaPost(
+  api: Api,
+  businessId: string,
+  pageId: string,
+  draft: Pick<
+    GooglePostDraft,
+    "serviceId" | "summary" | "campaignReference" | "professionalId"
+  >,
+  idempotencyKey: string,
+) {
+  if (
+    !remoteId(pageId) ||
+    !resourceId(draft.serviceId) ||
+    !draft.summary.trim() ||
+    draft.summary.length > 1500 ||
+    !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)
+  )
+    throw new Error("Invalid Facebook post draft");
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/meta/publish", "POST", {
+      pageId,
+      ...draft,
+      approved: true,
+      idempotencyKey,
+    }),
+  );
+  if (
+    result.businessId !== businessId ||
+    result.pageId !== pageId ||
+    typeof result.postId !== "string" ||
+    !result.postId.startsWith(pageId + "_") ||
+    !/^[0-9]+_[0-9]+$/.test(result.postId)
+  )
+    throw new Error("Provider publish receipt not verified");
+  return result.postId;
+}
+
+export async function readYoutubeInventory(
+  api: Api,
+  businessId: string,
+  channelId?: string,
+  cursor?: string,
+) {
+  const channelPattern = /^UC[A-Za-z0-9_-]{22}$/;
+  if (channelId !== undefined && !channelPattern.test(channelId))
+    throw new Error("Invalid YouTube channel");
+  const query = cursor ? "?" + new URLSearchParams({ pageToken: cursor }) : "";
+  const route =
+    path(businessId) +
+    "/youtube/channels" +
+    (channelId ? "/" + channelId + "/videos" : "") +
+    query;
+  const result = object(await api.request<unknown>(route));
+  if (
+    result.businessId !== businessId ||
+    (channelId !== undefined && result.channelId !== channelId) ||
+    !Array.isArray(result.items) ||
+    result.items.length > 100 ||
+    !(
+      result.nextPageToken === null ||
+      (typeof result.nextPageToken === "string" &&
+        result.nextPageToken.length <= 2048)
+    )
+  )
+    throw new Error("Invalid YouTube inventory");
+  const pattern = channelId ? /^[A-Za-z0-9_-]{11}$/ : channelPattern;
+  const seen = new Set<string>();
+  const items = result.items.map((value) => {
+    const item = object(value);
+    if (
+      typeof item.id !== "string" ||
+      !pattern.test(item.id) ||
+      seen.has(item.id) ||
+      typeof item.title !== "string" ||
+      !item.title.trim() ||
+      item.title.length > 500
+    )
+      throw new Error("Invalid YouTube item");
+    seen.add(item.id);
+    return { id: item.id, title: item.title };
+  });
+  return { items, nextPageToken: result.nextPageToken };
+}
+
+export async function readTiktokProfile(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/tiktok/profile"),
+  );
+  const profile = object(result.profile);
+  if (
+    result.businessId !== businessId ||
+    typeof profile.displayName !== "string" ||
+    !profile.displayName.trim() ||
+    profile.displayName.length > 500
+  )
+    throw new Error("Invalid TikTok profile");
+  return profile.displayName;
+}
+
+export async function readTiktokVideos(
+  api: Api,
+  businessId: string,
+  cursor?: string,
+) {
+  if (cursor !== undefined && !/^\d{1,16}$/.test(cursor))
+    throw new Error("Invalid TikTok cursor");
+  const query = cursor ? "?" + new URLSearchParams({ pageToken: cursor }) : "";
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/tiktok/videos" + query),
+  );
+  if (
+    result.businessId !== businessId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 100 ||
+    !(
+      result.nextPageToken === null ||
+      (typeof result.nextPageToken === "string" &&
+        /^\d{1,16}$/.test(result.nextPageToken))
+    )
+  )
+    throw new Error("Invalid TikTok inventory");
+  const seen = new Set<string>();
+  const items = result.items.map((value) => {
+    const item = object(value);
+    if (
+      !remoteId(item.id) ||
+      seen.has(item.id) ||
+      typeof item.title !== "string" ||
+      !item.title.trim() ||
+      item.title.length > 500
+    )
+      throw new Error("Invalid TikTok video");
+    seen.add(item.id);
+    return { id: item.id, title: item.title };
+  });
+  return { items, nextPageToken: result.nextPageToken };
+}
+
+export async function readWhatsappAccount(api: Api, businessId: string) {
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/whatsapp/account"),
+  );
+  const account = object(result.account);
+  if (
+    result.businessId !== businessId ||
+    !remoteId(account.id) ||
+    typeof account.name !== "string" ||
+    !account.name.trim() ||
+    account.name.length > 500
+  )
+    throw new Error("Invalid WhatsApp business account");
+  return { id: account.id, name: account.name };
+}
+
+const metaAdAccount = /^[0-9]{1,32}$/;
+
+export async function readMetaAdAccounts(
+  api: Api,
+  businessId: string,
+  cursor?: string,
+) {
+  const query = cursor ? "?" + new URLSearchParams({ cursor }) : "";
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/meta/ad-accounts" + query),
+  );
+  if (
+    result.businessId !== businessId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 100 ||
+    !(
+      result.nextCursor === null ||
+      (typeof result.nextCursor === "string" &&
+        result.nextCursor.length > 0 &&
+        result.nextCursor.length <= 512)
+    )
+  )
+    throw new Error("Invalid Meta ad account inventory");
+  const seen = new Set<string>();
+  const items = result.items.map((value) => {
+    const item = object(value);
+    if (
+      typeof item.id !== "string" ||
+      !metaAdAccount.test(item.id) ||
+      seen.has(item.id) ||
+      typeof item.name !== "string" ||
+      !item.name.trim() ||
+      item.name.length > 500 ||
+      typeof item.currency !== "string" ||
+      !/^[A-Z]{3}$/.test(item.currency)
+    )
+      throw new Error("Invalid Meta ad account");
+    seen.add(item.id);
+    return { id: item.id, name: item.name, currency: item.currency };
+  });
+  return { items, nextCursor: result.nextCursor };
+}
+
+export async function readMetaAdInsights(
+  api: Api,
+  businessId: string,
+  account: { id: string; currency: string },
+) {
+  if (!metaAdAccount.test(account.id))
+    throw new Error("Invalid Meta ad account");
+  const result = object(
+    await api.request<unknown>(
+      path(businessId) + "/meta/ad-accounts/" + account.id + "/insights",
+    ),
+  );
+  if (
+    result.businessId !== businessId ||
+    result.accountId !== account.id ||
+    result.window !== "LAST_7_DAYS"
+  )
+    throw new Error("Invalid Meta ads insight scope");
+  if (result.metrics === null) return null;
+  const row = object(result.metrics);
+  const decimal = (value: unknown): value is string =>
+    typeof value === "string" && /^[0-9]{1,24}(?:\.[0-9]{1,8})?$/.test(value);
+  const count = (value: unknown): value is string =>
+    typeof value === "string" && /^[0-9]{1,24}$/.test(value);
+  const date = (value: unknown): value is string =>
+    typeof value === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value);
+  if (
+    row.currency !== account.currency ||
+    !decimal(row.spend) ||
+    !count(row.impressions) ||
+    !count(row.clicks) ||
+    !date(row.startDate) ||
+    !date(row.endDate) ||
+    row.startDate > row.endDate
+  )
+    throw new Error("Invalid Meta ads insight metrics");
+  return {
+    currency: account.currency,
+    spend: row.spend,
+    impressions: row.impressions,
+    clicks: row.clicks,
+    startDate: row.startDate,
+    endDate: row.endDate,
+  };
 }

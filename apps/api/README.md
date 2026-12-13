@@ -26,3 +26,32 @@ ayrı bir Google işlemi gerektirir. Bağlantı kaydı sağlayıcının canlı d
 kontrolü yerine kullanılmaz.
 
 Google yetkilendirme ayrıntıları [OAuth web sunucusu kılavuzunda](https://developers.google.com/identity/protocols/oauth2/web-server) yer alır.
+
+## Meta, YouTube ve TikTok bağlantı pilotları
+
+Her sağlayıcı için bağımsız web uygulaması kimliği, sunucu sırrı ve kayıtlı
+HTTPS dönüş adresi kullanın. Yapılandırma yoksa bağlantı kapalıdır.
+
+| Sağlayıcı | Sunucu değişkeni öneki  | Dönüş adresi sonu                    |
+| --------- | ----------------------- | ------------------------------------ |
+| Meta      | `ORZELL_META_OAUTH_`    | `/connectors/oauth/meta/callback`    |
+| YouTube   | `ORZELL_YOUTUBE_OAUTH_` | `/connectors/oauth/youtube/callback` |
+| TikTok    | `ORZELL_TIKTOK_OAUTH_`  | `/connectors/oauth/tiktok/callback`  |
+
+Her önek için `ENABLED`, `CLIENT_ID`, `CLIENT_SECRET` ve `REDIRECT_URI`
+gerekir. TikTok web uygulamasının client key değeri `CLIENT_ID` alanına
+girilir. Meta için ayrıca uygulamayla uyumlu `ORZELL_META_GRAPH_VERSION`
+gerekir. OAuth uygulama izinleri ilgili sağlayıcıdan alınır. İstemciye
+uygulama sırrı veya token verilmez.
+
+Meta bağlantısı sayfa keşfi izinleriyle başlar. Facebook gönderi pilotu
+için `ORZELL_META_PUBLISH_ENABLED=true`, bağlı Instagram hesabını
+keşfetmek için `ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED=true` ve
+reklam ölçümlerini okumak için `ORZELL_META_ADS_SYNC_ENABLED=true`
+ek OAuth izni gerektirir. Yetki kapsamı değiştiğinde hesap yeniden bağlanır.
+Süresi dolan Meta yetkisi yeniden bağlanarak alınır.
+
+YouTube ayrı salt okunur yetki kullanır. Google İşletme Profili yetki
+kayıtlarıyla paylaşılmaz. ORZELL içinden bağlantıyı kaldırmak yalnızca
+seçili işletme ve sağlayıcının yerel kayıtlarını siler. Sağlayıcı
+hesabındaki uygulama yetkisi ayrıca yönetilir.
