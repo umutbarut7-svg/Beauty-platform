@@ -1,4 +1,5 @@
 import { ServiceQr } from "./ServiceQr";
+import "../discovery.css";
 import type { Metadata } from "next";
 import { cache } from "react";
 import {
@@ -147,14 +148,14 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
     : undefined;
   const displayedOffer = selectedProfessional ?? published.service;
   return (
-    <main style={{ maxWidth: 640, margin: "5rem auto", padding: "1.5rem" }}>
+    <main className="public-discovery public-booking">
       <div className="brand" role="img" aria-label="ORZELL">
         <span className="brand-emblem" aria-hidden="true" />
         <span className="brand-letters" aria-hidden="true">
           RZELL
         </span>
       </div>
-      <p className="eyebrow">ORZELL · Keşfet</p>
+
       {process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true" && (
         <p>
           <a href="/customer">Hesabım ve randevularım</a>
@@ -197,38 +198,42 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
         {displayedOffer.price} {published.service.currency} ·{" "}
         {displayedOffer.durationMinutes} dakika
       </p>
-      <ServiceQr
-        url={
-          campaign
-            ? campaignLinks.campaignShareLink(origin, target, campaign)
-            : createOrzellShareLink(origin, target)
-        }
-      />
-      {!selectedProfessional && published.professionals.length > 0 && (
-        <section aria-label="Hizmeti sunan uzmanlar">
-          <h2>Uzmanlar</h2>
-          {published.professionals.map((staff) => (
-            <p key={staff.id}>
-              {staff.displayName} · {staff.price} {published.service.currency} ·{" "}
-              {staff.durationMinutes} dakika
-            </p>
-          ))}
-        </section>
-      )}
-      {sharedBookingEnabled(
-        process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED,
-        target,
-      ) && apiBase ? (
-        <SharedBooking
-          key={`${target.businessId}:${target.serviceId}:${target.professionalId ?? ""}:${campaign ?? ""}`}
-          apiBase={apiBase}
-          target={target}
-          published={published}
-          campaignReference={campaign}
-        />
-      ) : (
-        <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>
-      )}
+      <div className="public-booking-grid">
+        {sharedBookingEnabled(
+          process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED,
+          target,
+        ) && apiBase ? (
+          <SharedBooking
+            key={`${target.businessId}:${target.serviceId}:${target.professionalId ?? ""}:${campaign ?? ""}`}
+            apiBase={apiBase}
+            target={target}
+            published={published}
+            campaignReference={campaign}
+          />
+        ) : (
+          <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>
+        )}
+        <aside className="public-booking-details">
+          <ServiceQr
+            url={
+              campaign
+                ? campaignLinks.campaignShareLink(origin, target, campaign)
+                : createOrzellShareLink(origin, target)
+            }
+          />
+          {!selectedProfessional && published.professionals.length > 0 && (
+            <section aria-label="Hizmeti sunan uzmanlar">
+              <h2>Uzmanlar</h2>
+              {published.professionals.map((staff) => (
+                <p key={staff.id}>
+                  {staff.displayName} · {staff.price}{" "}
+                  {published.service.currency} · {staff.durationMinutes} dakika
+                </p>
+              ))}
+            </section>
+          )}
+        </aside>
+      </div>
     </main>
   );
 }

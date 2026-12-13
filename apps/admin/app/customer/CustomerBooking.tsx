@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   parsePublishedShareService,
   sharedBookingEnabled,
@@ -26,6 +26,7 @@ export function CustomerBooking({
   onBookingsChanged,
   onExpired,
   bookingSetting,
+  discoveryEnabled,
   actorId,
   bookings,
   assistantEntry,
@@ -37,6 +38,7 @@ export function CustomerBooking({
   onBookingsChanged: () => Promise<void>;
   onExpired: () => void;
   bookingSetting?: string;
+  discoveryEnabled: boolean;
   actorId: string;
   bookings: readonly customerPanel.OwnBooking[];
   assistantEntry?: CustomerAssistantEntry;
@@ -48,6 +50,10 @@ export function CustomerBooking({
     service: PublishedShareService;
   } | null>(null);
   const target = publication?.target ?? linkTarget;
+  const bookingHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (publication) bookingHeading.current?.focus();
+  }, [publication]);
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
@@ -73,8 +79,10 @@ export function CustomerBooking({
       publication?.target.businessId === choice.businessId &&
       publication.target.serviceId === choice.serviceId &&
       publication.target.professionalId === choice.professionalId
-    )
+    ) {
+      bookingHeading.current?.focus();
       return;
+    }
     const query = new URLSearchParams({
       businessId: choice.businessId,
       serviceId: choice.serviceId,
@@ -94,31 +102,20 @@ export function CustomerBooking({
 
   return (
     <>
-      <CustomerBusinesses
-        api={api}
-        actorId={actorId}
-        busy={busy}
-        run={run}
-        onBook={(choice) => void run(() => load(choice))}
-        bookingSetting={bookingSetting}
-      />
-      <CustomerAssistant
-        key={assistantEntry?.revision ?? 0}
-        entry={assistantEntry}
-        passport={passport}
-        api={api}
-        actorId={actorId}
-        bookings={bookings}
-        busy={busy}
-        run={run}
-        bookingSetting={bookingSetting}
-        onBook={load}
-      />
-      <section aria-label="Yeni randevu" id="yeni-randevu">
-        <h2>Yeni randevu</h2>
-        <p>
-          <a href="/discover">Hizmet keşfet</a>
-        </p>
+      <section
+        aria-labelledby="yeni-randevu-baslik"
+        id="yeni-randevu"
+        tabIndex={-1}
+      >
+        <h2 id="yeni-randevu-baslik" ref={bookingHeading} tabIndex={-1}>
+          Yeni randevu
+        </h2>
+        {!target && (
+          <p className="customer-booking-options">
+            <a href="#bagli-isletmeler">Bağlı işletmelerden hizmet seç</a>
+            {discoveryEnabled && <a href="/discover">Hizmet keşfet</a>}
+          </p>
+        )}
         {target && !enabled && (
           <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>
         )}
@@ -147,6 +144,26 @@ export function CustomerBooking({
           </>
         )}
       </section>
+      <CustomerBusinesses
+        api={api}
+        actorId={actorId}
+        busy={busy}
+        run={run}
+        onBook={(choice) => void run(() => load(choice))}
+        bookingSetting={bookingSetting}
+      />
+      <CustomerAssistant
+        key={assistantEntry?.revision ?? 0}
+        entry={assistantEntry}
+        passport={passport}
+        api={api}
+        actorId={actorId}
+        bookings={bookings}
+        busy={busy}
+        run={run}
+        bookingSetting={bookingSetting}
+        onBook={load}
+      />
     </>
   );
 }

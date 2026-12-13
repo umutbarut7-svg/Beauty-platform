@@ -16,6 +16,9 @@ export default function RootLayout({
   return (
     <html lang="tr">
       <body>
+        <a href="#orzell-content" className="skip-content">
+          İçeriğe geç
+        </a>
         <WorkspaceNavigation
           customerEnabled={
             !!publicApi && process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true"
@@ -24,7 +27,9 @@ export default function RootLayout({
             !!publicApi && process.env.ORZELL_WEB_DISCOVERY_ENABLED === "true"
           }
         />
-        {children}
+        <div id="orzell-content" tabIndex={-1}>
+          {children}
+        </div>
       </body>
     </html>
   );

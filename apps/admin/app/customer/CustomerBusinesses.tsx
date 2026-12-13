@@ -47,7 +47,11 @@ export function CustomerBusinesses({
   }
 
   return (
-    <section aria-label="Bağlı işletmelerim">
+    <section
+      id="bagli-isletmeler"
+      tabIndex={-1}
+      aria-label="Bağlı işletmelerim"
+    >
       <h2>Bağlı işletmelerim</h2>
       <button type="button" disabled={busy} onClick={() => void run(refresh)}>
         İşletmelerimi {businesses ? "yenile" : "göster"}

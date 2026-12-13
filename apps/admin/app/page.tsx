@@ -17,6 +17,19 @@ import { BusinessSchedule } from "./BusinessSchedule";
 import { BusinessAssistants } from "./BusinessAssistants";
 import { BusinessVerification } from "./BusinessVerification";
 import { BusinessGrowth } from "./BusinessGrowth";
+import styles from "./business-workspace.module.css";
+
+const workspaceAreas = [
+  { id: "appointments", label: "Randevu ve takvim", simple: true },
+  { id: "customers", label: "Müşteriler", simple: true },
+  { id: "finance", label: "Kasa ve finans", simple: true },
+  { id: "management", label: "İşletme yönetimi", simple: false },
+  { id: "growth", label: "Büyüme ve bağlantılar", simple: false },
+] as const;
+
+type WorkspaceArea = (typeof workspaceAreas)[number]["id"];
+type WorkspaceMode = "simple" | "professional";
+
 function configuredApi() {
   const url =
     process.env.NEXT_PUBLIC_API_URL ??
@@ -39,13 +52,43 @@ export default function HomePage() {
   const [selected, setSelected] = useState<Business | null>(null),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<WorkspaceMode>("simple");
+  const [area, setArea] = useState<WorkspaceArea>("appointments");
   const running = useRef(false);
+
+  function selectBusiness(business: Business | null) {
+    setSelected(business);
+    setArea("appointments");
+  }
+
+  async function loadBusinesses(client: MvpApiClient) {
+    const list = await readBusinesses(client);
+    setBusinesses(list);
+    const onlyBusiness = list.length === 1 ? (list[0] ?? null) : null;
+    setSelected((current) =>
+      current
+        ? (list.find(({ id }) => id === current.id) ?? onlyBusiness)
+        : onlyBusiness,
+    );
+    if (!list.length) setMessage("Yetkili olduğunuz işletme bulunamadı.");
+  }
+
+  function chooseMode(nextMode: WorkspaceMode) {
+    setMode(nextMode);
+    if (
+      nextMode === "simple" &&
+      !workspaceAreas.some((item) => item.id === area && item.simple)
+    )
+      setArea("appointments");
+  }
   function clear() {
     api?.clear();
     setUser(null);
     setBusinesses([]);
     setSelected(null);
     setPassword("");
+    setArea("appointments");
+    setMode("simple");
   }
   async function run(action: () => Promise<void>) {
     if (running.current || !api) return;
@@ -67,15 +110,48 @@ export default function HomePage() {
     }
   }
   return (
-    <main>
-      <div className="brand" role="img" aria-label="ORZELL">
-        <span className="brand-emblem" aria-hidden="true" />
-        <span className="brand-letters" aria-hidden="true">
-          RZELL
-        </span>
-      </div>
-      <p className="eyebrow">ORZELL · İŞLETME YÖNETİMİ</p>
-      <h1>İşletme paneli</h1>
+    <main className={styles.workspace}>
+      <header className={styles.masthead}>
+        <div className={styles.identity}>
+          <div className="brand" role="img" aria-label="ORZELL">
+            <span className="brand-emblem" aria-hidden="true" />
+            <span className="brand-letters" aria-hidden="true">
+              RZELL
+            </span>
+          </div>
+          <div>
+            <h1>{selected?.name ?? "İşletme paneli"}</h1>
+            {selected && (
+              <p className={styles.meta}>
+                {selected.currency} · {selected.timezone} ·{" "}
+                {selected.isVerified
+                  ? "İşletme doğrulanmış"
+                  : "Doğrulama bekliyor"}
+              </p>
+            )}
+          </div>
+        </div>
+        {api && user && (
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                setSelected(null);
+                setBusinesses([]);
+                setUser(null);
+                setPassword("");
+                setArea("appointments");
+                setMode("simple");
+                await api.logout();
+              })
+            }
+          >
+            Çıkış yap
+          </button>
+        )}
+      </header>
       {!api && (
         <p role="alert">API adresi yapılandırılmadı. Giriş devre dışı.</p>
       )}
@@ -83,6 +159,7 @@ export default function HomePage() {
       {message && <p role="alert">{message}</p>}
       {api && !user && (
         <form
+          className={styles.signIn}
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
@@ -98,6 +175,7 @@ export default function HomePage() {
               } finally {
                 setPassword("");
               }
+              await loadBusinesses(api);
             });
           }}
         >
@@ -128,86 +206,86 @@ export default function HomePage() {
       )}
       {api && user && (
         <>
-          <nav>
-            <button
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  setSelected(null);
-                  setBusinesses([]);
-                  const list = await readBusinesses(api);
-                  setBusinesses(list);
-                  if (!list.length)
-                    setMessage("Yetkili olduğunuz işletme bulunamadı.");
-                })
-              }
-            >
-              İşletmeleri yükle
-            </button>
-            <button
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  setSelected(null);
-                  setBusinesses([]);
-                  setUser(null);
-                  setPassword("");
-                  await api.logout();
-                })
-              }
-            >
-              Çıkış yap
-            </button>
-          </nav>
-          <section aria-label="İşletme seçimi">
-            <h2>İşletmeler</h2>
-            {user.role === "SUPER_ADMIN" && (
-              <p>
-                Platform yöneticisi görünümü. İşletme bazındaki okumalar
-                sunucuda yetkilendirilir.
-              </p>
-            )}
-            {businesses.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                aria-pressed={selected?.id === b.id}
-                disabled={busy}
-                onClick={() => {
-                  if (!running.current) setSelected(b);
-                }}
+          <div className={styles.businessBar}>
+            <label>
+              İşletme
+              <select
+                value={selected?.id ?? ""}
+                disabled={busy || !businesses.length}
+                onChange={(event) =>
+                  selectBusiness(
+                    businesses.find(({ id }) => id === event.target.value) ??
+                      null,
+                  )
+                }
               >
-                {b.name}
-              </button>
-            ))}
-          </section>
+                <option value="">İşletme seçin</option>
+                {businesses.map((business) => (
+                  <option key={business.id} value={business.id}>
+                    {business.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              disabled={busy}
+              onClick={() => void run(() => loadBusinesses(api))}
+            >
+              İşletmeleri yenile
+            </button>
+          </div>
           {selected && (
-            <>
-              <h2>{selected.name}</h2>
-              <p>
-                {selected.currency} · {selected.timezone} ·{" "}
-                {selected.isVerified
-                  ? "İşletme doğrulanmış"
-                  : "Doğrulama bekliyor"}
-              </p>
-              <p>
-                Kasa, adisyon ve tahsilat kayıtları sunucu kurtarma kaydıyla
-                yapılır. İade kayıtları da aynı kurtarma altyapısını kullanır.
-                Personel komisyonu, prim ve ödeme kayıtları da aynı sunucu
-                kurtarma akışını kullanır. Bankaya ödeme talimatı gönderilmez.
-              </p>
-              <BusinessConnections
-                key={JSON.stringify([user.id, selected.id, "connections"])}
-                api={api}
-                businessId={selected.id}
-                busy={busy}
-                run={run}
-              />
-              <div
-                className="finance-grid"
-                key={JSON.stringify([user.id, selected.id, "operations"])}
-              >
-                <div id="one-bookings">
+            <div
+              className={styles.workbench}
+              key={JSON.stringify([user.id, selected.id])}
+            >
+              <aside className={styles.sidebar} aria-label="İşletme araçları">
+                <fieldset className={styles.modes} disabled={busy}>
+                  <legend>Panel görünümü</legend>
+                  <label>
+                    <input
+                      type="radio"
+                      name="workspace-mode"
+                      checked={mode === "simple"}
+                      onChange={() => chooseMode("simple")}
+                    />
+                    <span>Sade</span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="workspace-mode"
+                      checked={mode === "professional"}
+                      onChange={() => chooseMode("professional")}
+                    />
+                    <span>Profesyonel</span>
+                  </label>
+                </fieldset>
+                <nav className={styles.areas} aria-label="İşletme bölümleri">
+                  {workspaceAreas
+                    .filter((item) => mode === "professional" || item.simple)
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={busy}
+                        aria-current={area === item.id ? "true" : undefined}
+                        aria-controls={`workspace-${item.id}`}
+                        onClick={() => setArea(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                </nav>
+              </aside>
+              <div className={styles.content}>
+                <div
+                  id="workspace-appointments"
+                  hidden={area !== "appointments"}
+                  className={styles.toolGroup}
+                >
                   <BusinessAppointments
                     api={api}
                     businessId={selected.id}
@@ -215,39 +293,7 @@ export default function HomePage() {
                     busy={busy}
                     run={run}
                   />
-                </div>
-                <BusinessManagement
-                  api={api}
-                  businessId={selected.id}
-                  currency={selected.currency}
-                  busy={busy}
-                  run={run}
-                />
-                <BusinessSchedule
-                  api={api}
-                  businessId={selected.id}
-                  timezone={selected.timezone}
-                  busy={busy}
-                  run={run}
-                />
-                <div id="one-assistant">
-                  <BusinessAssistants
-                    api={api}
-                    businessId={selected.id}
-                    role={user.role}
-                    busy={busy}
-                    run={run}
-                  />
-                </div>
-                <BusinessVerification
-                  api={api}
-                  businessId={selected.id}
-                  role={user.role}
-                  busy={busy}
-                  run={run}
-                />
-                <div id="one-growth">
-                  <BusinessGrowth
+                  <BusinessSchedule
                     api={api}
                     businessId={selected.id}
                     timezone={selected.timezone}
@@ -255,22 +301,86 @@ export default function HomePage() {
                     run={run}
                   />
                 </div>
-                <BusinessCrm
-                  api={api}
-                  businessId={selected.id}
-                  timezone={selected.timezone}
-                  busy={busy}
-                  run={run}
-                />
-                <BusinessInventory
-                  api={api}
-                  businessId={selected.id}
-                  timezone={selected.timezone}
-                  busy={busy}
-                  run={run}
-                />
-                <div id="one-b2b">
+                <div
+                  id="workspace-customers"
+                  hidden={area !== "customers"}
+                  className={styles.toolGroup}
+                >
+                  <BusinessCrm
+                    api={api}
+                    businessId={selected.id}
+                    timezone={selected.timezone}
+                    busy={busy}
+                    run={run}
+                  />
+                </div>
+                <div
+                  id="workspace-finance"
+                  hidden={area !== "finance"}
+                  className={styles.toolGroup}
+                >
+                  <BusinessFinance
+                    api={api}
+                    businessId={selected.id}
+                    actorId={user.id}
+                    timezone={selected.timezone}
+                    busy={busy}
+                    run={run}
+                  />
+                </div>
+                <div
+                  id="workspace-management"
+                  hidden={area !== "management"}
+                  className={styles.toolGroup}
+                >
+                  <BusinessManagement
+                    api={api}
+                    businessId={selected.id}
+                    currency={selected.currency}
+                    busy={busy}
+                    run={run}
+                  />
+                  <BusinessInventory
+                    api={api}
+                    businessId={selected.id}
+                    timezone={selected.timezone}
+                    busy={busy}
+                    run={run}
+                  />
                   <BusinessB2B
+                    api={api}
+                    businessId={selected.id}
+                    busy={busy}
+                    run={run}
+                  />
+                  <BusinessVerification
+                    api={api}
+                    businessId={selected.id}
+                    role={user.role}
+                    busy={busy}
+                    run={run}
+                  />
+                </div>
+                <div
+                  id="workspace-growth"
+                  hidden={area !== "growth"}
+                  className={styles.toolGroup}
+                >
+                  <BusinessGrowth
+                    api={api}
+                    businessId={selected.id}
+                    timezone={selected.timezone}
+                    busy={busy}
+                    run={run}
+                  />
+                  <BusinessAssistants
+                    api={api}
+                    businessId={selected.id}
+                    role={user.role}
+                    busy={busy}
+                    run={run}
+                  />
+                  <BusinessConnections
                     api={api}
                     businessId={selected.id}
                     busy={busy}
@@ -278,18 +388,7 @@ export default function HomePage() {
                   />
                 </div>
               </div>
-              <div id="one-finance">
-                <BusinessFinance
-                  key={JSON.stringify([user.id, selected.id])}
-                  api={api}
-                  businessId={selected.id}
-                  actorId={user.id}
-                  timezone={selected.timezone}
-                  busy={busy}
-                  run={run}
-                />
-              </div>
-            </>
+            </div>
           )}
         </>
       )}

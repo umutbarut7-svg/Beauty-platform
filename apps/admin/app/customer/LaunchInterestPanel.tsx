@@ -29,7 +29,11 @@ export function LaunchInterestPanel({
     </button>
   );
   return (
-    <section aria-label="Yayın bekleme listesi">
+    <section
+      id="yayin-ve-referanslar"
+      tabIndex={-1}
+      aria-label="Yayın bekleme listesi"
+    >
       <h2>ORZELL yayın bekleme listesi</h2>
       <p>
         Hesabınızın yayın ilgisi kaydedilir. Bu kayıt randevu, reklam izni,

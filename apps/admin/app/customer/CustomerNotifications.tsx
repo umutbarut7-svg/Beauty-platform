@@ -29,7 +29,7 @@ export function CustomerNotifications({
   }
 
   return (
-    <section aria-label="Bildirimler">
+    <section id="bildirimler" tabIndex={-1} aria-label="Bildirimler">
       <h2>Bildirimler</h2>
       <button
         type="button"

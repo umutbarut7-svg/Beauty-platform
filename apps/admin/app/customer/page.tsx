@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { publicApiBase } from "../discover/service/published-service";
 import { CustomerPanel } from "./CustomerPanel";
+import "./customer.css";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "ORZELL · Hesabım",
@@ -12,7 +13,7 @@ export default function CustomerPage() {
     process.env.ORZELL_PUBLIC_API_PATH_PREFIX ?? "",
   );
   return (
-    <main>
+    <main className="customer-workspace">
       <div className="brand" role="img" aria-label="ORZELL">
         <span className="brand-emblem" aria-hidden="true" />
         <span className="brand-letters" aria-hidden="true">
@@ -23,6 +24,7 @@ export default function CustomerPage() {
       {process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true" && base ? (
         <CustomerPanel
           apiBase={base}
+          discoveryEnabled={process.env.ORZELL_WEB_DISCOVERY_ENABLED === "true"}
           bookingSetting={process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED}
         />
       ) : (

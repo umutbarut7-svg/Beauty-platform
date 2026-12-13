@@ -30,12 +30,24 @@ const outcomes = {
   UNSURE: "Kararsızım",
 } as const;
 type Outcome = keyof typeof outcomes;
+const customerSections = [
+  ["yeni-randevu", "Yeni randevu"],
+  ["randevularim", "Randevularım"],
+  ["beauty-passport", "Beauty Passport"],
+  ["bagli-isletmeler", "Bağlı işletmelerim"],
+  ["bakim-asistani", "Kişisel asistan"],
+  ["bildirimler", "Bildirimler"],
+  ["hizmet-taleplerim", "Hizmet taleplerim"],
+  ["yayin-ve-referanslar", "Bekleme listesi ve referanslar"],
+] as const;
 export function CustomerPanel({
   apiBase,
   bookingSetting,
+  discoveryEnabled,
 }: {
   apiBase: string;
   bookingSetting?: string;
+  discoveryEnabled: boolean;
 }) {
   const [api] = useState(() => new MvpApiClient(apiBase)),
     [actor, setActor] = useState(""),
@@ -54,6 +66,10 @@ export function CustomerPanel({
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const accountNavigation = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (actor) accountNavigation.current?.focus();
+  }, [actor]);
   const [assistantEntry, setAssistantEntry] =
     useState<CustomerAssistantEntry>();
   useEffect(() => {
@@ -147,9 +163,11 @@ export function CustomerPanel({
     </button>
   );
   return (
-    <section aria-label="Müşteri hesabı">
+    <div className="customer-panel">
       {!actor ? (
         <form
+          className="customer-login"
+          aria-labelledby="customer-login-title"
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
@@ -171,10 +189,14 @@ export function CustomerPanel({
             });
           }}
         >
+          <h2 id="customer-login-title">
+            {mode === "login" ? "Müşteri girişi" : "Müşteri hesabı oluştur"}
+          </h2>
           <label>
             E-posta
             <input
               type="email"
+              name="email"
               required
               autoComplete="username"
               value={email}
@@ -186,6 +208,7 @@ export function CustomerPanel({
             Parola
             <input
               type="password"
+              name="password"
               required
               minLength={mode === "register" ? 12 : 1}
               autoComplete={
@@ -200,223 +223,274 @@ export function CustomerPanel({
             {mode === "login" ? "Giriş yap" : "Hesap oluştur"}
           </button>
           <button
+            className="customer-secondary"
             type="button"
             disabled={busy}
             onClick={() => {
               setMode(mode === "login" ? "register" : "login");
               setPassword("");
+              setNotice("");
             }}
           >
             {mode === "login"
               ? "Yeni müşteri hesabı"
               : "Mevcut hesabımla giriş"}
           </button>
+          {discoveryEnabled && (
+            <p>
+              <a href="/discover">İşletme, hizmet ve uzman keşfet</a>
+            </p>
+          )}
+          {busy && <p role="status">İşleniyor…</p>}
+          {notice && <p role="alert">{notice}</p>}
         </form>
       ) : (
-        <>
-          <p>
-            Bu oturumda yalnızca kendi hizmet kayıtlarınız görüntülenir. Sayfa
-            yenilendiğinde tekrar giriş gerekir.
-          </p>
-          {btn("Çıkış yap", async () => {
-            clear();
-            await api.logout();
-          })}
-          <CustomerBooking
-            key={actor + ":booking"}
-            api={api}
-            busy={busy}
-            run={run}
-            onBookingsChanged={() => run(() => loadBookings())}
-            onExpired={clear}
-            actorId={actor}
-            bookingSetting={bookingSetting}
-            bookings={bookings?.items ?? []}
-            assistantEntry={assistantEntry}
-            passport={passport?.items ?? []}
-          />
-          <LaunchInterestPanel
-            key={actor + ":launch"}
-            api={api}
-            actorId={actor}
-            busy={busy}
-            run={run}
-            showReferrals
-          />
-          <CustomerNotifications
-            key={actor + ":notifications"}
-            api={api}
-            busy={busy}
-            run={run}
-          />
-          <CustomerDemands key={actor} api={api} busy={busy} run={run} />
-          <h2>Randevularım</h2>
-          {btn("Randevularımı yükle", () => loadBookings())}
-          {bookings?.items.length === 0 && <p>Randevu kaydı yok.</p>}
-          {bookings?.items.map((b) => (
-            <article key={b.id}>
-              <h3>
-                {b.serviceName} · {b.businessName}
-              </h3>
-              <p>
-                {new Date(b.startsAt).toLocaleString("tr-TR", {
-                  timeZone: b.timezone,
-                })}{" "}
-                · {b.locationName ?? "Konum bilgisi yok"} · {b.price}{" "}
-                {b.currency}
-              </p>
-              <p>
-                {labels[b.status]} · {b.timezone}
-              </p>
-              {["PENDING", "CONFIRMED"].includes(b.status) &&
-                Date.parse(b.startsAt) > Date.now() &&
-                btn("Randevuyu iptal et", async () => {
-                  if (
-                    !window.confirm(
-                      b.serviceName +
-                        " randevusu iptal edilsin mi? İşletmenin iptal kuralları geçerlidir.",
+        <div className="customer-dashboard">
+          <aside className="customer-sidebar">
+            <nav
+              aria-label="Hesap bölümleri"
+              ref={accountNavigation}
+              tabIndex={-1}
+            >
+              <ul>
+                {customerSections.map(([id, label]) => (
+                  <li key={id}>
+                    <a href={`#${id}`}>{label}</a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            {btn("Çıkış yap", async () => {
+              clear();
+              await api.logout();
+            })}
+            <p>Sayfa yenilendiğinde yeniden giriş gerekir.</p>
+          </aside>
+          <div className="customer-dashboard-content">
+            {(busy || notice) && (
+              <div className="customer-feedback">
+                {busy && <p role="status">İşleniyor…</p>}
+                {notice && <p role="alert">{notice}</p>}
+              </div>
+            )}
+            <CustomerBooking
+              key={actor + ":booking"}
+              api={api}
+              busy={busy}
+              run={run}
+              onBookingsChanged={() => run(() => loadBookings())}
+              onExpired={clear}
+              actorId={actor}
+              bookingSetting={bookingSetting}
+              discoveryEnabled={discoveryEnabled}
+              bookings={bookings?.items ?? []}
+              assistantEntry={assistantEntry}
+              passport={passport?.items ?? []}
+            />
+            <section
+              id="randevularim"
+              tabIndex={-1}
+              aria-labelledby="customer-bookings-heading"
+            >
+              <h2 id="customer-bookings-heading">Randevularım</h2>
+              {btn(
+                bookings ? "Randevularımı yenile" : "Randevularımı göster",
+                () => loadBookings(),
+              )}
+              {bookings?.items.length === 0 && <p>Randevu kaydı yok.</p>}
+              {bookings?.items.map((b) => (
+                <article key={b.id}>
+                  <h3>
+                    {b.serviceName} · {b.businessName}
+                  </h3>
+                  <p>
+                    {new Date(b.startsAt).toLocaleString("tr-TR", {
+                      timeZone: b.timezone,
+                    })}{" "}
+                    · {b.locationName ?? "Konum bilgisi yok"} · {b.price}{" "}
+                    {b.currency}
+                  </p>
+                  <p>
+                    {labels[b.status]} · {b.timezone}
+                  </p>
+                  {["PENDING", "CONFIRMED"].includes(b.status) &&
+                    Date.parse(b.startsAt) > Date.now() &&
+                    btn("Randevuyu iptal et", async () => {
+                      if (
+                        !window.confirm(
+                          b.serviceName +
+                            " randevusu iptal edilsin mi? İşletmenin iptal kuralları geçerlidir.",
+                        )
+                      )
+                        return;
+                      setBookings(null);
+                      clearDetail();
+                      await c.cancelOwnBooking(api, actor, b);
+                      await loadBookings();
+                      setNotice("İptal kaydı doğrulandı.");
+                    })}
+                  {btn("Kampanya ölçüm iznini kaldır", async () => {
+                    if (
+                      !window.confirm(
+                        "Bu randevuya ait isteğe bağlı kampanya ölçüm bağlantısı varsa kaldırılsın mı? Randevu değişmez.",
+                      )
                     )
-                  )
-                    return;
-                  setBookings(null);
-                  clearDetail();
-                  await c.cancelOwnBooking(api, actor, b);
-                  await loadBookings();
-                  setNotice("İptal kaydı doğrulandı.");
-                })}
-              {btn("Kampanya ölçüm iznini kaldır", async () => {
-                if (
-                  !window.confirm(
-                    "Bu randevuya ait isteğe bağlı kampanya ölçüm bağlantısı varsa kaldırılsın mı? Randevu değişmez.",
-                  )
-                )
-                  return;
-                await campaignLinks.withdrawCampaignMeasurement(
-                  api,
-                  b.businessId,
-                  b.id,
-                  actor,
-                );
-                setNotice(
-                  "Kampanya ölçüm bağlantısı kaldırıldı veya mevcut değildi.",
-                );
-              })}
-              {b.status === "COMPLETED" &&
-                btn("Hizmet sonucunu incele", async () => {
-                  clearDetail();
-                  const next = await c.readOwnResult(api, actor, b);
-                  setSelection(b);
-                  setResult(next);
-                })}
-            </article>
-          ))}
-          {bookings?.nextCursor &&
-            btn("Daha eski randevular", () => loadBookings(true))}
-          {selection && (
-            <article>
-              <h3>{selection.serviceName} · Hizmet sonucu</h3>
-              {!result ? (
-                <p>Henüz sonuç kaydedilmedi.</p>
-              ) : (
-                <>
-                  <p>{result.summary}</p>
-                  {result.satisfaction ? (
-                    <p>
-                      Memnuniyet kaydedildi:{" "}
-                      {outcomes[result.satisfaction.outcome as Outcome]}
-                    </p>
+                      return;
+                    await campaignLinks.withdrawCampaignMeasurement(
+                      api,
+                      b.businessId,
+                      b.id,
+                      actor,
+                    );
+                    setNotice(
+                      "Kampanya ölçüm bağlantısı kaldırıldı veya mevcut değildi.",
+                    );
+                  })}
+                  {b.status === "COMPLETED" &&
+                    btn("Hizmet sonucunu incele", async () => {
+                      clearDetail();
+                      const next = await c.readOwnResult(api, actor, b);
+                      setSelection(b);
+                      setResult(next);
+                    })}
+                </article>
+              ))}
+              {bookings?.nextCursor &&
+                btn("Daha eski randevular", () => loadBookings(true))}
+              {selection && (
+                <article>
+                  <h3>{selection.serviceName} · Hizmet sonucu</h3>
+                  {!result ? (
+                    <p>Henüz sonuç kaydedilmedi.</p>
                   ) : (
                     <>
-                      <label>
-                        Memnuniyet
-                        <select
-                          value={outcome}
-                          disabled={busy}
-                          onChange={(e) =>
-                            setOutcome(e.target.value as Outcome | "")
-                          }
-                        >
-                          <option value="">Seçin</option>
-                          {Object.entries(outcomes).map(([k, v]) => (
-                            <option key={k} value={k}>
-                              {v}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        disabled={busy || !outcome}
-                        onClick={() =>
-                          void run(async () => {
-                            if (
-                              !outcome ||
-                              !window.confirm(
-                                "Bu değerlendirme kaydedildikten sonra değiştirilemez. Onaylıyor musunuz?",
-                              )
-                            )
-                              return;
-                            const b = selection,
-                              answer = outcome;
-                            clearDetail();
-                            const verified = await c.recordOwnSatisfaction(
-                              api,
-                              actor,
-                              b,
-                              answer,
-                              crypto.randomUUID(),
-                            );
-                            setSelection(b);
-                            setResult(verified);
-                            setPassport(null);
-                            setNotice("Memnuniyet kaydı doğrulandı.");
-                          })
-                        }
-                      >
-                        Değerlendirmeyi kaydet
-                      </button>
+                      <p>{result.summary}</p>
+                      {result.satisfaction ? (
+                        <p>
+                          Memnuniyet kaydedildi:{" "}
+                          {outcomes[result.satisfaction.outcome as Outcome]}
+                        </p>
+                      ) : (
+                        <>
+                          <label>
+                            Memnuniyet
+                            <select
+                              value={outcome}
+                              disabled={busy}
+                              onChange={(e) =>
+                                setOutcome(e.target.value as Outcome | "")
+                              }
+                            >
+                              <option value="">Seçin</option>
+                              {Object.entries(outcomes).map(([k, v]) => (
+                                <option key={k} value={k}>
+                                  {v}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={busy || !outcome}
+                            onClick={() =>
+                              void run(async () => {
+                                if (
+                                  !outcome ||
+                                  !window.confirm(
+                                    "Bu değerlendirme kaydedildikten sonra değiştirilemez. Onaylıyor musunuz?",
+                                  )
+                                )
+                                  return;
+                                const b = selection,
+                                  answer = outcome;
+                                clearDetail();
+                                const verified = await c.recordOwnSatisfaction(
+                                  api,
+                                  actor,
+                                  b,
+                                  answer,
+                                  crypto.randomUUID(),
+                                );
+                                setSelection(b);
+                                setResult(verified);
+                                setPassport(null);
+                                setNotice("Memnuniyet kaydı doğrulandı.");
+                              })
+                            }
+                          >
+                            Değerlendirmeyi kaydet
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
-                </>
+                </article>
               )}
-            </article>
-          )}
-          <h2>Beauty Passport</h2>
-          <p>
-            Yayımlanmış kişisel hizmet sonuçlarınız. Yeni sonuçların işlenmesi
-            zaman alabilir.
-          </p>
-          {btn("Hizmet geçmişimi yükle", () => loadPassport())}
-          {passport?.items.length === 0 && <p>Henüz yayımlanmış sonuç yok.</p>}
-          {passport?.items.map((v) => (
-            <article key={v.id}>
-              {v.appointment && (
-                <h3>
-                  {v.appointment.service.name} · {v.appointment.business.name}
-                </h3>
-              )}
+            </section>
+            <section
+              id="beauty-passport"
+              tabIndex={-1}
+              aria-labelledby="customer-passport-heading"
+            >
+              <h2 id="customer-passport-heading">Beauty Passport</h2>
               <p>
-                {new Date(
-                  v.appointment?.completedAt ??
-                    v.appointment?.startsAt ??
-                    v.createdAt,
-                ).toLocaleDateString("tr-TR")}{" "}
-                · {v.summary}
+                Yayımlanmış kişisel hizmet sonuçlarınız. Yeni sonuçların
+                işlenmesi zaman alabilir.
               </p>
-              {v.satisfaction && (
-                <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
+              {btn(
+                passport
+                  ? "Hizmet geçmişimi yenile"
+                  : "Hizmet geçmişimi göster",
+                () => loadPassport(),
               )}
-              {btn("Bu işletmenin bakım asistanını aç", () =>
-                openPassportAssistant(v.businessId),
+              {passport?.items.length === 0 && (
+                <p>Henüz yayımlanmış sonuç yok.</p>
               )}
-            </article>
-          ))}
-          {passport?.nextCursor &&
-            btn("Daha eski sonuçlar", () => loadPassport(true))}
-        </>
+              {passport?.items.map((v) => (
+                <article key={v.id}>
+                  {v.appointment && (
+                    <h3>
+                      {v.appointment.service.name} ·{" "}
+                      {v.appointment.business.name}
+                    </h3>
+                  )}
+                  <p>
+                    {new Date(
+                      v.appointment?.completedAt ??
+                        v.appointment?.startsAt ??
+                        v.createdAt,
+                    ).toLocaleDateString("tr-TR")}{" "}
+                    · {v.summary}
+                  </p>
+                  {v.satisfaction && (
+                    <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
+                  )}
+                  {btn("Bu işletmenin bakım asistanını aç", () =>
+                    openPassportAssistant(v.businessId),
+                  )}
+                </article>
+              ))}
+              {passport?.nextCursor &&
+                btn("Daha eski sonuçlar", () => loadPassport(true))}
+            </section>
+            <LaunchInterestPanel
+              key={actor + ":launch"}
+              api={api}
+              actorId={actor}
+              busy={busy}
+              run={run}
+              showReferrals
+            />
+            <CustomerNotifications
+              key={actor + ":notifications"}
+              api={api}
+              busy={busy}
+              run={run}
+            />
+            <CustomerDemands key={actor} api={api} busy={busy} run={run} />
+          </div>
+        </div>
       )}
-      {busy && <p role="status">İşleniyor…</p>}
-      {notice && <p role="alert">{notice}</p>}
-    </section>
+    </div>
   );
 }

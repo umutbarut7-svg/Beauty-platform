@@ -1,0 +1,158 @@
+.customer-workspace {
+  width: min(100%, 78rem);
+}
+
+.customer-workspace > h1 {
+  margin-block: 0.75rem 1.25rem;
+}
+
+.customer-login {
+  max-width: 29rem;
+  margin: 0;
+  box-shadow: 0 18px 40px -32px var(--accent);
+}
+
+.customer-login h2,
+.customer-dashboard-content h2 {
+  margin-top: 0;
+  letter-spacing: -0.025em;
+}
+
+.customer-login input {
+  width: 100%;
+}
+
+.customer-login a,
+.customer-dashboard-content a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+button.customer-secondary {
+  background: var(--background);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.customer-dashboard {
+  display: grid;
+  gap: clamp(1rem, 3vw, 2rem);
+  align-items: start;
+}
+
+.customer-sidebar {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.customer-sidebar ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.customer-sidebar a {
+  display: block;
+  min-height: 2.75rem;
+  padding: 0.75rem;
+  border-radius: 0.65rem;
+  color: var(--text);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.customer-sidebar a:hover,
+.customer-sidebar a:focus-visible {
+  background: var(--background);
+  color: var(--accent);
+}
+
+.customer-sidebar a:focus-visible,
+.customer-workspace [tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.customer-sidebar button {
+  margin: 0.5rem 0 0;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+.customer-dashboard-content {
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.customer-dashboard-content > section {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.customer-dashboard-content section,
+.customer-dashboard-content #bakim-asistani {
+  scroll-margin-top: 1.25rem;
+}
+
+.customer-dashboard-content > section:target {
+  border-color: var(--focus);
+}
+
+.customer-dashboard-content article + article {
+  border-top: 1px solid var(--border);
+}
+
+.customer-feedback {
+  position: sticky;
+  z-index: 1;
+  top: 0.5rem;
+}
+
+.customer-feedback p {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.8rem 1rem;
+}
+
+.customer-feedback p[role="status"] {
+  background: var(--surface);
+}
+
+@media (min-width: 62rem) {
+  .customer-dashboard {
+    grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+  }
+
+  .customer-sidebar {
+    position: sticky;
+    top: 1rem;
+  }
+
+  .customer-sidebar ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.customer-sidebar > p {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.customer-booking-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}

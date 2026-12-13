@@ -370,3 +370,5 @@ export * as tiktokDirect from "./tiktok-direct.js";
 
 export * as metaAdsDraft from "./meta-ads-draft.js";
 export * as whatsappInbox from "./whatsapp-inbox.js";
+
+export * as discoveryCategories from "./discovery-categories.js";

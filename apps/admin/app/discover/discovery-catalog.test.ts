@@ -65,3 +65,33 @@ describe("public catalog discovery", () => {
     expect(result.items[0]?.professionals).toEqual(professionals);
   });
 });
+
+it("keeps the selected public sector filter on the service endpoint across pages", async () => {
+  const request = vi.fn().mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    meta: { noMatch: true },
+  });
+  await readCatalogMatches(
+    { request },
+    "service",
+    "",
+    "İstanbul",
+    true,
+    "page-2",
+    {
+      id: "fitness",
+      label: "Fitness",
+      field: "subcategoryId",
+    },
+  );
+  const url = new URL(request.mock.calls[0]![0], "https://example.com");
+  expect(url.pathname).toBe("/discovery/services");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    subcategoryId: "fitness",
+    city: "İstanbul",
+    verifiedOnly: "true",
+    cursor: "page-2",
+    limit: "20",
+  });
+});
