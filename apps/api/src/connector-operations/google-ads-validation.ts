@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import {
   Body,
   Controller,
+  ConflictException,
   Get,
   Header,
   Inject,
@@ -65,6 +68,13 @@ class SearchDraftProposal {
   @IsBoolean() euPoliticalAdvertising!: boolean;
   @Equals(true) approved!: true;
 }
+
+class PausedSearchCampaign extends SearchDraftProposal {
+  @Equals(true) createApproved!: true;
+  @IsString() @Matches(/^[a-f0-9]{64}$/) validationFingerprint!: string;
+}
+
+const approvalLifetimeMs = 5 * 60_000;
 
 function record(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input))
@@ -225,11 +235,130 @@ export class GoogleAdsValidationService {
     return { businessId, enabled: this.pilot(businessId) !== null };
   }
 
+  private campaignEnabled(businessId: string, accountId: string) {
+    return (
+      process.env.ORZELL_GOOGLE_ADS_PAUSED_CREATE_ENABLED === "true" &&
+      this.pilot(businessId) !== null &&
+      customerId.test(accountId) &&
+      process.env.ORZELL_GOOGLE_ADS_PAUSED_CREATE_ACCOUNT_ID === accountId
+    );
+  }
+
+  private readDraft(businessId: string, draftId: string) {
+    return this.db.growthCampaign.findFirst({
+      where: {
+        id: draftId,
+        businessId,
+        status: "DRAFT",
+        channels: { equals: ["GOOGLE_ADS"] },
+        qualificationRules: { path: ["kind"], equals: "ORZELL_AD_DRAFT_V1" },
+      },
+      select: {
+        name: true,
+        currency: true,
+        budgetMinor: true,
+        qualificationRules: true,
+      },
+    });
+  }
+
+  private async saveState(
+    businessId: string,
+    draftId: string,
+    draft: NonNullable<
+      Awaited<ReturnType<GoogleAdsValidationService["readDraft"]>>
+    >,
+    state: Prisma.InputJsonObject,
+  ) {
+    const details = record(draft.qualificationRules);
+    const result = await this.db.growthCampaign.updateMany({
+      where: {
+        businessId,
+        id: draftId,
+        status: "DRAFT",
+        channels: { equals: ["GOOGLE_ADS"] },
+        name: draft.name,
+        currency: draft.currency,
+        budgetMinor: draft.budgetMinor,
+        qualificationRules: { equals: details as Prisma.InputJsonObject },
+      },
+      data: {
+        qualificationRules: {
+          ...(details as Prisma.InputJsonObject),
+          googlePausedCampaign: state,
+        },
+      },
+    });
+    if (result.count !== 1)
+      throw new ConflictException(
+        "Google Ads draft changed; check saved state",
+      );
+  }
+
+  async status(user: AuthenticatedUser, businessId: string, draftId: string) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "growth:manage",
+    );
+    const draft = await this.readDraft(businessId, draftId);
+    if (!draft)
+      throw new NotFoundException("Eligible Google Ads draft unavailable");
+    const state = record(draft.qualificationRules).googlePausedCampaign;
+    if (!state) return { businessId, draftId, status: "NOT_SENT" };
+    const saved = record(state);
+    if (saved.status === "VALIDATED")
+      return { businessId, draftId, status: "NOT_SENT" };
+    if (saved.status === "CREATED_PAUSED")
+      return {
+        businessId,
+        draftId,
+        status: saved.status,
+        accountId: saved.accountId,
+        campaignId: saved.campaignId,
+      };
+    return {
+      businessId,
+      draftId,
+      status: "CHECK_PROVIDER",
+      accountId: saved.accountId,
+    };
+  }
+
   async validate(
     user: AuthenticatedUser,
     businessId: string,
     draftId: string,
     input: SearchDraftProposal,
+  ) {
+    return this.submit(user, businessId, draftId, input);
+  }
+
+  async createPaused(
+    user: AuthenticatedUser,
+    businessId: string,
+    draftId: string,
+    input: PausedSearchCampaign,
+  ) {
+    if (input.createApproved !== true)
+      throw new BadRequestException("Creation confirmation required");
+    if (!/^[a-f0-9]{64}$/.test(input.validationFingerprint))
+      throw new BadRequestException("Invalid validation fingerprint");
+    return this.submit(
+      user,
+      businessId,
+      draftId,
+      input,
+      input.validationFingerprint,
+    );
+  }
+
+  private async submit(
+    user: AuthenticatedUser,
+    businessId: string,
+    draftId: string,
+    input: SearchDraftProposal,
+    createFingerprint?: string,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -248,21 +377,9 @@ export class GoogleAdsValidationService {
     )
       throw new BadRequestException("Invalid proposal or confirmation");
 
-    const draft = await this.db.growthCampaign.findFirst({
-      where: {
-        id: draftId,
-        businessId,
-        status: "DRAFT",
-        channels: { equals: ["GOOGLE_ADS"] },
-        qualificationRules: { path: ["kind"], equals: "ORZELL_AD_DRAFT_V1" },
-      },
-      select: {
-        name: true,
-        currency: true,
-        budgetMinor: true,
-        qualificationRules: true,
-      },
-    });
+    const createEnabled = this.campaignEnabled(businessId, input.accountId);
+    if (createFingerprint !== undefined && !createEnabled) throw unavailable();
+    const draft = await this.readDraft(businessId, draftId);
     const details = draft?.qualificationRules;
     const serviceId: unknown =
       details &&
@@ -299,6 +416,33 @@ export class GoogleAdsValidationService {
       ),
     };
 
+    const createRequested = createFingerprint !== undefined;
+    const fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify([
+          businessId,
+          draftId,
+          user.id,
+          draft.currency,
+          draft.budgetMinor.toString(),
+          config.version,
+          body,
+        ]),
+      )
+      .digest("hex");
+    const previousState = record(details).googlePausedCampaign;
+    const previous = previousState ? record(previousState) : null;
+    if (
+      createRequested &&
+      (previous?.status !== "VALIDATED" ||
+        previous.fingerprint !== fingerprint ||
+        createFingerprint !== fingerprint ||
+        typeof previous.expiresAt !== "number" ||
+        previous.expiresAt <= Date.now())
+    )
+      throw new ConflictException(
+        "Fresh Google Ads validation required; check saved state",
+      );
     const token = await this.connectors.getAccessToken(
       user,
       businessId,
@@ -333,6 +477,119 @@ export class GoogleAdsValidationService {
         "Google Ads account scope or currency mismatch",
       );
 
+    if (createRequested) {
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "growth:manage",
+      );
+      if (
+        !this.campaignEnabled(businessId, input.accountId) ||
+        typeof previous?.expiresAt !== "number" ||
+        previous.expiresAt <= Date.now()
+      )
+        throw unavailable();
+      const reservation = {
+        status: "SENDING",
+        accountId: input.accountId,
+        fingerprint,
+      };
+      await this.saveState(businessId, draftId, draft, reservation);
+
+      const written = record(
+        await connectorRequestJson(new URL(parent + "/googleAds:mutate"), {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            ...body,
+            validateOnly: false,
+          }),
+        }),
+      );
+      const responses = written.mutateOperationResponses;
+      if (
+        !Array.isArray(responses) ||
+        responses.length !== body.mutateOperations.length ||
+        written.partialFailureError
+      )
+        throw unavailable();
+
+      const campaignResult = record(record(responses[1]).campaignResult);
+      const groupResult = record(record(responses[3]).adGroupResult);
+      const adResult = record(record(responses[5]).adGroupAdResult);
+      const root = `customers/${input.accountId}`;
+      const campaignId =
+        typeof campaignResult.resourceName === "string"
+          ? new RegExp(`^${root}/campaigns/([1-9][0-9]*)$`).exec(
+              campaignResult.resourceName,
+            )?.[1]
+          : undefined;
+      const groupId =
+        typeof groupResult.resourceName === "string"
+          ? new RegExp(`^${root}/adGroups/([1-9][0-9]*)$`).exec(
+              groupResult.resourceName,
+            )?.[1]
+          : undefined;
+      if (
+        !campaignId ||
+        !groupId ||
+        typeof adResult.resourceName !== "string" ||
+        !new RegExp(`^${root}/adGroupAds/${groupId}~[1-9][0-9]*$`).test(
+          adResult.resourceName,
+        )
+      )
+        throw unavailable();
+
+      const readback = record(
+        await connectorRequestJson(new URL(parent + "/googleAds:search"), {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            query: `SELECT campaign.resource_name, campaign.status, ad_group.resource_name, ad_group.status, ad_group_ad.resource_name, ad_group_ad.status FROM ad_group_ad WHERE ad_group_ad.resource_name = '${adResult.resourceName}' LIMIT 1`,
+          }),
+        }),
+      );
+      if (!Array.isArray(readback.results) || readback.results.length !== 1)
+        throw unavailable();
+      const row = record(readback.results[0]);
+      const campaign = record(row.campaign);
+      const group = record(row.adGroup);
+      const ad = record(row.adGroupAd);
+      if (
+        campaign.resourceName !== campaignResult.resourceName ||
+        group.resourceName !== groupResult.resourceName ||
+        ad.resourceName !== adResult.resourceName ||
+        campaign.status !== "PAUSED" ||
+        group.status !== "PAUSED" ||
+        ad.status !== "PAUSED"
+      )
+        throw unavailable();
+      const saved = await this.readDraft(businessId, draftId);
+      if (!saved) throw unavailable();
+      const status = "CREATED_PAUSED" as const;
+      await this.saveState(businessId, draftId, saved, {
+        ...reservation,
+        status,
+        campaignId,
+      });
+      await this.audit.record({
+        businessId,
+        actorId: user.id,
+        actorType: user.role,
+        resourceType: "GrowthCampaign",
+        resourceId: draftId,
+        action: "growth.google_ads_draft.created_paused",
+        result: "SUCCEEDED",
+      });
+      return {
+        businessId,
+        draftId,
+        accountId: input.accountId,
+        campaignId,
+        status,
+      };
+    }
+
     const verified = record(
       await connectorRequestJson(new URL(parent + "/googleAds:mutate"), {
         method: "POST",
@@ -357,11 +614,23 @@ export class GoogleAdsValidationService {
       action: "growth.google_ads_draft.validated",
       result: "SUCCEEDED",
     });
+    const validationFingerprint =
+      createEnabled && (!previous || previous.status === "VALIDATED")
+        ? fingerprint
+        : undefined;
+    if (validationFingerprint) {
+      await this.saveState(businessId, draftId, draft, {
+        status: "VALIDATED",
+        fingerprint,
+        expiresAt: Date.now() + approvalLifetimeMs,
+      });
+    }
     return {
       businessId,
       draftId,
       accountId: input.accountId,
       status: "VALIDATED_ONLY" as const,
+      validationFingerprint,
     };
   }
 }
@@ -387,5 +656,25 @@ export class GoogleAdsValidationController {
     @Body() input: SearchDraftProposal,
   ) {
     return this.service.validate(user, businessId, draftId, input);
+  }
+  @Get(":draftId/paused-campaign")
+  @Header("Cache-Control", "no-store")
+  status(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("draftId", ResourceIdPipe) draftId: string,
+  ) {
+    return this.service.status(user, businessId, draftId);
+  }
+
+  @Post(":draftId/paused-campaign")
+  @Header("Cache-Control", "no-store")
+  createPaused(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("draftId", ResourceIdPipe) draftId: string,
+    @Body() input: PausedSearchCampaign,
+  ) {
+    return this.service.createPaused(user, businessId, draftId, input);
   }
 }

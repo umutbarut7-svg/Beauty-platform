@@ -23,8 +23,39 @@ export function GoogleAdsValidation({
   const [form, setForm] = useState(controls.emptyForm);
   const [confirmed, setConfirmed] = useState(false);
   const [done, setDone] = useState(false);
+  const [fingerprint, setFingerprint] = useState<string>();
+  const [createConfirmed, setCreateConfirmed] = useState(false);
+  const [campaignStatus, setCampaignStatus] = useState<string>();
+
+  function createPaused() {
+    if (!createConfirmed || !fingerprint) return;
+    void run(async () => {
+      setCreateConfirmed(false);
+      setFingerprint(undefined);
+      setDone(false);
+      setCampaignStatus(undefined);
+      setCampaignStatus(
+        await controls.createPaused(
+          api,
+          businessId,
+          draftId,
+          form,
+          fingerprint,
+        ),
+      );
+    });
+  }
+
+  function checkCampaign() {
+    void run(async () => {
+      setCampaignStatus(await controls.pausedStatus(api, businessId, draftId));
+    });
+  }
+
   function update(next: controls.Form) {
     setForm(next);
+    setFingerprint(undefined);
+    setCreateConfirmed(false);
     setConfirmed(false);
     setDone(false);
   }
@@ -103,7 +134,11 @@ export function GoogleAdsValidation({
               void run(async () => {
                 setConfirmed(false);
                 setDone(false);
-                await controls.validateDraft(api, businessId, draftId, form);
+                setFingerprint(undefined);
+                setCreateConfirmed(false);
+                setFingerprint(
+                  await controls.validateDraft(api, businessId, draftId, form),
+                );
                 setDone(true);
               })
             }
@@ -116,6 +151,31 @@ export function GoogleAdsValidation({
               harcama işlemi yapılmadı.
             </p>
           )}
+          {fingerprint && (
+            <>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={createConfirmed}
+                  disabled={busy}
+                  onChange={(event) => setCreateConfirmed(event.target.checked)}
+                />
+                Bu Google Ads hesabında duraklatılmış kampanya oluşturmayı
+                onaylıyorum.
+              </label>
+              <button
+                type="button"
+                disabled={busy || !createConfirmed}
+                onClick={createPaused}
+              >
+                Google Ads’te duraklatılmış kampanya oluştur
+              </button>
+            </>
+          )}
+          <button type="button" disabled={busy} onClick={checkCampaign}>
+            Google Ads kampanya durumunu kontrol et
+          </button>
+          {campaignStatus && <p role="status">{campaignStatus}</p>}
         </>
       )}
     </details>

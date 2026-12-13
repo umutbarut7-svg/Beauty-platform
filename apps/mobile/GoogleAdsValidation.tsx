@@ -23,8 +23,39 @@ export function GoogleAdsValidation({
   const [form, setForm] = useState(controls.emptyForm);
   const [confirmed, setConfirmed] = useState(false);
   const [done, setDone] = useState(false);
+  const [fingerprint, setFingerprint] = useState<string>();
+  const [createConfirmed, setCreateConfirmed] = useState(false);
+  const [campaignStatus, setCampaignStatus] = useState<string>();
+
+  function createPaused() {
+    if (!createConfirmed || !fingerprint) return;
+    void run(async () => {
+      setCreateConfirmed(false);
+      setFingerprint(undefined);
+      setDone(false);
+      setCampaignStatus(undefined);
+      setCampaignStatus(
+        await controls.createPaused(
+          api,
+          businessId,
+          draftId,
+          form,
+          fingerprint,
+        ),
+      );
+    });
+  }
+
+  function checkCampaign() {
+    void run(async () => {
+      setCampaignStatus(await controls.pausedStatus(api, businessId, draftId));
+    });
+  }
+
   function update(next: controls.Form) {
     setForm(next);
+    setFingerprint(undefined);
+    setCreateConfirmed(false);
     setConfirmed(false);
     setDone(false);
   }
@@ -100,11 +131,15 @@ export function GoogleAdsValidation({
                   void run(async () => {
                     setConfirmed(false);
                     setDone(false);
-                    await controls.validateDraft(
-                      api,
-                      businessId,
-                      draftId,
-                      form,
+                    setFingerprint(undefined);
+                    setCreateConfirmed(false);
+                    setFingerprint(
+                      await controls.validateDraft(
+                        api,
+                        businessId,
+                        draftId,
+                        form,
+                      ),
                     );
                     setDone(true);
                   })
@@ -122,6 +157,32 @@ export function GoogleAdsValidation({
               Google Ads doğrulaması geçti. Kampanya oluşturma, yayın veya
               harcama işlemi yapılmadı.
             </Text>
+          )}
+          {fingerprint && (
+            <>
+              <Button
+                title={
+                  createConfirmed
+                    ? "Oluşturma onayını kaldır"
+                    : "Duraklatılmış kampanya oluşturmayı onayla"
+                }
+                disabled={busy}
+                onPress={() => setCreateConfirmed(!createConfirmed)}
+              />
+              <Button
+                title="Google Ads’te duraklatılmış kampanya oluştur"
+                disabled={busy || !createConfirmed}
+                onPress={createPaused}
+              />
+            </>
+          )}
+          <Button
+            title="Google Ads kampanya durumunu kontrol et"
+            disabled={busy}
+            onPress={checkCampaign}
+          />
+          {campaignStatus && (
+            <Text accessibilityRole="alert">{campaignStatus}</Text>
           )}
         </>
       )}
