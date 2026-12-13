@@ -1,0 +1,12 @@
+[Unit]
+Description=Publish ORZELL production API and worker health
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/orzell/infra/production
+ExecStart=/usr/bin/python3 /opt/orzell/infra/production/publish-health.py --publish
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=45s
