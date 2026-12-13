@@ -14,6 +14,8 @@ import {
   NotificationsController,
   NotificationTemplatesController,
 } from "./notifications.controller.js";
+import { TRANSACTIONAL_DELIVERY_TRANSPORT } from "./provider.js";
+import { createTransactionalPilotTransport } from "./transactional-pilot-transport.js";
 import { NotificationsService } from "./notifications.service.js";
 import { TemplateRendererService } from "./template-renderer.service.js";
 @Module({
@@ -29,6 +31,10 @@ import { TemplateRendererService } from "./template-renderer.service.js";
   ],
   providers: [
     NotificationsService,
+    {
+      provide: TRANSACTIONAL_DELIVERY_TRANSPORT,
+      useFactory: () => createTransactionalPilotTransport(),
+    },
     CommunicationOutboxService,
     TemplateRendererService,
     PushDevicesService,

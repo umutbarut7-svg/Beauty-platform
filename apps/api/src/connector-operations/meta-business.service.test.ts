@@ -128,3 +128,95 @@ describe("Meta Page connector", () => {
     expect(f.fetcher).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("Instagram publication pilot", () => {
+  const imageUrl = "https://booking.example.test/approved-image.jpg";
+  const input = {
+    ...draft,
+    instagramId: "456",
+    imageUrl,
+    idempotencyKey: "instagram-image-123",
+  };
+  function pilot() {
+    const f = fixture();
+    vi.stubEnv("ORZELL_META_INSTAGRAM_PUBLISH_ENABLED", "true");
+    vi.stubEnv("ORZELL_INSTAGRAM_PILOT_BUSINESS_ID", "merchant");
+    vi.stubEnv("ORZELL_INSTAGRAM_PILOT_IMAGE_URL", imageUrl);
+    return f;
+  }
+
+  it("rejects unapproved tenant and changed assets before any provider request", async () => {
+    const f = pilot();
+    await expect(f.service.instagramDraft(user, "foreign")).rejects.toThrow(
+      "unavailable",
+    );
+    await expect(
+      f.service.publishInstagram(user, "merchant", {
+        ...input,
+        imageUrl: "https://foreign.example/image.jpg",
+      }),
+    ).rejects.toThrow("approval");
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(f.reserve).not.toHaveBeenCalled();
+  });
+
+  it("rejects a professional account outside the verified Facebook Page", async () => {
+    const f = pilot();
+    f.fetcher.mockResolvedValueOnce(Response.json({ data: [page] }));
+    await expect(
+      f.service.publishInstagram(user, "merchant", {
+        ...input,
+        instagramId: "999",
+      }),
+    ).rejects.toThrow("target");
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(f.reserve).not.toHaveBeenCalled();
+  });
+
+  it("resumes a processing container without duplication and records a final scoped receipt", async () => {
+    const f = pilot();
+    f.fetcher
+      .mockResolvedValueOnce(Response.json({ data: [page] }))
+      .mockResolvedValueOnce(Response.json({ id: "101" }))
+      .mockResolvedValueOnce(
+        Response.json({ id: "101", status_code: "IN_PROGRESS" }),
+      );
+    const scope = {
+      businessId: "merchant",
+      pageId: "123",
+      instagramId: "456",
+    };
+    await expect(
+      f.service.publishInstagram(user, "merchant", input),
+    ).resolves.toEqual({ ...scope, state: "PROCESSING" });
+    expect(f.complete).toHaveBeenCalledOnce();
+    expect(f.complete).toHaveBeenCalledWith("reservation", 202, {
+      creationId: "101",
+    });
+
+    f.reserve.mockResolvedValueOnce({
+      id: "existing",
+      statusCode: 202,
+      response: { creationId: "101" },
+    });
+    f.fetcher
+      .mockResolvedValueOnce(Response.json({ data: [page] }))
+      .mockResolvedValueOnce(
+        Response.json({ id: "101", status_code: "FINISHED" }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: "202" }));
+    const receipt = { ...scope, state: "PUBLISHED", postId: "202" };
+    await expect(
+      f.service.publishInstagram(user, "merchant", input),
+    ).resolves.toEqual(receipt);
+    expect(f.fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining("/me/accounts?"),
+      "https://graph.facebook.com/v24.0/456/media",
+      expect.stringContaining("/101?fields="),
+      expect.stringContaining("/me/accounts?"),
+      expect.stringContaining("/101?fields="),
+      "https://graph.facebook.com/v24.0/456/media_publish",
+    ]);
+    expect(f.complete).toHaveBeenLastCalledWith("reservation", 201, receipt);
+  });
+});

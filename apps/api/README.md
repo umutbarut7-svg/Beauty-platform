@@ -55,3 +55,25 @@ YouTube ayrı salt okunur yetki kullanır. Google İşletme Profili yetki
 kayıtlarıyla paylaşılmaz. ORZELL içinden bağlantıyı kaldırmak yalnızca
 seçili işletme ve sağlayıcının yerel kayıtlarını siler. Sağlayıcı
 hesabındaki uygulama yetkisi ayrıca yönetilir.
+
+## Google Takvim pilotu
+
+Takvim listesi için ayrı `ORZELL_GOOGLE_CALENDAR_OAUTH_` yapılandırması
+kullanılır. HTTPS dönüş adresi `/connectors/oauth/google_calendar/callback`
+ile biter. İşletme Profili ve YouTube yetkileriyle kimlik bilgisi paylaşılmaz.
+Envanter uç noktasını etkinleştirmek için sunucuda
+`ORZELL_GOOGLE_CALENDAR_SYNC_ENABLED=true` gerekir. OAuth yetkisi
+`calendar.calendarlist.readonly` ile sınırlıdır. İşletme paneli takvim
+adlarını ve birincil takvim bilgisini gösterir. Etkinlik verisi okunmaz.
+
+## TokenX terminal pilotu
+
+Sorgu varsayılan olarak kapalıdır. Kontrollü pilotta
+`ORZELL_TOKENX_TERMINAL_READ_ENABLED=true`,
+`ORZELL_TOKENX_PILOT_BUSINESS_ID` ve
+`ORZELL_TOKENX_PILOT_TERMINAL_ID` tek işletme ve terminali tanımlar.
+`ORZELL_TOKENX_AUTH_ORIGIN`, `ORZELL_TOKENX_TERMINAL_ENDPOINT`,
+`ORZELL_TOKENX_CLIENT_ID` ve `ORZELL_TOKENX_CLIENT_SECRET` için sağlayıcının
+onayladığı ortam bilgileri kullanılır. Uç noktalar TokenX HTTPS alan adlarında
+olmalıdır. Finans okuma izni olan kullanıcı, panelden terminal modunu
+sorgulayabilir. Sorgu ödeme, ekstre alımı veya mutabakat kaydı oluşturmaz.

@@ -9,6 +9,7 @@ import {
   LaunchGrowthController,
   LaunchGrowthService,
 } from "./launch-growth.js";
+import { AdDraftController, AdDraftService } from "./ad-drafts.js";
 import { GrowthController } from "./growth.controller.js";
 import { GrowthEngine } from "./growth-engine.service.js";
 import { GrowthService } from "./growth.service.js";
@@ -16,12 +17,14 @@ import { GrowthService } from "./growth.service.js";
   imports: [AuthModule, GlobalizationModule, MonetizationModule],
   controllers: [
     GrowthController,
+    AdDraftController,
     CampaignLinksController,
     LaunchGrowthController,
   ],
   providers: [
     GrowthEngine,
     GrowthService,
+    AdDraftService,
     CampaignReferenceService,
     ResourceIdPipe,
     LaunchGrowthService,

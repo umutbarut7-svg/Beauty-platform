@@ -397,6 +397,7 @@ export function BusinessFinance({
         run={run}
       />
       <SignedTenderComparison
+        key={actorId + ":" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}

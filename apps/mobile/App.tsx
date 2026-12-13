@@ -1,3 +1,4 @@
+import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -2221,6 +2222,20 @@ export default function App() {
                                 }
                                 setNotice("Randevunun yeni saati kaydedildi.");
                               }}
+                            />
+                          )}
+                        {business?.id === selected.businessId &&
+                          selected.status === "CONFIRMED" &&
+                          Date.parse(selected.startsAt) > Date.now() &&
+                          Date.parse(selected.startsAt) <=
+                            Date.now() + 86_400_000 && (
+                            <WhatsappReminder
+                              key={selected.id}
+                              api={api}
+                              businessId={selected.businessId}
+                              appointmentId={selected.id}
+                              busy={busy}
+                              run={run}
                             />
                           )}
                         {(transitions[selected.status] ?? []).map((status) =>

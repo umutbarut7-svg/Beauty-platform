@@ -165,3 +165,22 @@ export async function compareSignedTender(
     evidence.evidenceId,
   );
 }
+
+export async function checkTokenxTerminal(api: Api, businessId: string) {
+  if (!resourceId(businessId)) throw new Error("Invalid business");
+  const result = object(
+    await api.request<unknown>(
+      "/businesses/" + businessId + "/financial/tokenx-terminal",
+    ),
+  );
+  if (result.businessId !== businessId)
+    throw new Error("Invalid terminal receipt scope");
+  if (result.status === "UNCONFIGURED" && result.mode === undefined)
+    return { status: "UNCONFIGURED" } as const;
+  if (
+    result.status === "TERMINAL_VERIFIED" &&
+    (result.mode === "LIST" || result.mode === "IMMEDIATE")
+  )
+    return { status: "TERMINAL_VERIFIED", mode: result.mode } as const;
+  throw new Error("Invalid terminal receipt");
+}

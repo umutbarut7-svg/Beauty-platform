@@ -1,4 +1,5 @@
 "use client";
+import { WhatsappReminder } from "./WhatsappReminder";
 import { useRef, useState } from "react";
 import { AppointmentResult, type ResultCommand } from "./AppointmentResult";
 import { ManagerBooking } from "./ManagerBooking";
@@ -192,6 +193,18 @@ export function BusinessAppointments({
               <p>
                 Randevu bedeli: {item.price} {item.currency}
               </p>
+              {item.status === "CONFIRMED" &&
+                Date.parse(item.startsAt) > Date.now() &&
+                Date.parse(item.startsAt) <= Date.now() + 86_400_000 && (
+                  <WhatsappReminder
+                    key={item.id}
+                    api={api}
+                    businessId={businessId}
+                    appointmentId={item.id}
+                    busy={busy}
+                    run={run}
+                  />
+                )}
               {item.status === "COMPLETED" && (
                 <AppointmentResult
                   api={api}

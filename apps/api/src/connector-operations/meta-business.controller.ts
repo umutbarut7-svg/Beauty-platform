@@ -24,6 +24,7 @@ import {
   META_ID,
   MetaBusinessOperations,
   type MetaPublishInput,
+  type InstagramPublishInput,
 } from "./meta-business.service.js";
 
 class PagesQuery {
@@ -46,6 +47,14 @@ class MetaPublishBody implements MetaPublishInput {
   @IsString() @Matches(/^[A-Za-z0-9._:-]{8,128}$/) idempotencyKey!: string;
 }
 
+class InstagramPublishBody
+  extends MetaPublishBody
+  implements InstagramPublishInput
+{
+  @IsString() @Matches(META_ID) instagramId!: string;
+  @IsString() @MaxLength(2048) imageUrl!: string;
+}
+
 @Controller("businesses/:businessId/connectors/meta")
 export class MetaBusinessController {
   constructor(private readonly meta: MetaBusinessOperations) {}
@@ -59,6 +68,27 @@ export class MetaBusinessController {
     @Query() query: PagesQuery,
   ) {
     return this.meta.pages(user, businessId, query.cursor);
+  }
+
+  @Get("instagram/draft")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  instagramDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.meta.instagramDraft(user, businessId);
+  }
+
+  @Post("instagram/publish")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  publishInstagram(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() body: InstagramPublishBody,
+  ) {
+    return this.meta.publishInstagram(user, businessId, body);
   }
 
   @Post("publish")

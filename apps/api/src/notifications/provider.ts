@@ -35,6 +35,11 @@ export const TRANSACTIONAL_DELIVERY_TRANSPORT = Symbol(
 /** A deployment supplies a trusted transport. The API never accepts a transport URL or raw credentials from tenants. */
 export interface TransactionalDeliveryTransport {
   providers: Readonly<Record<TransactionalChannel, string>>;
+  allows?(
+    channel: TransactionalChannel,
+    businessId: string,
+    secretReference: string,
+  ): boolean;
   send(
     message: ProviderMessage & {
       businessId: string;

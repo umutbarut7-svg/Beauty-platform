@@ -36,6 +36,11 @@ export interface MetaPublishInput {
   idempotencyKey: string;
 }
 
+export interface InstagramPublishInput extends MetaPublishInput {
+  instagramId: string;
+  imageUrl: string;
+}
+
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw unavailable();
@@ -172,6 +177,197 @@ export class MetaBusinessOperations {
       cursor = nextCursor;
     }
     throw new BadRequestException("Facebook page could not be verified");
+  }
+
+  private instagramImage(businessId: string) {
+    if (
+      process.env.ORZELL_META_INSTAGRAM_PUBLISH_ENABLED !== "true" ||
+      process.env.ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED !== "true" ||
+      process.env.ORZELL_INSTAGRAM_PILOT_BUSINESS_ID !== businessId
+    )
+      throw unavailable();
+    const configured = process.env.ORZELL_INSTAGRAM_PILOT_IMAGE_URL;
+    const publicOrigin = process.env.ORZELL_PUBLIC_ORIGIN;
+    if (!configured || !publicOrigin) throw unavailable();
+    try {
+      const image = new URL(configured);
+      const origin = new URL(publicOrigin);
+      if (
+        image.protocol !== "https:" ||
+        image.origin !== origin.origin ||
+        image.username ||
+        image.password ||
+        image.search ||
+        image.hash ||
+        image.href !== configured ||
+        !/\.jpe?g$/i.test(image.pathname)
+      )
+        throw unavailable();
+      return image.href;
+    } catch {
+      throw unavailable();
+    }
+  }
+
+  async instagramDraft(user: AuthenticatedUser, businessId: string) {
+    const imageUrl = this.instagramImage(businessId);
+    await this.token(user, businessId);
+    return { businessId, imageUrl };
+  }
+
+  private async verifyInstagramTarget(
+    token: string,
+    pageId: string,
+    instagramId: string,
+  ) {
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page++) {
+      const { items, nextCursor } = await this.pageList(token, cursor);
+      const match = items.find(({ id }) => id === pageId);
+      if (match) {
+        if (match.canPublish && match.instagramId === instagramId) return;
+        break;
+      }
+      if (!nextCursor || seen.has(nextCursor)) break;
+      seen.add(nextCursor);
+      cursor = nextCursor;
+    }
+    throw new BadRequestException(
+      "Instagram publication target could not be verified",
+    );
+  }
+
+  async publishInstagram(
+    user: AuthenticatedUser,
+    businessId: string,
+    input: InstagramPublishInput,
+  ) {
+    const imageUrl = this.instagramImage(businessId);
+    const summary = input.summary.trim();
+    if (
+      input.approved !== true ||
+      !META_ID.test(input.pageId) ||
+      !META_ID.test(input.instagramId) ||
+      input.imageUrl !== imageUrl ||
+      !summary ||
+      summary.length > 1500 ||
+      hasAsciiControlCharacters(summary.replace(/[\n\t]/g, ""))
+    )
+      throw new BadRequestException("Invalid Instagram publication approval");
+
+    const token = await this.token(user, businessId);
+    const target = {
+      businessId,
+      serviceId: input.serviceId,
+      professionalId: input.professionalId,
+    };
+    const offer = await this.published.resolve(target);
+    if (!offer.professionals.length || !offer.locations.length)
+      throw new BadRequestException("Shared booking target is unavailable");
+    if (input.campaignReference) {
+      campaignLinksEnabled();
+      await this.campaigns.resolve(
+        input.campaignReference,
+        businessId,
+        input.serviceId,
+      );
+    }
+    const origin = new URL(imageUrl).origin;
+    const link = input.campaignReference
+      ? campaignLinks.campaignShareLink(origin, target, input.campaignReference)
+      : createOrzellShareLink(origin, target);
+    const caption = summary + "\n\n" + link;
+    if (caption.length > 2200)
+      throw new BadRequestException("Instagram caption is too long");
+
+    const { pageId, instagramId } = input;
+    const scope = { businessId, actorId: user.id };
+    const fingerprint = JSON.stringify({
+      pageId,
+      instagramId,
+      imageUrl,
+      caption,
+    });
+    await this.verifyInstagramTarget(token, pageId, instagramId);
+    const reservation = await this.idempotency.reserve(
+      { ...scope, operation: "META_INSTAGRAM_CONTAINER_V1" },
+      input.idempotencyKey,
+      fingerprint,
+    );
+
+    let creationId: unknown;
+    if (reservation.statusCode === 202) {
+      creationId = record(reservation.response).creationId;
+    } else if (reservation.statusCode === null) {
+      if (token !== (await this.token(user, businessId)))
+        throw new ConflictException(
+          "Meta connection changed; review publication again",
+        );
+      const media = record(
+        await connectorJson(graph(`${instagramId}/media`), token, {
+          image_url: imageUrl,
+          caption,
+        }),
+      );
+      creationId = media.id;
+      if (typeof creationId !== "string" || !META_ID.test(creationId))
+        throw unavailable();
+      await this.idempotency.complete(reservation.id, 202, { creationId });
+    }
+    if (typeof creationId !== "string" || !META_ID.test(creationId))
+      throw unavailable();
+
+    // Processing can be checked again with the same approved draft, without creating another container.
+    const container = graph(creationId);
+    container.searchParams.set("fields", "id,status_code");
+    const readiness = record(await connectorJson(container, token));
+    if (readiness.id !== creationId) throw unavailable();
+    if (readiness.status_code === "IN_PROGRESS")
+      return { businessId, pageId, instagramId, state: "PROCESSING" as const };
+    if (
+      readiness.status_code !== "FINISHED" &&
+      readiness.status_code !== "PUBLISHED"
+    )
+      throw unavailable();
+
+    const dispatch = await this.idempotency.reserve(
+      { ...scope, operation: "META_INSTAGRAM_PUBLISH_V1" },
+      input.idempotencyKey,
+      fingerprint,
+    );
+    if (dispatch.statusCode === 201 && dispatch.response)
+      return dispatch.response;
+    if (dispatch.statusCode !== null || readiness.status_code === "PUBLISHED")
+      throw unavailable();
+    if (token !== (await this.token(user, businessId)))
+      throw new ConflictException(
+        "Meta connection changed; review publication again",
+      );
+    await this.audit.record({
+      businessId,
+      actorId: user.id,
+      actorType: user.role,
+      action: "INSTAGRAM_IMAGE_DISPATCH_APPROVED",
+      resourceType: "InstagramPost",
+      result: "SUCCEEDED",
+    });
+    const result = record(
+      await connectorJson(graph(`${instagramId}/media_publish`), token, {
+        creation_id: creationId,
+      }),
+    );
+    if (typeof result.id !== "string" || !META_ID.test(result.id))
+      throw unavailable();
+    const receipt = {
+      businessId,
+      pageId,
+      instagramId,
+      state: "PUBLISHED" as const,
+      postId: result.id,
+    };
+    await this.idempotency.complete(dispatch.id, 201, receipt);
+    return receipt;
   }
 
   async publish(

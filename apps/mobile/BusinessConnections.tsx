@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CalendarConnection } from "./CalendarConnection";
 import { ExternalConnection } from "./ExternalConnection";
 import { ProviderPublish } from "./ProviderPublish";
 import { Button, Linking, View } from "react-native";
@@ -217,6 +218,12 @@ export function BusinessConnections({
           run={run}
         />
       )}
+      <CalendarConnection
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       <ExternalConnection
         api={api}
         businessId={businessId}
