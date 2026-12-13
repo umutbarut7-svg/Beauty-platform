@@ -54,7 +54,7 @@ function page(raw: unknown, cursor?: string) {
   return { items: value.items.map(record), nextPageToken };
 }
 
-function cursorParam(cursor?: string) {
+function cursorParam(cursor?: string): Record<string, string> {
   if (
     cursor !== undefined &&
     (typeof cursor !== "string" ||

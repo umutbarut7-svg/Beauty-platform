@@ -53,6 +53,33 @@ export function ExternalConnection({
         : next,
     );
   }
+  const [adAccounts, setAdAccounts] =
+    useState<Awaited<ReturnType<typeof provider.readMetaAdAccounts>>>();
+  const [adMetrics, setAdMetrics] =
+    useState<Awaited<ReturnType<typeof provider.readMetaAdInsights>>>();
+  const [adName, setAdName] = useState("");
+  async function loadAdAccounts(cursor?: string) {
+    const next = await provider.readMetaAdAccounts(api, businessId, cursor);
+    if (cursor && cursor === next.nextCursor)
+      throw new Error("Provider cursor did not advance");
+    setAdAccounts((previous) =>
+      cursor && previous
+        ? {
+            ...next,
+            items: [
+              ...previous.items,
+              ...next.items.filter(
+                (item) => !previous.items.some(({ id }) => id === item.id),
+              ),
+            ],
+          }
+        : next,
+    );
+    if (!cursor) {
+      setAdMetrics(undefined);
+      setAdName("");
+    }
+  }
   function clearInventory() {
     setPages(undefined);
     setChannels(undefined);
@@ -60,6 +87,9 @@ export function ExternalConnection({
     setChannelId("");
     setTiktokProfile("");
     setTiktokVideos(undefined);
+    setAdAccounts(undefined);
+    setAdMetrics(undefined);
+    setAdName("");
   }
   async function refresh() {
     const next = await provider.readProviderConnection(api, businessId, kind);
@@ -195,6 +225,48 @@ export function ExternalConnection({
                   loadTiktokVideos(tiktokVideos.nextPageToken ?? undefined),
                 ),
             )}
+        </>
+      )}
+      {status === "CONNECTED" && kind === "META" && (
+        <>
+          {action(
+            "Meta reklam hesaplarını getir",
+            () => void run(() => loadAdAccounts()),
+          )}
+          {adAccounts?.items.map((item) => (
+            <div key={item.id}>
+              {action(
+                item.name + " ölçümleri",
+                () =>
+                  void run(async () => {
+                    const metrics = await provider.readMetaAdInsights(
+                      api,
+                      businessId,
+                      item,
+                    );
+                    setAdName(item.name);
+                    setAdMetrics(metrics);
+                  }),
+              )}
+            </div>
+          ))}
+          {adAccounts?.nextCursor &&
+            action(
+              "Daha fazla reklam hesabı",
+              () =>
+                void run(() =>
+                  loadAdAccounts(adAccounts.nextCursor ?? undefined),
+                ),
+            )}
+          {adAccounts?.items.length === 0 && <p>Reklam hesabı bulunamadı.</p>}
+          {adMetrics === null && <p>{adName} · Son 7 güne ait ölçüm yok.</p>}
+          {adMetrics && (
+            <p>
+              {adName} · {adMetrics.startDate} – {adMetrics.endDate} ·{" "}
+              {adMetrics.spend} {adMetrics.currency} harcama ·{" "}
+              {adMetrics.impressions} gösterim · {adMetrics.clicks} tıklama
+            </p>
+          )}
         </>
       )}
       {status === "CONNECTED" && kind === "META" && (

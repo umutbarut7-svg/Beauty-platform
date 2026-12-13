@@ -46,8 +46,9 @@ uygulama sırrı veya token verilmez.
 
 Meta bağlantısı sayfa keşfi izinleriyle başlar. Facebook gönderi pilotu
 için `ORZELL_META_PUBLISH_ENABLED=true`, bağlı Instagram hesabını
-keşfetmek için `ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED=true` ek OAuth
-iznini gerektirir. Yetki kapsamı değiştiğinde hesap yeniden bağlanır.
+keşfetmek için `ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED=true` ve
+reklam ölçümlerini okumak için `ORZELL_META_ADS_SYNC_ENABLED=true`
+ek OAuth izni gerektirir. Yetki kapsamı değiştiğinde hesap yeniden bağlanır.
 Süresi dolan Meta yetkisi yeniden bağlanarak alınır.
 
 YouTube ayrı salt okunur yetki kullanır. Google İşletme Profili yetki

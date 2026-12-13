@@ -42,6 +42,7 @@ export function oauthConfig(
     META: [
       "pages_show_list",
       "pages_read_engagement",
+      ...(env.ORZELL_META_ADS_SYNC_ENABLED === "true" ? ["ads_read"] : []),
       ...(env.ORZELL_META_PUBLISH_ENABLED === "true"
         ? ["pages_manage_posts"]
         : []),

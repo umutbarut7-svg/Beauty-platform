@@ -442,3 +442,92 @@ export async function readWhatsappAccount(api: Api, businessId: string) {
     throw new Error("Invalid WhatsApp business account");
   return { id: account.id, name: account.name };
 }
+
+const metaAdAccount = /^[0-9]{1,32}$/;
+
+export async function readMetaAdAccounts(
+  api: Api,
+  businessId: string,
+  cursor?: string,
+) {
+  const query = cursor ? "?" + new URLSearchParams({ cursor }) : "";
+  const result = object(
+    await api.request<unknown>(path(businessId) + "/meta/ad-accounts" + query),
+  );
+  if (
+    result.businessId !== businessId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 100 ||
+    !(
+      result.nextCursor === null ||
+      (typeof result.nextCursor === "string" &&
+        result.nextCursor.length > 0 &&
+        result.nextCursor.length <= 512)
+    )
+  )
+    throw new Error("Invalid Meta ad account inventory");
+  const seen = new Set<string>();
+  const items = result.items.map((value) => {
+    const item = object(value);
+    if (
+      typeof item.id !== "string" ||
+      !metaAdAccount.test(item.id) ||
+      seen.has(item.id) ||
+      typeof item.name !== "string" ||
+      !item.name.trim() ||
+      item.name.length > 500 ||
+      typeof item.currency !== "string" ||
+      !/^[A-Z]{3}$/.test(item.currency)
+    )
+      throw new Error("Invalid Meta ad account");
+    seen.add(item.id);
+    return { id: item.id, name: item.name, currency: item.currency };
+  });
+  return { items, nextCursor: result.nextCursor };
+}
+
+export async function readMetaAdInsights(
+  api: Api,
+  businessId: string,
+  account: { id: string; currency: string },
+) {
+  if (!metaAdAccount.test(account.id))
+    throw new Error("Invalid Meta ad account");
+  const result = object(
+    await api.request<unknown>(
+      path(businessId) + "/meta/ad-accounts/" + account.id + "/insights",
+    ),
+  );
+  if (
+    result.businessId !== businessId ||
+    result.accountId !== account.id ||
+    result.window !== "LAST_7_DAYS"
+  )
+    throw new Error("Invalid Meta ads insight scope");
+  if (result.metrics === null) return null;
+  const row = object(result.metrics);
+  const decimal = (value: unknown): value is string =>
+    typeof value === "string" && /^[0-9]{1,24}(?:\.[0-9]{1,8})?$/.test(value);
+  const count = (value: unknown): value is string =>
+    typeof value === "string" && /^[0-9]{1,24}$/.test(value);
+  const date = (value: unknown): value is string =>
+    typeof value === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value);
+  if (
+    row.currency !== account.currency ||
+    !decimal(row.spend) ||
+    !count(row.impressions) ||
+    !count(row.clicks) ||
+    !date(row.startDate) ||
+    !date(row.endDate) ||
+    row.startDate > row.endDate
+  )
+    throw new Error("Invalid Meta ads insight metrics");
+  return {
+    currency: account.currency,
+    spend: row.spend,
+    impressions: row.impressions,
+    clicks: row.clicks,
+    startDate: row.startDate,
+    endDate: row.endDate,
+  };
+}

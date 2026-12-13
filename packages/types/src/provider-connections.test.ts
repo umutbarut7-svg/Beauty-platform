@@ -4,6 +4,8 @@ import {
   authorizeProviderConnection,
   readProviderConnection,
   readYoutubeInventory,
+  readMetaAdInsights,
+  readTiktokProfile,
   publishApprovedMetaPost,
   readGoogleLocations,
   publishApprovedGooglePost,
@@ -131,5 +133,30 @@ describe("provider connection client", () => {
     await expect(
       readYoutubeInventory({ request }, "b", "UC" + "a".repeat(22)),
     ).rejects.toThrow("inventory");
+  });
+  it("rejects mismatched provider account, currency and tenant data", async () => {
+    const request = vi.fn().mockResolvedValueOnce({
+      businessId: "b",
+      accountId: "123",
+      window: "LAST_7_DAYS",
+      metrics: {
+        currency: "USD",
+        spend: "12.00",
+        impressions: "10",
+        clicks: "1",
+        startDate: "2026-12-01",
+        endDate: "2026-12-07",
+      },
+    });
+    await expect(
+      readMetaAdInsights({ request }, "b", { id: "123", currency: "TRY" }),
+    ).rejects.toThrow("metrics");
+    request.mockResolvedValueOnce({
+      businessId: "another",
+      profile: { displayName: "Name" },
+    });
+    await expect(readTiktokProfile({ request }, "b")).rejects.toThrow(
+      "profile",
+    );
   });
 });

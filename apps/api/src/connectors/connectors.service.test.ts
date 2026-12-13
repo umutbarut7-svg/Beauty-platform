@@ -291,6 +291,7 @@ describe("isolated external provider authorization", () => {
       "https://api.example.test/connectors/oauth/meta/callback",
     );
     vi.stubEnv("ORZELL_META_PUBLISH_ENABLED", "false");
+    vi.stubEnv("ORZELL_META_ADS_SYNC_ENABLED", "false");
     vi.stubEnv("ORZELL_META_INSTAGRAM_DISCOVERY_ENABLED", "false");
     const { service, tx, request } = fixture();
     const url = new URL(
