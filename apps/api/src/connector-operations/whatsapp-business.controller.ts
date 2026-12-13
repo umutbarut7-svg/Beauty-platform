@@ -8,16 +8,19 @@ import {
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
   Req,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import { Equals, IsString, Matches } from "class-validator";
+import { Equals, IsBoolean, IsString, Matches } from "class-validator";
 import { CurrentUser, Public } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
+import { WhatsAppInboxService } from "./whatsapp-inbox.service.js";
 import { WhatsAppBusinessService } from "./whatsapp-business.service.js";
 import {
+  type WhatsAppInbound,
   verifyWhatsappChallenge,
   verifyWhatsappWebhooks,
   whatsappWebhookConfig,
@@ -74,10 +77,59 @@ export class WhatsAppBusinessController {
   }
 }
 
+class InboxConsentBody {
+  @IsBoolean()
+  enabled!: boolean;
+}
+
+@Controller("customer/businesses/:businessId/connectors/whatsapp/inbox-consent")
+export class WhatsAppCustomerConsentController {
+  constructor(private readonly inbox: WhatsAppInboxService) {}
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
+  get(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.inbox.consent(user, businessId);
+  }
+
+  @Put()
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 4, ttl: 60_000 } })
+  set(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() input: InboxConsentBody,
+  ) {
+    return this.inbox.setConsent(user, businessId, input.enabled);
+  }
+}
+
+@Controller("businesses/:businessId/connectors/whatsapp/inbox")
+export class WhatsAppInboxController {
+  constructor(private readonly inbox: WhatsAppInboxService) {}
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
+  get(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.inbox.list(user, businessId);
+  }
+}
+
 @Controller("connector-webhooks/whatsapp")
 @Throttle({ default: { limit: 120, ttl: 60_000 } })
 export class WhatsAppWebhookController {
-  constructor(private readonly whatsapp: WhatsAppBusinessService) {}
+  constructor(
+    private readonly whatsapp: WhatsAppBusinessService,
+    private readonly inbox: WhatsAppInboxService,
+  ) {}
 
   @Public()
   @Get()
@@ -105,9 +157,18 @@ export class WhatsAppWebhookController {
     @Req() request: { rawBody?: Buffer },
   ) {
     const config = whatsappWebhookConfig();
-    const statuses = verifyWhatsappWebhooks(config, request.rawBody, signature);
+    const events: WhatsAppInbound[] | undefined =
+      process.env.ORZELL_WHATSAPP_INBOX_ENABLED === "true" ? [] : undefined;
+    const statuses = verifyWhatsappWebhooks(
+      config,
+      request.rawBody,
+      signature,
+      events,
+    );
     for (const status of statuses)
       await this.whatsapp.recordDelivery(config.businessId, status);
+    for (const event of events ?? [])
+      await this.inbox.receive(config.businessId, event);
     return { received: true };
   }
 }

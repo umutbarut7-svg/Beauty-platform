@@ -1,3 +1,4 @@
+import { WhatsappInbox } from "./WhatsappInbox";
 import { useState } from "react";
 import { AnalyticsConnection } from "./AnalyticsConnection";
 import { PlacesConnection } from "./PlacesConnection";
@@ -286,6 +287,13 @@ export function BusinessConnections({
         onPress={() => void run(refreshWhatsapp)}
       />
       {whatsapp && <Text>WhatsApp Business · {whatsapp.name}</Text>}
+      <WhatsappInbox
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       {connections && (
         <>
           {connections.workflows.map((workflow) => (

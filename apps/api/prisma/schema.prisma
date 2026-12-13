@@ -782,6 +782,9 @@ model BusinessCustomer {
   mergedInto              BusinessCustomer?           @relation("CustomerMerge", fields: [businessId, mergedIntoId], references: [businessId, id], onDelete: Restrict)
   mergedCustomers         BusinessCustomer[]          @relation("CustomerMerge")
 
+  whatsappInboxConsent  WhatsAppInboxConsent?
+  whatsappInboxMessages WhatsAppInboxMessage[]
+
   salesTickets AppointmentTicket[]
 
   @@unique([businessId, id])
@@ -791,6 +794,37 @@ model BusinessCustomer {
   @@index([businessId, createdAt])
   @@index([userCustomerId])
   @@index([businessId, preferredStaffId])
+}
+
+model WhatsAppInboxConsent {
+  businessId     String
+  customerId     String
+  linkedCustomer String
+  senderHash     String
+  revision       String
+  pendingUntil   DateTime
+  verifiedAt     DateTime?
+  revokedAt      DateTime?
+  customer       BusinessCustomer @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Cascade)
+
+  @@id([businessId, customerId])
+}
+
+model WhatsAppInboxMessage {
+  id         String           @id @default(cuid())
+  businessId String
+  customerId String
+  revision   String
+  messageKey String
+  ciphertext String
+  receivedAt DateTime
+  expiresAt  DateTime
+  customer   BusinessCustomer @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Cascade)
+
+  @@unique([businessId, messageKey])
+  @@index([businessId, receivedAt, id])
+  @@index([businessId, customerId])
+  @@index([businessId, expiresAt])
 }
 
 model CustomerTag {

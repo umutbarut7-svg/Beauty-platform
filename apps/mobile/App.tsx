@@ -1,3 +1,4 @@
+import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -1120,6 +1121,15 @@ export default function App() {
                         Hizmetini ve sana uygun zamanı seç.
                       </Text>
                     </View>
+                    {user?.role === "CUSTOMER" && (
+                      <WhatsappInboxConsent
+                        key={JSON.stringify([user.id, catalog.id])}
+                        api={api}
+                        businessId={catalog.id}
+                        busy={busy}
+                        run={run}
+                      />
+                    )}
                     <View style={styles.card}>
                       <Text style={styles.step}>01 · HİZMETİN</Text>
                       {!catalog.services.length && (

@@ -52,6 +52,8 @@ const { PrismaClient } = PrismaPackage as unknown as {
     appointmentStatusHistory: any;
     customer: any;
     businessCustomer: any;
+    whatsAppInboxConsent: PrismaPackage.PrismaClient["whatsAppInboxConsent"];
+    whatsAppInboxMessage: PrismaPackage.PrismaClient["whatsAppInboxMessage"];
     customerNote: any;
     customerTag: any;
     customerTagAssignment: any;
@@ -211,6 +213,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     retentionPolicy: any;
     enforcementAction: any;
     governanceEvent: any;
+    $executeRaw: PrismaPackage.PrismaClient["$executeRaw"];
     $executeRawUnsafe: PrismaPackage.PrismaClient["$executeRawUnsafe"];
     $queryRawUnsafe: any;
     $transaction: any;

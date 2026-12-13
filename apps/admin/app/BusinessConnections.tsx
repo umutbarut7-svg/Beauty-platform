@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsappInbox } from "./WhatsappInbox";
 import { useState } from "react";
 import { AnalyticsConnection } from "./AnalyticsConnection";
 import { PlacesConnection } from "./PlacesConnection";
@@ -310,6 +311,13 @@ export function BusinessConnections({
         WhatsApp işletme hesabını kontrol et
       </button>
       {whatsapp && <p>WhatsApp Business · {whatsapp.name}</p>}
+      <WhatsappInbox
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       {connections && (
         <>
           <h4>ORZELL iş akışları</h4>

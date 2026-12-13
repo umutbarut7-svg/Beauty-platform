@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { useState } from "react";
 import {
   customerAssistant,
@@ -70,6 +71,13 @@ export function CustomerBusinesses({
       {catalog && (
         <>
           <h3>{catalog.name}</h3>
+          <WhatsappInboxConsent
+            key={JSON.stringify([actorId, catalog.id])}
+            api={api}
+            businessId={catalog.id}
+            busy={busy}
+            run={run}
+          />
           {catalog.services.length === 0 && (
             <p>Rezervasyona açık hizmet yok.</p>
           )}

@@ -182,3 +182,18 @@ Meta Ads kampanya taslağı pilotu `ORZELL_META_ADS_DRAFT_ENABLED=true`,
 `ORZELL_META_ADS_WRITE_OAUTH_` yetkisi ve
 `/connectors/oauth/meta_ads_write/callback` kullanılır. Açık işletme
 onayından sonra yalnız duraklatılmış kampanya kaydı oluşturulur.
+
+Google Takvim'de yalnızca ORZELL'e ait doğrulanmış etkinliklerin saat ve
+iptal eşitlemesi `ORZELL_GOOGLE_CALENDAR_RECONCILE_ENABLED=true` ile açılır.
+İşletme her değişikliği onaylar ve Google ETag eşleşmesi aranır.
+
+WhatsApp gelen kutusu mevcut imzalı pilot webhook'u kullanır.
+`ORZELL_WHATSAPP_INBOX_ENABLED=true`,
+`ORZELL_WHATSAPP_INBOX_ENCRYPTION_KEY` ve onaylı
+`ORZELL_WHATSAPP_INBOX_RETENTION_HOURS` gerekir. Yalnızca müşterinin
+ayrı izin ve numara doğrulamasından sonraki metin mesajları içerilir.
+Saklama süresi geçmiş mesajlar panellerde gizlenir. Fiziksel temizleme
+yalnızca onaylı pilot takviminde
+`ORZELL_WHATSAPP_INBOX_PURGE_ENABLED=true` ile
+`node dist/connector-operations/whatsapp-inbox-retention.js` komutundan
+çalıştırılır.

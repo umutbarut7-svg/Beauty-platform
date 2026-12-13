@@ -37,8 +37,11 @@ import { TikTokController } from "./tiktok.controller.js";
 import { TikTokService } from "./tiktok.service.js";
 import {
   WhatsAppBusinessController,
+  WhatsAppCustomerConsentController,
+  WhatsAppInboxController,
   WhatsAppWebhookController,
 } from "./whatsapp-business.controller.js";
+import { WhatsAppInboxService } from "./whatsapp-inbox.service.js";
 import { WhatsAppBusinessService } from "./whatsapp-business.service.js";
 import { YouTubePublishController } from "./youtube-publish.controller.js";
 import { YouTubePublishService } from "./youtube-publish.service.js";
@@ -65,6 +68,8 @@ import { YouTubeService } from "./youtube.service.js";
     TikTokDirectController,
     WhatsAppBusinessController,
     WhatsAppWebhookController,
+    WhatsAppCustomerConsentController,
+    WhatsAppInboxController,
   ],
   providers: [
     GoogleBusinessOperations,
@@ -83,6 +88,7 @@ import { YouTubeService } from "./youtube.service.js";
     TikTokInboxService,
     TikTokDirectService,
     WhatsAppBusinessService,
+    WhatsAppInboxService,
   ],
 })
 export class ConnectorOperationsModule {}

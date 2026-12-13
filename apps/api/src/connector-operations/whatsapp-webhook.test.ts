@@ -6,6 +6,7 @@ import {
   type NestFastifyApplication,
 } from "@nestjs/platform-fastify";
 import { WhatsAppWebhookController } from "./whatsapp-business.controller.js";
+import { WhatsAppInboxService } from "./whatsapp-inbox.service.js";
 import { WhatsAppBusinessService } from "./whatsapp-business.service.js";
 import {
   verifyWhatsappChallenge,
@@ -37,7 +38,21 @@ function bytes(accountId = "101", senderId = "765") {
                   messaging_product: "whatsapp",
                   metadata: { phone_number_id: senderId },
                   contacts: [{ wa_id: "905550001111" }],
-                  messages: [{ text: { body: "private content" } }],
+                  messages: [
+                    {
+                      id: "wamid.inbound",
+                      from: "905550001111",
+                      timestamp: "1797124950",
+                      type: "text",
+                      text: { body: "private content" },
+                    },
+                    {
+                      id: "wamid.image",
+                      from: "905550001111",
+                      timestamp: "1797124950",
+                      type: "image",
+                    },
+                  ],
                   statuses: [
                     {
                       id: "wamid.fixture",
@@ -111,6 +126,25 @@ describe("WhatsApp signed delivery events", () => {
     );
   });
 
+  it("projects bounded inbound text only when explicitly requested from the authorized pilot sender", () => {
+    const raw = bytes();
+    const events: Parameters<typeof verifyWhatsappWebhooks>[3] = [];
+    verifyWhatsappWebhooks(config, raw, sign(raw), events);
+    expect(events).toEqual([
+      {
+        messageId: "wamid.inbound",
+        from: "+905550001111",
+        body: "private content",
+        at: new Date(1797124950 * 1000),
+      },
+    ]);
+    for (const other of [bytes("999", "765"), bytes("101", "999")]) {
+      const rejected: Parameters<typeof verifyWhatsappWebhooks>[3] = [];
+      verifyWhatsappWebhooks(config, other, sign(other), rejected);
+      expect(rejected).toEqual([]);
+    }
+  });
+
   it("rejects cross-sender and cross-WABA callbacks without projecting their statuses", () => {
     for (const raw of [bytes("999", "765"), bytes("101", "999")]) {
       expect(verifyWhatsappWebhooks(config, raw, sign(raw))).toEqual([]);
@@ -130,6 +164,7 @@ it("captures Fastify request bytes and accepts the real provider verification fl
     controllers: [WhatsAppWebhookController],
     providers: [
       { provide: WhatsAppBusinessService, useValue: { recordDelivery } },
+      { provide: WhatsAppInboxService, useValue: {} },
     ],
   }).compile();
   const app = module.createNestApplication<NestFastifyApplication>(
