@@ -7,6 +7,11 @@ export class AIRateLimitService {
   constructor(private readonly abuse: AbuseProtectionService) {}
   async consume(identity: AgentIdentity, sessionId: string, agentType: string) {
     const limit = Number(process.env.AI_RATE_LIMIT_PER_MINUTE ?? 20);
+    if (!Number.isSafeInteger(limit) || limit <= 0)
+      throw new HttpException(
+        "AI_RATE_LIMIT_INVALID_CONFIGURATION",
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
     for (const [scope, id] of [
       ["AI_TENANT", identity.businessId],
       ["AI_USER", `${identity.businessId}:${identity.user.id}`],
