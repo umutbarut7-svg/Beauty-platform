@@ -183,3 +183,194 @@ describe("Google Business Profile managed operations", () => {
     expect(f.fetcher).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("Google reviews", () => {
+  const location = { locations: [{ name: "locations/200", title: "Branch" }] };
+  const goodReview = {
+    name: "accounts/100/locations/200/reviews/review-1",
+    reviewId: "review-1",
+    starRating: "FIVE",
+    comment: "Thank you",
+    reviewer: { displayName: "Private identity" },
+  };
+
+  it("returns only scoped review fields and generates a local reply draft using GETs", async () => {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_REVIEW_SYNC_ENABLED", "true");
+    f.fetcher
+      .mockResolvedValueOnce(Response.json(location))
+      .mockResolvedValueOnce(
+        Response.json({ reviews: [goodReview], nextPageToken: "next" }),
+      )
+      .mockResolvedValueOnce(Response.json(location))
+      .mockResolvedValueOnce(Response.json(goodReview));
+    await expect(
+      f.service.reviews(user, "business", "100", "200"),
+    ).resolves.toEqual({
+      businessId: "business",
+      accountId: "100",
+      locationId: "200",
+      items: [
+        { id: "review-1", starRating: 5, comment: "Thank you", replied: false },
+      ],
+      nextPageToken: "next",
+    });
+    await expect(
+      f.service.reviewReplyDraft(user, "business", "100", "200", "review-1"),
+    ).resolves.toMatchObject({
+      businessId: "business",
+      accountId: "100",
+      locationId: "200",
+      reviewId: "review-1",
+      state: "LOCAL_DRAFT",
+    });
+    expect(f.access).toHaveBeenCalledWith(user, "business", "growth:manage");
+    expect(
+      f.fetcher.mock.calls.every(([, request]) => request?.method === "GET"),
+    ).toBe(true);
+    expect(f.reserve).not.toHaveBeenCalled();
+  });
+
+  it("rejects disabled, foreign and previously answered draft requests", async () => {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_REVIEW_SYNC_ENABLED", "false");
+    const draft = () =>
+      f.service.reviewReplyDraft(user, "business", "100", "200", "review-1");
+    await expect(draft()).rejects.toThrow("unavailable");
+    expect(f.fetcher).not.toHaveBeenCalled();
+    vi.stubEnv("ORZELL_GOOGLE_REVIEW_SYNC_ENABLED", "true");
+    f.fetcher
+      .mockResolvedValueOnce(Response.json(location))
+      .mockResolvedValueOnce(
+        Response.json({
+          ...goodReview,
+          name: "accounts/100/locations/999/reviews/review-1",
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(location))
+      .mockResolvedValueOnce(
+        Response.json({
+          ...goodReview,
+          reviewReply: { comment: "Existing reply" },
+        }),
+      );
+    await expect(draft()).rejects.toThrow("unavailable");
+    await expect(draft()).rejects.toThrow("already has a reply");
+  });
+});
+
+describe("Google location photos", () => {
+  const location = { locations: [{ name: "locations/200", title: "Branch" }] };
+  const prefix = "accounts/100/locations/200/media/";
+  it("projects only owned photo inventory without downloading media", async () => {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_MEDIA_SYNC_ENABLED", "true");
+    f.fetcher
+      .mockResolvedValueOnce(Response.json(location))
+      .mockResolvedValueOnce(
+        Response.json({
+          mediaItems: [
+            {
+              name: prefix + "photo-1",
+              mediaFormat: "PHOTO",
+              locationAssociation: { category: "COVER" },
+              sourceUrl: "https://asset.example.test/private",
+            },
+            {
+              name: prefix + "photo-2",
+              mediaFormat: "PHOTO",
+              attribution: { profileName: "Private name" },
+            },
+            { name: prefix + "video-1", mediaFormat: "VIDEO" },
+          ],
+          nextPageToken: "next",
+        }),
+      );
+    await expect(
+      f.service.photos(user, "business", "100", "200", "cursor"),
+    ).resolves.toEqual({
+      businessId: "business",
+      accountId: "100",
+      locationId: "200",
+      items: [{ id: "photo-1", category: "COVER" }],
+      nextPageToken: "next",
+    });
+    expect(f.access).toHaveBeenCalledWith(user, "business", "growth:manage");
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+    const [url, request] = f.fetcher.mock.calls[1]!;
+    expect(String(url)).toBe(
+      "https://mybusiness.googleapis.com/v4/accounts/100/locations/200/media?pageSize=25&pageToken=cursor",
+    );
+    expect(request).toMatchObject({ method: "GET", redirect: "error" });
+  });
+  it("blocks disabled inventory and rejects a foreign media resource", async () => {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_MEDIA_SYNC_ENABLED", "false");
+    const photos = () => f.service.photos(user, "business", "100", "200");
+    await expect(photos()).rejects.toThrow("unavailable");
+    expect(f.fetcher).not.toHaveBeenCalled();
+    vi.stubEnv("ORZELL_GOOGLE_MEDIA_SYNC_ENABLED", "true");
+    f.fetcher
+      .mockResolvedValueOnce(Response.json(location))
+      .mockResolvedValueOnce(
+        Response.json({
+          mediaItems: [
+            {
+              name: "accounts/100/locations/999/media/photo-1",
+              mediaFormat: "PHOTO",
+            },
+          ],
+        }),
+      );
+    await expect(photos()).rejects.toThrow("unavailable");
+  });
+});
+
+describe("Google booking-link eligibility", () => {
+  it("checks the managed location and uses only the provider's supported action types", async () => {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_BOOKING_ELIGIBILITY_ENABLED", "true");
+    f.fetcher
+      .mockResolvedValueOnce(
+        Response.json({
+          locations: [{ name: "locations/200", title: "Salon" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          placeActionTypeMetadata: [{ placeActionType: "APPOINTMENT" }],
+          nextPageToken: "next",
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          placeActionTypeMetadata: [{ placeActionType: "ONLINE_APPOINTMENT" }],
+        }),
+      );
+    await expect(
+      f.service.bookingEligibility(user, "business", "100", "200"),
+    ).resolves.toEqual({
+      businessId: "business",
+      accountId: "100",
+      locationId: "200",
+      appointment: true,
+      onlineAppointment: true,
+    });
+    const request = f.fetcher.mock.calls.at(-1)?.[0];
+    expect(new URL(String(request)).searchParams.get("filter")).toBe(
+      "location=locations/200",
+    );
+    expect(new URL(String(request)).searchParams.get("pageToken")).toBe("next");
+    expect(f.resolve).not.toHaveBeenCalled();
+  });
+
+  it("rejects cross-location requests before calling Place Actions", async () => {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_BOOKING_ELIGIBILITY_ENABLED", "true");
+    f.fetcher.mockResolvedValueOnce(Response.json({ locations: [] }));
+    await expect(
+      f.service.bookingEligibility(user, "business", "100", "777"),
+    ).rejects.toThrow("Google location could not be verified");
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+  });
+});

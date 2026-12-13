@@ -24,16 +24,27 @@ function fixture() {
     .mockResolvedValue({ id: "operation", statusCode: null });
   const complete = vi.fn().mockResolvedValue(undefined);
   const audit = vi.fn().mockResolvedValue(undefined);
+  const findReceipt = vi.fn();
+  const findReceipts = vi.fn();
+  const updateReceipt = vi.fn().mockResolvedValue({ count: 1 });
   const service = new WhatsAppBusinessService(
     { assertBusinessAccess: access } as never,
     {
       appointment: { findFirst: appointment },
       refreshSession: { findFirst: session },
+      idempotencyRecord: {
+        findUnique: findReceipt,
+        findMany: findReceipts,
+        updateMany: updateReceipt,
+      },
     } as never,
     { reserve, complete } as never,
     { record: audit } as never,
   );
   return {
+    findReceipt,
+    findReceipts,
+    updateReceipt,
     fetcher,
     access,
     appointment,
@@ -245,5 +256,89 @@ describe("WhatsApp approved booking reminder", () => {
     ).rejects.toThrow("original request");
     expect(f.fetcher).toHaveBeenCalledTimes(1);
     expect(f.complete).not.toHaveBeenCalled();
+  });
+});
+
+describe("durable WhatsApp reminder delivery", () => {
+  const accepted = {
+    businessId: "pilot",
+    appointmentId: "appointment",
+    messageId: "wamid.fixture",
+    status: "ACCEPTED",
+  };
+  const delivery = {
+    messageId: "wamid.fixture",
+    status: "DELIVERED",
+    at: "2026-12-13T00:00:00.000Z",
+  } as const;
+
+  it("updates only the exact persisted tenant/message receipt, with compare-and-set", async () => {
+    const f = reminderFixture();
+    f.findReceipts.mockResolvedValue([{ id: "persisted", response: accepted }]);
+    await f.service.recordDelivery("pilot", delivery);
+    expect(f.findReceipts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          businessId: "pilot",
+          actorId: "pilot",
+          operation: "WHATSAPP_BOOKING_REMINDER_V1",
+          statusCode: 201,
+          response: { path: ["messageId"], equals: "wamid.fixture" },
+        },
+      }),
+    );
+    expect(f.updateReceipt).toHaveBeenCalledWith({
+      where: {
+        id: "persisted",
+        businessId: "pilot",
+        operation: "WHATSAPP_BOOKING_REMINDER_V1",
+        response: { equals: accepted },
+      },
+      data: {
+        response: {
+          ...accepted,
+          deliveryStatus: "DELIVERED",
+          deliveryUpdatedAt: delivery.at,
+        },
+      },
+    });
+  });
+
+  it("ignores unknown, foreign, replayed and regressive statuses", async () => {
+    const f = reminderFixture();
+    f.findReceipts
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "foreign", response: { ...accepted, businessId: "other" } },
+      ])
+      .mockResolvedValue([
+        {
+          id: "persisted",
+          response: {
+            ...accepted,
+            deliveryStatus: "DELIVERED",
+            deliveryUpdatedAt: delivery.at,
+          },
+        },
+      ]);
+    await f.service.recordDelivery("pilot", delivery);
+    await f.service.recordDelivery("pilot", delivery);
+    await f.service.recordDelivery("pilot", delivery);
+    await f.service.recordDelivery("pilot", { ...delivery, status: "FAILED" });
+    expect(f.updateReceipt).not.toHaveBeenCalled();
+  });
+
+  it("returns provider acceptance separately from confirmed delivery without publishing message IDs", async () => {
+    const f = reminderFixture();
+    f.findReceipt.mockResolvedValue({ statusCode: 201, response: accepted });
+    await expect(
+      f.service.reminderDelivery(user, "pilot", "appointment"),
+    ).resolves.toEqual({
+      businessId: "pilot",
+      appointmentId: "appointment",
+      status: "ACCEPTED",
+      deliveryStatus: null,
+      deliveryUpdatedAt: null,
+    });
   });
 });

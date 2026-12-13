@@ -18,6 +18,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     new FastifyAdapter({ trustProxy: config.trustProxy }),
+    { rawBody: process.env.ORZELL_WHATSAPP_WEBHOOK_ENABLED === "true" },
   );
   app.enableShutdownHooks(["SIGTERM", "SIGINT"]);
   app.useGlobalPipes(

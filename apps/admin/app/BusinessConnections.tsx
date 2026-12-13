@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { AnalyticsConnection } from "./AnalyticsConnection";
+import { PlacesConnection } from "./PlacesConnection";
+import { GoogleReviews } from "./GoogleReviews";
 import { CalendarConnection } from "./CalendarConnection";
 import { ExternalConnection } from "./ExternalConnection";
 import { ProviderPublish } from "./ProviderPublish";
@@ -240,9 +243,41 @@ export function BusinessConnections({
           run={run}
         />
       )}
+      <PlacesConnection
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       <CalendarConnection
         api={api}
         businessId={businessId}
+        busy={busy}
+        run={run}
+      />
+      {google === "CONNECTED" && account && !!locations?.items.length && (
+        <GoogleReviews
+          key={businessId + ":" + account}
+          api={api}
+          businessId={businessId}
+          accountId={account}
+          locations={locations.items}
+          busy={busy}
+          run={run}
+        />
+      )}
+      <AnalyticsConnection
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
+      <ExternalConnection
+        api={api}
+        businessId={businessId}
+        kind="GOOGLE_ADS"
         busy={busy}
         run={run}
       />

@@ -220,3 +220,112 @@ describe("Instagram publication pilot", () => {
     expect(f.complete).toHaveBeenLastCalledWith("reservation", 201, receipt);
   });
 });
+
+describe("Instagram Reels publication pilot", () => {
+  const videoUrl = "https://booking.example.test/approved-reel.mp4";
+  const input = {
+    ...draft,
+    instagramId: "456",
+    videoUrl,
+    idempotencyKey: "instagram-reel-123",
+  };
+
+  function pilot() {
+    const f = fixture();
+    vi.stubEnv("ORZELL_META_INSTAGRAM_PUBLISH_ENABLED", "true");
+    vi.stubEnv("ORZELL_META_INSTAGRAM_REELS_ENABLED", "true");
+    vi.stubEnv("ORZELL_INSTAGRAM_PILOT_BUSINESS_ID", "merchant");
+    vi.stubEnv("ORZELL_INSTAGRAM_PILOT_REEL_URL", videoUrl);
+    return f;
+  }
+
+  it("requires the selected tenant, exact approved video and explicit confirmation", async () => {
+    const f = pilot();
+    await expect(f.service.instagramReelDraft(user, "other")).rejects.toThrow(
+      "unavailable",
+    );
+    await expect(
+      f.service.publishInstagramReel(user, "merchant", {
+        ...input,
+        videoUrl: "https://booking.example.test/other.mp4",
+      }),
+    ).rejects.toThrow("approval");
+    await expect(
+      f.service.publishInstagramReel(user, "merchant", {
+        ...input,
+        approved: false,
+      }),
+    ).rejects.toThrow("approval");
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(f.reserve).not.toHaveBeenCalled();
+  });
+
+  it("uses the owned Page token and resumable Reel container with isolated idempotency", async () => {
+    const f = pilot();
+    f.fetcher
+      .mockResolvedValueOnce(Response.json({ data: [page] }))
+      .mockResolvedValueOnce(Response.json({ id: "101" }))
+      .mockResolvedValueOnce(
+        Response.json({ id: "101", status_code: "IN_PROGRESS" }),
+      );
+
+    await expect(
+      f.service.publishInstagramReel(user, "merchant", input),
+    ).resolves.toMatchObject({
+      state: "PROCESSING",
+      instagramId: "456",
+    });
+    expect(f.reserve).toHaveBeenCalledOnce();
+    expect(f.reserve).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "META_INSTAGRAM_REEL_CONTAINER_V1",
+      }),
+      input.idempotencyKey,
+      expect.stringContaining(videoUrl),
+    );
+    expect(f.fetcher.mock.calls[1]?.[1]).toMatchObject({
+      headers: { authorization: "Bearer page-token" },
+      body: JSON.stringify({
+        video_url: videoUrl,
+        media_type: "REELS",
+        caption:
+          draft.summary +
+          "\n\nhttps://booking.example.test/discover/service?businessId=merchant&serviceId=" +
+          draft.serviceId,
+      }),
+    });
+
+    f.reserve.mockResolvedValueOnce({
+      id: "existing",
+      statusCode: 202,
+      response: { creationId: "101" },
+    });
+    f.fetcher
+      .mockResolvedValueOnce(Response.json({ data: [page] }))
+      .mockResolvedValueOnce(
+        Response.json({ id: "101", status_code: "FINISHED" }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: "202" }));
+    await expect(
+      f.service.publishInstagramReel(user, "merchant", input),
+    ).resolves.toEqual({
+      businessId: "merchant",
+      pageId: "123",
+      instagramId: "456",
+      state: "PUBLISHED",
+      postId: "202",
+    });
+    expect(f.reserve).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operation: "META_INSTAGRAM_REEL_PUBLISH_V1" }),
+      input.idempotencyKey,
+      expect.stringContaining(videoUrl),
+    );
+    expect(
+      f.fetcher.mock.calls.filter(([url]) => String(url).endsWith("/media")),
+    ).toHaveLength(1);
+    expect(f.fetcher.mock.calls.at(-1)?.[1]).toMatchObject({
+      headers: { authorization: "Bearer page-token" },
+      body: JSON.stringify({ creation_id: "101" }),
+    });
+  });
+});

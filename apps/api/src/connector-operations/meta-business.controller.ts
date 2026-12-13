@@ -25,6 +25,7 @@ import {
   MetaBusinessOperations,
   type MetaPublishInput,
   type InstagramPublishInput,
+  type InstagramReelInput,
 } from "./meta-business.service.js";
 
 class PagesQuery {
@@ -53,6 +54,11 @@ class InstagramPublishBody
 {
   @IsString() @Matches(META_ID) instagramId!: string;
   @IsString() @MaxLength(2048) imageUrl!: string;
+}
+
+class InstagramReelBody extends MetaPublishBody implements InstagramReelInput {
+  @IsString() @Matches(META_ID) instagramId!: string;
+  @IsString() @MaxLength(2048) videoUrl!: string;
 }
 
 @Controller("businesses/:businessId/connectors/meta")
@@ -89,6 +95,27 @@ export class MetaBusinessController {
     @Body() body: InstagramPublishBody,
   ) {
     return this.meta.publishInstagram(user, businessId, body);
+  }
+
+  @Get("instagram/reels/draft")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  instagramReelDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.meta.instagramReelDraft(user, businessId);
+  }
+
+  @Post("instagram/reels/publish")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  publishInstagramReel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() body: InstagramReelBody,
+  ) {
+    return this.meta.publishInstagramReel(user, businessId, body);
   }
 
   @Post("publish")

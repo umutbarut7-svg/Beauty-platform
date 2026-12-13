@@ -3,8 +3,14 @@ import { AuthModule } from "../auth/auth.module.js";
 import { ConnectorsModule } from "../connectors/connectors.module.js";
 import { DiscoveryModule } from "../discovery/discovery.module.js";
 import { GrowthModule } from "../growth/growth.module.js";
+import { GooglePlacesController } from "./google-places.controller.js";
+import { GooglePlacesService } from "./google-places.service.js";
+import { GoogleAnalyticsController } from "./google-analytics.controller.js";
+import { GoogleAnalyticsService } from "./google-analytics.service.js";
 import { GoogleCalendarController } from "./google-calendar.controller.js";
 import { GoogleCalendarService } from "./google-calendar.service.js";
+import { GoogleAdsController } from "./google-ads.controller.js";
+import { GoogleAdsService } from "./google-ads.service.js";
 import { GoogleBusinessController } from "./google-business.controller.js";
 import { GoogleBusinessOperations } from "./google-business.service.js";
 import { MetaAdsController } from "./meta-ads.controller.js";
@@ -15,7 +21,10 @@ import { TikTokInboxController } from "./tiktok-inbox.controller.js";
 import { TikTokInboxService } from "./tiktok-inbox.service.js";
 import { TikTokController } from "./tiktok.controller.js";
 import { TikTokService } from "./tiktok.service.js";
-import { WhatsAppBusinessController } from "./whatsapp-business.controller.js";
+import {
+  WhatsAppBusinessController,
+  WhatsAppWebhookController,
+} from "./whatsapp-business.controller.js";
 import { WhatsAppBusinessService } from "./whatsapp-business.service.js";
 import { YouTubePublishController } from "./youtube-publish.controller.js";
 import { YouTubePublishService } from "./youtube-publish.service.js";
@@ -26,7 +35,10 @@ import { YouTubeService } from "./youtube.service.js";
   imports: [AuthModule, ConnectorsModule, DiscoveryModule, GrowthModule],
   controllers: [
     GoogleBusinessController,
+    GoogleAdsController,
     GoogleCalendarController,
+    GoogleAnalyticsController,
+    GooglePlacesController,
     MetaBusinessController,
     MetaAdsController,
     YouTubeController,
@@ -34,10 +46,14 @@ import { YouTubeService } from "./youtube.service.js";
     TikTokController,
     TikTokInboxController,
     WhatsAppBusinessController,
+    WhatsAppWebhookController,
   ],
   providers: [
     GoogleBusinessOperations,
+    GoogleAdsService,
     GoogleCalendarService,
+    GoogleAnalyticsService,
+    GooglePlacesService,
     MetaBusinessOperations,
     MetaAdsService,
     YouTubeService,

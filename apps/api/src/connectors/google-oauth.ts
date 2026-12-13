@@ -18,12 +18,16 @@ export const oauthProviders = [
   "YOUTUBE",
   "META",
   "TIKTOK",
+  "GOOGLE_ADS",
   "GOOGLE_CALENDAR",
+  "GOOGLE_ANALYTICS",
 ] as const;
 export type OAuthProvider = (typeof oauthProviders)[number];
 const clientIds: Record<OAuthProvider, RegExp> = {
   GOOGLE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
+  GOOGLE_ADS: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   YOUTUBE: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
+  GOOGLE_ANALYTICS: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   GOOGLE_CALENDAR: /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/,
   META: /^[0-9]{1,32}$/,
   TIKTOK: /^[A-Za-z0-9_-]{1,128}$/,
@@ -44,12 +48,14 @@ export function oauthConfig(
   const graphVersion = env.ORZELL_META_GRAPH_VERSION;
   const scopes = {
     GOOGLE: [SCOPE],
+    GOOGLE_ADS: ["https://www.googleapis.com/auth/adwords"],
     YOUTUBE: [
       "https://www.googleapis.com/auth/youtube.readonly",
       ...(env.ORZELL_YOUTUBE_PUBLISH_ENABLED === "true"
         ? ["https://www.googleapis.com/auth/youtube.upload"]
         : []),
     ],
+    GOOGLE_ANALYTICS: ["https://www.googleapis.com/auth/analytics.readonly"],
     GOOGLE_CALENDAR: [
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     ],
@@ -138,6 +144,17 @@ export function oauthConfig(
   } catch {
     return null;
   }
+}
+
+export function oauthAllowedForBusiness(
+  provider: OAuthProvider,
+  businessId: string,
+) {
+  return (
+    provider !== "GOOGLE_ADS" ||
+    (process.env.ORZELL_GOOGLE_ADS_SYNC_ENABLED === "true" &&
+      process.env.ORZELL_GOOGLE_ADS_PILOT_BUSINESS_ID === businessId)
+  );
 }
 
 export function googleOAuthConfig(env: NodeJS.ProcessEnv = process.env) {
