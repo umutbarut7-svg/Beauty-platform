@@ -67,14 +67,12 @@ describe("TikTok inbox video draft", () => {
 
   it("initializes only inbox transfer and never repeats it for a known receipt", async () => {
     const f = fixture();
-    f.fetcher
-      .mockResolvedValueOnce(creator())
-      .mockResolvedValueOnce(
-        Response.json({
-          error: { code: "ok" },
-          data: { publish_id: "v_inbox_file~v2.123" },
-        }),
-      );
+    f.fetcher.mockResolvedValueOnce(creator()).mockResolvedValueOnce(
+      Response.json({
+        error: { code: "ok" },
+        data: { publish_id: "v_inbox_file~v2.123" },
+      }),
+    );
     const receipt = {
       businessId: "merchant",
       publishId: "v_inbox_file~v2.123",
