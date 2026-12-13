@@ -1,25 +1,20 @@
 #!/usr/bin/env python3
-"""Install the exact reviewed simulator artifact, cold-launch twice, and capture UI.
+"""Verify the fresh reviewed offline simulator build, cold-launch twice, and capture UI.
 
 No login, live photo, provider call, booking, or physical-device acceptance is run.
 """
 import hashlib
-import io
 import json
 import os
 import pathlib
 import plistlib
 import re
-import stat
 import subprocess
 import sys
 import time
-import zipfile
 
-ARCHIVE_SHA = '315c0f323e454bc4c064c68a9e291d19d11421f1a0077e381b56dd7f165854da'
 LOGO_SHA = '16ad3fabe252740fb9ec97316ac63a4b1c4c4648ef333e0a08027c3430bc0fa4'
-APPLICATION = '3be316d1b2458c49fde162147244aa8077a1f614'
-HARNESS = APPLICATION
+APPLICATION = 'e56e838ba6014c205d801a0b9913284f3b78eaf0'
 BUNDLE = 'com.beautyplatform.stage33test'
 
 
@@ -30,36 +25,15 @@ def run(*args, timeout=60):
     return result.stdout
 
 
-def unpack(archive, output):
-    raw = pathlib.Path(archive).read_bytes()
-    if hashlib.sha256(raw).hexdigest() != ARCHIVE_SHA:
-        raise ValueError('Reviewed outer artifact checksum mismatch')
-    with zipfile.ZipFile(io.BytesIO(raw)) as outer:
-        if outer.namelist() != ['stage33-ios-simulator.zip']:
-            raise ValueError('Unexpected outer artifact entries')
-        # The pinned outer SHA authenticates the complete inner payload.
-        payload = outer.read('stage33-ios-simulator.zip')
-    with zipfile.ZipFile(io.BytesIO(payload)) as inner:
-        for entry in inner.infolist():
-            name = pathlib.PurePosixPath(entry.filename)
-            if name.is_absolute() or '..' in name.parts:
-                raise ValueError('Unsafe archive path')
-            if name.parts[0] == '__MACOSX':
-                continue
-            mode = entry.external_attr >> 16
-            if stat.S_ISLNK(mode):
-                raise ValueError('Unexpected archive symlink')
-            target = output.joinpath(*name.parts)
-            if entry.is_dir():
-                target.mkdir(parents=True, exist_ok=True)
-            else:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(inner.read(entry))
-                target.chmod(mode & 0o777 or 0o644)
-    apps = list(output.glob('*.app'))
-    if len(apps) != 1:
-        raise ValueError('Expected one simulator application')
-    app = apps[0]
+def verify_build(app, application):
+    if os.environ.get('CI') != 'true' or os.environ.get('EXPO_PUBLIC_API_URL') != 'https://127.0.0.1:9/api':
+        raise ValueError('Offline CI fixture required')
+    if run('git', '-C', str(application), 'rev-parse', 'HEAD').strip() != APPLICATION:
+        raise ValueError('Reviewed application revision mismatch')
+    root = pathlib.Path(os.environ['RUNNER_TEMP']).resolve()
+    expected = root / 'orzell-ios/Build/Products/Release-iphonesimulator'
+    if app.resolve().parent != expected or app.suffix != '.app' or not app.is_dir():
+        raise ValueError('Expected fresh simulator build in disposable runner')
     info = plistlib.loads((app / 'Info.plist').read_bytes())
     if (info.get('CFBundleDisplayName') != 'ORZELL'
             or info.get('CFBundleIdentifier') != BUNDLE
@@ -73,13 +47,14 @@ def unpack(archive, output):
     executable = info['CFBundleExecutable']
     if pathlib.Path(executable).name != executable or not (app / executable).is_file():
         raise ValueError('Unexpected executable')
-    return app, executable, hashlib.sha256(payload).hexdigest()
+    return executable, hashlib.sha256((app / 'main.jsbundle').read_bytes()).hexdigest(), hashlib.sha256((app / executable).read_bytes()).hexdigest()
 
 
 def main():
     output = pathlib.Path(sys.argv[2]).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    app, executable, payload_sha = unpack(sys.argv[1], output / 'unpacked')
+    app = pathlib.Path(sys.argv[1]).resolve()
+    executable, bundle_sha, executable_sha = verify_build(app, pathlib.Path(sys.argv[3]).resolve())
     devices = json.loads(run('xcrun', 'simctl', 'list', 'devices', 'available', '-j'))['devices']
     candidates = [(runtime, d) for runtime, group in devices.items()
                   for d in group if d.get('isAvailable') and d['name'].startswith('iPhone')]
@@ -125,15 +100,16 @@ def main():
             run('xcrun', 'simctl', 'terminate', udid, BUNDLE)
         evidence = {
             'status': 'PASS', 'scope': 'simulator install and two cold launches only',
-            'artifactId': 12551818470, 'sourceRun': 40073686234,
-            'application': APPLICATION, 'buildHarness': HARNESS,
-            'artifactSha256': ARCHIVE_SHA, 'payloadSha256': payload_sha, 'originalLogoSha256': LOGO_SHA,
+            'sourceRun': os.environ.get('GITHUB_RUN_ID'),
+            'application': APPLICATION, 'buildHarness': os.environ.get('GITHUB_SHA'),
+            'jsBundleSha256': bundle_sha, 'executableSha256': executable_sha, 'originalLogoSha256': LOGO_SHA,
+            'offlineApiBaseUrl': 'https://127.0.0.1:9/api',
             'device': device['name'], 'runtime': runtime,
             'physicalDeviceAcceptance': False, 'authenticatedJourneyTested': False,
             'screenshotsManuallyReviewed': False,
         }
         (output / 'simulator-evidence.json').write_text(json.dumps(evidence, indent=2) + '\n')
-        print('PASS: exact ORZELL artifact installed; both cold launches survived 5 seconds')
+        print('PASS: fresh ORZELL simulator build installed; both cold launches survived 5 seconds')
         print('Screenshots require separate review; physical device and account/photo journeys remain open')
     except Exception:
         # This runner has no account/photo fixtures. Capture the failure screen,
