@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: ORZELL production host and short-lived artifact publisher identities.
+Parameters:
+  GitHubOidcProviderArn:
+    Type: String
+    Description: Existing reviewed GitHub Actions OIDC provider in the production AWS account.
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:oidc-provider/token.actions.githubusercontent.com$"
+Resources:
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: OrzellProductionHost
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: OrzellProductionSessionManager
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: "*"
+              - Effect: Allow
+                Action: cloudformation:DescribeStackResource
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/OrzellProduction/*"
+  HostProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: OrzellProductionHost
+      Roles: [{ Ref: HostRole }]
+  ArtifactPublisher:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: OrzellProductionPublisher
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: { Ref: GitHubOidcProviderArn } }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:umutbarut7-svg/Beauty-platform:environment:orzell-production-artifacts
+Outputs:
+  ApplicationInstanceProfile:
+    Value: { Ref: HostProfile }
+  ApplicationRoleName:
+    Value: { Ref: HostRole }
+  ArtifactPublisherRoleName:
+    Value: { Ref: ArtifactPublisher }
