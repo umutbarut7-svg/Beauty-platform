@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   Header,
@@ -39,6 +40,46 @@ const digest = (parts: string[]) =>
   createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
 type CalendarAppointment = { id: string; startsAt: Date; endsAt: Date };
+type ReconciliationAppointment = CalendarAppointment & {
+  status: "CONFIRMED" | "CANCELLED";
+};
+
+function eventIdentity(businessId: string, appointmentId: string) {
+  return {
+    id: digest([
+      "ORZELL_GOOGLE_CALENDAR_APPOINTMENT_V1",
+      businessId,
+      appointmentId,
+    ]),
+    bookingMarker: digest([
+      "ORZELL_GOOGLE_CALENDAR_MARKER_V1",
+      businessId,
+      appointmentId,
+    ]),
+  };
+}
+
+function reconciliationCandidate(
+  businessId: string,
+  calendarId: string,
+  row: ReconciliationAppointment,
+) {
+  const base = candidate(businessId, calendarId, row);
+  return {
+    ...base,
+    status: row.status,
+    fingerprint: digest([base.fingerprint, row.status, "RECONCILE_V1"]),
+  };
+}
+
+function assertApproval(input: ApprovedCalendarAppointment) {
+  if (
+    input.approved !== true ||
+    !appointmentIdFormat.test(input.appointmentId) ||
+    !fingerprintFormat.test(input.fingerprint)
+  )
+    throw new BadRequestException("Invalid Google Calendar event approval");
+}
 
 function candidate(
   businessId: string,
@@ -114,12 +155,7 @@ export class GoogleCalendarEventsService {
     businessId: string,
     approval: ApprovedCalendarAppointment,
   ) {
-    if (
-      approval.approved !== true ||
-      !appointmentIdFormat.test(approval.appointmentId) ||
-      !fingerprintFormat.test(approval.fingerprint)
-    )
-      throw new BadRequestException("Invalid Google Calendar event approval");
+    assertApproval(approval);
     const { calendarId, token } = await this.authorize(user, businessId);
     const readCurrent = async () => {
       const row = await this.db.appointment.findFirst({
@@ -144,11 +180,10 @@ export class GoogleCalendarEventsService {
       return current;
     };
     const current = await readCurrent();
-    const id = digest([
-      "ORZELL_GOOGLE_CALENDAR_APPOINTMENT_V1",
+    const { id, bookingMarker } = eventIdentity(
       businessId,
       current.appointmentId,
-    ]);
+    );
     const collection = new URL(
       `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`,
     );
@@ -160,11 +195,6 @@ export class GoogleCalendarEventsService {
       sendUpdates: "none",
       fields,
     }).toString();
-    const bookingMarker = digest([
-      "ORZELL_GOOGLE_CALENDAR_MARKER_V1",
-      businessId,
-      current.appointmentId,
-    ]);
     const matches = (event: unknown) => {
       const attendees = field(event, "attendees");
       return (
@@ -230,6 +260,180 @@ export class GoogleCalendarEventsService {
       state: "VERIFIED",
     };
   }
+
+  private async authorizeReconciliation(
+    user: AuthenticatedUser,
+    businessId: string,
+  ) {
+    if (process.env.ORZELL_GOOGLE_CALENDAR_RECONCILE_ENABLED !== "true")
+      throw unavailable();
+    return this.authorize(user, businessId);
+  }
+
+  private reconciliationFilter(businessId: string) {
+    return {
+      businessId,
+      OR: [
+        { status: "CONFIRMED" as const, startsAt: { gt: new Date() } },
+        { status: "CANCELLED" as const, cancelledAt: { not: null } },
+      ],
+    };
+  }
+
+  async reconciliationCandidates(user: AuthenticatedUser, businessId: string) {
+    const { calendarId } = await this.authorize(user, businessId);
+    if (process.env.ORZELL_GOOGLE_CALENDAR_RECONCILE_ENABLED !== "true")
+      return { businessId, items: [], enabled: false };
+    const appointments = await this.db.appointment.findMany({
+      where: this.reconciliationFilter(businessId),
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      select: { ...select, status: true },
+      take: 20,
+    });
+    return {
+      businessId,
+      enabled: true,
+      items: appointments.map((row: ReconciliationAppointment) =>
+        reconciliationCandidate(businessId, calendarId, row),
+      ),
+    };
+  }
+
+  async reconcile(
+    user: AuthenticatedUser,
+    businessId: string,
+    approval: ApprovedCalendarAppointment,
+  ) {
+    assertApproval(approval);
+    const { calendarId, token } = await this.authorizeReconciliation(
+      user,
+      businessId,
+    );
+    const readCurrent = async () => {
+      const row: ReconciliationAppointment | null =
+        await this.db.appointment.findFirst({
+          where: {
+            id: approval.appointmentId,
+            ...this.reconciliationFilter(businessId),
+          },
+          select: { ...select, status: true },
+        });
+      if (
+        !row ||
+        row.endsAt <= row.startsAt ||
+        (row.status !== "CONFIRMED" && row.status !== "CANCELLED")
+      )
+        throw new BadRequestException(
+          "Appointment unavailable for Google Calendar reconciliation",
+        );
+      const current = reconciliationCandidate(businessId, calendarId, row);
+      if (current.fingerprint !== approval.fingerprint)
+        throw new ConflictException(
+          "Appointment changed; review the current status and time",
+        );
+      return current;
+    };
+
+    const current = await readCurrent();
+    const { id, bookingMarker } = eventIdentity(
+      businessId,
+      current.appointmentId,
+    );
+    const eventUrl = new URL(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${id}`,
+    );
+    const fields =
+      "id,etag,status,summary,visibility,transparency,start(dateTime),end(dateTime),attendees,attendeesOmitted,organizer(email,self),recurrence,recurringEventId,eventType,extendedProperties/private";
+    eventUrl.searchParams.set("fields", fields);
+    const isOrzellEvent = (event: unknown) => {
+      const attendees = field(event, "attendees");
+      const organizer = field(event, "organizer");
+      return (
+        field(event, "id") === id &&
+        field(event, "status") === "confirmed" &&
+        field(event, "summary") === title &&
+        field(event, "visibility") === "private" &&
+        field(event, "transparency") === "opaque" &&
+        field(event, "recurrence") === undefined &&
+        field(event, "recurringEventId") === undefined &&
+        (field(event, "eventType") === undefined ||
+          field(event, "eventType") === "default") &&
+        field(event, "attendeesOmitted") !== true &&
+        (attendees === undefined ||
+          (Array.isArray(attendees) && attendees.length === 0)) &&
+        field(organizer, "self") === true &&
+        field(organizer, "email") === calendarId &&
+        field(
+          field(field(event, "extendedProperties"), "private"),
+          "orzellBooking",
+        ) === bookingMarker
+      );
+    };
+    const sameTimes = (event: unknown) =>
+      Date.parse(String(field(field(event, "start"), "dateTime"))) ===
+        Date.parse(current.startsAt) &&
+      Date.parse(String(field(field(event, "end"), "dateTime"))) ===
+        Date.parse(current.endsAt);
+    const event = await connectorJson(eventUrl, token);
+    const etag = field(event, "etag");
+    if (
+      !isOrzellEvent(event) ||
+      typeof etag !== "string" ||
+      !/^"[A-Za-z0-9._-]{1,128}"$/.test(etag)
+    )
+      throw unavailable();
+
+    const cancel = current.status === "CANCELLED";
+    const receipt = {
+      businessId,
+      appointmentId: current.appointmentId,
+      state: cancel ? "CANCELLED" : "UPDATED",
+    };
+    if (!cancel && sameTimes(event))
+      return { ...receipt, state: "ALREADY_CURRENT" };
+
+    await this.audit.record({
+      businessId,
+      actorId: user.id,
+      actorType: user.role,
+      action: cancel
+        ? "GOOGLE_CALENDAR_EVENT_CANCEL_APPROVED"
+        : "GOOGLE_CALENDAR_EVENT_RESCHEDULE_APPROVED",
+      resourceType: "Appointment",
+      resourceId: current.appointmentId,
+      result: "SUCCEEDED",
+    });
+    const verified = await this.authorizeReconciliation(user, businessId);
+    if (calendarId !== verified.calendarId || token !== verified.token)
+      throw unavailable();
+    await readCurrent();
+
+    eventUrl.searchParams.set("sendUpdates", "none");
+    const updated = await connectorRequestJson(eventUrl, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "if-match": etag,
+      },
+      body: JSON.stringify(
+        cancel
+          ? { status: "cancelled" }
+          : {
+              start: { dateTime: current.startsAt },
+              end: { dateTime: current.endsAt },
+            },
+      ),
+    });
+    if (
+      cancel
+        ? field(updated, "id") !== id ||
+          field(updated, "status") !== "cancelled"
+        : !isOrzellEvent(updated) || !sameTimes(updated)
+    )
+      throw unavailable();
+    return receipt;
+  }
 }
 
 @Controller("businesses/:businessId/connectors/google-calendar/events")
@@ -244,6 +448,27 @@ export class GoogleCalendarEventsController {
     @Param("businessId", ResourceIdPipe) businessId: string,
   ) {
     return this.service.candidates(user, businessId);
+  }
+
+  @Get("reconciliation-candidates")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  reconciliationCandidates(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.reconciliationCandidates(user, businessId);
+  }
+
+  @Post("reconcile")
+  @Header("Cache-Control", "no-store")
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  reconcile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() approval: ApprovedCalendarAppointment,
+  ) {
+    return this.service.reconcile(user, businessId, approval);
   }
 
   @Post()

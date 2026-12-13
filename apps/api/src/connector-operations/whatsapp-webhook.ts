@@ -8,6 +8,13 @@ import {
 export const whatsappMessageId = /^wamid\.[A-Za-z0-9._+/=-]{1,192}$/;
 const deliveryRank = { SENT: 1, FAILED: 2, DELIVERED: 3, READ: 4 } as const;
 type DeliveryStatus = keyof typeof deliveryRank;
+export type WhatsAppInbound = {
+  messageId: string;
+  from: string;
+  body: string;
+  at: Date;
+};
+
 export type WhatsAppDelivery = {
   messageId: string;
   status: DeliveryStatus;
@@ -83,6 +90,7 @@ export function verifyWhatsappWebhooks(
   config: Config,
   raw: unknown,
   signature: unknown,
+  inbound?: WhatsAppInbound[],
 ): WhatsAppDelivery[] {
   if (
     !Buffer.isBuffer(raw) ||
@@ -121,10 +129,37 @@ export function verifyWhatsappWebhooks(
       const value = record(change.value);
       if (
         record(value?.metadata)?.phone_number_id !== config.senderId ||
-        value?.messaging_product !== "whatsapp" ||
-        !Array.isArray(value.statuses)
+        value?.messaging_product !== "whatsapp"
       )
         continue;
+      if (inbound && Array.isArray(value.messages)) {
+        for (const incomingMessage of value.messages as unknown[]) {
+          if (++inspected > 100) throw invalid();
+          const event = record(incomingMessage);
+          const body = record(event?.text)?.body;
+          if (
+            event?.type !== "text" ||
+            typeof event.id !== "string" ||
+            !whatsappMessageId.test(event.id) ||
+            typeof event.from !== "string" ||
+            !/^[1-9][0-9]{7,14}$/.test(event.from) ||
+            typeof event.timestamp !== "string" ||
+            !/^[1-9][0-9]{9}$/.test(event.timestamp) ||
+            typeof body !== "string" ||
+            !body.trim() ||
+            body.includes("\0") ||
+            Buffer.byteLength(body, "utf8") > 4096
+          )
+            continue;
+          inbound.push({
+            messageId: event.id,
+            from: "+" + event.from,
+            body,
+            at: new Date(Number(event.timestamp) * 1000),
+          });
+        }
+      }
+      if (!Array.isArray(value.statuses)) continue;
       for (const incomingStatus of value.statuses as unknown[]) {
         if (++inspected > 100) throw invalid();
         const event = record(incomingStatus);

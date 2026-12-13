@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GoogleCalendarEventsService } from "./google-calendar-events.js";
 import {
@@ -44,7 +45,15 @@ function fixture() {
       approved: true as const,
     };
   };
-  return { service, transport, findFirst, getAccessToken, record, approval };
+  return {
+    service,
+    transport,
+    findFirst,
+    findMany,
+    getAccessToken,
+    record,
+    approval,
+  };
 }
 
 afterEach(() => {
@@ -162,5 +171,120 @@ describe("Google Calendar event projection pilot", () => {
       "GOOGLE_CALENDAR_EVENTS",
     );
     expect(f.transport).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("Google Calendar reconciliation", () => {
+  const digest = (kind: string) =>
+    createHash("sha256")
+      .update(JSON.stringify([kind, "tenant", appointment.id]))
+      .digest("hex");
+  const event = {
+    id: digest("ORZELL_GOOGLE_CALENDAR_APPOINTMENT_V1"),
+    etag: '"version1"',
+    status: "confirmed",
+    summary: "ORZELL",
+    visibility: "private",
+    transparency: "opaque",
+    organizer: { email: pilotId, self: true },
+    start: { dateTime: "2099-01-01T08:00:00Z" },
+    end: { dateTime: "2099-01-01T08:30:00Z" },
+    extendedProperties: {
+      private: { orzellBooking: digest("ORZELL_GOOGLE_CALENDAR_MARKER_V1") },
+    },
+  };
+
+  async function reconcileFixture(status: "CONFIRMED" | "CANCELLED") {
+    const f = fixture();
+    vi.stubEnv("ORZELL_GOOGLE_CALENDAR_RECONCILE_ENABLED", "true");
+    f.findMany.mockResolvedValue([{ ...appointment, status }]);
+    f.findFirst.mockResolvedValue({ ...appointment, status });
+    const [item] = (await f.service.reconciliationCandidates(user, "tenant"))
+      .items;
+    return {
+      ...f,
+      approval: {
+        appointmentId: appointment.id,
+        fingerprint: item!.fingerprint,
+        approved: true as const,
+      },
+    };
+  }
+
+  it("updates only the times on the verified owned event using an If-Match precondition", async () => {
+    const f = await reconcileFixture("CONFIRMED");
+    f.transport.mockResolvedValueOnce(Response.json(event));
+    f.transport.mockImplementationOnce(async (url, options) => {
+      expect(String(url)).toContain("/events/" + event.id);
+      expect(new URL(String(url)).searchParams.get("sendUpdates")).toBe("none");
+      expect(options).toMatchObject({
+        method: "PATCH",
+        headers: { "if-match": event.etag },
+      });
+      const body = JSON.parse(String(options?.body));
+      expect(body).toEqual({
+        start: { dateTime: appointment.startsAt.toISOString() },
+        end: { dateTime: appointment.endsAt.toISOString() },
+      });
+      return Response.json({ ...event, ...body });
+    });
+    await expect(
+      f.service.reconcile(user, "tenant", f.approval),
+    ).resolves.toMatchObject({ state: "UPDATED" });
+    expect(f.record).toHaveBeenCalledOnce();
+  });
+
+  it("cancels the verified event only after confirmed local cancellation and verifies the returned tombstone", async () => {
+    const f = await reconcileFixture("CANCELLED");
+    f.transport.mockResolvedValueOnce(Response.json(event));
+    f.transport.mockImplementationOnce(async (url, options) => {
+      expect(new URL(String(url)).searchParams.get("sendUpdates")).toBe("none");
+      expect(options).toMatchObject({
+        method: "PATCH",
+        headers: { "if-match": event.etag },
+        body: '{"status":"cancelled"}',
+      });
+      return Response.json({ id: event.id, status: "cancelled" });
+    });
+    await expect(
+      f.service.reconcile(user, "tenant", f.approval),
+    ).resolves.toMatchObject({ state: "CANCELLED" });
+  });
+
+  it("blocks reconciliation when disabled, when organizer mismatches, or when guests are present", async () => {
+    const f = await reconcileFixture("CANCELLED");
+    vi.stubEnv("ORZELL_GOOGLE_CALENDAR_RECONCILE_ENABLED", "false");
+    await expect(
+      f.service.reconcile(user, "tenant", f.approval),
+    ).rejects.toThrow("unavailable");
+    expect(f.transport).not.toHaveBeenCalled();
+    vi.stubEnv("ORZELL_GOOGLE_CALENDAR_RECONCILE_ENABLED", "true");
+    f.transport.mockResolvedValueOnce(
+      Response.json({
+        ...event,
+        organizer: { ...event.organizer, self: false },
+      }),
+    );
+    f.transport.mockResolvedValueOnce(
+      Response.json({ ...event, attendees: [{ self: true }] }),
+    );
+    await expect(
+      f.service.reconcile(user, "tenant", f.approval),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      f.service.reconcile(user, "tenant", f.approval),
+    ).rejects.toThrow("unavailable");
+    expect(f.transport).toHaveBeenCalledTimes(2);
+    expect(f.record).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on provider precondition failure with no second write", async () => {
+    const f = await reconcileFixture("CONFIRMED");
+    f.transport.mockResolvedValueOnce(Response.json(event));
+    f.transport.mockResolvedValueOnce(new Response(null, { status: 412 }));
+    await expect(
+      f.service.reconcile(user, "tenant", f.approval),
+    ).rejects.toThrow("unavailable");
+    expect(f.transport).toHaveBeenCalledTimes(2);
   });
 });

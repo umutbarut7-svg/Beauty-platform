@@ -14,7 +14,9 @@ const date = new Intl.DateTimeFormat("tr-TR", {
 const range = (item: provider.GoogleCalendarCandidate) =>
   date.format(new Date(item.startsAt)) +
   " – " +
-  date.format(new Date(item.endsAt));
+  date.format(new Date(item.endsAt)) +
+  " · #" +
+  item.appointmentId.slice(-8);
 
 export function CalendarEventsPilot({
   api,
@@ -29,8 +31,17 @@ export function CalendarEventsPilot({
 }) {
   const [status, setStatus] =
     useState<Awaited<ReturnType<typeof provider.readProviderConnection>>>();
-  const [items, setItems] = useState<provider.GoogleCalendarCandidate[]>();
-  const [selected, setSelected] = useState<provider.GoogleCalendarCandidate>();
+  const [items, setItems] =
+    useState<
+      Array<
+        | provider.GoogleCalendarCandidate
+        | provider.GoogleCalendarReconciliationCandidate
+      >
+    >();
+  const [selected, setSelected] = useState<
+    | provider.GoogleCalendarCandidate
+    | provider.GoogleCalendarReconciliationCandidate
+  >();
   const [message, setMessage] = useState("");
   const [authorizationUrl, setAuthorizationUrl] = useState("");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
@@ -66,12 +77,42 @@ export function CalendarEventsPilot({
     setMessage("");
     setItems(await provider.readGoogleCalendarCandidates(api, businessId));
   }
-  async function create(item: provider.GoogleCalendarCandidate) {
+  async function loadReconciliation() {
+    setSelected(undefined);
+    setItems(undefined);
+    setMessage("");
+    const result = await provider.readGoogleCalendarReconciliationCandidates(
+      api,
+      businessId,
+    );
+    if (result.enabled) setItems(result.items);
+    else setMessage("Takvim güncelleme pilotu kapalı.");
+  }
+  async function create(
+    item:
+      | provider.GoogleCalendarCandidate
+      | provider.GoogleCalendarReconciliationCandidate,
+  ) {
     setSelected(undefined);
     setMessage("Google Takvim kaydı doğrulanıyor.");
     try {
-      await provider.createGoogleCalendarEvent(api, businessId, item);
-      setMessage("Google Takvim etkinliği doğrulandı.");
+      if ("status" in item) {
+        const state = await provider.reconcileGoogleCalendarEvent(
+          api,
+          businessId,
+          item,
+        );
+        setMessage(
+          state === "CANCELLED"
+            ? "Google Takvim iptali doğrulandı."
+            : state === "UPDATED"
+              ? "Google Takvim saati güncellendi."
+              : "Google Takvim saati güncel.",
+        );
+      } else {
+        await provider.createGoogleCalendarEvent(api, businessId, item);
+        setMessage("Google Takvim etkinliği doğrulandı.");
+      }
     } catch (error) {
       setMessage(
         "Etkinlik sonucu doğrulanamadı. Yeniden kontrol etmeden önce güncel randevuları getir.",
@@ -109,7 +150,11 @@ export function CalendarEventsPilot({
             "Takvime eklenebilecek randevuları getir",
             () => void run(load),
           )}
-          {items?.length === 0 && <p>Yaklaşan onaylı randevu bulunamadı.</p>}
+          {action(
+            "Takvimde güncellenecek veya iptal edilecek randevuları getir",
+            () => void run(loadReconciliation),
+          )}
+          {items?.length === 0 && <p>Bu işlem için randevu bulunamadı.</p>}
           {items?.map((item) => (
             <button
               type="button"
@@ -118,16 +163,27 @@ export function CalendarEventsPilot({
               onClick={() => setSelected(item)}
             >
               {range(item)}
+              {"status" in item
+                ? item.status === "CANCELLED"
+                  ? " · İptal"
+                  : " · Saat güncelle"
+                : ""}
             </button>
           ))}
           {selected && (
             <>
               <p>
-                {range(selected)} · Google Takvim'e yalnızca saat aralığı ve
-                ORZELL başlığı gönderilecek.
+                {range(selected)} ·{" "}
+                {"status" in selected
+                  ? selected.status === "CANCELLED"
+                    ? "ORZELL’e ait Google Takvim etkinliği iptal edilecek."
+                    : "ORZELL’e ait Google Takvim etkinliğinin saati güncellenecek."
+                  : "Google Takvim’e yalnızca saat aralığı ve ORZELL başlığı gönderilecek."}
               </p>
               {action(
-                "Takvim etkinliğini onayla",
+                "status" in selected
+                  ? "Takvim değişikliğini onayla"
+                  : "Takvim etkinliğini onayla",
                 () => void run(() => create(selected)),
               )}
               {action("Vazgeç", () => setSelected(undefined))}
