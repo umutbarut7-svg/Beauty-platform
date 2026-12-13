@@ -5,10 +5,12 @@ import {
   type NestFastifyApplication,
 } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type DayOfWeek } from "@prisma/client";
 import {
   businessGrowth,
   customerDemand,
+  discoveryCategories,
+  type DiscoverySearchResponse,
   MvpApiClient,
   serviceMatch,
 } from "@beauty-platform/types";
@@ -54,6 +56,7 @@ it("connects published service discovery, consented demand and observed growth m
       city,
       isPublic: false,
       isVerified: true,
+      timezone: "UTC",
     },
   });
   const other = await db.business.create({
@@ -71,6 +74,29 @@ it("connects published service discovery, consented demand and observed growth m
       { businessId: other.id, userId: outsider.id, role: "BUSINESS_OWNER" },
     ],
   });
+  const sector = await db.platformCategory.create({
+    data: {
+      key: "ci-sector-" + key,
+      name: "CI Wellness",
+      capabilities: { create: [{ capability: "BOOKING" }] },
+      subcategories: {
+        create: [
+          { key: "movement", name: "CI Movement" },
+          { key: "archived", name: "CI Archived", isActive: false },
+        ],
+      },
+    },
+    include: { subcategories: true },
+  });
+  const movement = sector.subcategories.find(({ key }) => key === "movement")!;
+  const serviceType = await db.platformServiceType.create({
+    data: {
+      categoryId: sector.id,
+      subcategoryId: movement.id,
+      key: "guided",
+      name: "CI Guided Session",
+    },
+  });
   const catalogue = async (businessId: string) => {
     const category = await db.serviceCategory.create({
       data: { businessId, name: "CI care", slug: "ci-care" },
@@ -84,6 +110,13 @@ it("connects published service discovery, consented demand and observed growth m
         durationMinutes: 30,
         price: "100",
         currency: "TRY",
+        ...(businessId === business.id
+          ? {
+              platformCategoryId: sector.id,
+              platformSubcategoryId: movement.id,
+              platformServiceTypeId: serviceType.id,
+            }
+          : {}),
       },
     });
   };
@@ -103,6 +136,7 @@ it("connects published service discovery, consented demand and observed growth m
       name: "CI salon",
       address: "CI only",
       city,
+      timezone: "UTC",
     },
   });
   await db.staffLocation.create({
@@ -225,6 +259,40 @@ it("connects published service discovery, consented demand and observed growth m
       "growth-stranger-" + key + "@example.test",
       password,
     );
+
+    const anonymousCategories = await anonymous.request<unknown[]>(
+      "/categories/discovery",
+    );
+    expect(
+      anonymousCategories.find(
+        (row) =>
+          typeof row === "object" &&
+          row !== null &&
+          "id" in row &&
+          row.id === sector.id,
+      ),
+    ).toEqual({
+      id: sector.id,
+      name: sector.name,
+      subcategories: [{ id: movement.id, name: movement.name }],
+      serviceTypes: [
+        {
+          id: serviceType.id,
+          name: serviceType.name,
+          subcategoryId: movement.id,
+        },
+      ],
+    });
+    const query = discoveryCategories.discoveryQueryParams("service", "", {
+      id: serviceType.id,
+      label: serviceType.name,
+      field: "serviceTypeId",
+    });
+    query.set("city", city);
+    const filteredPath = "/discovery/services?" + query;
+    expect(
+      (await anonymous.request<DiscoverySearchResponse>(filteredPath)).items,
+    ).toEqual([]);
 
     const input = { service: serviceName, city, verifiedOnly: true };
     expect(await serviceMatch.readServiceMatches(anonymous, input)).toEqual({
@@ -404,6 +472,129 @@ it("connects published service discovery, consented demand and observed growth m
       bookings: "1",
       customers: "1",
     });
+    const filtered =
+      await anonymous.request<DiscoverySearchResponse>(filteredPath);
+    expect(filtered.items).toEqual([
+      expect.objectContaining({
+        businessId: business.id,
+        services: [
+          expect.objectContaining({ id: service.id, currency: "TRY" }),
+        ],
+      }),
+    ]);
+    const sectorMatch = filtered.items[0];
+    if (!sectorMatch) throw new Error("Missing published sector match");
+    const discovered = await serviceMatch.readMatchPublication(
+      anonymous,
+      { ...sectorMatch, services: [...sectorMatch.services] },
+      service.id,
+    );
+    const landing = new URL(
+      serviceMatch.matchBookingPath(discovered, staff.id),
+      "https://example.test",
+    );
+    expect(landing.pathname).toBe("/discover/service");
+    const target = {
+      businessId: landing.searchParams.get("businessId")!,
+      serviceId: landing.searchParams.get("serviceId")!,
+      professionalId: landing.searchParams.get("professionalId")!,
+      locationId: location.id,
+    };
+    const future = new Date(Date.now() + 7 * 86_400_000);
+    const days: DayOfWeek[] = [
+      "SUNDAY",
+      "MONDAY",
+      "TUESDAY",
+      "WEDNESDAY",
+      "THURSDAY",
+      "FRIDAY",
+      "SATURDAY",
+    ];
+    const dayOfWeek = days[future.getUTCDay()]!;
+    await db.businessSettings.create({
+      data: {
+        businessId: business.id,
+        bookingEnabled: true,
+        appointmentIntervalMinutes: 30,
+      },
+    });
+    await db.workingHour.create({
+      data: {
+        businessId: business.id,
+        dayOfWeek,
+        isOpen: true,
+        openTime: "09:00",
+        closeTime: "18:00",
+      },
+    });
+    await db.staffWorkingHour.create({
+      data: {
+        businessId: business.id,
+        staffId: staff.id,
+        dayOfWeek,
+        startTime: "09:00",
+        endTime: "18:00",
+      },
+    });
+    const availability =
+      "/discovery/shared-service/availability?" +
+      new URLSearchParams({
+        ...target,
+        date: future.toISOString().slice(0, 10),
+      });
+    await expect(customer.request(availability)).rejects.toMatchObject({
+      status: 404,
+    });
+    vi.stubEnv(
+      "ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED",
+      business.id + "/" + service.id,
+    );
+    const quote = await customer.request<{
+      slots: Array<{ startsAt: string }>;
+    }>(availability);
+    const slot = quote.slots[0];
+    if (!slot) throw new Error("Missing scoped booking slot");
+    const bookingInput = {
+      ...target,
+      idempotencyKey: randomUUID(),
+      startsAt: slot.startsAt,
+      expectedPrice: "100",
+      expectedCurrency: "TRY",
+      expectedDurationMinutes: 30,
+    };
+    const bookingEndpoint = "/discovery/shared-service/bookings";
+    await expect(
+      anonymous.request(bookingEndpoint, "POST", bookingInput),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      customer.request(bookingEndpoint, "POST", bookingInput),
+    ).rejects.toMatchObject({ status: 403 });
+    await db.tenantCategoryConfiguration.create({
+      data: {
+        businessId: business.id,
+        categoryId: sector.id,
+        enabled: true,
+      },
+    });
+    const receipt = await customer.request<{ id: string }>(
+      bookingEndpoint,
+      "POST",
+      bookingInput,
+    );
+    expect(receipt).toMatchObject({
+      ...target,
+      status: "PENDING",
+      currency: "TRY",
+    });
+    expect(
+      await customer.request(bookingEndpoint, "POST", bookingInput),
+    ).toEqual(receipt);
+    const list = "/businesses/" + business.id + "/appointments";
+    expect(await manager.request(list)).toContainEqual(
+      expect.objectContaining({ id: receipt.id }),
+    );
+    await expect(foreign.request(list)).rejects.toMatchObject({ status: 403 });
+
     await db.business.update({
       where: { id: business.id },
       data: { isPublic: false },
