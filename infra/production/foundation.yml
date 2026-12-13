@@ -4,6 +4,11 @@ Parameters:
   AlarmTopicArn:
     Type: String
     Description: Existing authorized SNS topic for operational alarms.
+  DatabaseConnectionAlarmThreshold:
+    Type: Number
+    Default: 60
+    MinValue: 15
+    Description: Confirm against measured load and PostgreSQL max_connections before launch.
   PostgreSqlEngineVersion:
     Type: String
     Description: Verify the exact PostgreSQL 17 minor version in eu-north-1 before deployment.
@@ -185,6 +190,36 @@ Resources:
       ComparisonOperator: GreaterThanOrEqualToThreshold
       Threshold: 1
       TreatMissingData: breaching
+      Dimensions:
+        - Name: InstanceId
+          Value: { Ref: ApplicationHost }
+      AlarmActions: [{ Ref: AlarmTopicArn }]
+  DatabaseConnectionsHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/RDS
+      MetricName: DatabaseConnections
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: { Ref: DatabaseConnectionAlarmThreshold }
+      TreatMissingData: missing
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value: { Ref: Database }
+      AlarmActions: [{ Ref: AlarmTopicArn }]
+  InstanceCpuCreditsLow:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/EC2
+      MetricName: CPUCreditBalance
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 3
+      ComparisonOperator: LessThanThreshold
+      Threshold: 12
+      TreatMissingData: missing
       Dimensions:
         - Name: InstanceId
           Value: { Ref: ApplicationHost }
