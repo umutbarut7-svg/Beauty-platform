@@ -58,6 +58,21 @@ describe("signed iOS candidate Expo configuration", () => {
     expect(() => resolve({ config })).toThrow(/isolated HTTPS/);
   });
 
+  it.each([
+    ["https://192.168.1.106:8443", "192.168.1.106", true],
+    ["https://192.168.1.106:8443", undefined, false],
+    ["https://192.168.1.106:8443", "192.168.1.105", false],
+    ["https://192.168.1.106:443", "192.168.1.106", false],
+    ["https://8.8.8.8:8443", "8.8.8.8", false],
+  ])("validates the dedicated LAN IP opt-in for %s (%s)", (url, ip, allowed) => {
+    approveTarget();
+    vi.stubEnv("ORZELL_IOS_ACCEPTANCE_LAN_IP", ip);
+    vi.stubEnv("EXPO_PUBLIC_API_URL", url);
+    vi.stubEnv("ORZELL_IOS_APPROVED_API_URL", url);
+    if (allowed) expect(resolve({ config })).toBe(config);
+    else expect(() => resolve({ config })).toThrow(/isolated HTTPS/);
+  });
+
   it("fails before packaging on a missing or substituted API URL", () => {
     approveTarget();
     vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
