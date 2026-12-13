@@ -31,6 +31,7 @@ import {
 } from "./invoice-handoff.js";
 import { MonetizationController } from "./monetization.controller.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
+import { TokenxWebhookController } from "./tokenx-webhook.js";
 import { MonetizationService } from "./monetization.service.js";
 import { StaffPerformanceController } from "./staff-performance.controller.js";
 import { StaffPerformanceService } from "./staff-performance.service.js";
@@ -48,6 +49,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     RecoveryReviewController,
     TenderLinkController,
     TokenxTerminalController,
+    TokenxWebhookController,
     SignedTenderController,
     OperatingExpensesController,
     InvoiceHandoffController,

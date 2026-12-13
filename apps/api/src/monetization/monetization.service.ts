@@ -3100,6 +3100,10 @@ export class MonetizationService {
     signature: string,
   ) {
     const event = await provider.verifyAndParseWebhook(rawBody, signature);
+    return this.recordVerifiedPaymentWebhook(event);
+  }
+
+  async recordVerifiedPaymentWebhook(event: VerifiedPaymentWebhook) {
     if (!event.eventId || !event.tenantReference || !event.resourceReference)
       throw new BadRequestException("Invalid payment webhook event");
     return this.db.$transaction(async (tx: PrismaService) => {
@@ -3138,6 +3142,13 @@ export class MonetizationService {
     });
   }
 }
+export interface VerifiedPaymentWebhook {
+  eventId: string;
+  type: string;
+  tenantReference: string;
+  resourceReference: string;
+}
+
 export interface PaymentProvider {
   createPayment(input: {
     amountMinor: bigint;
@@ -3161,10 +3172,5 @@ export interface PaymentProvider {
   verifyAndParseWebhook(
     rawBody: Buffer,
     signature: string,
-  ): Promise<{
-    eventId: string;
-    type: string;
-    tenantReference: string;
-    resourceReference: string;
-  }>;
+  ): Promise<VerifiedPaymentWebhook>;
 }

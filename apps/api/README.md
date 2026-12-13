@@ -77,3 +77,12 @@ Sorgu varsayılan olarak kapalıdır. Kontrollü pilotta
 onayladığı ortam bilgileri kullanılır. Uç noktalar TokenX HTTPS alan adlarında
 olmalıdır. Finans okuma izni olan kullanıcı, panelden terminal modunu
 sorgulayabilir. Sorgu ödeme, ekstre alımı veya mutabakat kaydı oluşturmaz.
+
+TokenX ödeme bildirimleri, ayrı `ORZELL_TOKENX_WEBHOOK_ENABLED=true` ayarıyla
+`POST /payment-webhooks/tokenx` rotasında kabul edilir. Pilot işletme, istemci
+ve terminal aynı sunucu ayarlarından doğrulanır. Sağlayıcı
+`Authorization: Bearer <secret>` başlığında yalnızca bu uç nokta için
+ayrılmış `ORZELL_TOKENX_WEBHOOK_SECRET` değerini iletmelidir. En az 32
+rastgele baytı base64url biçiminde kodlayın. Yalnızca sepet referansı ve olay
+türü kaydedilir. İletilen tutarlar, kart ve fiş ayrıntıları işlenmez.
+Bildirimler kasa veya ödeme defterine yazmaz.
