@@ -35,3 +35,15 @@ TestFlight 1241 ve ORZELL Acceptance 218 Build 1/2 önceki referanslardır. Acce
 ## Tek birleşik fiziksel kabul
 
 İzole API ve sentetik müşteri/işletme ile soğuk açılış, oturum, keşif ve paylaşılan bağlantı, rezervasyon ve iptal, işletme tarafında randevu/CRM/stok, sentetik tahsilat ve tek mutabakat, bakım geçmişi ve fotoğraf izin akışı, açık/koyu tema, ardından yeniden açılışta kalıcılık gözlenir. Her sonuç için PASS, FAIL veya BLOCKED durumuyla cihaz modeli, işletim sistemi, imzalı build, aday SHA'sı, izole API ve kanıt bağlantısı kaydedilir. Canlı sağlayıcı ve gerçek müşteri verisi ayrı pilot koşullarına bağlıdır. Önceki sürümlerin başarılı gözlemleri kendi sürümüne bağlı kalır. [Kabul ve yayın kapıları](https://github.com/umutbarut7-svg/Beauty-platform/issues/24)
+
+## İmzalı iOS yapılandırma ön kontrolü
+
+Expo SDK 57'nin çevrimdışı çözümlemesinde ORZELL, `com.orzell.app`, Apple takımı `CDL78S6U9A`, sürüm `1.0.0`, build `1` ve Android önizleme paketi `dev.epifiz.preview` görüldü. Bunlar kaynak değerleridir. App Store Connect kaydı, boş build numarası, sertifika ve profil eşleşmesi imzalama yetkili ortamında doğrulanır. Kaynak yapılandırmasında iOS uygulama ikonu tanımlı değildir. Repo içindeki onaylı O/Z referans görseli ekran markası olarak korunur. Cihaz ikonunda O/Z kullanılacaksa onaylı bağımsız ikon dosyası ve arşivdeki ikon doğrulanır.
+
+İmzalı iOS adayının Expo config, prebuild ve arşiv adımlarında aynı ortam değerlerini kullanın:
+
+- `ORZELL_SIGNED_IOS_CANDIDATE=true`
+- `ORZELL_IOS_APPROVED_BUNDLE_ID`, `ORZELL_IOS_APPROVED_TEAM_ID`, `ORZELL_IOS_APPROVED_VERSION`, `ORZELL_IOS_APPROVED_BUILD_NUMBER`
+- `ORZELL_IOS_APPROVED_API_URL` ve `EXPO_PUBLIC_API_URL` için aynı onaylı izole HTTPS API adresi
+
+Bu ön kontrol yapılandırma eşleşmesini denetler. API ortamının fiziksel izolasyonu, TestFlight hedefi ve imzalama yetkisi ayrıca doğrulanır. Onay değerleri config'i değiştirmez. Hedef kimlik, sürüm veya build değeri kaynaktan farklıysa önce korumalı PR zincirinde onaylı yapılandırma değişikliğini kaydedin. Normal geliştirme ve geçmiş imzasız aday iş akışları bu bayrağa bağlı değildir.
