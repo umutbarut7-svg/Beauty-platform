@@ -3,7 +3,8 @@ Description: ORZELL Stockholm initial production network and durable database.
 Parameters:
   AlarmTopicArn:
     Type: String
-    Description: Existing authorized SNS topic for operational alarms.
+    Default: ""
+    Description: Existing authorized SNS topic. Optional only in the database-first phase.
   DatabaseConnectionAlarmThreshold:
     Type: Number
     Default: 60
@@ -18,7 +19,41 @@ Parameters:
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
   ApplicationInstanceProfile:
     Type: String
+    Default: ""
     Description: Existing production-only EC2 instance profile, with SSM access.
+  ProvisionApplicationHost:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set false for the database-first phase of a single-host migration.
+  ExistingAddressAllocationId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^eipalloc-[0-9a-f]{8,17}$"
+    Description: Approved existing, disassociated Stockholm IPv4 allocation for the host phase.
+Rules:
+  RequireApplicationHostDependencies:
+    RuleCondition: { Fn::Equals: [{ Ref: ProvisionApplicationHost }, "true"] }
+    Assertions:
+      - Assert: { Fn::Not: [{ Fn::Equals: [{ Ref: AlarmTopicArn }, ""] }] }
+        AssertDescription: The host phase requires an approved operational alarm topic.
+      - Assert:
+          {
+            Fn::Not:
+              [{ Fn::Equals: [{ Ref: ApplicationInstanceProfile }, ""] }],
+          }
+        AssertDescription: The host phase requires an approved production instance profile.
+Conditions:
+  HasAlarmTopic: { Fn::Not: [{ Fn::Equals: [{ Ref: AlarmTopicArn }, ""] }] }
+  CreateApplicationHost:
+    { Fn::Equals: [{ Ref: ProvisionApplicationHost }, "true"] }
+  UseExistingApplicationAddress:
+    Fn::Not: [{ Fn::Equals: [{ Ref: ExistingAddressAllocationId }, ""] }]
+  AllocateApplicationAddress:
+    Fn::And:
+      - { Condition: CreateApplicationHost }
+      - { Fn::Not: [{ Condition: UseExistingApplicationAddress }] }
+
 Resources:
   Network:
     Type: AWS::EC2::VPC
@@ -99,6 +134,7 @@ Resources:
       ToPort: 5432
       DestinationSecurityGroupId: { Ref: DatabaseSecurityGroup }
   ApplicationHost:
+    Condition: CreateApplicationHost
     Type: AWS::EC2::Instance
     DependsOn: PublicRouting
     Properties:
@@ -121,14 +157,20 @@ Resources:
       Tags:
         - { Key: Name, Value: OrzellProduction }
   ApplicationAddress:
+    Condition: AllocateApplicationAddress
     Type: AWS::EC2::EIP
     DependsOn: AttachInternet
     Properties:
       Domain: vpc
   AddressBinding:
+    Condition: CreateApplicationHost
     Type: AWS::EC2::EIPAssociation
     Properties:
-      AllocationId: { Fn::GetAtt: [ApplicationAddress, AllocationId] }
+      AllocationId:
+        Fn::If:
+          - UseExistingApplicationAddress
+          - { Ref: ExistingAddressAllocationId }
+          - { Fn::GetAtt: [ApplicationAddress, AllocationId] }
       InstanceId: { Ref: ApplicationHost }
   DatabaseSubnets:
     Type: AWS::RDS::DBSubnetGroup
@@ -178,8 +220,13 @@ Resources:
       Dimensions:
         - Name: DBInstanceIdentifier
           Value: { Ref: Database }
-      AlarmActions: [{ Ref: AlarmTopicArn }]
+      AlarmActions:
+        Fn::If:
+          - HasAlarmTopic
+          - [{ Ref: AlarmTopicArn }]
+          - { Ref: "AWS::NoValue" }
   InstanceUnhealthy:
+    Condition: CreateApplicationHost
     Type: AWS::CloudWatch::Alarm
     Properties:
       Namespace: AWS/EC2
@@ -193,7 +240,11 @@ Resources:
       Dimensions:
         - Name: InstanceId
           Value: { Ref: ApplicationHost }
-      AlarmActions: [{ Ref: AlarmTopicArn }]
+      AlarmActions:
+        Fn::If:
+          - HasAlarmTopic
+          - [{ Ref: AlarmTopicArn }]
+          - { Ref: "AWS::NoValue" }
   DatabaseConnectionsHigh:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -208,8 +259,13 @@ Resources:
       Dimensions:
         - Name: DBInstanceIdentifier
           Value: { Ref: Database }
-      AlarmActions: [{ Ref: AlarmTopicArn }]
+      AlarmActions:
+        Fn::If:
+          - HasAlarmTopic
+          - [{ Ref: AlarmTopicArn }]
+          - { Ref: "AWS::NoValue" }
   InstanceCpuCreditsLow:
+    Condition: CreateApplicationHost
     Type: AWS::CloudWatch::Alarm
     Properties:
       Namespace: AWS/EC2
@@ -223,12 +279,25 @@ Resources:
       Dimensions:
         - Name: InstanceId
           Value: { Ref: ApplicationHost }
-      AlarmActions: [{ Ref: AlarmTopicArn }]
+      AlarmActions:
+        Fn::If:
+          - HasAlarmTopic
+          - [{ Ref: AlarmTopicArn }]
+          - { Ref: "AWS::NoValue" }
 Outputs:
   ApplicationInstanceId:
+    Condition: CreateApplicationHost
     Value: { Ref: ApplicationHost }
   ApplicationIpv4:
+    Condition: AllocateApplicationAddress
     Value: { Ref: ApplicationAddress }
+  ApplicationAddressAllocationId:
+    Condition: CreateApplicationHost
+    Value:
+      Fn::If:
+        - UseExistingApplicationAddress
+        - { Ref: ExistingAddressAllocationId }
+        - { Fn::GetAtt: [ApplicationAddress, AllocationId] }
   DatabaseEndpoint:
     Value: { Fn::GetAtt: [Database, Endpoint.Address] }
   DatabaseMasterSecretArn:
