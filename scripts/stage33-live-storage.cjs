@@ -1,7 +1,6 @@
 /* Fixed synthetic S3 namespace only; no AI, database or public rollout. */
 "use strict";
 const assert = require("node:assert/strict");
-const { randomUUID } = require("node:crypto");
 require("reflect-metadata");
 const sharp = require("sharp");
 const {
@@ -19,7 +18,11 @@ async function main() {
   assert.equal(process.env.AWS_REGION, "eu-north-1");
   assert.ok(!process.env.MVP_S3_TEST_ENDPOINT);
   assert.ok(!process.env.OPENAI_API_KEY);
-  const key = `private/mvp/f33f33f3-${randomUUID().slice(9)}`;
+  const key = process.env.STAGE33_SYNTHETIC_OBJECT_KEY ?? "";
+  assert.match(
+    key,
+    /^private\/mvp\/f33f33f3-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
   const bucket = process.env.MVP_S3_BUCKET;
   const s3 = new S3Client({
     region: "eu-north-1",
@@ -69,6 +72,18 @@ async function main() {
     stage = "synthetic-upload";
     attempted = true;
     await store.put(key, jpeg);
+    await verifyRead();
+    stage = "anonymous-access-and-duplicate-write";
+    const anonymous = await fetch(
+      `https://${bucket}.s3.eu-north-1.amazonaws.com/${key}`,
+      { redirect: "error", signal: AbortSignal.timeout(15000) },
+    );
+    try {
+      assert.equal(anonymous.status, 403);
+    } finally {
+      await anonymous.body?.cancel();
+    }
+    await assert.rejects(store.put(key, jpeg));
     await verifyRead();
     console.log("PASS: live private synthetic upload and application read");
     stage = "fresh-storage-client-read";

@@ -1,13 +1,19 @@
 name: Stage 33 preview container validation
 on:
   workflow_dispatch:
+    inputs:
+      approved:
+        description: "Reviewed candidate and authorized test cost"
+        required: true
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: stage33-preview-containers
   cancel-in-progress: false
 jobs:
   containers:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -36,9 +42,13 @@ jobs:
       - name: Checkout reviewed application
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 123e7339e2ab2a9e8e94f391a8431b73afc28efe
+          ref: e56e838ba6014c205d801a0b9913284f3b78eaf0
           path: application
           persist-credentials: false
+
+      - name: Verify exact reviewed candidate before build or provider access
+        working-directory: application
+        run: test "$(git rev-parse HEAD)" = "e56e838ba6014c205d801a0b9913284f3b78eaf0"
       - name: Copy preview package and lint foundation
         run: |
           mkdir -p infra

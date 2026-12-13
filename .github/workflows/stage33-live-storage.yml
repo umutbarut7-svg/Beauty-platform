@@ -2,9 +2,12 @@ name: Stage 33 live storage erasure acceptance
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [.github/operations/live-storage-request.json]
+    inputs:
+      approved:
+        description: "Reviewed candidate and authorized test cost"
+        required: true
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -14,7 +17,7 @@ concurrency:
 
 jobs:
   adapters:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -35,9 +38,13 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           # Explicit reviewed Stage 33 head; never accept an arbitrary ref input.
-          ref: 3be316d1b2458c49fde162147244aa8077a1f614
+          ref: e56e838ba6014c205d801a0b9913284f3b78eaf0
           path: application
           persist-credentials: false
+
+      - name: Verify exact reviewed candidate before build or provider access
+        working-directory: application
+        run: test "$(git rev-parse HEAD)" = "e56e838ba6014c205d801a0b9913284f3b78eaf0"
 
       - name: Set up pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
@@ -61,6 +68,16 @@ jobs:
           pnpm --filter @beauty-platform/api build
           cp "$GITHUB_WORKSPACE/harness/scripts/stage33-live-storage.cjs" apps/api/stage33-live-storage.cjs
 
+      - name: Generate a single synthetic object identity
+        id: fixture
+        run: |
+          python3 - <<'PY'
+          import os, uuid
+          key = "private/mvp/f33f33f3-" + str(uuid.uuid4())[9:]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("key=" + key + "\n")
+          PY
+
       - name: Assume narrowly scoped synthetic-test role
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
         with:
@@ -69,6 +86,14 @@ jobs:
           role-session-name: stage33-adapters-${{ github.run_id }}
           role-duration-seconds: 900
           mask-aws-account-id: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+              {"Effect":"Allow","Action":["s3:GetBucketVersioning","s3:GetBucketPublicAccessBlock"],"Resource":"arn:aws:s3:::beautyplatform-private-photos-dev"},
+              {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::beautyplatform-private-photos-dev","Condition":{"StringEquals":{"s3:prefix":"${{ steps.fixture.outputs.key }}"}}},
+              {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::beautyplatform-private-photos-dev/${{ steps.fixture.outputs.key }}"},
+              {"Effect":"Deny","Action":["s3:GetObject*","s3:PutObject*","s3:DeleteObject*"],"NotResource":"arn:aws:s3:::beautyplatform-private-photos-dev/${{ steps.fixture.outputs.key }}"},
+              {"Effect":"Deny","Action":["ssm:GetParameter*","ssm:GetParameters*"],"Resource":"*"}
+            ]}
 
       - name: Verify assumed AWS account and role before accessing data
         shell: bash
@@ -91,6 +116,7 @@ jobs:
         working-directory: application/apps/api
         env:
           STAGE33_LIVE_STORAGE_TEST: confirmed
+          STAGE33_SYNTHETIC_OBJECT_KEY: ${{ steps.fixture.outputs.key }}
           NODE_ENV: production
           MVP_S3_ENABLED: "true"
           MVP_S3_BUCKET: beautyplatform-private-photos-dev
