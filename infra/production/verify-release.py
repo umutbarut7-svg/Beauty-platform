@@ -49,6 +49,8 @@ def verify_inputs(manifest, expected_sha, account, environ):
         for host in hosts
     ):
         raise ValueError("Customer, admin and links need separate ORZELL DNS names.")
+    if manifest.get("origins") != dict(zip(("web", "admin", "links"), hosts)):
+        raise ValueError("Release hostnames differ from the reviewed image manifest.")
     return refs
 
 
