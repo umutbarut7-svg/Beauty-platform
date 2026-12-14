@@ -56,6 +56,15 @@ export class ConversationsController {
   ) {
     return this.s.create(u, b, d);
   }
+  @Post("appointments/:appointmentId")
+  @Header("Cache-Control", "no-store")
+  openAppointment(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.s.openAppointment(u, b, appointmentId);
+  }
   @Get() list(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
@@ -69,7 +78,9 @@ export class ConversationsController {
   ) {
     return this.s.detail(u, b, id);
   }
-  @Get(":id/messages") messages(
+  @Get(":id/messages")
+  @Header("Cache-Control", "no-store")
+  messages(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("id", ResourceIdPipe) id: string,

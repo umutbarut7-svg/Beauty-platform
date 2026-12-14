@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { MvpApiClient } from "@beauty-platform/types";
+import { PublicContentModeration } from "./PublicContentModeration";
 
 const reasons = {
   HARASSMENT: "Taciz",
@@ -46,13 +47,20 @@ export function MessageModeration({
     const endpoint = `${base}/${encodeURIComponent(id)}/review`;
     await api.request(endpoint, "POST", { decision });
     setConfirmation(null);
-    setReports((current) =>
-      current?.filter((report) => report.id !== id) ?? null,
-    );
+    setReports((current) => {
+      if (!current) return null;
+      return current.filter((report) => report.id !== id);
+    });
   }
 
   return (
     <section aria-label="Mesaj şikâyetleri">
+      <PublicContentModeration
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       <h3>Mesaj şikâyetleri</h3>
       <button type="button" disabled={busy} onClick={() => void run(load)}>
         Bekleyen şikâyetleri yükle
@@ -78,9 +86,9 @@ export function MessageModeration({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  void run(() => review(report.id, confirmation.decision))
-                }
+                onClick={() => {
+                  void run(() => review(report.id, confirmation.decision));
+                }}
               >
                 Kararı kaydet
               </button>

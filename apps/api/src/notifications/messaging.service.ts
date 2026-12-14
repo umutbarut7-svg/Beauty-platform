@@ -73,6 +73,98 @@ export class MessagingService {
       });
     });
   }
+  async openAppointment(
+    u: AuthenticatedUser,
+    b: string,
+    appointmentId: string,
+  ) {
+    if (u.role !== "CUSTOMER" || !appointmentMessagingEnabled())
+      throw new NotFoundException("Appointment messaging is unavailable");
+
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      await this.lock(tx, b);
+      const appointment = await tx.appointment.findFirst({
+        where: {
+          id: appointmentId,
+          businessId: b,
+          customer: { userId: u.id },
+          business: { status: "ACTIVE" },
+        },
+        select: {
+          status: true,
+          staffMember: { select: { userId: true } },
+          staff: { select: { userId: true, isActive: true } },
+        },
+      });
+      if (!appointment)
+        throw new NotFoundException("Appointment messaging is unavailable");
+
+      const existing = await tx.conversation.findUnique({
+        where: { businessId_appointmentId: { businessId: b, appointmentId } },
+        select: { id: true },
+      });
+      if (existing) {
+        await this.participant(b, existing.id, u.id, tx);
+        return existing;
+      }
+
+      const peerId =
+        appointment.staffMember?.userId ??
+        (appointment.staff?.isActive ? appointment.staff.userId : null);
+      if (!peerId || peerId === u.id || !canMessageFor(appointment.status))
+        throw new NotFoundException("Appointment messaging is unavailable");
+      const peer = await tx.businessMember.findUnique({
+        where: { userId_businessId: { userId: peerId, businessId: b } },
+        select: { user: { select: { accountDeletedAt: true } } },
+      });
+      if (!peer || peer.user.accountDeletedAt)
+        throw new NotFoundException("Appointment messaging is unavailable");
+
+      const blocked = await tx.communicationBlock.findFirst({
+        where: {
+          businessId: b,
+          blockerUserId: { in: [u.id, peerId] },
+          blockedUserId: { in: [u.id, peerId] },
+        },
+        select: { blockerUserId: true },
+      });
+      if (blocked) throw new ForbiddenException("Conversation unavailable");
+      return tx.conversation.create({
+        data: {
+          businessId: b,
+          appointmentId,
+          participants: {
+            create: [u.id, peerId].map((userId) => ({ businessId: b, userId })),
+          },
+        },
+        select: { id: true },
+      });
+    });
+  }
+
+  private async assertAudience(
+    u: AuthenticatedUser,
+    b: string,
+    c: string,
+    action: "communication:read" | "communication:write",
+  ) {
+    if (u.role !== "CUSTOMER") {
+      await this.permissions.assertBusinessAccess(u, b, action);
+      return;
+    }
+    if (!appointmentMessagingEnabled())
+      throw new ForbiddenException("Conversation access denied");
+    const appointment = await this.db.appointment.findFirst({
+      where: {
+        businessId: b,
+        customer: { userId: u.id },
+        conversation: { id: c },
+      },
+      select: { id: true },
+    });
+    if (!appointment) throw new ForbiddenException("Conversation access denied");
+  }
+
   async list(u: AuthenticatedUser, b: string) {
     await this.permissions.assertBusinessAccess(u, b, "communication:read");
     const blockedSenders = await this.blockedSenders(u.id, b);
@@ -93,7 +185,7 @@ export class MessagingService {
     });
   }
   async detail(u: AuthenticatedUser, b: string, id: string) {
-    await this.permissions.assertBusinessAccess(u, b, "communication:read");
+    await this.assertAudience(u, b, id, "communication:read");
     await this.participant(b, id, u.id);
     return this.db.conversation.findFirst({
       where: { businessId: b, id },
@@ -110,7 +202,7 @@ export class MessagingService {
     id: string,
     q: MessageListQueryDto,
   ) {
-    await this.permissions.assertBusinessAccess(u, b, "communication:read");
+    await this.assertAudience(u, b, id, "communication:read");
     await this.participant(b, id, u.id);
     const blockedSenders = await this.blockedSenders(u.id, b);
     return this.db.message.findMany({
@@ -129,19 +221,51 @@ export class MessagingService {
     });
   }
   async send(u: AuthenticatedUser, b: string, id: string, d: SendMessageDto) {
-    await this.permissions.assertBusinessAccess(u, b, "communication:write");
+    await this.assertAudience(u, b, id, "communication:write");
     const body = d.body.trim();
     assertMessageText(body);
+    const db = this.db;
     try {
-      return await this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      return await db.$transaction(async (tx: Prisma.TransactionClient) => {
         await this.lock(tx, b);
         const conversation = await this.participant(b, id, u.id, tx);
         if (conversation.status !== "ACTIVE")
           throw new ConflictException("Conversation is not active");
+        let assignedPeerId: string | null = null;
+        if (conversation.appointmentId) {
+          if (!appointmentMessagingEnabled())
+            throw new ForbiddenException("Conversation unavailable");
+          const appointment = await tx.appointment.findFirst({
+            where: {
+              businessId: b,
+              id: conversation.appointmentId,
+              business: { status: "ACTIVE" },
+            },
+            select: {
+              status: true,
+              staffMember: { select: { userId: true } },
+              staff: { select: { userId: true, isActive: true } },
+            },
+          });
+          assignedPeerId =
+            appointment?.staffMember?.userId ??
+            (appointment?.staff?.isActive ? appointment.staff.userId : null);
+          if (
+            !appointment ||
+            !assignedPeerId ||
+            !canMessageFor(appointment.status)
+          )
+            throw new ConflictException("Appointment messaging is unavailable");
+        }
         const participants = await tx.conversationParticipant.findMany({
           where: { businessId: b, conversationId: id, leftAt: null },
           select: { userId: true },
         });
+        if (
+          assignedPeerId &&
+          !participants.some(({ userId }) => userId === assignedPeerId)
+        )
+          throw new ConflictException("The appointment assignment changed");
         const peerIds = participants
           .map(({ userId }) => userId)
           .filter((userId) => userId !== u.id);
@@ -191,7 +315,7 @@ export class MessagingService {
     conversationId: string,
     messageId: string,
   ) {
-    await this.permissions.assertBusinessAccess(u, b, "communication:read");
+    await this.assertAudience(u, b, conversationId, "communication:read");
     await this.participant(b, conversationId, u.id);
     const blockedSenders = await this.blockedSenders(u.id, b);
     const m = await this.db.message.findFirst({
@@ -222,7 +346,7 @@ export class MessagingService {
     conversationId: string,
     peerId: string,
   ) {
-    await this.permissions.assertBusinessAccess(u, b, "communication:read");
+    await this.assertAudience(u, b, conversationId, "communication:read");
     if (peerId === u.id) throw new BadRequestException("Invalid participant");
     return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
       await this.lock(tx, b);
@@ -260,7 +384,7 @@ export class MessagingService {
     messageId: string,
     dto: ReportMessageDto,
   ) {
-    await this.permissions.assertBusinessAccess(u, b, "communication:read");
+    await this.assertAudience(u, b, conversationId, "communication:read");
     await this.participant(b, conversationId, u.id);
     const message = await this.db.message.findFirst({
       where: {
@@ -388,4 +512,12 @@ function assertMessageText(text: string) {
     .filter(Boolean);
   if (blocked.some((phrase) => normalized.includes(phrase)))
     throw new BadRequestException("Message text violates publication rules");
+}
+
+function appointmentMessagingEnabled() {
+  return process.env.ORZELL_APPOINTMENT_MESSAGING_ENABLED === "true";
+}
+
+function canMessageFor(status: string) {
+  return ["CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED"].includes(status);
 }

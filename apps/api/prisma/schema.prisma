@@ -341,6 +341,7 @@ model User {
   conversationParticipants     ConversationParticipant[]
   sentMessages                 Message[]
   messageReports               MessageReport[]
+  publicContentReports         PublicContentReport[]
   communicationBlocks          CommunicationBlock[]       @relation("CommunicationBlocker")
   communicationBlockedBy       CommunicationBlock[]       @relation("CommunicationBlocked")
   messageReceipts              MessageReceipt[]
@@ -386,6 +387,8 @@ model Business {
   coverImageUrl                    String?
   status                           BusinessStatus                    @default(ACTIVE)
   isPublic                         Boolean                           @default(false)
+  discoveryRatingsHidden           Boolean                           @default(false)
+  publicContentReports             PublicContentReport[]
   isVerified                       Boolean                           @default(false)
   timezone                         String                            @default("Europe/Istanbul")
   currency                         String                            @default("TRY") @db.Char(3)
@@ -1113,15 +1116,18 @@ model PushDevice {
 model Conversation {
   id           String                    @id @default(cuid())
   businessId   String
+  appointmentId String?
   subject      String?
   status       ConversationStatus        @default(ACTIVE)
   createdAt    DateTime                  @default(now())
   updatedAt    DateTime                  @updatedAt
   business     Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  appointment  Appointment?              @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
   participants ConversationParticipant[]
   messages     Message[]
 
   @@unique([businessId, id])
+  @@unique([businessId, appointmentId])
   @@index([businessId, updatedAt])
 }
 
@@ -1501,6 +1507,7 @@ model Appointment {
   cancelledBy           User?                      @relation("AppointmentCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
   statusHistory         AppointmentStatusHistory[]
   notifications         Notification[]
+  conversation          Conversation?
 
   campaignBooking GrowthCampaignBooking?
   beautyJobResult BeautyJobResult?
@@ -4992,4 +4999,29 @@ model ConnectorOAuthAttempt {
 
   @@unique([businessId, provider])
   @@index([expiresAt])
+}
+
+enum PublicContentTarget {
+  PORTFOLIO
+  RATINGS
+}
+
+enum PublicContentDecision {
+  KEEP
+  HIDE
+}
+
+model PublicContentReport {
+  id             String                 @id @default(cuid())
+  businessId     String
+  reporterUserId String
+  target         PublicContentTarget
+  openKey        String?                @unique
+  decision       PublicContentDecision?
+  reviewedAt     DateTime?
+  createdAt      DateTime               @default(now())
+  business       Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  reporter       User                   @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, reviewedAt, createdAt])
 }
