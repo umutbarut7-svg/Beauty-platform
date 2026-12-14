@@ -129,6 +129,7 @@ it("uses the full application module for three authenticated assistants and cust
   vi.stubEnv("JWT_REFRESH_TTL", "30d");
   vi.stubEnv("STAGE33_MVP_ENABLED", "true");
   vi.stubEnv("MVP_REDIS_ENABLED", "false");
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
   vi.stubEnv("AI_MAX_ESTIMATED_COST_MICROS", "0");
   vi.stubEnv("AI_RATE_LIMIT_PER_MINUTE", "20");
   // Observe the real filter without changing its response or production logging.
@@ -364,6 +365,60 @@ it("uses the full application module for three authenticated assistants and cust
       }),
     ]);
     expect(JSON.stringify(analysis.result)).not.toContain(foreignInsight.id);
+
+    await db.catalogProduct.createMany({
+      data: [
+        {
+          businessId,
+          sku: "LOW",
+          name: "Pilot low stock",
+          price: "10",
+          currency: "TRY",
+          unit: "ML",
+          stockQuantity: "0.125",
+          lowStockThreshold: "1",
+        },
+        {
+          businessId,
+          sku: "ENOUGH",
+          name: "Pilot sufficient stock",
+          price: "10",
+          currency: "TRY",
+          unit: "ML",
+          stockQuantity: "5",
+          lowStockThreshold: "1",
+        },
+        {
+          businessId: other.id,
+          sku: "FOREIGN",
+          name: "Foreign stock",
+          price: "10",
+          currency: "TRY",
+          unit: "ML",
+          stockQuantity: "0",
+          lowStockThreshold: "1",
+        },
+      ],
+    });
+    const stockSession = await growth.start("BUSINESS_GROWTH");
+    expect(
+      await growth.ask(stockSession.sessionId, "Düşük stoktaki ürünler"),
+    ).toMatchObject({
+      status: "COMPLETED",
+      resultTool: "inventory.low_stock",
+      result: {
+        products: [{ name: "Pilot low stock", quantity: 0.125, unit: "ML" }],
+        hasMore: false,
+      },
+    });
+    const forecastSession = await growth.start("BUSINESS_GROWTH");
+    expect(
+      await growth.ask(forecastSession.sessionId, "Gelir ve gider tahmini"),
+    ).toMatchObject({
+      status: "COMPLETED",
+      resultTool: "financial.forecast_summary",
+      result: { horizonDays: 30, currencies: [], hasMore: false },
+    });
 
     const copilot = createAssistantClient(professional, businessId);
     const copilotSession = await copilot.start("PROFESSIONAL_COPILOT");

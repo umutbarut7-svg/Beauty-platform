@@ -73,9 +73,13 @@ export function CustomerBooking({
     }
   }, []);
 
-  async function load(choice: OrzellShareTarget) {
+  async function load(choice: OrzellShareTarget, expiresAt?: string) {
+    const current = () =>
+      expiresAt === undefined || Date.parse(expiresAt) > Date.now();
+    if (!current()) throw new Error("Bu önerinin süresi doldu.");
     if (!sharedBookingEnabled(bookingSetting, choice)) return;
     if (
+      expiresAt === undefined &&
       publication?.target.businessId === choice.businessId &&
       publication.target.serviceId === choice.serviceId &&
       publication.target.professionalId === choice.professionalId
@@ -93,6 +97,7 @@ export function CustomerBooking({
     const raw = await api.request<unknown>(
       "/discovery/shared-service?" + query,
     );
+    if (!current()) throw new Error("Bu önerinin süresi doldu.");
     const service = parsePublishedShareService(raw, choice);
     if (!service || !service.locations.length || !service.professionals.length)
       throw new Error("Bu hizmetin randevu seçenekleri şu anda açık değil.");

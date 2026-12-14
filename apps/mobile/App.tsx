@@ -632,6 +632,39 @@ export default function App() {
     setCatalog(value);
     setScreen("discover");
   }
+  async function openPublishedService(
+    target: OrzellShareTarget,
+    verify: Promise<{
+      locations: readonly unknown[];
+      professionals: readonly unknown[];
+    } | null>,
+    expiresAt?: string,
+  ) {
+    const [publication, catalog] = await Promise.all([
+      verify,
+      api.request<MvpCatalog>(
+        `/mvp/v1/catalog/${encodeURIComponent(target.businessId)}`,
+      ),
+    ]);
+    if (expiresAt !== undefined && !(Date.parse(expiresAt) > Date.now())) {
+      setNotice("Bu önerinin süresi doldu.");
+      return;
+    }
+    if (
+      !publication?.locations.length ||
+      !publication.professionals.length ||
+      !canBookSharedSelection(catalog, target)
+    ) {
+      setNotice("Bu hizmetin randevu seçenekleri şu anda açık değil.");
+      return;
+    }
+    await choose(
+      { id: target.businessId },
+      target.serviceId,
+      target.professionalId,
+      catalog,
+    );
+  }
   async function openSharedBooking(target: OrzellShareTarget) {
     if (user?.role !== "CUSTOMER" || mode !== "customer") return false;
     let opened = false;
@@ -1250,24 +1283,16 @@ export default function App() {
                                       {button(
                                         `${service.name} · ${formatPrice(service.price, service.currency)}`,
                                         async () => {
-                                          const offer =
-                                            await serviceMatch.readMatchPublication(
+                                          await openPublishedService(
+                                            {
+                                              businessId: match.businessId,
+                                              serviceId: service.id,
+                                            },
+                                            serviceMatch.readMatchPublication(
                                               api,
                                               match,
                                               service.id,
-                                            );
-                                          if (
-                                            !offer.locations.length ||
-                                            !offer.professionals.length
-                                          ) {
-                                            setNotice(
-                                              "Bu hizmetin randevu seçenekleri şu anda açık değil.",
-                                            );
-                                            return;
-                                          }
-                                          await choose(
-                                            { id: match.businessId },
-                                            service.id,
+                                            ),
                                           );
                                         },
                                         true,
@@ -1292,21 +1317,26 @@ export default function App() {
                                 busy={busy}
                                 onChooseService={(suggestion) =>
                                   void run(async () => {
-                                    const publication =
-                                      await customerAssistant.readBookableSuggestion(
+                                    if (
+                                      !(
+                                        Date.parse(suggestion.expiresAt) >
+                                        Date.now()
+                                      )
+                                    ) {
+                                      setNotice("Bu önerinin süresi doldu.");
+                                      return;
+                                    }
+                                    await openPublishedService(
+                                      {
+                                        businessId: catalog.id,
+                                        serviceId: suggestion.serviceId,
+                                      },
+                                      customerAssistant.readBookableSuggestion(
                                         api,
                                         catalog.id,
                                         suggestion,
-                                      );
-                                    if (!publication) {
-                                      setNotice(
-                                        "Bu öneri artık rezervasyona açık değil.",
-                                      );
-                                      return;
-                                    }
-                                    await choose(
-                                      { id: publication.business.id },
-                                      publication.service.id,
+                                      ),
+                                      suggestion.expiresAt,
                                     );
                                   })
                                 }

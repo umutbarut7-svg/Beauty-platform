@@ -13,7 +13,6 @@ import {
   type OrzellShareTarget,
   type AssistantResponse,
   type MvpApiClient,
-  type PublishedShareService,
   type customerPanel,
 } from "@beauty-platform/types";
 type Props = {
@@ -24,7 +23,7 @@ type Props = {
   run: (fn: () => Promise<void>) => Promise<void>;
   bookingSetting?: string;
   discoveryEnabled?: boolean;
-  onBook: (target: OrzellShareTarget) => Promise<void>;
+  onBook: (target: OrzellShareTarget, expiresAt?: string) => Promise<void>;
   entry?: CustomerAssistantEntry;
   passport: readonly PassportEntry[];
 };
@@ -52,10 +51,7 @@ export function CustomerAssistant({
   const [response, setResponse] = useState<AssistantResponse | null>(null),
     [question, setQuestion] = useState<a.Question | null>(null),
     [failed, setFailed] = useState(false);
-  const [publication, setPublication] = useState<PublishedShareService | null>(
-      null,
-    ),
-    [evaluatedAt, setEvaluatedAt] = useState(0);
+  const [evaluatedAt, setEvaluatedAt] = useState(0);
   const [serviceInput, setServiceInput] = useState("");
   const [searchRequest, setSearchRequest] = useState("");
   const selected = choices?.find((x) => x.businessId === businessId);
@@ -66,7 +62,6 @@ export function CustomerAssistant({
     setSearchRequest("");
     setServiceInput("");
     setFailed(false);
-    setPublication(null);
     setEvaluatedAt(0);
   }
   async function refresh() {
@@ -83,7 +78,6 @@ export function CustomerAssistant({
     setResponse(null);
     setQuestion(q);
     setSearchRequest("");
-    setPublication(null);
     setEvaluatedAt(0);
     try {
       const next = await a.ask(api, selected.businessId, q, prior);
@@ -106,7 +100,6 @@ export function CustomerAssistant({
       );
       setResponse(next);
       setQuestion(null);
-      setPublication(null);
       setSearchRequest(request);
     } catch (error) {
       setFailed(true);
@@ -300,28 +293,31 @@ export function CustomerAssistant({
                             {date(x.windowStart)} – {date(x.windowEnd)}
                           </p>
                         ) : (
-                          <p key="service">
-                            Bir hizmet önerisi mevcut.{" "}
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                void run(async () => {
-                                  setPublication(null);
-                                  if (Date.parse(x.expiresAt) <= Date.now())
-                                    throw new Error("Suggestion expired");
-                                  setPublication(
-                                    await a.readSuggestedService(
-                                      api,
-                                      selected.businessId,
-                                      x.serviceId,
+                          <p key={x.serviceId}>
+                            {sharedBookingEnabled(bookingSetting, {
+                              businessId: selected.businessId,
+                              serviceId: x.serviceId,
+                            }) ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void run(() =>
+                                    onBook(
+                                      {
+                                        businessId: selected.businessId,
+                                        serviceId: x.serviceId,
+                                      },
+                                      x.expiresAt,
                                     ),
-                                  );
-                                })
-                              }
-                            >
-                              Güncel hizmeti doğrula
-                            </button>
+                                  )
+                                }
+                              >
+                                Önerilen hizmetin randevu seçenekleri
+                              </button>
+                            ) : (
+                              "Önerilen hizmet için web randevusu şu anda kullanılamıyor."
+                            )}
                           </p>
                         ),
                       )}
@@ -353,14 +349,7 @@ export function CustomerAssistant({
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() =>
-                                  void run(async () => {
-                                    await onBook(target);
-                                    document
-                                      .getElementById("yeni-randevu")
-                                      ?.scrollIntoView();
-                                  })
-                                }
+                                onClick={() => void run(() => onBook(target))}
                               >
                                 Randevu seçenekleri
                               </button>
@@ -376,63 +365,6 @@ export function CustomerAssistant({
               )}
             </div>
           )}
-          {publication &&
-            result?.kind === "suggestions" &&
-            result.items.some(
-              (x) =>
-                x.kind === "service" &&
-                x.serviceId === publication.service.id &&
-                Date.parse(x.expiresAt) > Date.now(),
-            ) && (
-              <article>
-                <h3>{publication.service.name}</h3>
-                {publication.professionals.map((p) => (
-                  <p key={p.id}>
-                    {p.displayName} · {p.price} {publication.service.currency} ·{" "}
-                    {p.durationMinutes} dakika{" "}
-                    {publication.locations.length > 0 &&
-                      sharedBookingEnabled(bookingSetting, {
-                        businessId: publication.business.id,
-                        serviceId: publication.service.id,
-                      }) && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              if (
-                                !result.items.some(
-                                  (item) =>
-                                    item.kind === "service" &&
-                                    item.serviceId === publication.service.id &&
-                                    Date.parse(item.expiresAt) > Date.now(),
-                                )
-                              ) {
-                                setPublication(null);
-                                return;
-                              }
-                              await onBook({
-                                businessId: publication.business.id,
-                                serviceId: publication.service.id,
-                                professionalId: p.id,
-                              });
-                              document
-                                .getElementById("yeni-randevu")
-                                ?.scrollIntoView();
-                            })
-                          }
-                        >
-                          Randevu seçenekleri
-                        </button>
-                      )}
-                  </p>
-                ))}
-                <p>
-                  Güncel katalog bilgisi. Müsaitlik rezervasyon ekranında
-                  yeniden kontrol edilir.
-                </p>
-              </article>
-            )}
           {blocked && (
             <button type="button" disabled={busy} onClick={reset}>
               Yeni soru başlat
