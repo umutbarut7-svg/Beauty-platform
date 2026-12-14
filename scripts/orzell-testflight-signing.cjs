@@ -7,6 +7,7 @@ process.umask(0o077);
 const team = "CDL78S6U9A";
 const pilotBundle = "com.orzell.app";
 const acceptance = process.argv.includes("--acceptance218");
+const verifyMain = process.argv.includes("--verify-main-profile");
 const bundle = acceptance ? "com.orzell.app.acceptance218" : pilotBundle;
 const pilotProfile = "ORZELL App Store";
 const profileName = acceptance
@@ -22,6 +23,19 @@ const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const mask = (value) => console.log("::add-mask::" + value);
 async function main() {
   if (process.platform !== "darwin") throw new Error("Signing requires macOS.");
+  if (
+    verifyMain &&
+    (process.argv.length !== 3 ||
+      process.env.ORZELL_MAIN_PROFILE_VERIFY_ENABLED !== "true" ||
+      process.env.GITHUB_REPOSITORY !== "umutbarut7-svg/Beauty-platform" ||
+      process.env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
+      process.env.GITHUB_REF !== "refs/heads/main" ||
+      process.env.GITHUB_WORKFLOW_REF !==
+        "umutbarut7-svg/Beauty-platform/.github/workflows/orzell-main-profile-verify.yml@refs/heads/main")
+  )
+    throw new Error(
+      "Main profile verification requires the protected workflow.",
+    );
   const build2 = process.env.ORZELL_REQUIRED_ACCEPTANCE_BUILD === "2";
   const acceptanceRef = build2
     ? "refs/heads/work/acceptance-218-build2"
@@ -67,6 +81,8 @@ async function main() {
       .toString("base64url");
   mask(token);
   async function apple(p, data) {
+    if (verifyMain && data !== undefined)
+      throw new Error("Main profile verification is read-only.");
     const r = await fetch("https://api.appstoreconnect.apple.com/v1/" + p, {
       method: data === undefined ? "GET" : "POST",
       headers: {
@@ -473,12 +489,13 @@ print(json.dumps({"hasAssociatedDomains":bool(p["Entitlements"].get("com.apple.d
     !cert.checkPrivateKey(distributionKey)
   )
     throw new Error("Recovered key does not match certificate.");
-  if (process.argv.includes("--verify-existing-signing")) {
+  if (verifyMain || process.argv.includes("--verify-existing-signing")) {
     try {
       if (
-        !acceptance ||
-        process.env.ORZELL_REQUIRED_ACCEPTANCE_BUILD !== "2" ||
-        !decoded.hasAssociatedDomains
+        !verifyMain &&
+        (!acceptance ||
+          process.env.ORZELL_REQUIRED_ACCEPTANCE_BUILD !== "2" ||
+          !decoded.hasAssociatedDomains)
       )
         throw new Error("Build 2 acceptance signing profile required.");
       const challenge = crypto.randomBytes(32);
@@ -486,7 +503,9 @@ print(json.dumps({"hasAssociatedDomains":bool(p["Entitlements"].get("com.apple.d
       if (!crypto.verify("sha256", challenge, cert.publicKey, signature))
         throw new Error("Distribution key challenge failed.");
       console.log(
-        "PASS: existing certificate, private key and acceptance profile match.",
+        verifyMain
+          ? "PASS: existing certificate, private key and com.orzell.app profile match."
+          : "PASS: existing certificate, private key and acceptance profile match.",
       );
       return;
     } finally {

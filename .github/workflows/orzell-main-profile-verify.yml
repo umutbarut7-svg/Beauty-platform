@@ -1,0 +1,33 @@
+name: ORZELL main app profile verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.actor == 'umutbarut7-svg' && github.run_attempt == 1
+    runs-on: macos-26
+    timeout-minutes: 8
+    environment: orzell-main-profile-verification
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Verify existing com.orzell.app distribution identity
+        env:
+          ORZELL_MAIN_PROFILE_VERIFY_ENABLED: ${{ secrets.ORZELL_MAIN_PROFILE_VERIFY_ENABLED }}
+          GH_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node scripts/orzell-testflight-signing.cjs --verify-main-profile
+      - name: Remove temporary encrypted backup and profile
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/orzell-signing"
