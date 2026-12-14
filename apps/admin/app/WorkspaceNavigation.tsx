@@ -7,9 +7,13 @@ import styles from "./business-workspace.module.css";
 export function WorkspaceNavigation({
   customerEnabled,
   discoveryEnabled,
+  webOrigin,
+  adminOrigin,
 }: {
   customerEnabled: boolean;
   discoveryEnabled: boolean;
+  webOrigin?: string | null;
+  adminOrigin?: string | null;
 }) {
   const path = usePathname();
   const discoveryActive =
@@ -19,13 +23,16 @@ export function WorkspaceNavigation({
   return (
     <nav className={styles.switcher} aria-label="ORZELL çalışma alanları">
       {discoveryEnabled && (
-        <a href="/discover" aria-current={discoveryActive ? "page" : undefined}>
+        <a
+          href={`${webOrigin ?? ""}/discover`}
+          aria-current={discoveryActive ? "page" : undefined}
+        >
           Keşfet
         </a>
       )}
       {customerEnabled && (
         <a
-          href="/customer"
+          href={`${webOrigin ?? ""}/customer`}
           aria-current={
             path === "/customer" || path?.startsWith("/customer/")
               ? "page"
@@ -36,7 +43,7 @@ export function WorkspaceNavigation({
         </a>
       )}
       <a
-        href="/"
+        href={`${adminOrigin ?? ""}/`}
         aria-current={path === "/" || path === "/login" ? "page" : undefined}
       >
         İşletme paneli

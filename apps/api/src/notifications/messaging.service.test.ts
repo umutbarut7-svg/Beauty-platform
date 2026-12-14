@@ -1,16 +1,23 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { ForbiddenException } from "@nestjs/common";
-import { describe, expect, it } from "vitest";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessagingService } from "./messaging.service.js";
 const user: any = { id: "u", role: "STAFF" };
-function fixture(member = true) {
+function fixture(member = true, blocked = false) {
   const messages: any[] = [];
   const tx: any = {
+    $queryRaw: async () => [],
+    businessMember: { count: async () => 2 },
+    communicationBlock: {
+      findFirst: async () => (blocked ? { blockerUserId: "v" } : null),
+    },
     conversation: {
       create: async () => ({ id: "c" }),
       update: async () => ({}),
     },
     conversationParticipant: {
+      findFirst: async () =>
+        member ? { conversation: { id: "c", status: "ACTIVE" } } : null,
       findMany: async () => [{ userId: "u" }, { userId: "v" }],
     },
     message: {
@@ -23,6 +30,7 @@ function fixture(member = true) {
   };
   const db: any = {
     businessMember: { count: async () => 2 },
+    communicationBlock: { findMany: async () => [] },
     $transaction: async (fn: any) => fn(tx),
     conversationParticipant: {
       findFirst: async () =>
@@ -42,6 +50,8 @@ function fixture(member = true) {
     },
   } as any);
 }
+afterEach(() => vi.unstubAllEnvs());
+
 describe("MessagingService", () => {
   it("creates messages with recipient receipts and read state", async () => {
     const service = fixture();
@@ -64,5 +74,29 @@ describe("MessagingService", () => {
     await expect(fixture().detail(user, "other", "c")).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+  it("rejects sending when a participant relationship is blocked", async () => {
+    await expect(
+      fixture(true, true).send(user, "b", "c", {
+        body: "hello",
+        idempotencyKey: "k",
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("rejects filtered text after Unicode normalization", async () => {
+    vi.stubEnv("ORZELL_MESSAGE_BLOCKED_PHRASES", "blocked demo phrase");
+    await expect(
+      fixture().send(user, "b", "c", {
+        body: "ＢＬＯＣＫＥＤ demo phrase",
+        idempotencyKey: "k",
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("keeps moderation evidence inaccessible to ordinary staff", async () => {
+    await expect(
+      fixture().listReports(user, "b", { page: 1, limit: 50 }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

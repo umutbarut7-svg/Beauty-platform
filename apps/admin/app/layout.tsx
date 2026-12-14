@@ -5,6 +5,7 @@ import { publicApiBase } from "./discover/service/published-service";
 import { WorkspaceNavigation } from "./WorkspaceNavigation";
 
 export const metadata = siteMetadata;
+export const dynamic = "force-dynamic";
 
 export default function RootLayout({
   children,
@@ -20,6 +21,8 @@ export default function RootLayout({
           İçeriğe geç
         </a>
         <WorkspaceNavigation
+          webOrigin={publicApiBase(process.env.ORZELL_PUBLIC_WEB_ORIGIN)}
+          adminOrigin={publicApiBase(process.env.ORZELL_PUBLIC_ADMIN_ORIGIN)}
           customerEnabled={
             !!publicApi && process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true"
           }

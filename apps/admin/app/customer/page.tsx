@@ -31,6 +31,9 @@ export default function CustomerPage() {
           }
           discoveryEnabled={process.env.ORZELL_WEB_DISCOVERY_ENABLED === "true"}
           bookingSetting={process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED}
+          appointmentMessagingEnabled={
+            process.env.ORZELL_APPOINTMENT_MESSAGING_ENABLED === "true"
+          }
         />
       ) : (
         <p>Web müşteri paneli şu anda kullanılamıyor.</p>

@@ -2,6 +2,7 @@
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
 import { CustomerBooking } from "./CustomerBooking";
+import { AppointmentConversation } from "./AppointmentConversation";
 import { useEffect, useRef, useState } from "react";
 import { CustomerDemands } from "./CustomerDemands";
 import { LaunchInterestPanel } from "./LaunchInterestPanel";
@@ -45,9 +46,11 @@ export function CustomerPanel({
   bookingSetting,
   discoveryEnabled,
   referralOrigin,
+  appointmentMessagingEnabled = false,
 }: {
   apiBase: string;
   referralOrigin?: string | null;
+  appointmentMessagingEnabled?: boolean;
   bookingSetting?: string;
   discoveryEnabled: boolean;
 }) {
@@ -331,6 +334,23 @@ export function CustomerPanel({
                       await loadBookings();
                       setNotice("İptal kaydı doğrulandı.");
                     })}
+                  {appointmentMessagingEnabled && b.status !== "PENDING" && (
+                    <AppointmentConversation
+                      key={JSON.stringify([actor, b.businessId, b.id])}
+                      api={api}
+                      actorId={actor}
+                      businessId={b.businessId}
+                      appointmentId={b.id}
+                      canSend={[
+                        "CONFIRMED",
+                        "CHECKED_IN",
+                        "IN_PROGRESS",
+                        "COMPLETED",
+                      ].includes(b.status)}
+                      busy={busy}
+                      run={run}
+                    />
+                  )}
                   {btn("Kampanya ölçüm iznini kaldır", async () => {
                     if (
                       !window.confirm(

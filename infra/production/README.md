@@ -29,6 +29,8 @@ Müşteri hostu Keşfet, Hesabım, bekleme listesi ve geçerli referans önizlem
 
 Keşif ve hesap için mevcut `ORZELL_WEB_DISCOVERY_ENABLED` ve `ORZELL_WEB_CUSTOMER_ENABLED` ayarları kullanılır. Bekleme listesi ve başvuru sırasıyla `ORZELL_WEB_WAITLIST_ENABLED` ve `ORZELL_LAUNCH_INTEREST_ENABLED` ile açılır. `ORZELL_REFERRAL_SHARE_ENABLED` referans önizlemesi ve hesap içi paylaşımı denetler. Compose bu özellikleri varsayılan olarak kapalı tutar ve web paylaşım adresini üretim müşteri hostundan alır.
 
+Randevu mesajlaşması için mevcut `ORZELL_APPOINTMENT_MESSAGING_ENABLED` ayarı API ve web paneline aynı değerle aktarılır. Varsayılan değer kapalıdır. Mobil adayda mevcut iOS ayarı ayrıca gerekir. Müşteri ve işletme navigasyonu kendi onaylı üretim HTTPS hostlarına gider. İşletme paneli müşteri hostuna açılmaz.
+
 ### Kamusal politika sayfaları
 
 Müşteri HTTPS hostu `/privacy`, `/terms` ve `/data-deletion` yollarını sunar. Onaylı tam Türkçe metinleri üretim Compose ortamına sırasıyla `ORZELL_PUBLIC_PRIVACY_TEXT`, `ORZELL_PUBLIC_TERMS_TEXT` ve `ORZELL_PUBLIC_DATA_DELETION_TEXT` olarak aktar. Çok satırlı metinleri Compose ortamında gerçek satır sonlarıyla sağla. Bunlar halka açık içerik alanlarıdır. Sır, müşteri bilgisi ve taslak metin içermezler.

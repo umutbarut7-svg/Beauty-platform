@@ -439,6 +439,13 @@ Additional endpoints:
 - `GET /businesses/:businessId/conversations/:id`
 - `GET|POST /businesses/:businessId/conversations/:id/messages`
 - `POST /businesses/:businessId/conversations/:id/messages/:messageId/read`
+- `POST /businesses/:businessId/conversations/:id/participants/:userId/block`
+- `POST /businesses/:businessId/conversations/:id/messages/:messageId/report`
+- `GET /businesses/:businessId/message-reports` and `POST /businesses/:businessId/message-reports/:reportId/review` (platform moderators)
+
+The existing business and participant permissions apply to blocks and reports. Blocking restricts both directions in the business and hides the blocked sender's old messages for the blocker. Moderators can keep or hide a reported message. The decision and audit event are written together. The queue shows reported content only to platform moderators and must be handled through the approved support workflow. Supply an approved newline-delimited phrase list through the API runtime setting `ORZELL_MESSAGE_BLOCKED_PHRASES`. The phrase list and the report queue are complementary controls. Release acceptance must verify the actual client controls, published support contact and moderation workflow.
+
+Appointment messaging is disabled unless the API has `ORZELL_APPOINTMENT_MESSAGING_ENABLED=true` and the iOS candidate was built with `EXPO_PUBLIC_ORZELL_APPOINTMENT_MESSAGING=true`. The customer opens the thread from their own appointment and cannot choose its staff participant. Safety reports remain available to authorized participants while normal sending is closed for cancelled appointments. Public profile and discovery rating-summary reports are separate from private consented photos. Only a platform moderator may hide either surface, with an audit entry.
 
 ### Search, Discovery & Ranking
 
