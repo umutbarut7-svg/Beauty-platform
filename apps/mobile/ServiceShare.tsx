@@ -47,6 +47,7 @@ export function ServiceShare({
     if (share)
       await Share.share({
         message: `${current.published.business.name} · ${current.published.service.name}
+Hizmeti, fiyatı ve uygun saatleri gör. ORZELL üzerinden randevu al.
 ${current.url}`,
       });
   }
@@ -131,7 +132,16 @@ ${current.url}`,
             style={[styles.button, (busy || !approved) && styles.disabled]}
             onPress={() => void run(() => verify())}
           >
-            <Text>Yayını tekrar doğrula</Text>
+            <Text>Bağlantıyı ve QR kodunu göster</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy || !approved }}
+            disabled={busy || !approved}
+            style={[styles.button, (busy || !approved) && styles.disabled]}
+            onPress={() => void run(() => verify(true))}
+          >
+            <Text>Hizmeti paylaş</Text>
           </Pressable>
           {approved && verified && (
             <>
@@ -143,14 +153,6 @@ ${current.url}`,
                 style={styles.link}
               />
               <ServiceQr key={draft.url} url={draft.url} />
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                style={styles.button}
-                onPress={() => void run(() => verify(true))}
-              >
-                <Text>Paylaşım menüsünü aç</Text>
-              </Pressable>
             </>
           )}
           {notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}
