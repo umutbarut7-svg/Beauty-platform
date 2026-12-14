@@ -39,6 +39,7 @@ interface DatabaseBusinessRow {
     _count: { appointments: number };
   }[];
   reviews: { rating: number }[];
+  discoveryRatingsHidden: boolean;
 }
 @Injectable()
 export class DatabaseSearchProvider implements SearchProvider {
@@ -353,6 +354,7 @@ export class DatabaseSearchProvider implements SearchProvider {
             },
           },
         },
+        discoveryRatingsHidden: true,
         reviews: { select: { rating: true } },
       },
     });
@@ -392,7 +394,7 @@ export class DatabaseSearchProvider implements SearchProvider {
           serviceIds: services.map((service) => service.serviceId),
           completedAppointments: _count.appointments,
         })),
-        ratings: r.reviews.map((x) => x.rating),
+        ratings: r.discoveryRatingsHidden ? [] : r.reviews.map((x) => x.rating),
         nextAvailabilityAt: null,
         availableStaffIds: [],
       }))

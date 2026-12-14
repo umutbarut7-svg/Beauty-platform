@@ -6,6 +6,7 @@ import { Module } from "@nestjs/common";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { DatabaseSearchProvider } from "./database-search.provider.js";
 import { DiscoveryController } from "./discovery.controller.js";
+import { PublicContentReportsController } from "./public-content-reports.controller.js";
 import { DiscoveryService } from "./discovery.service.js";
 import {
   CustomerResultDemandController,
@@ -21,6 +22,7 @@ import { DiscoveryAvailabilityService } from "./discovery-availability.service.j
   imports: [AppointmentsModule],
   controllers: [
     DiscoveryController,
+    PublicContentReportsController,
     CustomerResultDemandController,
     SharedServiceController,
     SharedBookingController,

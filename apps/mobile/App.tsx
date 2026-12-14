@@ -66,6 +66,8 @@ import { PublicProducts } from "./PublicProducts";
 import { BusinessConnections } from "./BusinessConnections";
 import { BusinessDemand } from "./BusinessDemand";
 import { CustomerNotifications } from "./CustomerNotifications";
+import { ConversationSafety } from "./ConversationSafety";
+import { PublicContentReport } from "./PublicContentReport";
 import { CustomerDemandRequests } from "./CustomerDemandRequests";
 import { DemandNotices } from "./DemandNotices";
 import { CustomerBusinesses } from "./CustomerBusinesses";
@@ -109,6 +111,9 @@ import {
   formatMinorUnits,
 } from "./ui";
 
+const showAppointmentMessaging =
+  process.env.EXPO_PUBLIC_ORZELL_APPOINTMENT_MESSAGING === "true";
+
 const api = new MvpApiClient(
   process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3001",
 );
@@ -130,7 +135,8 @@ type DiscoveryMode = keyof typeof discoveryModes;
 type MobileDiscoveryMatch = Pick<
   DiscoverySearchResponse["items"][number],
   "businessId" | "name" | "verified" | "city" | "services" | "professionals"
->;
+> &
+  Partial<Pick<DiscoverySearchResponse["items"][number], "rating">>;
 const transitions: Record<string, string[]> = {
   PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
   CONFIRMED: ["CHECKED_IN", "CANCELLED", "NO_SHOW"],
@@ -1128,6 +1134,19 @@ export default function App() {
                         {button(`${item.name} hizmetlerini gör`, () =>
                           choose({ id: item.businessId }),
                         )}
+                        {item.rating && (
+                          <Text style={styles.small}>
+                            Puan: {item.rating.average.toFixed(1)} ·{" "}
+                            {item.rating.count} değerlendirme
+                          </Text>
+                        )}
+                        <PublicContentReport
+                          api={api}
+                          businessId={item.businessId}
+                          hasRatings={Boolean(item.rating)}
+                          busy={busy}
+                          run={run}
+                        />
                       </View>
                     ))}
                     {discoveryCursor &&
@@ -1683,6 +1702,18 @@ export default function App() {
                         busy={busy}
                       />
                     </View>
+                    {showAppointmentMessaging && (
+                      <View style={styles.card}>
+                        <ConversationSafety
+                          key={JSON.stringify([user.id, business.id])}
+                          api={api}
+                          actorId={user.id}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                    )}
                     <NavigationPane visible={businessView === "professional"}>
                       <View style={styles.card}>
                         <BusinessConnections
@@ -2186,6 +2217,19 @@ export default function App() {
                           "İletişim bilgisi yok"}
                       </Text>
                     )}
+                    {showAppointmentMessaging &&
+                      mode === "customer" &&
+                      selected.own && (
+                        <ConversationSafety
+                          key={JSON.stringify([user.id, selected.id])}
+                          api={api}
+                          actorId={user.id}
+                          businessId={selected.businessId}
+                          appointmentId={selected.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                     {resultRead === "loading" && (
                       <Text style={styles.body}>Sonuç bilgisi yükleniyor.</Text>
                     )}

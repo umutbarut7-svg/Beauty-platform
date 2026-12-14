@@ -3,6 +3,7 @@ import { AuthModule } from "../auth/auth.module.js";
 import { CommunicationOutboxService } from "./communication-outbox.service.js";
 import {
   ConversationsController,
+  MessageReportsController,
   PushDevicesController,
 } from "./communication.controller.js";
 import { MessagingService } from "./messaging.service.js";
@@ -28,6 +29,7 @@ import { TemplateRendererService } from "./template-renderer.service.js";
     NotificationProviderConfigsController,
     PushDevicesController,
     ConversationsController,
+    MessageReportsController,
   ],
   providers: [
     NotificationsService,

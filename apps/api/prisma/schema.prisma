@@ -340,6 +340,10 @@ model User {
   pushDevices                  PushDevice[]
   conversationParticipants     ConversationParticipant[]
   sentMessages                 Message[]
+  messageReports               MessageReport[]
+  publicContentReports         PublicContentReport[]
+  communicationBlocks          CommunicationBlock[]       @relation("CommunicationBlocker")
+  communicationBlockedBy       CommunicationBlock[]       @relation("CommunicationBlocked")
   messageReceipts              MessageReceipt[]
   agentSessions                AgentSession[]
   aiRuns                       AIRun[]
@@ -383,6 +387,8 @@ model Business {
   coverImageUrl                    String?
   status                           BusinessStatus                    @default(ACTIVE)
   isPublic                         Boolean                           @default(false)
+  discoveryRatingsHidden           Boolean                           @default(false)
+  publicContentReports             PublicContentReport[]
   isVerified                       Boolean                           @default(false)
   timezone                         String                            @default("Europe/Istanbul")
   currency                         String                            @default("TRY") @db.Char(3)
@@ -450,6 +456,7 @@ model Business {
   pushDevices                      PushDevice[]
   conversations                    Conversation[]
   messages                         Message[]
+  communicationBlocks              CommunicationBlock[]
   communicationOutbox              CommunicationOutbox[]
   reviews                          Review[]
   idempotencyRecords               IdempotencyRecord[]
@@ -1107,17 +1114,20 @@ model PushDevice {
 }
 
 model Conversation {
-  id           String                    @id @default(cuid())
-  businessId   String
-  subject      String?
-  status       ConversationStatus        @default(ACTIVE)
-  createdAt    DateTime                  @default(now())
-  updatedAt    DateTime                  @updatedAt
-  business     Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  participants ConversationParticipant[]
-  messages     Message[]
+  id            String                    @id @default(cuid())
+  businessId    String
+  appointmentId String?
+  subject       String?
+  status        ConversationStatus        @default(ACTIVE)
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+  business      Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  appointment   Appointment?              @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
+  participants  ConversationParticipant[]
+  messages      Message[]
 
   @@unique([businessId, id])
+  @@unique([businessId, appointmentId])
   @@index([businessId, updatedAt])
 }
 
@@ -1145,6 +1155,8 @@ model Message {
   idempotencyKey String
   createdAt      DateTime         @default(now())
   editedAt       DateTime?
+  hiddenAt       DateTime?
+  reports        MessageReport[]
   conversation   Conversation     @relation(fields: [businessId, conversationId], references: [businessId, id], onDelete: Cascade)
   sender         User             @relation(fields: [senderUserId], references: [id], onDelete: Restrict)
   business       Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
@@ -1153,6 +1165,47 @@ model Message {
   @@unique([businessId, id])
   @@unique([businessId, idempotencyKey])
   @@index([businessId, conversationId, createdAt])
+}
+
+model CommunicationBlock {
+  businessId    String
+  blockerUserId String
+  blockedUserId String
+  createdAt     DateTime @default(now())
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  blocker       User     @relation("CommunicationBlocker", fields: [blockerUserId], references: [id], onDelete: Cascade)
+  blocked       User     @relation("CommunicationBlocked", fields: [blockedUserId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, blockerUserId, blockedUserId])
+  @@index([businessId, blockedUserId])
+}
+
+enum MessageReportReason {
+  HARASSMENT
+  SPAM
+  INAPPROPRIATE
+  OTHER
+}
+
+enum MessageReportDecision {
+  KEEP
+  HIDE
+}
+
+model MessageReport {
+  id             String                 @id @default(cuid())
+  businessId     String
+  messageId      String
+  reporterUserId String
+  reason         MessageReportReason
+  decision       MessageReportDecision?
+  reviewedAt     DateTime?
+  createdAt      DateTime               @default(now())
+  message        Message                @relation(fields: [businessId, messageId], references: [businessId, id], onDelete: Cascade)
+  reporter       User                   @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, messageId, reporterUserId])
+  @@index([businessId, reviewedAt, createdAt])
 }
 
 model MessageReceipt {
@@ -1454,6 +1507,7 @@ model Appointment {
   cancelledBy           User?                      @relation("AppointmentCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
   statusHistory         AppointmentStatusHistory[]
   notifications         Notification[]
+  conversation          Conversation?
 
   campaignBooking GrowthCampaignBooking?
   beautyJobResult BeautyJobResult?
@@ -4945,4 +4999,29 @@ model ConnectorOAuthAttempt {
 
   @@unique([businessId, provider])
   @@index([expiresAt])
+}
+
+enum PublicContentTarget {
+  PORTFOLIO
+  RATINGS
+}
+
+enum PublicContentDecision {
+  KEEP
+  HIDE
+}
+
+model PublicContentReport {
+  id             String                 @id @default(cuid())
+  businessId     String
+  reporterUserId String
+  target         PublicContentTarget
+  openKey        String?                @unique
+  decision       PublicContentDecision?
+  reviewedAt     DateTime?
+  createdAt      DateTime               @default(now())
+  business       Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  reporter       User                   @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, reviewedAt, createdAt])
 }

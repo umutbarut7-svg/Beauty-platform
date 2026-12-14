@@ -16,6 +16,7 @@ import { BusinessManagement } from "./BusinessManagement";
 import { BusinessSchedule } from "./BusinessSchedule";
 import { BusinessAssistants } from "./BusinessAssistants";
 import { BusinessVerification } from "./BusinessVerification";
+import { MessageModeration } from "./MessageModeration";
 import { BusinessGrowth } from "./BusinessGrowth";
 import styles from "./business-workspace.module.css";
 
@@ -392,6 +393,14 @@ export default function HomePage() {
                     busy={busy}
                     run={run}
                   />
+                  {user.role === "SUPER_ADMIN" && (
+                    <MessageModeration
+                      api={api}
+                      businessId={selected.id}
+                      busy={busy}
+                      run={run}
+                    />
+                  )}
                   <BusinessVerification
                     api={api}
                     businessId={selected.id}
