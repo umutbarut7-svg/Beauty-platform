@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
+  readAppointmentMaterials,
+  recordAppointmentMaterials,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
   type CatalogProduct,
@@ -40,7 +42,6 @@ export function AppointmentMaterials({
     null,
   );
   const [message, setMessage] = useState("");
-  const endpoint = `/businesses/${businessId}/appointments/${appointmentId}/materials`;
   const button = (label: string, action: () => Promise<void>) => (
     <Pressable
       accessibilityRole="button"
@@ -54,12 +55,14 @@ export function AppointmentMaterials({
   );
   async function read() {
     setLoaded(false);
-    const result = await api.request<{
-      consumption: AppointmentConsumption | null;
-    }>(endpoint);
-    setReceipt(result.consumption);
+    const result = await readAppointmentMaterials(
+      api,
+      businessId,
+      appointmentId,
+    );
+    setReceipt(result);
     setLoaded(true);
-    if (result.consumption) {
+    if (result) {
       setPending(null);
       setLines([]);
       setReview(false);
@@ -90,9 +93,10 @@ export function AppointmentMaterials({
   async function submit(payload: AppointmentConsumptionInput) {
     setPending(payload);
     try {
-      const result = await api.request<AppointmentConsumption>(
-        endpoint,
-        "POST",
+      const result = await recordAppointmentMaterials(
+        api,
+        businessId,
+        appointmentId,
         payload,
       );
       setReceipt(result);
@@ -110,14 +114,16 @@ export function AppointmentMaterials({
       ) {
         // A definite rejection permits editing only after a successful read
         // establishes that no earlier request already committed this receipt.
-        const result = await api.request<{
-          consumption: AppointmentConsumption | null;
-        }>(endpoint);
-        setReceipt(result.consumption);
+        const result = await readAppointmentMaterials(
+          api,
+          businessId,
+          appointmentId,
+        );
+        setReceipt(result);
         setPending(null);
         setReview(false);
         setMessage(
-          result.consumption
+          result
             ? "Bu randevunun sarfı daha önce kaydedilmiş. Kayıtlı liste gösteriliyor."
             : "Sarf kaydedilmedi. Güncel stokları yükleyip ürün, miktar ve randevu durumunu kontrol et.",
         );

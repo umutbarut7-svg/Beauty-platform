@@ -1,0 +1,117 @@
+import { object, resourceId } from "./finance/financial-cash.js";
+import type { MvpApiClient } from "./mvp-client.js";
+import type {
+  AppointmentConsumption,
+  AppointmentConsumptionInput,
+} from "./mvp-inventory.js";
+
+type Api = Pick<MvpApiClient, "request">;
+const decimal = /^\d{1,12}(?:\.\d{1,3})?$/;
+function quantity(value: unknown, allowZero = false) {
+  if (
+    typeof value !== "string" ||
+    !decimal.test(value) ||
+    (!allowZero && Number(value) <= 0)
+  )
+    throw new Error("Geçersiz sarf miktarı.");
+  return value;
+}
+function endpoint(businessId: string, appointmentId: string) {
+  if (!resourceId(businessId) || !resourceId(appointmentId))
+    throw new Error("Sarf randevusu doğrulanamadı.");
+  return `/businesses/${businessId}/appointments/${appointmentId}/materials`;
+}
+function parseReceipt(
+  value: unknown,
+  appointmentId: string,
+): AppointmentConsumption {
+  const row = object(value);
+  if (
+    row.kind !== "APPOINTMENT_CONSUMPTION" ||
+    row.appointmentId !== appointmentId ||
+    !resourceId(row.operationId) ||
+    !resourceId(row.serviceId) ||
+    typeof row.serviceName !== "string" ||
+    typeof row.reason !== "string" ||
+    typeof row.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(row.createdAt)) ||
+    !Array.isArray(row.items) ||
+    row.items.length < 1 ||
+    row.items.length > 50
+  )
+    throw new Error("Randevu sarf kaydı doğrulanamadı.");
+  const items = row.items.map(
+    (item: unknown): AppointmentConsumption["items"][number] => {
+      const line = object(item);
+      if (
+        !resourceId(line.productId) ||
+        !resourceId(line.movementId) ||
+        typeof line.productName !== "string" ||
+        typeof line.sku !== "string" ||
+        (line.unit !== "UNIT" && line.unit !== "ML" && line.unit !== "G")
+      )
+        throw new Error("Sarf ürün satırı doğrulanamadı.");
+      return {
+        productId: line.productId,
+        movementId: line.movementId,
+        productName: line.productName,
+        sku: line.sku,
+        unit: line.unit,
+        quantity: quantity(line.quantity),
+        quantityAfter: quantity(line.quantityAfter, true),
+      };
+    },
+  );
+  if (new Set(items.map((line) => line.productId)).size !== items.length)
+    throw new Error("Yinelenen sarf satırı.");
+  return {
+    appointmentId,
+    operationId: row.operationId,
+    serviceId: row.serviceId,
+    serviceName: row.serviceName,
+    reason: row.reason,
+    createdAt: row.createdAt,
+    items,
+  };
+}
+export async function readAppointmentMaterials(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+) {
+  const row = object(
+    await api.request<unknown>(endpoint(businessId, appointmentId)),
+  );
+  return row.consumption === null
+    ? null
+    : parseReceipt(row.consumption, appointmentId);
+}
+export async function recordAppointmentMaterials(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+  payload: AppointmentConsumptionInput,
+) {
+  const receipt = parseReceipt(
+    await api.request<unknown>(
+      endpoint(businessId, appointmentId),
+      "POST",
+      payload,
+    ),
+    appointmentId,
+  );
+  const requested = new Map(
+    payload.items.map((line) => [line.productId, quantity(line.quantity)]),
+  );
+  if (
+    receipt.reason !== payload.reason.trim() ||
+    requested.size !== receipt.items.length ||
+    receipt.items.some(
+      (line) =>
+        !requested.has(line.productId) ||
+        Number(requested.get(line.productId)) !== Number(line.quantity),
+    )
+  )
+    throw new Error("Sarf yanıtı onaylanan listeyle eşleşmiyor.");
+  return receipt;
+}

@@ -275,6 +275,7 @@ export * from "./mvp-client.js";
 export { formatMinorUnits } from "./money.js";
 
 export * from "./mvp-inventory.js";
+export * from "./appointment-materials.js";
 export * from "./mvp-b2b.js";
 
 export * as financialCash from "./finance/financial-cash.js";

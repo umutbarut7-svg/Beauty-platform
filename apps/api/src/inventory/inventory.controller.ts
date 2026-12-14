@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -90,14 +91,18 @@ export class PublicProductsController {
 @Controller("businesses/:businessId/appointments/:appointmentId/materials")
 export class AppointmentMaterialsController {
   constructor(private readonly inventory: InventoryService) {}
-  @Get() get(
+  @Get()
+  @Header("Cache-Control", "private, no-store")
+  get(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,
   ) {
     return this.inventory.consumption(user, businessId, appointmentId);
   }
-  @Post() consume(
+  @Post()
+  @Header("Cache-Control", "private, no-store")
+  consume(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,

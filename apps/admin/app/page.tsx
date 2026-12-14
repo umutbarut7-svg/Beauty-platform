@@ -7,6 +7,7 @@ import {
   type Business,
 } from "./business-contract";
 import { BusinessConnections } from "./BusinessConnections";
+import type { SaleAppointmentEntry } from "./BusinessSales";
 import { BusinessFinance } from "./BusinessFinance";
 import { BusinessCrm } from "./BusinessCrm";
 import { BusinessInventory } from "./BusinessInventory";
@@ -87,6 +88,7 @@ export default function HomePage() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<WorkspaceMode>("simple");
+  const [saleEntry, setSaleEntry] = useState<SaleAppointmentEntry>();
   const { business: selected, area, visitedAreas } = workspace;
   const running = useRef(false);
   const focusDestination = useRef<string | null>(null);
@@ -97,6 +99,7 @@ export default function HomePage() {
   }, [workspace]);
 
   function selectBusiness(business: Business | null) {
+    setSaleEntry(undefined);
     setWorkspace(workspaceFor(business));
   }
 
@@ -340,6 +343,23 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessAppointments
+                    onOpenSale={(appointment) => {
+                      if (
+                        appointment.businessId !== selected.id ||
+                        appointment.status !== "COMPLETED"
+                      )
+                        return;
+                      setSaleEntry((previous) => ({
+                        appointment,
+                        revision: (previous?.revision ?? 0) + 1,
+                      }));
+                      visitArea("finance", "business-sales-heading");
+                    }}
+                    canManageOperations={[
+                      "BUSINESS_OWNER",
+                      "BUSINESS_ADMIN",
+                      "SUPER_ADMIN",
+                    ].includes(user.role)}
                     api={api}
                     businessId={selected.id}
                     timezone={selected.timezone}
@@ -373,6 +393,11 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessFinance
+                    appointmentEntry={
+                      saleEntry?.appointment.businessId === selected.id
+                        ? saleEntry
+                        : undefined
+                    }
                     api={api}
                     businessId={selected.id}
                     actorId={user.id}

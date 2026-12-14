@@ -5,7 +5,7 @@ import { AICostOverview } from "./AICostOverview";
 import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
 import { BusinessCashDesk } from "./BusinessCashDesk";
-import { BusinessSales } from "./BusinessSales";
+import { BusinessSales, type SaleAppointmentEntry } from "./BusinessSales";
 import { SignedTenderComparison } from "./SignedTenderComparison";
 import {
   dailyClose,
@@ -20,6 +20,7 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   actorId: string;
+  appointmentEntry?: SaleAppointmentEntry;
   timezone: string;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -42,6 +43,7 @@ export function BusinessFinance({
   api,
   businessId,
   actorId,
+  appointmentEntry,
   timezone,
   busy,
   run,
@@ -178,6 +180,7 @@ export function BusinessFinance({
         run={run}
       />
       <BusinessSales
+        appointmentEntry={appointmentEntry}
         api={api}
         businessId={businessId}
         actorId={actorId}

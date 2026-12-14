@@ -1,4 +1,5 @@
 "use client";
+import { AppointmentMaterials } from "./AppointmentMaterials";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useRef, useState } from "react";
 import { AppointmentResult, type ResultCommand } from "./AppointmentResult";
@@ -13,6 +14,8 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   timezone: string;
+  canManageOperations: boolean;
+  onOpenSale: (appointment: appointments.DayAppointment) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -35,6 +38,8 @@ export function BusinessAppointments({
   api,
   businessId,
   timezone,
+  canManageOperations,
+  onOpenSale,
   busy,
   run,
 }: Props) {
@@ -214,6 +219,24 @@ export function BusinessAppointments({
                   busy={busy}
                   run={run}
                 />
+              )}
+              {canManageOperations && item.status === "COMPLETED" && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onOpenSale(item)}
+                  >
+                    Adisyon ve tahsilatı aç
+                  </button>
+                  <AppointmentMaterials
+                    api={api}
+                    businessId={businessId}
+                    appointmentId={item.id}
+                    busy={busy}
+                    run={run}
+                  />
+                </>
               )}
               {btn("Durum geçmişi", async () => {
                 setHistory(null);

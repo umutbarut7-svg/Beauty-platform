@@ -1,6 +1,6 @@
 "use client";
 import { InvoiceHandoff } from "./InvoiceHandoff";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BusinessStaffFinance } from "./BusinessStaffFinance";
 import {
   businessAppointments as a,
@@ -12,7 +12,12 @@ import {
   formatMinorUnits,
   type MvpApiClient,
 } from "@beauty-platform/types";
+export type SaleAppointmentEntry = {
+  appointment: a.DayAppointment;
+  revision: number;
+};
 type Props = {
+  appointmentEntry?: SaleAppointmentEntry;
   api: MvpApiClient;
   businessId: string;
   actorId: string;
@@ -109,6 +114,7 @@ export function BusinessSales({
   businessId,
   actorId,
   timezone,
+  appointmentEntry,
   busy,
   run,
 }: Props) {
@@ -158,6 +164,42 @@ export function BusinessSales({
     setRestock(false);
     setRefundAmounts({});
   }
+  const appliedEntry = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      !appointmentEntry ||
+      busy ||
+      appliedEntry.current === appointmentEntry.revision
+    )
+      return;
+    appliedEntry.current = appointmentEntry.revision;
+    const appointment = appointmentEntry.appointment;
+    if (
+      appointment.businessId !== businessId ||
+      appointment.status !== "COMPLETED"
+    )
+      return;
+    if (draft || evidence) {
+      setNotice(
+        "Önce açık tahsilat veya iade hazırlığını tamamlayın ya da kapatın.",
+      );
+      return;
+    }
+    void run(async () => {
+      setMode("appointment");
+      setJournal(null);
+      setNotice("");
+      clearSale();
+      const next = { businessId, appointmentId: appointment.id };
+      setScope(next);
+      const [records, currentJournal] = await Promise.all([
+        col.readAppointmentCollection(api, next),
+        r.readSalesRecovery(api, businessId, actorId),
+      ]);
+      setData(records);
+      setJournal(currentJournal);
+    });
+  }, [appointmentEntry, busy]);
   const writable =
     !!journal && !journal.pending && !journal.blockedByOtherDomain;
   const btn = (label: string, fn: () => Promise<void>) => (
@@ -421,7 +463,17 @@ export function BusinessSales({
       (scope && !scope.retail && data?.currency === "TRY" && !data.ticket));
   return (
     <section aria-label="Adisyon ve tahsilat">
-      <h3>Adisyon ve tahsilat</h3>
+      <h3 id="business-sales-heading" tabIndex={-1}>
+        Adisyon ve tahsilat
+      </h3>
+      {scope &&
+        !scope.retail &&
+        scope.appointmentId === appointmentEntry?.appointment.id && (
+          <p>
+            {appointmentEntry.appointment.serviceName} ·{" "}
+            {appointmentEntry.appointment.customerName ?? "Müşteri"}
+          </p>
+        )}
       <p>
         Gerçekleşmiş tahsilat kaydıdır. Bankaya veya POS cihazına ödeme talimatı
         gönderilmez.
