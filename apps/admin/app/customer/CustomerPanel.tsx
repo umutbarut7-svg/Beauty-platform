@@ -44,8 +44,10 @@ export function CustomerPanel({
   apiBase,
   bookingSetting,
   discoveryEnabled,
+  referralOrigin,
 }: {
   apiBase: string;
+  referralOrigin?: string | null;
   bookingSetting?: string;
   discoveryEnabled: boolean;
 }) {
@@ -480,6 +482,7 @@ export function CustomerPanel({
               busy={busy}
               run={run}
               showReferrals
+              referralOrigin={referralOrigin}
             />
             <CustomerNotifications
               key={actor + ":notifications"}

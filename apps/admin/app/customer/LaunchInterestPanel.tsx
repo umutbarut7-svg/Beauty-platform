@@ -7,6 +7,7 @@ type Props = {
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
   showReferrals?: boolean;
+  referralOrigin?: string | null;
 };
 export function LaunchInterestPanel({
   api,
@@ -14,6 +15,7 @@ export function LaunchInterestPanel({
   busy,
   run,
   showReferrals = false,
+  referralOrigin,
 }: Props) {
   const [data, setData] = useState<Awaited<
       ReturnType<typeof g.readInterest>
@@ -22,7 +24,10 @@ export function LaunchInterestPanel({
   const [codes, setCodes] = useState<Awaited<
     ReturnType<typeof g.readOwnCodes>
   > | null>(null);
-  const origin = process.env.NEXT_PUBLIC_ORZELL_SHARE_ORIGIN;
+  const origin =
+    referralOrigin === undefined
+      ? process.env.NEXT_PUBLIC_ORZELL_SHARE_ORIGIN
+      : referralOrigin;
   const btn = (label: string, fn: () => Promise<void>) => (
     <button type="button" disabled={busy} onClick={() => void run(fn)}>
       {label}

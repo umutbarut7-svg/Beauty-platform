@@ -23,6 +23,12 @@ Migration konteyneri Prisma geçişi başarılı olduktan sonra `runtime-grants.
 
 Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker compose -f compose.yml -f compose.ingress.yml up -d api worker admin gateway` mevcut imajları birlikte başlatır. Gateway üretim TLS durumunu ayrı kalıcı volume'da tutar. DNS, sertifika ve gerçek HTTPS /health/ready sonucu canlı kabulde doğrulanır. Katalog açıldığında `verify-public-release.py` seçilen yayınlanmış işletme/hizmet kimliğiyle katalog, CORS, hizmet sayfası ve iOS bağlantısını salt okunur kontrol eder. İlk rezervasyon kabulü için mevcut işletme/hizmet kapsamını `ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED` üzerinden API ve web birlikte kullanır. Kampanya ve rezervasyon ayarları varsayılan olarak kapalıdır.
 
+### Müşteri edinimi ve web çalışma alanı
+
+Müşteri hostu Keşfet, Hesabım, bekleme listesi ve geçerli referans önizlemelerini mevcut Next uygulamasına yönlendirir. Bağlantı hostu bu müşteri yollarına gelen GET ve HEAD isteklerini onaylı müşteri hostuna taşır. Randevu hedefi ve sorgu parametreleri korunur. Referans önizlemesi dönüşüm veya ödül üretmez.
+
+Keşif ve hesap için mevcut `ORZELL_WEB_DISCOVERY_ENABLED` ve `ORZELL_WEB_CUSTOMER_ENABLED` ayarları kullanılır. Bekleme listesi ve başvuru sırasıyla `ORZELL_WEB_WAITLIST_ENABLED` ve `ORZELL_LAUNCH_INTEREST_ENABLED` ile açılır. `ORZELL_REFERRAL_SHARE_ENABLED` referans önizlemesi ve hesap içi paylaşımı denetler. Compose bu özellikleri varsayılan olarak kapalı tutar ve web paylaşım adresini üretim müşteri hostundan alır.
+
 ### Kamusal politika sayfaları
 
 Müşteri HTTPS hostu `/privacy`, `/terms` ve `/data-deletion` yollarını sunar. Onaylı tam Türkçe metinleri üretim Compose ortamına sırasıyla `ORZELL_PUBLIC_PRIVACY_TEXT`, `ORZELL_PUBLIC_TERMS_TEXT` ve `ORZELL_PUBLIC_DATA_DELETION_TEXT` olarak aktar. Çok satırlı metinleri Compose ortamında gerçek satır sonlarıyla sağla. Bunlar halka açık içerik alanlarıdır. Sır, müşteri bilgisi ve taslak metin içermezler.
