@@ -24,7 +24,11 @@ const titles: Record<AssistantKind, string> = {
 };
 type Props = {
   authScopeKey: string;
-  renderResult?: (tool: AssistantResultTool, result: unknown) => ReactNode;
+  renderResult?: (
+    tool: AssistantResultTool,
+    result: unknown,
+    request: string,
+  ) => ReactNode;
   api: MvpApiClient;
   businessId: string;
   kind: AssistantKind;
@@ -44,6 +48,7 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
   const styles = useStyles();
   const [response, setResponse] = useState<AssistantResponse | null>(null);
   const [message, setMessage] = useState("");
+  const [lastRequest, setLastRequest] = useState("");
   const [failed, setFailed] = useState(false);
   const [sending, setSending] = useState(false);
   const locked = useRef(false);
@@ -51,6 +56,7 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
   useEffect(() => {
     setResponse(null);
     setMessage("");
+    setLastRequest("");
     setFailed(false);
     setSending(false);
     return () => {
@@ -82,6 +88,7 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
       if (result.sessionId !== session.sessionId)
         throw new Error("Assistant session mismatch");
       setResponse(result);
+      setLastRequest(message);
       setMessage("");
     } catch (error) {
       if (current === generation.current) {
@@ -170,6 +177,10 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
             kimliği yazmayın; profil bağlantınızı kontrol edin.
           </Text>
         )}
+      {response?.status === "NEEDS_INFORMATION" &&
+        response.question?.field === "service" && (
+          <Text>Aradığın hizmeti yaz. Örnek: Hizmet bul: saç kesimi</Text>
+        )}
       {response?.meta.noMatch && <Text>Uygun sonuç bulunamadı.</Text>}
       {response?.meta.capability === "NOT_AVAILABLE" && (
         <Text>Bu özellik şu anda kullanılamıyor.</Text>
@@ -177,7 +188,7 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
       {response?.result != null &&
         !failed &&
         (resultTool && renderResult ? (
-          renderResult(resultTool, response.result)
+          renderResult(resultTool, response.result, lastRequest)
         ) : (
           <Text>Ayrıntılı sonuç gösterilemiyor.</Text>
         ))}

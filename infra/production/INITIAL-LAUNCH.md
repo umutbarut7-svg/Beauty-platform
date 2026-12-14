@@ -85,6 +85,10 @@ AL2023 Docker paketini yalnız eksikse kurar, farklı var olan eklentiyi korur v
 5. Alarm şablonunu ve zamanlayıcıyı yalnız alarm maliyeti/dağıtımı onaylandığında etkinleştir. En az bir alarm teslimini ve normale dönüşü kontrollü biçimde doğrula. Mevcut test kanıtlarını tekrar kullan; canlı provider kapıları ayrı.
 6. Onaylı DNS kayıtları hazır olduğunda, ayrı ingress/yayın kararıyla `initial-launch.py open --manifest MANIFEST --expected-sha SHA --account ACCOUNT --database DB --approved` çalışır. Yalnız aynı staged manifest açılır. Başlangıç veya HTTPS readiness başarısız olursa yeni gateway durdurulur. Başarılı readiness sonrasında yayınlanmış hizmet, kampanya, rezervasyon ve izinli sentetik tahsilat/mutabakat zinciri bütünleşik adayda doğrulanır. Build 1242 imzalama ve mevcut iç gruba dağıtım ayrıca onaylanır. Android en son.
 
+## İlk yayın kapsamı ve pilot sonrası iş sırası
+
+İlk pilotun B2B kapsamı mevcut tedarikçi kataloğu, teklif isteği, alıcı notu, fiyat veya ret yanıtı ve iptal akışıdır. 15 Aralık 2026 tarihinde teklif başına özel, yazılı işletme–tedarikçi sohbeti pilot sonrası geliştirme kapsamına onaylandı. Tasarım, teklifin alıcı ve tedarikçi taraflarının güncel yetkisini ayrı doğrular. Bildirim, spam sınırı, engelleme, şikâyet ve denetim B2C randevu konuşmalarından ayrı uygulanır. İlk yayın takvimi mevcut pilot kapsamıyla ilerler. Pilot sonrası uygulama, bağımsız inceleme, harcama ve yayın için mevcut onaylar geçerlidir.
+
 ## Geri dönüş
 
 Başarılı migration kaydedildiyse core başlangıcı tekrar denenebilir ve migration yeniden çalışmaz. Migration sonucu belirsizse faz kaydını silme; schema geçmişini, snapshot'ı ve veri bütünlüğünü yetkili operatörle uzlaştır. Gateway geri çekilmesi veritabanını geri almaz. Önceki imaja dönüş yalnız şema geriye uyumluysa; DB geri yükleme ayrı onay ve veri uzlaştırması gerektirir. GitHub ve uygulama üzerinden müşteri trafiği açma, bu kontrollerden ayrı onaylıdır.

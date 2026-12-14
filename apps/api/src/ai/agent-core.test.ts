@@ -62,13 +62,39 @@ describe("agent core", () => {
     expect(plan.intent).toBe("UNKNOWN");
     expect(plan.toolName).toBeUndefined();
   });
-  it("preserves booking routing outside the business agent", () => {
+  it("routes a question about empty appointment slots to a read tool", () => {
     expect(
       new AgentPlanner().plan(
         { source: "TEXT", content: "boş randevu" },
         "BOOKING",
       ).toolName,
-    ).toBe("booking.create");
+    ).toBe("availability.check");
+  });
+  it("binds the entered service to a bounded read-only customer discovery call", () => {
+    const planner = new AgentPlanner();
+    expect(
+      planner.plan(
+        { source: "TEXT", content: "Hizmet bul: SAÇ KESİMİ" },
+        "CUSTOMER_BEAUTY",
+      ),
+    ).toMatchObject({
+      intent: "DISCOVER_SERVICE",
+      toolName: "discovery.search",
+      arguments: { service: "saç kesimi", entityType: "SERVICE", limit: 20 },
+      missingInformation: [],
+    });
+  });
+  it("requests a missing service without searching the general catalog", () => {
+    expect(
+      new AgentPlanner().plan(
+        { source: "TEXT", content: "Hizmet bul:" },
+        "CUSTOMER_BEAUTY",
+      ),
+    ).toMatchObject({
+      arguments: {},
+      missingInformation: ["service"],
+      question: { field: "service" },
+    });
   });
   it("produces UNKNOWN and asks for the highest-information missing field", () => {
     const planner = new AgentPlanner();

@@ -94,7 +94,8 @@ export function CustomerBooking({
       "/discovery/shared-service?" + query,
     );
     const service = parsePublishedShareService(raw, choice);
-    if (!service) throw new Error("Hizmet bilgisi doğrulanamadı.");
+    if (!service || !service.locations.length || !service.professionals.length)
+      throw new Error("Bu hizmetin randevu seçenekleri şu anda açık değil.");
     setPublication({ target: choice, service });
   }
 
@@ -162,6 +163,7 @@ export function CustomerBooking({
         busy={busy}
         run={run}
         bookingSetting={bookingSetting}
+        discoveryEnabled={discoveryEnabled}
         onBook={load}
       />
     </>

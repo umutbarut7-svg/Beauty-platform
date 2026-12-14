@@ -5,6 +5,7 @@ export const assistantPrompts: Record<AssistantKind, readonly string[]> = {
     "Sonraki hizmet önerim",
     "Bakım zamanı önerim",
     "Hizmet geçmişim",
+    "Hizmet bul: saç kesimi",
   ],
   BUSINESS_GROWTH: [
     "İşletme analizi",

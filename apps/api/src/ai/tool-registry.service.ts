@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
+import { validate } from "class-validator";
 import { DiscoveryService } from "../discovery/discovery.service.js";
 import { AvailabilityService } from "../appointments/availability.service.js";
 import { AppointmentsService } from "../appointments/appointments.service.js";
@@ -8,7 +9,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { customerAssistantHistoryScope } from "./customer-assistant-history-scope.js";
 import { professionalBookingScope } from "./professional-booking-scope.js";
 import type { AgentTool } from "./agent.types.js";
-import type { DiscoverySearchQueryDto } from "../discovery/discovery.dto.js";
+import { DiscoverySearchQueryDto } from "../discovery/discovery.dto.js";
 import { BeautyDNAService } from "../beauty-dna/beauty-dna.service.js";
 import { ProfessionalIntelligenceService } from "../professional-intelligence/professional-intelligence.service.js";
 import { BusinessIntelligenceService } from "../business-intelligence/business-intelligence.service.js";
@@ -65,6 +66,8 @@ export class ToolRegistry {
         false,
         [
           "query",
+          "service",
+          "entityType",
           "categoryId",
           "serviceId",
           "professionalId",
@@ -82,7 +85,20 @@ export class ToolRegistry {
           "sort",
           "limit",
         ],
-        (i) => discovery.search(i as unknown as DiscoverySearchQueryDto),
+        async (i) => {
+          const query = Object.assign(new DiscoverySearchQueryDto(), i);
+          if (
+            (
+              await validate(query, {
+                whitelist: true,
+                forbidNonWhitelisted: true,
+                forbidUnknownValues: true,
+              })
+            ).length
+          )
+            throw new BadRequestException("Invalid discovery tool arguments");
+          return discovery.search(query);
+        },
       ),
       this.tool(
         "availability.check",

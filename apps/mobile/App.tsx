@@ -17,6 +17,7 @@ import {
   USER_ROLES,
   type DiscoverySearchResponse,
   customerAssistant,
+  assistantServiceMatches,
   customerDemand,
   customerPanel,
   discoveryCategories,
@@ -1224,7 +1225,56 @@ export default function App() {
                           kind="CUSTOMER_BEAUTY"
                           busy={busy}
                           run={run}
-                          renderResult={(kind, value) => {
+                          renderResult={(kind, value, request) => {
+                            if (kind === "discovery.search") {
+                              const matches = assistantServiceMatches(
+                                value,
+                                request,
+                              );
+                              if (!matches)
+                                return (
+                                  <Text>Hizmet sonuçları doğrulanamadı.</Text>
+                                );
+                              return matches.items.map((match) => (
+                                <View
+                                  key={match.businessId}
+                                  style={styles.card}
+                                >
+                                  <Text style={styles.heading}>
+                                    {match.name}
+                                  </Text>
+                                  {match.services.map((service) => (
+                                    <View key={service.id}>
+                                      {button(
+                                        `${service.name} · ${formatPrice(service.price, service.currency)}`,
+                                        async () => {
+                                          const offer =
+                                            await serviceMatch.readMatchPublication(
+                                              api,
+                                              match,
+                                              service.id,
+                                            );
+                                          if (
+                                            !offer.locations.length ||
+                                            !offer.professionals.length
+                                          ) {
+                                            setNotice(
+                                              "Bu hizmetin randevu seçenekleri şu anda açık değil.",
+                                            );
+                                            return;
+                                          }
+                                          await choose(
+                                            { id: match.businessId },
+                                            service.id,
+                                          );
+                                        },
+                                        true,
+                                      )}
+                                    </View>
+                                  ))}
+                                </View>
+                              ));
+                            }
                             if (
                               kind !== "beauty_dna.context" &&
                               kind !== "prediction.next_service" &&

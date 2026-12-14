@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { ToolRegistry } from "./tool-registry.service.js";
-function registry() {
+function registry(search = vi.fn()) {
   return new ToolRegistry(
-    { search: vi.fn() } as never,
+    { search } as never,
     { calculate: vi.fn() } as never,
     {
       get: vi.fn(),
@@ -59,6 +59,25 @@ describe("tool registry", () => {
     );
     expect(() => value.validate(tool, { query: { raw: "x" } })).toThrow(
       "Invalid tool argument value",
+    );
+  });
+  it("validates assistant service discovery against the same bounded query DTO", async () => {
+    const search = vi.fn();
+    const tool = registry(search).get("discovery.search");
+    await expect(
+      tool.execute({ service: "saç kesimi", limit: 500 }, {} as never),
+    ).rejects.toThrow("Invalid discovery tool arguments");
+    expect(search).not.toHaveBeenCalled();
+    await tool.execute(
+      { service: "saç kesimi", entityType: "SERVICE", limit: 20 },
+      {} as never,
+    );
+    expect(search).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        service: "saç kesimi",
+        entityType: "SERVICE",
+        limit: 20,
+      }),
     );
   });
   it("keeps intelligence agent tools read-only and tenant-bound", async () => {

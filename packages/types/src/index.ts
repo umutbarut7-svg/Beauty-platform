@@ -374,3 +374,9 @@ export * as whatsappInbox from "./whatsapp-inbox.js";
 export * as discoveryCategories from "./discovery-categories.js";
 
 export * as appointmentMessaging from "./appointment-messaging.js";
+
+export {
+  assistantServiceMatchInput,
+  assistantServiceMatches,
+  askAssistantServiceMatch,
+} from "./assistant/assistant-service-match.js";

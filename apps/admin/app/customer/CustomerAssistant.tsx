@@ -3,6 +3,9 @@ import { useState } from "react";
 import {
   customerAssistant as a,
   assistantCanAsk,
+  askAssistantServiceMatch,
+  assistantServiceMatches,
+  allowedResultTool,
   sharedBookingEnabled,
   passportServiceName,
   type PassportEntry,
@@ -19,6 +22,7 @@ type Props = {
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
   bookingSetting?: string;
+  discoveryEnabled?: boolean;
   onBook: (target: OrzellShareTarget) => Promise<void>;
   entry?: CustomerAssistantEntry;
   passport: readonly PassportEntry[];
@@ -35,6 +39,7 @@ export function CustomerAssistant({
   busy,
   run,
   bookingSetting,
+  discoveryEnabled = false,
   onBook,
   entry,
   passport,
@@ -50,11 +55,15 @@ export function CustomerAssistant({
       null,
     ),
     [evaluatedAt, setEvaluatedAt] = useState(0);
+  const [serviceInput, setServiceInput] = useState("");
+  const [searchRequest, setSearchRequest] = useState("");
   const selected = choices?.find((x) => x.businessId === businessId);
   const blocked = failed || !assistantCanAsk(response);
   function reset() {
     setResponse(null);
     setQuestion(null);
+    setSearchRequest("");
+    setServiceInput("");
     setFailed(false);
     setPublication(null);
     setEvaluatedAt(0);
@@ -70,6 +79,7 @@ export function CustomerAssistant({
     const prior = response;
     setResponse(null);
     setQuestion(q);
+    setSearchRequest("");
     setPublication(null);
     setEvaluatedAt(0);
     try {
@@ -81,6 +91,33 @@ export function CustomerAssistant({
       throw error;
     }
   }
+  async function search() {
+    if (!selected || blocked || !discoveryEnabled) return;
+    const request = `Hizmet bul: ${serviceInput.trim()}`;
+    try {
+      const next = await askAssistantServiceMatch(
+        api,
+        selected.businessId,
+        request,
+        response,
+      );
+      setResponse(next);
+      setQuestion(null);
+      setPublication(null);
+      setSearchRequest(request);
+    } catch (error) {
+      setFailed(true);
+      throw error;
+    }
+  }
+
+  const discovery =
+    response &&
+    searchRequest &&
+    !failed &&
+    allowedResultTool("CUSTOMER_BEAUTY", response) === "discovery.search"
+      ? assistantServiceMatches(response.result, searchRequest)
+      : null;
   const result =
     response && question && !failed
       ? a.view(response, question, evaluatedAt)
@@ -144,6 +181,33 @@ export function CustomerAssistant({
                 {q}
               </button>
             ))}
+          {discoveryEnabled && !blocked && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(search);
+              }}
+            >
+              <label>
+                Asistanla hizmet bul
+                <input
+                  type="search"
+                  value={serviceInput}
+                  onChange={(event) => setServiceInput(event.target.value)}
+                  minLength={2}
+                  maxLength={120}
+                  required
+                  disabled={busy}
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={busy || serviceInput.trim().length < 2}
+              >
+                Hizmet ara
+              </button>
+            </form>
+          )}
           {failed && (
             <p role="alert">İstek doğrulanamadı. Otomatik tekrar yapılmadı.</p>
           )}
@@ -268,8 +332,44 @@ export function CustomerAssistant({
                     <p>Doğrulanabilir sonuç bulunmuyor.</p>
                   )}
                 </>
+              ) : discovery ? (
+                <div>
+                  <h3>Eşleşen hizmetler</h3>
+                  {discovery.items.map((match) => (
+                    <article key={match.businessId}>
+                      <h4>{match.name}</h4>
+                      {match.services.map((service) => {
+                        const target = {
+                          businessId: match.businessId,
+                          serviceId: service.id,
+                        };
+                        return (
+                          <p key={service.id}>
+                            {service.name} · {service.price} {service.currency}
+                            {sharedBookingEnabled(bookingSetting, target) && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void run(async () => {
+                                    await onBook(target);
+                                    document
+                                      .getElementById("yeni-randevu")
+                                      ?.scrollIntoView();
+                                  })
+                                }
+                              >
+                                Randevu seçenekleri
+                              </button>
+                            )}
+                          </p>
+                        );
+                      })}
+                    </article>
+                  ))}
+                </div>
               ) : (
-                <p>Oturum sonucu henüz tamamlanmadı.</p>
+                <p>Doğrulanabilir sonuç bulunamadı.</p>
               )}
             </div>
           )}
