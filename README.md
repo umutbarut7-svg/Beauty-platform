@@ -439,6 +439,11 @@ Additional endpoints:
 - `GET /businesses/:businessId/conversations/:id`
 - `GET|POST /businesses/:businessId/conversations/:id/messages`
 - `POST /businesses/:businessId/conversations/:id/messages/:messageId/read`
+- `POST /businesses/:businessId/conversations/:id/participants/:userId/block`
+- `POST /businesses/:businessId/conversations/:id/messages/:messageId/report`
+- `GET /businesses/:businessId/message-reports` and `POST /businesses/:businessId/message-reports/:reportId/review` (platform moderators)
+
+The existing business and participant permissions apply to blocks and reports. Blocking restricts both directions in the business and hides the blocked sender's old messages for the blocker. Moderators can keep or hide a reported message. The decision and audit event are written together. The queue shows reported content only to platform moderators and must be handled through the approved support workflow. Supply an approved newline-delimited phrase list through the API runtime setting `ORZELL_MESSAGE_BLOCKED_PHRASES`. The phrase list and the report queue are complementary controls. Release acceptance must verify the actual client controls, published support contact and moderation workflow.
 
 ### Search, Discovery & Ranking
 

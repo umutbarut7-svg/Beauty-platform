@@ -340,6 +340,9 @@ model User {
   pushDevices                  PushDevice[]
   conversationParticipants     ConversationParticipant[]
   sentMessages                 Message[]
+  messageReports               MessageReport[]
+  communicationBlocks          CommunicationBlock[]       @relation("CommunicationBlocker")
+  communicationBlockedBy       CommunicationBlock[]       @relation("CommunicationBlocked")
   messageReceipts              MessageReceipt[]
   agentSessions                AgentSession[]
   aiRuns                       AIRun[]
@@ -450,6 +453,7 @@ model Business {
   pushDevices                      PushDevice[]
   conversations                    Conversation[]
   messages                         Message[]
+  communicationBlocks              CommunicationBlock[]
   communicationOutbox              CommunicationOutbox[]
   reviews                          Review[]
   idempotencyRecords               IdempotencyRecord[]
@@ -1145,6 +1149,8 @@ model Message {
   idempotencyKey String
   createdAt      DateTime         @default(now())
   editedAt       DateTime?
+  hiddenAt       DateTime?
+  reports        MessageReport[]
   conversation   Conversation     @relation(fields: [businessId, conversationId], references: [businessId, id], onDelete: Cascade)
   sender         User             @relation(fields: [senderUserId], references: [id], onDelete: Restrict)
   business       Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
@@ -1153,6 +1159,47 @@ model Message {
   @@unique([businessId, id])
   @@unique([businessId, idempotencyKey])
   @@index([businessId, conversationId, createdAt])
+}
+
+model CommunicationBlock {
+  businessId    String
+  blockerUserId String
+  blockedUserId String
+  createdAt     DateTime @default(now())
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  blocker       User     @relation("CommunicationBlocker", fields: [blockerUserId], references: [id], onDelete: Cascade)
+  blocked       User     @relation("CommunicationBlocked", fields: [blockedUserId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, blockerUserId, blockedUserId])
+  @@index([businessId, blockedUserId])
+}
+
+enum MessageReportReason {
+  HARASSMENT
+  SPAM
+  INAPPROPRIATE
+  OTHER
+}
+
+enum MessageReportDecision {
+  KEEP
+  HIDE
+}
+
+model MessageReport {
+  id             String                 @id @default(cuid())
+  businessId     String
+  messageId      String
+  reporterUserId String
+  reason         MessageReportReason
+  decision       MessageReportDecision?
+  reviewedAt     DateTime?
+  createdAt      DateTime               @default(now())
+  message        Message                @relation(fields: [businessId, messageId], references: [businessId, id], onDelete: Cascade)
+  reporter       User                   @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, messageId, reporterUserId])
+  @@index([businessId, reviewedAt, createdAt])
 }
 
 model MessageReceipt {

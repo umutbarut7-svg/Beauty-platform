@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Post,
   Query,
@@ -15,6 +16,8 @@ import {
   CreateConversationDto,
   MessageListQueryDto,
   SendMessageDto,
+  ReportMessageDto,
+  ReviewMessageReportDto,
 } from "./messaging.dto.js";
 import { MessagingService } from "./messaging.service.js";
 import { RegisterPushDeviceDto } from "./notification.dto.js";
@@ -89,5 +92,51 @@ export class ConversationsController {
     @Param("messageId", ResourceIdPipe) m: string,
   ) {
     return this.s.markRead(u, b, id, m);
+  }
+  @Post(":id/participants/:userId/block")
+  blockPeer(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("id", ResourceIdPipe) id: string,
+    @Param("userId", ResourceIdPipe) peerId: string,
+  ) {
+    return this.s.blockPeer(u, b, id, peerId);
+  }
+
+  @Post(":id/messages/:messageId/report")
+  report(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("id", ResourceIdPipe) id: string,
+    @Param("messageId", ResourceIdPipe) messageId: string,
+    @Body() dto: ReportMessageDto,
+  ) {
+    return this.s.report(u, b, id, messageId, dto);
+  }
+}
+
+@Controller("businesses/:businessId/message-reports")
+export class MessageReportsController {
+  constructor(private readonly s: MessagingService) {}
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  list(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Query() q: MessageListQueryDto,
+  ) {
+    return this.s.listReports(u, b, q);
+  }
+
+  @Post(":reportId/review")
+  @Header("Cache-Control", "no-store")
+  review(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("reportId", ResourceIdPipe) reportId: string,
+    @Body() dto: ReviewMessageReportDto,
+  ) {
+    return this.s.reviewReport(u, b, reportId, dto);
   }
 }
