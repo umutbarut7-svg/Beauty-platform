@@ -504,7 +504,11 @@ export class MessagingService {
 
 function assertMessageText(text: string) {
   const normalize = (value: string) =>
-    value.normalize("NFKC").toLowerCase().replace(/[\p{Cf}]/gu, "").trim();
+    value
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[\p{Cf}]/gu, "")
+      .trim();
   const normalized = normalize(text);
   if (!normalized) throw new BadRequestException("Message text is empty");
   const blocked = (process.env.ORZELL_MESSAGE_BLOCKED_PHRASES ?? "")
