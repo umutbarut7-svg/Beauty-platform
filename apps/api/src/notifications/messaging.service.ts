@@ -162,7 +162,8 @@ export class MessagingService {
       },
       select: { id: true },
     });
-    if (!appointment) throw new ForbiddenException("Conversation access denied");
+    if (!appointment)
+      throw new ForbiddenException("Conversation access denied");
   }
 
   async list(u: AuthenticatedUser, b: string) {
@@ -519,5 +520,6 @@ function appointmentMessagingEnabled() {
 }
 
 function canMessageFor(status: string) {
-  return ["CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED"].includes(status);
+  const allowed = ["CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED"];
+  return allowed.includes(status);
 }

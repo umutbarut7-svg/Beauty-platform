@@ -22,8 +22,9 @@ export function PublicContentReport({
   const [reported, setReported] = useState(false);
 
   async function send(value: Target) {
-    const base = `/businesses/${encodeURIComponent(businessId)}`;
-    await api.request(`${base}/public-content-reports`, "POST", { target: value });
+    const scope = `/businesses/${encodeURIComponent(businessId)}`;
+    const path = `${scope}/public-content-reports`;
+    await api.request(path, "POST", { target: value });
     setTarget(null);
     setReported(true);
   }
