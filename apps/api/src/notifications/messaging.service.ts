@@ -172,7 +172,12 @@ export class MessagingService {
   async list(u: AuthenticatedUser, b: string) {
     await this.permissions.assertBusinessAccess(u, b, "communication:read");
     const blockedSenders = await this.blockedSenders(u.id, b);
-    return this.db.conversation.findMany({
+    const visible: Prisma.MessageWhereInput = {
+      hiddenAt: null,
+      sender: { accountDeletedAt: null },
+      senderUserId: { notIn: blockedSenders },
+    };
+    const rows = await this.db.conversation.findMany({
       where: {
         businessId: b,
         ...conversationAudience(u.id),
@@ -181,18 +186,35 @@ export class MessagingService {
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       include: {
         participants: { select: { userId: true } },
-        messages: {
-          where: {
-            hiddenAt: null,
-            sender: { accountDeletedAt: null },
-            senderUserId: { notIn: blockedSenders },
+        appointment: {
+          select: {
+            startsAt: true,
+            service: { select: { name: true } },
           },
+        },
+        messages: {
+          where: visible,
           take: 1,
           orderBy: { createdAt: "desc" },
         },
+        _count: {
+          select: {
+            messages: {
+              where: {
+                ...visible,
+                receipts: { some: { userId: u.id, readAt: null } },
+              },
+            },
+          },
+        },
       },
     });
+    return rows.map(({ _count, ...conversation }: (typeof rows)[number]) => ({
+      ...conversation,
+      unreadCount: _count.messages,
+    }));
   }
+
   async detail(u: AuthenticatedUser, b: string, id: string) {
     await this.assertAudience(u, b, id, "communication:read");
     await this.participant(b, id, u.id);

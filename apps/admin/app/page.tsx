@@ -16,6 +16,7 @@ import { BusinessManagement } from "./BusinessManagement";
 import { BusinessSchedule } from "./BusinessSchedule";
 import { BusinessAssistants } from "./BusinessAssistants";
 import { BusinessVerification } from "./BusinessVerification";
+import { BusinessConversations } from "./BusinessConversations";
 import { MessageModeration } from "./MessageModeration";
 import { BusinessGrowth } from "./BusinessGrowth";
 import styles from "./business-workspace.module.css";
@@ -401,6 +402,14 @@ export default function HomePage() {
                       run={run}
                     />
                   )}
+                  <BusinessConversations
+                    key={JSON.stringify([user.id, selected.id])}
+                    api={api}
+                    businessId={selected.id}
+                    actorId={user.id}
+                    busy={busy}
+                    run={run}
+                  />
                   <BusinessVerification
                     api={api}
                     businessId={selected.id}

@@ -13,6 +13,7 @@ function fixture(member = true, blocked = false, appointment = false) {
   const preferences = vi.fn().mockResolvedValue([]);
   const archive = vi.fn();
   const receipts = vi.fn().mockResolvedValue({ count: 1 });
+  const list = vi.fn().mockResolvedValue([]);
   const conversation = {
     id: "c",
     status: "ACTIVE",
@@ -65,7 +66,7 @@ function fixture(member = true, blocked = false, appointment = false) {
     conversationParticipant: {
       findFirst: async () => (member ? { conversation } : null),
     },
-    conversation: { findMany: async () => [] },
+    conversation: { findMany: list },
     message: {
       findMany: async () => messages,
       findFirst: async () => ({ id: "m", senderUserId: "v" }),
@@ -78,7 +79,13 @@ function fixture(member = true, blocked = false, appointment = false) {
         throw new ForbiddenException("Business access denied");
     },
   } as any);
-  return Object.assign(service, { alerts, preferences, archive, receipts });
+  return Object.assign(service, {
+    alerts,
+    preferences,
+    archive,
+    receipts,
+    listQuery: list,
+  });
 }
 afterEach(() => vi.unstubAllEnvs());
 
@@ -203,6 +210,37 @@ describe("MessagingService", () => {
       },
       data: { archivedAt: expect.any(Date) },
     });
+  });
+
+  it("counts only the current participant's visible unread receipts", async () => {
+    vi.stubEnv("ORZELL_APPOINTMENT_MESSAGING_ENABLED", "false");
+    const service = fixture();
+    service.listQuery.mockResolvedValue([{ id: "c", _count: { messages: 2 } }]);
+    expect(await service.list(user, "b")).toEqual([
+      { id: "c", unreadCount: 2 },
+    ]);
+    expect(service.listQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          businessId: "b",
+          appointmentId: null,
+        }),
+        include: expect.objectContaining({
+          _count: {
+            select: {
+              messages: {
+                where: {
+                  hiddenAt: null,
+                  sender: { accountDeletedAt: null },
+                  senderUserId: { notIn: [] },
+                  receipts: { some: { userId: "u", readAt: null } },
+                },
+              },
+            },
+          },
+        }),
+      }),
+    );
   });
 
   it("keeps moderation evidence inaccessible to ordinary staff", async () => {

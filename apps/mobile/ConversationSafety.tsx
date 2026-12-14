@@ -48,7 +48,17 @@ export function ConversationSafety({
       .map((message) => message.id);
     if (incomingIds.length) {
       try {
-        await client.markVisibleRead(id, incomingIds);
+        const { readCount } = await client.markVisibleRead(id, incomingIds);
+        setThreads((current) =>
+          current.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  unreadCount: Math.max(0, (item.unreadCount ?? 0) - readCount),
+                }
+              : item,
+          ),
+        );
       } catch {
         setNotice("Okundu bilgisi güncellenemedi.");
       }
@@ -133,7 +143,11 @@ export function ConversationSafety({
       )}
       {threads.map((item) => (
         <View key={item.id}>
-          {button(item.subject || "Randevu konuşması", () => select(item))}
+          {button(
+            appointmentMessaging.conversationLabel(item) +
+              (item.unreadCount ? ` · ${item.unreadCount} okunmamış` : ""),
+            () => select(item),
+          )}
         </View>
       ))}
       {notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}

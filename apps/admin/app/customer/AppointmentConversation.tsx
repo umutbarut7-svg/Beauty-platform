@@ -13,6 +13,8 @@ export function AppointmentConversation({
   actorId,
   businessId,
   appointmentId,
+  conversationId,
+  onRead,
   canSend,
   busy,
   run,
@@ -20,7 +22,9 @@ export function AppointmentConversation({
   api: MvpApiClient;
   actorId: string;
   businessId: string;
-  appointmentId: string;
+  appointmentId?: string;
+  conversationId?: string;
+  onRead?: (count: number) => void;
   canSend: boolean;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -41,7 +45,8 @@ export function AppointmentConversation({
       .map((message) => message.id);
     if (incomingIds.length) {
       try {
-        await client.markVisibleRead(threadId, incomingIds);
+        const result = await client.markVisibleRead(threadId, incomingIds);
+        onRead?.(result.readCount);
       } catch {
         setNotice("Okundu bilgisi güncellenemedi.");
       }
@@ -59,9 +64,12 @@ export function AppointmentConversation({
   }
 
   async function open() {
-    const thread = await client.openAppointment(appointmentId);
-    await load(thread.id);
-    setId(thread.id);
+    const threadId =
+      conversationId ??
+      (appointmentId ? (await client.openAppointment(appointmentId)).id : null);
+    if (!threadId) return;
+    await load(threadId);
+    setId(threadId);
   }
 
   async function send() {
