@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   customerAssistant as a,
   assistantCanAsk,
+  assistantCanSubmitQuestion,
   askAssistantServiceMatch,
   assistantServiceMatches,
   allowedResultTool,
@@ -58,7 +59,7 @@ export function CustomerAssistant({
   const [serviceInput, setServiceInput] = useState("");
   const [searchRequest, setSearchRequest] = useState("");
   const selected = choices?.find((x) => x.businessId === businessId);
-  const blocked = failed || !assistantCanAsk(response);
+  const blocked = failed || !assistantCanSubmitQuestion(response);
   function reset() {
     setResponse(null);
     setQuestion(null);
@@ -72,11 +73,13 @@ export function CustomerAssistant({
     reset();
     setBusinessId("");
     setChoices(null);
-    setChoices(await a.readChoices(api, actorId));
+    const connected = await a.readChoices(api, actorId);
+    setChoices(connected);
+    if (connected.length === 1) setBusinessId(connected[0]!.businessId);
   }
   async function ask(q: a.Question) {
     if (!selected || blocked) return;
-    const prior = response;
+    const prior = assistantCanAsk(response) ? response : null;
     setResponse(null);
     setQuestion(q);
     setSearchRequest("");
@@ -99,7 +102,7 @@ export function CustomerAssistant({
         api,
         selected.businessId,
         request,
-        response,
+        assistantCanAsk(response) ? response : null,
       );
       setResponse(next);
       setQuestion(null);
@@ -144,7 +147,7 @@ export function CustomerAssistant({
             Hesabınıza bağlı tekil aktif ve herkese açık işletme profili
             bulunamadı.
           </p>
-        ) : (
+        ) : choices.length > 1 ? (
           <label>
             İşletme
             <select
@@ -163,7 +166,7 @@ export function CustomerAssistant({
               ))}
             </select>
           </label>
-        ))}
+        ) : null)}
       {selected && (
         <>
           <p>

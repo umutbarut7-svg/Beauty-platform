@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { assistantCanAsk, assistantPrompts } from "./assistant-prompts.js";
+import {
+  assistantCanAsk,
+  assistantCanSubmitQuestion,
+  assistantPrompts,
+} from "./assistant-prompts.js";
 import {
   parseAssistantResponse,
   createAssistantClient,
@@ -28,6 +32,42 @@ describe("shared assistant panels", () => {
     ).toBe(false);
     expect(
       assistantCanAsk(parseAssistantResponse({ ...base, status: "COMPLETED" })),
+    ).toBe(false);
+  });
+  it("allows a new question after a terminal answer without reopening that session", () => {
+    for (const status of ["COMPLETED", "NO_MATCH"]) {
+      const response = parseAssistantResponse({ ...base, status });
+      expect(assistantCanAsk(response)).toBe(false);
+      expect(assistantCanSubmitQuestion(response)).toBe(true);
+    }
+  });
+  it("keeps pending, failed, and unavailable sessions out of the shortcut", () => {
+    for (const status of ["EXECUTING", "FAILED", "CANCELLED"]) {
+      expect(
+        assistantCanSubmitQuestion(parseAssistantResponse({ ...base, status })),
+      ).toBe(false);
+    }
+    expect(
+      assistantCanSubmitQuestion(
+        parseAssistantResponse({
+          ...base,
+          status: "NEEDS_CONFIRMATION",
+          pendingAction: {
+            actionId: "a",
+            summary: "Pending",
+            expiresAt: "2026-12-27T12:00:00.000Z",
+          },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      assistantCanSubmitQuestion(
+        parseAssistantResponse({
+          ...base,
+          status: "COMPLETED",
+          meta: { noMatch: false, capability: "NOT_AVAILABLE" },
+        }),
+      ),
     ).toBe(false);
   });
   it("never routes a foreign or unapproved result", () => {

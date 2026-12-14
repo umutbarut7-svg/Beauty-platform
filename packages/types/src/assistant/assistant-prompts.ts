@@ -5,7 +5,6 @@ export const assistantPrompts: Record<AssistantKind, readonly string[]> = {
     "Sonraki hizmet önerim",
     "Bakım zamanı önerim",
     "Hizmet geçmişim",
-    "Hizmet bul: saç kesimi",
   ],
   BUSINESS_GROWTH: [
     "İşletme analizi",
@@ -24,5 +23,16 @@ export function assistantCanAsk(response: AssistantResponse | null) {
     (!response.pendingAction &&
       response.meta.capability !== "NOT_AVAILABLE" &&
       ["ACTIVE", "NEEDS_INFORMATION"].includes(response.status))
+  );
+}
+
+// A new read after a terminal answer uses a fresh server session.
+export function assistantCanSubmitQuestion(response: AssistantResponse | null) {
+  return (
+    assistantCanAsk(response) ||
+    (response !== null &&
+      !response.pendingAction &&
+      response.meta.capability !== "NOT_AVAILABLE" &&
+      (response.status === "COMPLETED" || response.status === "NO_MATCH"))
   );
 }

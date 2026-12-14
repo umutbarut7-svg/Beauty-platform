@@ -89,6 +89,18 @@ AL2023 Docker paketini yalnız eksikse kurar, farklı var olan eklentiyi korur v
 
 İlk pilotun B2B kapsamı mevcut tedarikçi kataloğu, teklif isteği, alıcı notu, fiyat veya ret yanıtı ve iptal akışıdır. 15 Aralık 2026 tarihinde teklif başına özel, yazılı işletme–tedarikçi sohbeti pilot sonrası geliştirme kapsamına onaylandı. Tasarım, teklifin alıcı ve tedarikçi taraflarının güncel yetkisini ayrı doğrular. Bildirim, spam sınırı, engelleme, şikâyet ve denetim B2C randevu konuşmalarından ayrı uygulanır. İlk yayın takvimi mevcut pilot kapsamıyla ilerler. Pilot sonrası uygulama, bağımsız inceleme, harcama ve yayın için mevcut onaylar geçerlidir.
 
+## Kalıcı ürün ve teknoloji direktifi
+
+ORZELL, karşılaştırılabilir işlerde hız, işlem kolaylığı, güvenilirlik ve işletmeye sağladığı değerle rakiplerinin önüne geçmeyi hedefler. Üstünlük, eşdeğer görevlerde ölçülen sonuçlarla değerlendirilir. Sade ve premium ORZELL deneyimi, orijinal marka kimliğiyle mobil, web ve masaüstünde aynı işi aynı kurallarla tamamlatır.
+
+- Temel işlemlerde, kullanıcının ilgili ekrana ulaştığı noktadan hedefe 1–3 dokunuş veya tıklama amaçlanır. Gereksiz menüler, ara ekranlar, tekrar veri girişi ve eğitim ihtiyacı kaldırılır. İkonların anlamı, butonların eylemi ve hata sonrası izlenecek adım arayüzden anlaşılır. Zorunlu izin, güvenlik, ödeme ve finansal onay adımları korunur.
+- AI asistanları, akıllı eşleştirme, otomasyon, müşteri kazanımı, rezervasyon, CRM, stok, finansal tahmin ve B2B aynı yetkili ve güncel ürün verileriyle bütünleşir. Öneriler kullanıcıyı doğrudan kaynak kayda, ilgili işleme veya çözüm ekranına götürür. Canlı finansal işlem ve veri değişikliği mevcut yetki ve onaylarla yürütülür.
+- Mevcut teknolojiler yeniden geliştirilmez. Kural tabanlı ve yetkili kaynak verisi yeterliyse ücretli AI çağrısı yapılmaz. Gereksiz ağ çağrıları, yüklemeler, tekrarlar ve bekleme kaldırılır. Performans, güvenilirlik ve işlem maliyeti birlikte değerlendirilir.
+- Pilot, müşteri memnuniyeti, işlem kolaylığı, rezervasyon dönüşümü, müşteri sadakati, işletme kazancı ve gönüllü organik tavsiye ile değerlendirilir. Müşteri ve çalışan bilgileri yalnız gerek duyulan kapsamda işlenir. Kullanıcıların her gün dönmesini sağlayan değer, tamamlanabilen iş ve ölçülen sonuç üzerinden geliştirilir.
+- İlk yayın için doğrulanmış kritik işlev ve deneyim eksikleri önceliklidir. Bağımsız işler eşzamanlı ilerler. Build 1242 ve kabul kanıtları korunur. Android kabulü en sondadır. Güvenlik, finansal bütünlük, gizlilik, bağımsız inceleme ve ayrı harcama, kaynak açılışı, imzalama, birleştirme ve dağıtım onayları geçerlidir.
+
+Uygulama ve ölçüm için [bütünleşik final yayın kabul ölçütlerini](../../docs/stage-33/orzell-final-candidate-20261213.md#ürün-ve-deneyim-kabul-ölçütleri) kullanın. Güncel öncelikler ve kanıtlar [GitHub #24](https://github.com/umutbarut7-svg/Beauty-platform/issues/24) üzerinden devredilir.
+
 ## Geri dönüş
 
 Başarılı migration kaydedildiyse core başlangıcı tekrar denenebilir ve migration yeniden çalışmaz. Migration sonucu belirsizse faz kaydını silme; schema geçmişini, snapshot'ı ve veri bütünlüğünü yetkili operatörle uzlaştır. Gateway geri çekilmesi veritabanını geri almaz. Önceki imaja dönüş yalnız şema geriye uyumluysa; DB geri yükleme ayrı onay ve veri uzlaştırması gerektirir. GitHub ve uygulama üzerinden müşteri trafiği açma, bu kontrollerden ayrı onaylıdır.

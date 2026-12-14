@@ -4,6 +4,7 @@ import { SemanticPilotPanel } from "./SemanticPilotPanel";
 import {
   assistantPrompts,
   assistantCanAsk,
+  assistantCanSubmitQuestion,
   createAssistantClient,
   allowedResultTool,
   businessGuidanceCards,
@@ -177,12 +178,13 @@ function Panel({
   const [response, setResponse] = useState<AssistantResponse | null>(null),
     [failed, setFailed] = useState(false),
     [notice, setNotice] = useState("");
-  const blocked = !assistantCanAsk(response);
+  const blocked = !assistantCanSubmitQuestion(response);
   async function ask(prompt: string) {
     if (failed || blocked || !assistantPrompts[kind].includes(prompt)) return;
     try {
       const client = createAssistantClient(api, businessId);
-      const session = response ?? (await client.start(kind));
+      const active = assistantCanAsk(response) ? response : null;
+      const session = active ?? (await client.start(kind));
       setResponse(session);
       if (!assistantCanAsk(session)) return;
       setResponse(await client.ask(session.sessionId, prompt));

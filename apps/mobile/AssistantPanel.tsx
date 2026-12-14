@@ -3,6 +3,7 @@ import { Pressable, TextInput, View, StyleSheet } from "react-native";
 import {
   assistantPrompts,
   assistantCanAsk,
+  assistantCanSubmitQuestion,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles } from "./ui";
@@ -51,6 +52,7 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
   const [lastRequest, setLastRequest] = useState("");
   const [failed, setFailed] = useState(false);
   const [sending, setSending] = useState(false);
+  const input = useRef<TextInput>(null);
   const locked = useRef(false);
   const generation = useRef(0);
   useEffect(() => {
@@ -64,31 +66,26 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
       locked.current = false;
     };
   }, [api]);
-  async function send() {
-    if (
-      locked.current ||
-      busy ||
-      failed ||
-      !message.trim() ||
-      !assistantCanAsk(response)
-    )
-      return;
+  const blocked = !assistantCanSubmitQuestion(response);
+  async function send(question: string) {
+    if (locked.current || busy || failed || !question.trim() || blocked) return;
     locked.current = true;
     setSending(true);
     setFailed(false);
     const current = ++generation.current;
     try {
       const client = createAssistantClient(api, businessId);
-      const session = response ?? (await client.start(kind));
+      const active = assistantCanAsk(response) ? response : null;
+      const session = active ?? (await client.start(kind));
       if (current !== generation.current) return;
       setResponse(session);
       if (!assistantCanAsk(session)) return;
-      const result = await client.ask(session.sessionId, message);
+      const result = await client.ask(session.sessionId, question);
       if (current !== generation.current) return;
       if (result.sessionId !== session.sessionId)
         throw new Error("Assistant session mismatch");
       setResponse(result);
-      setLastRequest(message);
+      setLastRequest(question);
       setMessage("");
     } catch (error) {
       if (current === generation.current) {
@@ -103,7 +100,6 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
     }
   }
   const resultTool = response ? allowedResultTool(kind, response) : null;
-  const blocked = !assistantCanAsk(response);
   return (
     <View style={styles.panel}>
       <Text style={styles.heading}>{titles[kind]}</Text>
@@ -117,12 +113,25 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
             key={prompt}
             accessibilityRole="button"
             disabled={busy || sending}
-            onPress={() => setMessage(prompt)}
+            onPress={() => void run(() => send(prompt))}
           >
             <Text>{prompt}</Text>
           </Pressable>
         ))}
+      {kind === "CUSTOMER_BEAUTY" && !blocked && !failed && (
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy || sending}
+          onPress={() => {
+            setMessage("Hizmet bul: ");
+            input.current?.focus();
+          }}
+        >
+          <Text>Hizmet bul</Text>
+        </Pressable>
+      )}
       <TextInput
+        ref={input}
         accessibilityLabel="Asistana soru"
         value={message}
         onChangeText={setMessage}
@@ -135,7 +144,7 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
         accessibilityRole="button"
         disabled={busy || sending || blocked || failed || !message.trim()}
         style={styles.button}
-        onPress={() => void run(send)}
+        onPress={() => void run(() => send(message))}
       >
         <Text style={styles.white}>Sor</Text>
       </Pressable>
@@ -145,21 +154,19 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
           İstek doğrulanamadı. Otomatik tekrar yapılmadı.
         </Text>
       )}
-      {response && !failed && (
+      {response && !failed && response.status !== "COMPLETED" && (
         <Text>
           {response.pendingAction || response.status === "NEEDS_CONFIRMATION"
             ? "İşlem onay bekliyor."
-            : response.status === "COMPLETED"
-              ? "Yanıt alındı."
-              : response.status === "FAILED"
-                ? "İşlem başarısız."
-                : response.status === "CANCELLED"
-                  ? "Oturum iptal edildi."
-                  : response.status === "NEEDS_INFORMATION"
-                    ? "Ek bilgi gerekiyor."
-                    : response.status === "NO_MATCH"
-                      ? "Uygun sonuç bulunamadı."
-                      : "Asistan oturumu açık."}
+            : response.status === "FAILED"
+              ? "İşlem başarısız."
+              : response.status === "CANCELLED"
+                ? "Oturum iptal edildi."
+                : response.status === "NEEDS_INFORMATION"
+                  ? "Ek bilgi gerekiyor."
+                  : response.status === "NO_MATCH"
+                    ? "Uygun sonuç bulunamadı."
+                    : "Asistan oturumu açık."}
         </Text>
       )}
       {response?.pendingAction && (
@@ -181,7 +188,6 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
         response.question?.field === "service" && (
           <Text>Aradığın hizmeti yaz. Örnek: Hizmet bul: saç kesimi</Text>
         )}
-      {response?.meta.noMatch && <Text>Uygun sonuç bulunamadı.</Text>}
       {response?.meta.capability === "NOT_AVAILABLE" && (
         <Text>Bu özellik şu anda kullanılamıyor.</Text>
       )}
