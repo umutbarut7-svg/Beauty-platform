@@ -40,7 +40,7 @@ function validateSignedIosCandidate(config, env) {
   const endpoint = env.EXPO_PUBLIC_API_URL;
   if (env.ORZELL_IOS_APPROVED_PRODUCTION_HOST !== undefined) {
     validateProductionApi(env, endpoint);
-    return;
+    return endpoint;
   }
   let url;
   try {
@@ -73,6 +73,7 @@ function validateSignedIosCandidate(config, env) {
     throw new Error(
       "Signed iOS candidate API must match the approved isolated HTTPS address.",
     );
+  return endpoint;
 }
 
 // Expo merges the checked-in app.json before invoking this build-time config.
@@ -84,8 +85,26 @@ module.exports = ({ config }) => {
     throw new Error(
       "Production API binding requires signed iOS candidate checks.",
     );
-  if (process.env.ORZELL_SIGNED_IOS_CANDIDATE === "true")
-    validateSignedIosCandidate(config, process.env);
+  const signedCandidate = process.env.ORZELL_SIGNED_IOS_CANDIDATE === "true";
+  if (signedCandidate) {
+    const endpoint = validateSignedIosCandidate(config, process.env);
+    const sourceSha = process.env.ORZELL_IOS_APPROVED_SOURCE_SHA;
+    if (!/^[0-9a-f]{40}$/.test(sourceSha))
+      throw new Error(
+        "Signed iOS candidate requires the full approved source SHA.",
+      );
+    config = {
+      ...config,
+      ios: {
+        ...config.ios,
+        infoPlist: {
+          ...config.ios?.infoPlist,
+          ORZELLApprovedSourceSHA: sourceSha,
+          ORZELLApprovedAPIURL: endpoint,
+        },
+      },
+    };
+  }
   if (process.env.EXPO_PUBLIC_ORZELL_NATIVE_SERVICE_LINKS_ENABLED !== "true")
     return config;
   if (process.env.EXPO_PUBLIC_ORZELL_EVERYWHERE_ENABLED !== "true")
@@ -97,6 +116,13 @@ module.exports = ({ config }) => {
     origin.port
   )
     throw new Error("Native service links require a bare HTTPS domain.");
+  if (
+    signedCandidate &&
+    origin.origin !== process.env.ORZELL_IOS_APPROVED_WEB_ORIGIN
+  )
+    throw new Error(
+      "Native service links must match the approved HTTPS origin.",
+    );
   return {
     ...config,
     ios: {

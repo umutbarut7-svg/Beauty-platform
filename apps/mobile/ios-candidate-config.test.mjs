@@ -16,6 +16,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 function approveTarget() {
   vi.stubEnv("ORZELL_SIGNED_IOS_CANDIDATE", "true");
+  vi.stubEnv("ORZELL_IOS_APPROVED_SOURCE_SHA", "a".repeat(40));
   vi.stubEnv("ORZELL_IOS_APPROVED_BUNDLE_ID", config.ios.bundleIdentifier);
   vi.stubEnv("ORZELL_IOS_APPROVED_TEAM_ID", config.ios.appleTeamId);
   vi.stubEnv("ORZELL_IOS_APPROVED_VERSION", config.version);
@@ -32,7 +33,35 @@ describe("signed iOS candidate Expo configuration", () => {
 
   it("accepts the exact approved identity and HTTPS target", () => {
     approveTarget();
-    expect(resolve({ config })).toBe(config);
+    expect(resolve({ config })).toMatchObject({
+      ...config,
+      ios: {
+        ...config.ios,
+        infoPlist: {
+          ORZELLApprovedSourceSHA: "a".repeat(40),
+          ORZELLApprovedAPIURL: "https://pilot.orzell.app/api",
+        },
+      },
+    });
+  });
+
+  it("requires the approved full source when preparing a signed archive", () => {
+    approveTarget();
+    vi.stubEnv("ORZELL_IOS_APPROVED_SOURCE_SHA", "abcdef");
+    expect(() => resolve({ config })).toThrow(/approved source SHA/);
+  });
+
+  it("requires exact approval for acquisition links in a signed archive", () => {
+    approveTarget();
+    vi.stubEnv("EXPO_PUBLIC_ORZELL_EVERYWHERE_ENABLED", "true");
+    vi.stubEnv("EXPO_PUBLIC_ORZELL_NATIVE_SERVICE_LINKS_ENABLED", "true");
+    vi.stubEnv("EXPO_PUBLIC_ORZELL_WEB_ORIGIN", "https://links.orzell.app");
+    vi.stubEnv("ORZELL_IOS_APPROVED_WEB_ORIGIN", "https://pilot.orzell.app");
+    expect(() => resolve({ config })).toThrow(/approved HTTPS origin/);
+    vi.stubEnv("ORZELL_IOS_APPROVED_WEB_ORIGIN", "https://links.orzell.app");
+    expect(resolve({ config }).ios.associatedDomains).toEqual([
+      "applinks:links.orzell.app",
+    ]);
   });
 
   it("rejects a missing approval or a different build number", () => {
@@ -81,7 +110,7 @@ describe("signed iOS candidate Expo configuration", () => {
     vi.stubEnv("ORZELL_IOS_APPROVED_PRODUCTION_HOST", "orzell.app");
     vi.stubEnv("ORZELL_IOS_APPROVED_API_URL", "https://orzell.app/api");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://orzell.app/api");
-    expect(resolve({ config })).toBe(config);
+    expect(resolve({ config })).toMatchObject(config);
   });
 
   it.each([
