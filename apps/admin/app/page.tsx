@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, MvpApiClient } from "@beauty-platform/types";
 import {
   parseSession,
@@ -26,6 +26,7 @@ const workspaceAreas = [
   { id: "customers", label: "Müşteriler", simple: true },
   { id: "finance", label: "Kasa ve finans", simple: true },
   { id: "management", label: "İşletme yönetimi", simple: false },
+  { id: "suppliers", label: "Tedarikçiler ve teklifler", simple: false },
   { id: "growth", label: "Büyüme ve bağlantılar", simple: false },
 ] as const;
 
@@ -55,6 +56,7 @@ function WorkspacePanel({
     <div
       id={`workspace-${id}`}
       hidden={area !== id}
+      tabIndex={-1}
       className={styles.toolGroup}
     >
       {visitedAreas.has(id) && children}
@@ -87,12 +89,22 @@ export default function HomePage() {
   const [mode, setMode] = useState<WorkspaceMode>("simple");
   const { business: selected, area, visitedAreas } = workspace;
   const running = useRef(false);
+  const focusDestination = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusDestination.current) return;
+    document.getElementById(focusDestination.current)?.focus();
+    focusDestination.current = null;
+  }, [workspace]);
 
   function selectBusiness(business: Business | null) {
     setWorkspace(workspaceFor(business));
   }
 
-  function visitArea(nextArea: WorkspaceArea) {
+  function visitArea(
+    nextArea: WorkspaceArea,
+    focusId = `workspace-${nextArea}`,
+  ) {
+    focusDestination.current = focusId;
     setWorkspace((current) => ({
       ...current,
       area: nextArea,
@@ -388,12 +400,6 @@ export default function HomePage() {
                     busy={busy}
                     run={run}
                   />
-                  <BusinessB2B
-                    api={api}
-                    businessId={selected.id}
-                    busy={busy}
-                    run={run}
-                  />
                   {user.role === "SUPER_ADMIN" && (
                     <MessageModeration
                       api={api}
@@ -419,6 +425,18 @@ export default function HomePage() {
                   />
                 </WorkspacePanel>
                 <WorkspacePanel
+                  id="suppliers"
+                  area={area}
+                  visitedAreas={visitedAreas}
+                >
+                  <BusinessB2B
+                    api={api}
+                    businessId={selected.id}
+                    busy={busy}
+                    run={run}
+                  />
+                </WorkspacePanel>
+                <WorkspacePanel
                   id="growth"
                   area={area}
                   visitedAreas={visitedAreas}
@@ -436,6 +454,11 @@ export default function HomePage() {
                         destination === "inventory"
                           ? "management"
                           : destination,
+                        destination === "inventory"
+                          ? "business-stock-heading"
+                          : destination === "finance"
+                            ? "business-forecast-heading"
+                            : undefined,
                       )
                     }
                     api={api}

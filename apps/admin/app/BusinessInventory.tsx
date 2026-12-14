@@ -141,7 +141,9 @@ export function BusinessInventory({
   }
   return (
     <section aria-label="Ürün ve stok yönetimi">
-      <h3>Ürünler ve stok</h3>
+      <h3 id="business-stock-heading" tabIndex={-1}>
+        Ürünler ve stok
+      </h3>
       <p>
         Ürün bilgilerini ve hareket geçmişini işletme kapsamında yönetin. Stok
         giriş ve çıkışlarını mevcut miktar ve işlem geçmişine göre onaylayın.

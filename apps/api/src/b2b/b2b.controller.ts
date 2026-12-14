@@ -52,7 +52,9 @@ export class B2BController {
   ) {
     return this.b2b.products(u, b, s, p);
   }
-  @Post("quotes") request(
+  @Post("quotes")
+  @Header("Cache-Control", "private, no-store")
+  request(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Body() dto: QuoteRequestDto,
@@ -68,7 +70,9 @@ export class B2BController {
   ) {
     return this.b2b.quotes(u, b, p);
   }
-  @Post("quotes/:quoteId/reply") reply(
+  @Post("quotes/:quoteId/reply")
+  @Header("Cache-Control", "private, no-store")
+  reply(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("quoteId", ResourceIdPipe) q: string,
@@ -76,7 +80,9 @@ export class B2BController {
   ) {
     return this.b2b.reply(u, b, q, dto);
   }
-  @Post("quotes/:quoteId/cancel") cancel(
+  @Post("quotes/:quoteId/cancel")
+  @Header("Cache-Control", "private, no-store")
+  cancel(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("quoteId", ResourceIdPipe) q: string,

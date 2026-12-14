@@ -8,7 +8,7 @@ export const businessAssistantDestinationLabels: Record<
   appointments: "Randevuları aç",
   customers: "Müşterileri aç",
   inventory: "Ürün ve stok kayıtlarını aç",
-  finance: "Kasa ve finans kayıtlarını aç",
+  finance: "Finansal tahmini aç",
 };
 
 type OperationsTool = "inventory.low_stock" | "financial.forecast_summary";

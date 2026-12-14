@@ -260,7 +260,17 @@ export function CustomerPanel({
               <ul>
                 {customerSections.map(([id, label]) => (
                   <li key={id}>
-                    <a href={`#${id}`}>{label}</a>
+                    <a
+                      href={`#${id}`}
+                      onClick={() => {
+                        if (id === "randevularim" && !bookings)
+                          void run(() => loadBookings());
+                        if (id === "beauty-passport" && !passport)
+                          void run(() => loadPassport());
+                      }}
+                    >
+                      {label}
+                    </a>
                   </li>
                 ))}
               </ul>

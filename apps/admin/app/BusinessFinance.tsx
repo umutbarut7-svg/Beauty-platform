@@ -249,7 +249,9 @@ export function BusinessFinance({
         )}
       </section>
       <section>
-        <h3>Finansal tahmin</h3>
+        <h3 id="business-forecast-heading" tabIndex={-1}>
+          Finansal tahmin
+        </h3>
         <p>
           Geçmiş kayıt ortalamasına dayalı öngörü; garanti veya doğrulanmış
           nakit akışı değildir.

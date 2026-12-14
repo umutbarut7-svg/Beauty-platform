@@ -237,13 +237,15 @@ export class B2BService {
                   keyHash,
                 },
               },
+              select: { ...quoteSelect, requestHash: true },
             });
             if (prior) {
-              if (prior.requestHash !== requestHash)
+              const { requestHash: storedHash, ...quote } = prior;
+              if (storedHash !== requestHash)
                 throw new ConflictException(
                   "Quote key reused with different input",
                 );
-              return { id: prior.id };
+              return quote;
             }
             const product = await tx.catalogProduct.findFirst({
               where: {
@@ -272,9 +274,10 @@ export class B2BService {
                 keyHash,
                 requestHash,
               },
+              select: quoteSelect,
             });
             await this.auditQuote(tx, user, businessId, quote.id, "REQUESTED");
-            return { id: quote.id };
+            return quote;
           },
           { isolationLevel: "Serializable" },
         );
@@ -354,7 +357,10 @@ export class B2BService {
       if (updated.count !== 1)
         throw new ConflictException("Quote changed or already answered");
       await this.auditQuote(tx, user, businessId, quoteId, status);
-      return { id: quoteId };
+      return tx.b2BQuoteRequest.findFirstOrThrow({
+        where: scope,
+        select: quoteSelect,
+      });
     });
   }
 
@@ -385,7 +391,10 @@ export class B2BService {
       if (changed.count !== 1)
         throw new ConflictException("Quote changed or already closed");
       await this.auditQuote(tx, user, businessId, quoteId, "CANCELLED");
-      return { id: quoteId };
+      return tx.b2BQuoteRequest.findFirstOrThrow({
+        where: scope,
+        select: quoteSelect,
+      });
     });
   }
 }

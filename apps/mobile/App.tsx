@@ -1822,6 +1822,10 @@ export default function App() {
                 )}
                 <Text style={styles.title}>{business.name}</Text>
                 <BusinessB2B
+                  onOpenInventory={() => navigate("inventory")}
+                  onShowQuote={() =>
+                    workspaceScroll.current?.scrollTo({ y: 0 })
+                  }
                   key={business.id}
                   api={api}
                   businessId={business.id}
@@ -1857,6 +1861,11 @@ export default function App() {
                 {button(
                   "İşletmeme dön",
                   async () => setScreen("workspace"),
+                  true,
+                )}
+                {button(
+                  "Tedarikçiler ve teklifler",
+                  async () => setScreen("b2b"),
                   true,
                 )}
                 <Text style={styles.title}>{business.name}</Text>
@@ -2148,7 +2157,7 @@ export default function App() {
                                 busy={busy}
                                 onOpen={(destination) => {
                                   if (destination === "finance") {
-                                    setInsightSection("cash");
+                                    setInsightSection("growth");
                                     workspaceScroll.current?.scrollTo({ y: 0 });
                                     return;
                                   }

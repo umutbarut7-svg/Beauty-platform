@@ -46,6 +46,12 @@ describe("B2B quote audit", () => {
       findUnique: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockResolvedValue({ id: "quote" }),
       findFirst: vi.fn().mockResolvedValue({ id: "quote" }),
+      findFirstOrThrow: vi.fn().mockResolvedValue({
+        id: "quote",
+        supplierBusinessId: "supplier",
+        status: "DECLINED",
+        revision: 1,
+      }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     };
     const audit = vi.fn();
@@ -73,7 +79,7 @@ describe("B2B quote audit", () => {
     return { svc, quotes, audit };
   }
 
-  it("records quote creation once, with no private note copied into the audit", async () => {
+  it("returns displayable quote receipts while creation retries audit only once", async () => {
     const { svc, quotes, audit } = quoteFixture();
     const dto = {
       supplierBusinessId: "supplier",
@@ -82,12 +88,30 @@ describe("B2B quote audit", () => {
       note: "private commercial terms",
       idempotencyKey: "quote-key",
     };
-    await expect(svc.requestQuote(user, "buyer", dto)).resolves.toEqual({
+    const receipt = {
       id: "quote",
+      buyerBusinessId: "buyer",
+      supplierBusinessId: "supplier",
+      productId: "product",
+      productName: "Product",
+      status: "REQUESTED",
+      revision: 0,
+    };
+    quotes.create.mockResolvedValueOnce(receipt);
+    await expect(svc.requestQuote(user, "buyer", dto)).resolves.toEqual(
+      receipt,
+    );
+    expect(quotes.create.mock.calls[0]?.[0].select).toMatchObject({
+      id: true,
+      buyerBusinessId: true,
+      revision: true,
     });
     const requestHash = quotes.create.mock.calls[0]?.[0].data.requestHash;
-    quotes.findUnique.mockResolvedValue({ id: "quote", requestHash });
-    await svc.requestQuote(user, "buyer", dto);
+    quotes.findUnique.mockResolvedValue({ ...receipt, requestHash });
+    await expect(svc.requestQuote(user, "buyer", dto)).resolves.toEqual(
+      receipt,
+    );
+    expect(quotes.create).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledExactlyOnceWith({
       data: {
         businessId: "buyer",
@@ -101,13 +125,20 @@ describe("B2B quote audit", () => {
     });
   });
 
-  it("scopes supplier decisions and buyer cancellation, recording only committed transitions", async () => {
+  it("returns only scoped committed decision receipts and rejects outdated cancellation", async () => {
     const { svc, quotes, audit } = quoteFixture();
-    await svc.reply(user, "supplier", "quote", {
-      action: "DECLINE",
-      note: "private response",
-      expectedRevision: 0,
-    });
+    await expect(
+      svc.reply(user, "supplier", "quote", {
+        action: "DECLINE",
+        note: "private response",
+        expectedRevision: 0,
+      }),
+    ).resolves.toMatchObject({ id: "quote", status: "DECLINED", revision: 1 });
+    expect(quotes.findFirstOrThrow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: { id: "quote", supplierBusinessId: "supplier" },
+      }),
+    );
     expect(quotes.updateMany.mock.calls[0]?.[0].where).toMatchObject({
       supplierBusinessId: "supplier",
       status: "REQUESTED",

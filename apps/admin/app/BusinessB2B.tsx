@@ -1,9 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  b2bQuoteBelongsTo,
+  verifyB2BQuoteReceipt,
+} from "@beauty-platform/types";
 import type {
   B2BProduct,
   B2BQuote,
+  B2BQuoteSide,
   B2BSupplier,
   MvpApiClient,
   ProductPage,
@@ -24,7 +29,6 @@ const statuses: Record<B2BQuote["status"], string> = {
   DECLINED: "Reddedildi",
   CANCELLED: "İptal edildi",
 };
-type Side = "BUYER" | "SUPPLIER";
 type Props = {
   api: MvpApiClient;
   businessId: string;
@@ -60,7 +64,7 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
   const requests = useRef(new Map<string, string>());
-  const [side, setSide] = useState<Side>("BUYER");
+  const [side, setSide] = useState<B2BQuoteSide>("BUYER");
   const [quotes, setQuotes] = useState<ProductPage<B2BQuote> | null>(null);
   const [quote, setQuote] = useState<B2BQuote | null>(null);
   const [replyPrice, setReplyPrice] = useState("");
@@ -71,6 +75,28 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
   const [description, setDescription] = useState("");
   const [listed, setListed] = useState(false);
   const [notice, setNotice] = useState("");
+  const quoteHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (quote) quoteHeading.current?.focus();
+  }, [quote]);
+
+  function showReceipt(receipt: B2BQuote, party: B2BQuoteSide) {
+    setQuotes((page) =>
+      side === party && page
+        ? {
+            ...page,
+            items: page.items.map((item) =>
+              item.id === receipt.id ? receipt : item,
+            ),
+          }
+        : null,
+    );
+    setSide(party);
+    setQuote(receipt);
+    setReplyPrice("");
+    setReplyCurrency("");
+    setReplyNote("");
+  }
 
   const button = (label: string, action: () => Promise<void>) => (
     <button type="button" disabled={busy} onClick={() => void run(action)}>
@@ -108,7 +134,7 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
   }
 
   async function readQuotes(
-    selected: Side,
+    selected: B2BQuoteSide,
     prior: ProductPage<B2BQuote> | null = null,
   ) {
     const params = new URLSearchParams({ side: selected });
@@ -117,9 +143,7 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
       `${base}/quotes?${params}`,
     );
     const scoped = next.items.every((item) =>
-      selected === "BUYER"
-        ? item.buyerBusinessId === businessId
-        : item.supplierBusinessId === businessId,
+      b2bQuoteBelongsTo(item, businessId, selected),
     );
     if (!scoped) throw new Error("Teklif kapsamı doğrulanamadı.");
     setSide(selected);
@@ -152,18 +176,16 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
       ...payload,
       idempotencyKey,
     });
-    if (
-      receipt.buyerBusinessId !== businessId ||
-      receipt.supplierBusinessId !== supplier.id ||
-      receipt.productId !== product.id
-    )
-      throw new Error("Teklif kayıt sonucu doğrulanamadı.");
+    verifyB2BQuoteReceipt(receipt, businessId, "BUYER", {
+      supplierBusinessId: supplier.id,
+      productId: product.id,
+    });
     requests.current.delete(attempt);
     setProduct(null);
     setQuantity("");
     setNote("");
     setNotice("Teklif talebi kaydedildi.");
-    await readQuotes("BUYER");
+    showReceipt(receipt, "BUYER");
   }
 
   async function reply(action: "QUOTE" | "DECLINE") {
@@ -178,17 +200,25 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
       setNotice("Birim fiyatı ve üç harfli para birimini kontrol edin.");
       return;
     }
-    await api.request(`${base}/quotes/${quote.id}/reply`, "POST", {
-      expectedRevision: quote.revision,
-      action,
-      ...(action === "QUOTE" ? { unitPrice, currency } : {}),
-      note: replyNote.trim(),
+    const receipt = await api.request<B2BQuote>(
+      `${base}/quotes/${quote.id}/reply`,
+      "POST",
+      {
+        expectedRevision: quote.revision,
+        action,
+        ...(action === "QUOTE" ? { unitPrice, currency } : {}),
+        note: replyNote.trim(),
+      },
+    );
+    verifyB2BQuoteReceipt(receipt, businessId, "SUPPLIER", {
+      id: quote.id,
+      revision: quote.revision + 1,
+      status: action === "QUOTE" ? "QUOTED" : "DECLINED",
     });
-    setQuote(null);
+    showReceipt(receipt, "SUPPLIER");
     setNotice(
       action === "QUOTE" ? "Fiyat teklifi kaydedildi." : "Talep reddedildi.",
     );
-    await readQuotes("SUPPLIER");
   }
 
   async function loadProfile() {
@@ -344,7 +374,9 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
         button("Diğer talepleri yükle", () => readQuotes(side, quotes))}
       {quote && (
         <div>
-          <h4>{quote.productName}</h4>
+          <h4 ref={quoteHeading} tabIndex={-1}>
+            {quote.productName} · {statuses[quote.status]}
+          </h4>
           {quote.buyerNote && <p>Alıcı notu: {quote.buyerNote}</p>}
           {quote.supplierNote && <p>Tedarikçi notu: {quote.supplierNote}</p>}
           {quote.quotedUnitPrice !== null && quote.currency && (
@@ -356,12 +388,20 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
           {side === "BUYER" &&
             (quote.status === "REQUESTED" || quote.status === "QUOTED") &&
             button("Talebi iptal et", async () => {
-              await api.request(`${base}/quotes/${quote.id}/cancel`, "POST", {
-                expectedRevision: quote.revision,
+              const receipt = await api.request<B2BQuote>(
+                `${base}/quotes/${quote.id}/cancel`,
+                "POST",
+                {
+                  expectedRevision: quote.revision,
+                },
+              );
+              verifyB2BQuoteReceipt(receipt, businessId, "BUYER", {
+                id: quote.id,
+                revision: quote.revision + 1,
+                status: "CANCELLED",
               });
-              setQuote(null);
+              showReceipt(receipt, "BUYER");
               setNotice("Teklif talebi iptal edildi.");
-              await readQuotes("BUYER");
             })}
           {side === "SUPPLIER" && quote.status === "REQUESTED" && (
             <div>
