@@ -13,6 +13,11 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
+import {
+  appointmentMessagingEnabled,
+  assignedAppointmentStaff,
+  conversationAudience,
+} from "./appointment-message-access.js";
 import type {
   CreateConversationDto,
   MessageListQueryDto,
@@ -108,9 +113,7 @@ export class MessagingService {
         return existing;
       }
 
-      const peerId =
-        appointment.staffMember?.userId ??
-        (appointment.staff?.isActive ? appointment.staff.userId : null);
+      const peerId = assignedAppointmentStaff(appointment);
       if (!peerId || peerId === u.id || !canMessageFor(appointment.status))
         throw new NotFoundException("Appointment messaging is unavailable");
       const peer = await tx.businessMember.findUnique({
@@ -172,13 +175,18 @@ export class MessagingService {
     return this.db.conversation.findMany({
       where: {
         businessId: b,
+        ...conversationAudience(u.id),
         participants: { some: { userId: u.id, leftAt: null } },
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       include: {
         participants: { select: { userId: true } },
         messages: {
-          where: { hiddenAt: null, senderUserId: { notIn: blockedSenders } },
+          where: {
+            hiddenAt: null,
+            sender: { accountDeletedAt: null },
+            senderUserId: { notIn: blockedSenders },
+          },
           take: 1,
           orderBy: { createdAt: "desc" },
         },
@@ -211,6 +219,7 @@ export class MessagingService {
         businessId: b,
         conversationId: id,
         hiddenAt: null,
+        sender: { accountDeletedAt: null },
         senderUserId: { notIn: blockedSenders },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -233,9 +242,11 @@ export class MessagingService {
         if (conversation.status !== "ACTIVE")
           throw new ConflictException("Conversation is not active");
         let assignedPeerId: string | null = null;
+        let customerUserId: string | null = null;
         if (conversation.appointmentId) {
           if (!appointmentMessagingEnabled())
             throw new ForbiddenException("Conversation unavailable");
+          await tx.$queryRaw`SELECT id FROM "Appointment" WHERE id = ${conversation.appointmentId} AND "businessId" = ${b} FOR UPDATE`;
           const appointment = await tx.appointment.findFirst({
             where: {
               businessId: b,
@@ -244,27 +255,49 @@ export class MessagingService {
             },
             select: {
               status: true,
+              customer: {
+                select: {
+                  user: { select: { id: true, accountDeletedAt: true } },
+                },
+              },
               staffMember: { select: { userId: true } },
               staff: { select: { userId: true, isActive: true } },
             },
           });
-          assignedPeerId =
-            appointment?.staffMember?.userId ??
-            (appointment?.staff?.isActive ? appointment.staff.userId : null);
+          assignedPeerId = appointment && assignedAppointmentStaff(appointment);
+          const customerUser = appointment?.customer?.user;
+          customerUserId =
+            customerUser && !customerUser.accountDeletedAt
+              ? customerUser.id
+              : null;
           if (
             !appointment ||
             !assignedPeerId ||
+            !customerUserId ||
             !canMessageFor(appointment.status)
           )
             throw new ConflictException("Appointment messaging is unavailable");
         }
         const participants = await tx.conversationParticipant.findMany({
-          where: { businessId: b, conversationId: id, leftAt: null },
+          where: {
+            businessId: b,
+            conversationId: id,
+            leftAt: null,
+            user: { accountDeletedAt: null },
+          },
           select: { userId: true },
         });
         if (
           assignedPeerId &&
-          !participants.some(({ userId }) => userId === assignedPeerId)
+          (!participants.some(({ userId }) => userId === assignedPeerId) ||
+            !participants.some(({ userId }) => userId === customerUserId) ||
+            participants.length !== 2 ||
+            !(await tx.businessMember.findUnique({
+              where: {
+                userId_businessId: { userId: assignedPeerId, businessId: b },
+              },
+              select: { id: true },
+            })))
         )
           throw new ConflictException("The appointment assignment changed");
         const peerIds = participants
@@ -281,6 +314,27 @@ export class MessagingService {
           select: { blockerUserId: true },
         });
         if (blocked) throw new ForbiddenException("Conversation unavailable");
+        const existing = await tx.message.findUnique({
+          where: {
+            businessId_idempotencyKey: {
+              businessId: b,
+              idempotencyKey: d.idempotencyKey,
+            },
+          },
+          include: { receipts: true },
+        });
+        if (existing) {
+          if (
+            existing.conversationId !== id ||
+            existing.senderUserId !== u.id ||
+            existing.body !== body ||
+            existing.hiddenAt
+          )
+            throw new ConflictException(
+              "Message idempotency key already exists",
+            );
+          return existing;
+        }
         const message = await tx.message.create({
           data: {
             businessId: b,
@@ -298,6 +352,15 @@ export class MessagingService {
           },
           include: { receipts: true },
         });
+        if (conversation.appointmentId) {
+          await this.createAppointmentAlerts(
+            tx,
+            b,
+            conversation.appointmentId,
+            message.id,
+            peerIds,
+          );
+        }
         await tx.conversation.update({
           where: { id },
           data: { updatedAt: new Date() },
@@ -310,6 +373,86 @@ export class MessagingService {
       throw e;
     }
   }
+  private async createAppointmentAlerts(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    appointmentId: string,
+    messageId: string,
+    recipientIds: string[],
+  ) {
+    const preferences = await tx.notificationPreference.findMany({
+      where: {
+        businessId,
+        scopeKey: { in: recipientIds.map((id) => `user:${id}`) },
+        channel: "IN_APP",
+        category: "SYSTEM",
+        transactionalEnabled: false,
+      },
+      select: { scopeKey: true },
+    });
+    const muted = new Set(preferences.map(({ scopeKey }) => scopeKey));
+    const data = recipientIds
+      .filter((id) => !muted.has(`user:${id}`))
+      .map((userId) => ({
+        businessId,
+        appointmentId,
+        messageId,
+        userId,
+        recipient: userId,
+        channel: "IN_APP" as const,
+        status: "DELIVERED" as const,
+        subject: "Yeni randevu mesajı",
+        body: "Mesajı randevular bölümündeki konuşmadan görüntüleyebilirsin.",
+        idempotencyKey: `appointment-message:${messageId}:${userId}`,
+        metadata: {},
+      }));
+    if (data.length) await tx.notification.createMany({ data });
+  }
+
+  async markVisibleRead(
+    u: AuthenticatedUser,
+    b: string,
+    conversationId: string,
+    messageIds: string[],
+  ) {
+    await this.assertAudience(u, b, conversationId, "communication:read");
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      await this.lock(tx, b);
+      await this.participant(b, conversationId, u.id, tx);
+      const blocks = await tx.communicationBlock.findMany({
+        where: { businessId: b, blockerUserId: u.id },
+        select: { blockedUserId: true },
+      });
+      const message: Prisma.MessageWhereInput = {
+        businessId: b,
+        conversationId,
+        id: { in: messageIds },
+        hiddenAt: null,
+        sender: { accountDeletedAt: null },
+        senderUserId: {
+          not: u.id,
+          notIn: blocks.map((block) => block.blockedUserId),
+        },
+      };
+      const now = new Date();
+      const updated = await tx.messageReceipt.updateMany({
+        where: { userId: u.id, readAt: null, message },
+        data: { readAt: now },
+      });
+      await tx.notification.updateMany({
+        where: {
+          businessId: b,
+          userId: u.id,
+          readAt: null,
+          archivedAt: null,
+          message,
+        },
+        data: { readAt: now },
+      });
+      return { readCount: updated.count };
+    });
+  }
+
   async markRead(
     u: AuthenticatedUser,
     b: string,
@@ -325,6 +468,7 @@ export class MessagingService {
         businessId: b,
         conversationId,
         hiddenAt: null,
+        sender: { accountDeletedAt: null },
         senderUserId: { notIn: blockedSenders },
       },
     });
@@ -362,7 +506,18 @@ export class MessagingService {
         data,
         skipDuplicates: true,
       });
-      if (result.count)
+      if (result.count) {
+        await tx.notification.updateMany({
+          where: {
+            businessId: b,
+            archivedAt: null,
+            OR: [
+              { userId: u.id, message: { senderUserId: peerId } },
+              { userId: peerId, message: { senderUserId: u.id } },
+            ],
+          },
+          data: { archivedAt: new Date() },
+        });
         await tx.auditLog.create({
           data: {
             businessId: b,
@@ -374,6 +529,7 @@ export class MessagingService {
             result: "SUCCEEDED",
           },
         });
+      }
       return { blocked: true };
     });
   }
@@ -461,11 +617,20 @@ export class MessagingService {
         where: { id: report.id },
         data: { decision: dto.decision, reviewedAt: now },
       });
-      if (dto.decision === "HIDE")
+      if (dto.decision === "HIDE") {
         await tx.message.updateMany({
           where: { businessId: b, id: report.messageId, hiddenAt: null },
           data: { hiddenAt: now },
         });
+        await tx.notification.updateMany({
+          where: {
+            businessId: b,
+            messageId: report.messageId,
+            archivedAt: null,
+          },
+          data: { archivedAt: now },
+        });
+      }
       await tx.auditLog.create({
         data: {
           businessId: b,
@@ -494,7 +659,13 @@ export class MessagingService {
     db: Pick<PrismaService, "conversationParticipant"> = this.db,
   ) {
     const p = await db.conversationParticipant.findFirst({
-      where: { businessId: b, conversationId: c, userId: u, leftAt: null },
+      where: {
+        businessId: b,
+        conversationId: c,
+        userId: u,
+        leftAt: null,
+        conversation: conversationAudience(u),
+      },
       include: { conversation: true },
     });
     if (!p) throw new ForbiddenException("Conversation access denied");
@@ -517,10 +688,6 @@ function assertMessageText(text: string) {
     .filter(Boolean);
   if (blocked.some((phrase) => normalized.includes(phrase)))
     throw new BadRequestException("Message text violates publication rules");
-}
-
-function appointmentMessagingEnabled() {
-  return process.env.ORZELL_APPOINTMENT_MESSAGING_ENABLED === "true";
 }
 
 function canMessageFor(status: string) {

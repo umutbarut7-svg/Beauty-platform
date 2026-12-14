@@ -17,6 +17,7 @@ import {
   MessageListQueryDto,
   SendMessageDto,
   ReportMessageDto,
+  ReadVisibleMessagesDto,
   ReviewMessageReportDto,
 } from "./messaging.dto.js";
 import { MessagingService } from "./messaging.service.js";
@@ -95,6 +96,16 @@ export class ConversationsController {
     @Body() d: SendMessageDto,
   ) {
     return this.s.send(u, b, id, d);
+  }
+  @Post(":id/messages/read-visible")
+  @Header("Cache-Control", "no-store")
+  readVisible(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("id", ResourceIdPipe) id: string,
+    @Body() dto: ReadVisibleMessagesDto,
+  ) {
+    return this.s.markVisibleRead(u, b, id, dto.messageIds);
   }
   @Post(":id/messages/:messageId/read") read(
     @CurrentUser() u: AuthenticatedUser,

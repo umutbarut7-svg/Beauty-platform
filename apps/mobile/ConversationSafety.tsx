@@ -43,6 +43,16 @@ export function ConversationSafety({
 
   async function readMessages(id: string, nextPage = 1) {
     const next = await client.read(id, nextPage);
+    const incomingIds = next
+      .filter((message) => message.senderUserId !== actorId)
+      .map((message) => message.id);
+    if (incomingIds.length) {
+      try {
+        await client.markVisibleRead(id, incomingIds);
+      } catch {
+        setNotice("Okundu bilgisi güncellenemedi.");
+      }
+    }
     setPage(nextPage);
     setHasMore(next.length === appointmentMessaging.pageSize);
     if (nextPage === 1) {

@@ -1001,6 +1001,7 @@ model Notification {
   customerId            String?
   userId                String?
   appointmentId         String?
+  messageId             String?
   automationExecutionId String?
   templateId            String?
   channel               NotificationChannel
@@ -1026,6 +1027,7 @@ model Notification {
   appointment           Appointment?           @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
   automationExecution   AutomationExecution?   @relation(fields: [automationExecutionId], references: [id], onDelete: SetNull)
   template              NotificationTemplate?  @relation(fields: [businessId, templateId], references: [businessId, id], onDelete: Restrict)
+  message               Message?               @relation(fields: [businessId, messageId], references: [businessId, id], onDelete: Cascade)
   deliveries            NotificationDelivery[]
 
   @@unique([businessId, id])
@@ -1033,6 +1035,7 @@ model Notification {
   @@index([businessId, status, channel, createdAt])
   @@index([businessId, customerId, createdAt])
   @@index([businessId, appointmentId])
+  @@index([businessId, messageId])
   @@index([businessId, userId, readAt, createdAt])
 }
 
@@ -1161,6 +1164,7 @@ model Message {
   sender         User             @relation(fields: [senderUserId], references: [id], onDelete: Restrict)
   business       Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
   receipts       MessageReceipt[]
+  notifications  Notification[]
 
   @@unique([businessId, id])
   @@unique([businessId, idempotencyKey])

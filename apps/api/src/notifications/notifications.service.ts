@@ -1,3 +1,7 @@
+import {
+  appointmentMessagingEnabled,
+  conversationAudience,
+} from "./appointment-message-access.js";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/consistent-type-imports */
 import {
   BadRequestException,
@@ -187,11 +191,8 @@ export class NotificationsService {
       mergedIntoId: null,
       userCustomer: { userId: u.id },
     };
-    return {
-      userId: u.id,
-      channel: "IN_APP",
-      status: { in: ["SENT", "DELIVERED"] },
-      archivedAt: null,
+    const accountNotifications: Prisma.NotificationWhereInput = {
+      messageId: null,
       business: { customers: { some: profile } },
       AND: [
         { OR: [{ customerId: null }, { customer: profile }] },
@@ -204,7 +205,52 @@ export class NotificationsService {
         },
       ],
     };
+    return {
+      userId: u.id,
+      channel: "IN_APP",
+      status: { in: ["SENT", "DELIVERED"] },
+      archivedAt: null,
+      AND: [
+        {
+          OR: [
+            accountNotifications,
+            ...(appointmentMessagingEnabled()
+              ? [
+                  {
+                    ...this.visibleMessageAlert(u),
+                    appointment: { customer: { userId: u.id } },
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+    };
   }
+
+  private visibleMessageAlert(
+    u: AuthenticatedUser,
+  ): Prisma.NotificationWhereInput {
+    return {
+      userId: u.id,
+      message: {
+        hiddenAt: null,
+        sender: { accountDeletedAt: null },
+        conversation: {
+          ...conversationAudience(u.id),
+          participants: { some: { userId: u.id, leftAt: null } },
+        },
+      },
+    };
+  }
+
+  private notificationVisibility(
+    u: AuthenticatedUser,
+  ): Prisma.NotificationWhereInput {
+    if (!appointmentMessagingEnabled()) return { messageId: null };
+    return { OR: [{ messageId: null }, this.visibleMessageAlert(u)] };
+  }
+
   async customerInbox(u: AuthenticatedUser, after?: string) {
     const scope = this.customerInboxScope(u);
     if (
@@ -267,6 +313,7 @@ export class NotificationsService {
     const where: any = {
       businessId: b,
       ...(manages ? {} : { userId: u.id }),
+      ...this.notificationVisibility(u),
       archivedAt: null,
       ...(q.status ? { status: q.status } : {}),
       ...(q.channel ? { channel: q.channel } : {}),
@@ -295,6 +342,18 @@ export class NotificationsService {
   async get(u: AuthenticatedUser, b: string, id: string) {
     await this.allow(u, b, "notification:read");
     const notification = await this.scoped(b, id);
+    if (
+      notification.messageId &&
+      !(await this.db.notification.count({
+        where: {
+          businessId: b,
+          id,
+          archivedAt: null,
+          ...this.notificationVisibility(u),
+        },
+      }))
+    )
+      throw new NotFoundException("Notification not found");
     if (notification.userId !== u.id && !(await this.canManage(u, b)))
       throw new ForbiddenException("Notification access denied");
     return notification;
@@ -309,6 +368,7 @@ export class NotificationsService {
           channel: "IN_APP",
           readAt: null,
           archivedAt: null,
+          ...this.notificationVisibility(u),
         },
       }),
     };
@@ -316,6 +376,18 @@ export class NotificationsService {
   async markRead(u: AuthenticatedUser, b: string, id: string) {
     await this.allow(u, b, "notification:read");
     const n = await this.scoped(b, id);
+    if (
+      n.messageId &&
+      !(await this.db.notification.count({
+        where: {
+          businessId: b,
+          id,
+          archivedAt: null,
+          ...this.notificationVisibility(u),
+        },
+      }))
+    )
+      throw new NotFoundException("Notification not found");
     if (n.userId !== u.id) await this.allow(u, b, "notification:manage");
     if (n.channel !== "IN_APP")
       throw new BadRequestException(

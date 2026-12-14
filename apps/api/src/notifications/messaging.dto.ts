@@ -10,6 +10,7 @@ import {
   IsString,
   Max,
   MaxLength,
+  Matches,
   Min,
   MinLength,
 } from "class-validator";
@@ -35,4 +36,13 @@ export class ReportMessageDto {
 }
 export class ReviewMessageReportDto {
   @IsEnum(MessageReportDecision) decision!: MessageReportDecision;
+}
+
+export class ReadVisibleMessagesDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(25)
+  @IsString({ each: true })
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/, { each: true })
+  messageIds!: string[];
 }

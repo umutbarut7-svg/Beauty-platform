@@ -31,6 +31,8 @@ Keşif ve hesap için mevcut `ORZELL_WEB_DISCOVERY_ENABLED` ve `ORZELL_WEB_CUSTO
 
 Randevu mesajlaşması için mevcut `ORZELL_APPOINTMENT_MESSAGING_ENABLED` ayarı API ve web paneline aynı değerle aktarılır. Varsayılan değer kapalıdır. Mobil adayda mevcut iOS ayarı ayrıca gerekir. Müşteri ve işletme navigasyonu kendi onaylı üretim HTTPS hostlarına gider. İşletme paneli müşteri hostuna açılmaz.
 
+Randevu mesaj bildirimleri yalnız uygulama içinde ve genel metinle teslim edilir. Gönderim ve bildirim aynı veritabanı işleminde kaydedilir. Hassas içerik veya mesaj önizlemesi e-postaya, SMS'e ya da push sağlayıcısına aktarılmaz. İlk kontrollü açılış öncesinde gerçek cihazda randevu sahibi, atanmış personel değişikliği, bildirim tercihi, okundu kaydı, engelleme, moderasyon ve kapalı özellik senaryolarını doğrula.
+
 ### Kamusal politika sayfaları
 
 Müşteri HTTPS hostu `/privacy`, `/terms` ve `/data-deletion` yollarını sunar. Onaylı tam Türkçe metinleri üretim Compose ortamına sırasıyla `ORZELL_PUBLIC_PRIVACY_TEXT`, `ORZELL_PUBLIC_TERMS_TEXT` ve `ORZELL_PUBLIC_DATA_DELETION_TEXT` olarak aktar. Çok satırlı metinleri Compose ortamında gerçek satır sonlarıyla sağla. Bunlar halka açık içerik alanlarıdır. Sır, müşteri bilgisi ve taslak metin içermezler.

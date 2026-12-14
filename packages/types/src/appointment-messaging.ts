@@ -24,6 +24,10 @@ export function conversationClient(api: MvpApiClient, businessId: string) {
       api.request<ConversationMessage[]>(
         `${thread(id)}/messages?page=${page}&limit=${pageSize}`,
       ),
+    markVisibleRead: (id: string, messageIds: string[]) =>
+      api.request(`${thread(id)}/messages/read-visible`, "POST", {
+        messageIds,
+      }),
     send: (id: string, body: string, idempotencyKey: string) =>
       api.request(`${thread(id)}/messages`, "POST", { body, idempotencyKey }),
     report: (id: string, messageId: string) =>

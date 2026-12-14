@@ -1,26 +1,56 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from "@nestjs/common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessagingService } from "./messaging.service.js";
 const user: any = { id: "u", role: "STAFF" };
-function fixture(member = true, blocked = false) {
+function fixture(member = true, blocked = false, appointment = false) {
   const messages: any[] = [];
+  const alerts = vi.fn();
+  const preferences = vi.fn().mockResolvedValue([]);
+  const archive = vi.fn();
+  const receipts = vi.fn().mockResolvedValue({ count: 1 });
+  const conversation = {
+    id: "c",
+    status: "ACTIVE",
+    appointmentId: appointment ? "a" : null,
+  };
   const tx: any = {
     $queryRaw: async () => [],
-    businessMember: { count: async () => 2 },
+    businessMember: {
+      count: async () => 2,
+      findUnique: async () => ({ id: "member" }),
+    },
+    notificationPreference: { findMany: preferences },
+    notification: { createMany: alerts, updateMany: archive },
+    messageReceipt: { updateMany: receipts },
+    auditLog: { create: vi.fn() },
+    appointment: {
+      findFirst: async () => ({
+        status: "CONFIRMED",
+        customer: { user: { id: "v", accountDeletedAt: null } },
+        staffMember: { userId: "u" },
+        staff: null,
+      }),
+    },
     communicationBlock: {
       findFirst: async () => (blocked ? { blockerUserId: "v" } : null),
+      findMany: async () => [],
+      createMany: async () => ({ count: 1 }),
     },
     conversation: {
       create: async () => ({ id: "c" }),
       update: async () => ({}),
     },
     conversationParticipant: {
-      findFirst: async () =>
-        member ? { conversation: { id: "c", status: "ACTIVE" } } : null,
+      findFirst: async () => (member ? { conversation } : null),
       findMany: async () => [{ userId: "u" }, { userId: "v" }],
     },
     message: {
+      findUnique: async () => messages[0] ?? null,
       create: async ({ data }: any) => {
         const message = { id: "m", ...data, receipts: data.receipts.create };
         messages.push(message);
@@ -33,8 +63,7 @@ function fixture(member = true, blocked = false) {
     communicationBlock: { findMany: async () => [] },
     $transaction: async (fn: any) => fn(tx),
     conversationParticipant: {
-      findFirst: async () =>
-        member ? { conversation: { id: "c", status: "ACTIVE" } } : null,
+      findFirst: async () => (member ? { conversation } : null),
     },
     conversation: { findMany: async () => [] },
     message: {
@@ -43,12 +72,13 @@ function fixture(member = true, blocked = false) {
     },
     messageReceipt: { updateMany: async () => ({ count: 1 }) },
   };
-  return new MessagingService(db, {
+  const service = new MessagingService(db, {
     assertBusinessAccess: async (_: unknown, businessId: string) => {
       if (businessId !== "b")
         throw new ForbiddenException("Business access denied");
     },
   } as any);
+  return Object.assign(service, { alerts, preferences, archive, receipts });
 }
 afterEach(() => vi.unstubAllEnvs());
 
@@ -92,6 +122,87 @@ describe("MessagingService", () => {
         idempotencyKey: "k",
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("persists one generic appointment alert and safely replays the same message", async () => {
+    vi.stubEnv("ORZELL_APPOINTMENT_MESSAGING_ENABLED", "true");
+    const service = fixture(true, false, true);
+    const dto = { body: "sensitive message", idempotencyKey: "k" };
+    const message = await service.send(user, "b", "c", dto);
+    expect(await service.send(user, "b", "c", dto)).toEqual(message);
+    expect(service.alerts).toHaveBeenCalledExactlyOnceWith({
+      data: [
+        expect.objectContaining({
+          businessId: "b",
+          appointmentId: "a",
+          messageId: "m",
+          userId: "v",
+          channel: "IN_APP",
+          metadata: {},
+        }),
+      ],
+    });
+    expect(JSON.stringify(service.alerts.mock.calls)).not.toContain(dto.body);
+    await expect(
+      service.send(user, "b", "c", { ...dto, body: "different" }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("respects opted-out in-app notification recipients", async () => {
+    vi.stubEnv("ORZELL_APPOINTMENT_MESSAGING_ENABLED", "true");
+    const service = fixture(true, false, true);
+    service.preferences.mockResolvedValue([{ scopeKey: "user:v" }]);
+    await service.send(user, "b", "c", { body: "hello", idempotencyKey: "k" });
+    expect(service.alerts).not.toHaveBeenCalled();
+  });
+
+  it("updates only visible receipts and the recipient's own matching alerts", async () => {
+    const service = fixture();
+    expect(await service.markVisibleRead(user, "b", "c", ["m"])).toEqual({
+      readCount: 1,
+    });
+    const message = {
+      businessId: "b",
+      conversationId: "c",
+      id: { in: ["m"] },
+      hiddenAt: null,
+      sender: { accountDeletedAt: null },
+      senderUserId: { not: user.id, notIn: [] },
+    };
+    expect(service.receipts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: user.id, readAt: null, message },
+      }),
+    );
+    expect(service.archive).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          businessId: "b",
+          userId: user.id,
+          readAt: null,
+          archivedAt: null,
+          message,
+        },
+      }),
+    );
+  });
+
+  it("archives only the alerts exchanged by the two blocked participants", async () => {
+    const service = fixture();
+    await expect(service.blockPeer(user, "b", "c", "v")).resolves.toEqual({
+      blocked: true,
+    });
+    expect(service.archive).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        businessId: "b",
+        archivedAt: null,
+        OR: [
+          { userId: "u", message: { senderUserId: "v" } },
+          { userId: "v", message: { senderUserId: "u" } },
+        ],
+      },
+      data: { archivedAt: expect.any(Date) },
+    });
   });
 
   it("keeps moderation evidence inaccessible to ordinary staff", async () => {

@@ -36,6 +36,16 @@ export function AppointmentConversation({
 
   async function load(threadId: string, nextPage = 1) {
     const next = await client.read(threadId, nextPage);
+    const incomingIds = next
+      .filter((message) => message.senderUserId !== actorId)
+      .map((message) => message.id);
+    if (incomingIds.length) {
+      try {
+        await client.markVisibleRead(threadId, incomingIds);
+      } catch {
+        setNotice("Okundu bilgisi güncellenemedi.");
+      }
+    }
     setHasMore(next.length === appointmentMessaging.pageSize);
     setPage(nextPage);
     if (nextPage === 1) {
