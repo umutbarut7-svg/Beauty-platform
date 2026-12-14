@@ -410,7 +410,18 @@ export class MonetizationService {
       const existing = await tx.paymentWebhookEvent.findFirst({
         where: { eventId: event.eventId },
       });
-      if (existing) return existing;
+      if (existing) {
+        if (
+          existing.businessId !== event.tenantReference ||
+          existing.eventType !== event.type ||
+          existing.resourceReference !== event.resourceReference
+        ) {
+          throw new ConflictException(
+            "Payment webhook event identity conflict",
+          );
+        }
+        return existing;
+      }
       const business = await tx.business.findUnique({
         where: { id: event.tenantReference },
         select: { id: true },

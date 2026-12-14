@@ -218,6 +218,40 @@ describe("MonetizationService", () => {
       (db.paymentWebhookEvent as { create: ReturnType<typeof vi.fn> }).create,
     ).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    { tenantReference: "other-tenant" },
+    { resourceReference: "other-payment" },
+    { type: "payment.refunded" },
+  ])("rejects webhook replays with changed identity: %j", async (change) => {
+    const { service, db } = fixture();
+    const events = db.paymentWebhookEvent as {
+      findFirst: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    events.findFirst.mockResolvedValueOnce({
+      businessId: "a",
+      eventId: "evt",
+      eventType: "payment.succeeded",
+      resourceReference: "pay",
+    });
+    const provider = {
+      verifyAndParseWebhook: vi.fn().mockResolvedValue({
+        eventId: "evt",
+        type: "payment.succeeded",
+        tenantReference: "a",
+        resourceReference: "pay",
+        ...change,
+      }),
+    };
+    await expect(
+      service.processPaymentWebhook(
+        provider as never,
+        Buffer.from("signed"),
+        "sig",
+      ),
+    ).rejects.toThrow("Payment webhook event identity conflict");
+    expect(events.create).not.toHaveBeenCalled();
+  });
   it("returns no-data rather than financial zero for an empty ledger", async () => {
     const { service, db } = fixture();
     (
