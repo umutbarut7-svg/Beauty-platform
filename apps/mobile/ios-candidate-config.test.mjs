@@ -101,7 +101,9 @@ describe("signed iOS candidate Expo configuration", () => {
       vi.stubEnv("EXPO_PUBLIC_API_URL", url);
       vi.stubEnv("ORZELL_IOS_APPROVED_API_URL", url);
       if (allowed)
-        expect(resolve({ config }).ios.infoPlist.ORZELLApprovedAPIURL).toBe(url);
+        expect(resolve({ config }).ios.infoPlist.ORZELLApprovedAPIURL).toBe(
+          url,
+        );
       else expect(() => resolve({ config })).toThrow(/isolated HTTPS/);
     },
   );
