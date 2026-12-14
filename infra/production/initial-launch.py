@@ -121,10 +121,35 @@ def verify_public_https(host):
     raise ValueError("Public HTTPS API readiness did not pass within the opening window.")
 
 
+def verify_staged_core(release):
+    images = release["manifest"]["images"]
+    for service, role in (("api", "api"), ("worker", "api"), ("admin", "admin")):
+        containers = compose(
+            "ps", "--status", "running", "--quiet", service, capture=True,
+        ).splitlines()
+        if len(containers) != 1:
+            raise ValueError(f"Expected one running staged {service} container.")
+        image, state, health = run(
+            "docker", "inspect", "--type", "container", "--format",
+            "{{json .Config.Image}} {{.State.Status}} "
+            "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+            containers[0], capture=True,
+        ).split()
+        if json.loads(image) != images[role] or state != "running":
+            raise ValueError(f"Staged {service} does not match the reviewed image and state.")
+        if service != "admin" and health != "healthy":
+            raise ValueError(f"Staged {service} is not healthy.")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open("http://127.0.0.1:3000/", timeout=5) as response:
+        if response.status != 200:
+            raise ValueError("Staged admin HTTP readiness did not pass.")
+
+
 def open_ingress(directory, release):
     state = json.loads((directory / STATE).read_text())
     if state != {"release": release, "phase": "staged"} or gateway_running():
         raise ValueError("Only the exact staged release with a closed gateway can open ingress.")
+    verify_staged_core(release)
     try:
         compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
                 "--wait-timeout", "60", "gateway")
