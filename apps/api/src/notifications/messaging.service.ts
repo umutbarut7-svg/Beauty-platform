@@ -43,7 +43,7 @@ export class MessagingService {
     await this.permissions.assertBusinessAccess(u, b, "communication:write");
     if (d.subject !== undefined) assertMessageText(d.subject);
     const ids = [...new Set([u.id, ...d.participantUserIds])];
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
       await this.lock(tx, b);
       const count = await tx.businessMember.count({
         where: { businessId: b, userId: { in: ids } },
@@ -133,7 +133,7 @@ export class MessagingService {
     const body = d.body.trim();
     assertMessageText(body);
     try {
-      return await this.db.$transaction(async (tx) => {
+      return await this.db.$transaction(async (tx: Prisma.TransactionClient) => {
         await this.lock(tx, b);
         const conversation = await this.participant(b, id, u.id, tx);
         if (conversation.status !== "ACTIVE")
@@ -224,7 +224,7 @@ export class MessagingService {
   ) {
     await this.permissions.assertBusinessAccess(u, b, "communication:read");
     if (peerId === u.id) throw new BadRequestException("Invalid participant");
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
       await this.lock(tx, b);
       await this.participant(b, conversationId, u.id, tx);
       await this.participant(b, conversationId, peerId, tx);
@@ -273,7 +273,7 @@ export class MessagingService {
     });
     if (!message) throw new NotFoundException("Reportable message not found");
     const key = { businessId: b, messageId, reporterUserId: u.id };
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
       await this.lock(tx, b);
       const existing = await tx.messageReport.findUnique({
         where: { businessId_messageId_reporterUserId: key },
@@ -322,7 +322,7 @@ export class MessagingService {
     dto: ReviewMessageReportDto,
   ) {
     this.requireModerator(u);
-    return this.db.$transaction(async (tx) => {
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
       await this.lock(tx, b);
       const report = await tx.messageReport.findFirst({
         where: { businessId: b, id: reportId },

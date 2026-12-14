@@ -73,6 +73,8 @@ const { PrismaClient } = PrismaPackage as unknown as {
     conversationParticipant: any;
     message: any;
     messageReceipt: any;
+    communicationBlock: PrismaPackage.PrismaClient["communicationBlock"];
+    messageReport: PrismaPackage.PrismaClient["messageReport"];
     communicationOutbox: any;
     idempotencyRecord: any;
     infrastructureCacheEntry: any;
