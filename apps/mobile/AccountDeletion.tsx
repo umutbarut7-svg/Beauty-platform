@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { ApiError, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles } from "./ui";
@@ -11,20 +11,14 @@ export function AccountDeletion({ api }: { api: MvpApiClient }) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [mustCheckStatus, setMustCheckStatus] = useState(false);
   const [message, setMessage] = useState("");
   const running = useRef(false);
   const mounted = useRef(false);
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
   async function submit() {
-    if (running.current || !password) return;
+    if (running.current || mustCheckStatus || !password) return;
     running.current = true;
     setBusy(true);
     setMessage("");
@@ -38,12 +32,19 @@ export function AccountDeletion({ api }: { api: MvpApiClient }) {
         setConfirming(false);
       }
     } catch (error) {
-      if (mounted.current)
+      if (mounted.current) {
+        const rejectedPassword =
+          error instanceof ApiError && error.status === 403;
+        if (!rejectedPassword) {
+          setMustCheckStatus(true);
+          setConfirming(false);
+        }
         setMessage(
-          error instanceof ApiError && error.status === 403
+          rejectedPassword
             ? "Hesap parolası doğrulanamadı."
             : "Sonuç doğrulanamadı. Tekrar göndermeden önce talep durumunu kontrol edin.",
         );
+      }
     } finally {
       running.current = false;
       if (mounted.current) {
@@ -53,29 +54,43 @@ export function AccountDeletion({ api }: { api: MvpApiClient }) {
     }
   }
 
-  async function status() {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setMessage("");
-    try {
-      const { request } = await api.request<{ request: Receipt | null }>(path);
-      if (mounted.current) {
-        setReceipt(request);
-        if (request) {
-          setPassword("");
-          setConfirming(false);
-        } else {
-          setMessage("Kayıtlı hesap silme talebiniz yok.");
+  const status = useCallback(
+    async (showEmptyStatus = false) => {
+      if (running.current) return;
+      running.current = true;
+      setBusy(true);
+      setMessage("");
+      try {
+        const { request } = await api.request<{ request: Receipt | null }>(
+          path,
+        );
+        if (mounted.current) {
+          setReceipt(request);
+          setMustCheckStatus(false);
+          if (request) {
+            setPassword("");
+            setConfirming(false);
+          } else if (showEmptyStatus) {
+            setMessage("Kayıtlı hesap silme talebiniz yok.");
+          }
         }
+      } catch {
+        if (mounted.current) setMessage("Talep durumu şu anda doğrulanamadı.");
+      } finally {
+        running.current = false;
+        if (mounted.current) setBusy(false);
       }
-    } catch {
-      if (mounted.current) setMessage("Talep durumu şu anda doğrulanamadı.");
-    } finally {
-      running.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    mounted.current = true;
+    void status();
+    return () => {
+      mounted.current = false;
+    };
+  }, [status]);
 
   const action = (label: string, press: () => void, disabled = busy) => (
     <Pressable
@@ -134,9 +149,13 @@ export function AccountDeletion({ api }: { api: MvpApiClient }) {
           })}
         </>
       ) : (
-        action("Hesabı silme talebi oluştur", () => setConfirming(true))
+        action(
+          "Hesabı silme talebi oluştur",
+          () => setConfirming(true),
+          busy || mustCheckStatus,
+        )
       )}
-      {action("Talep durumunu kontrol et", () => void status())}
+      {action("Talep durumunu kontrol et", () => void status(true))}
       {message ? (
         <Text accessibilityLiveRegion="polite" style={styles.body}>
           {message}
@@ -155,6 +174,7 @@ const useStyles = createThemedStyles((palette) =>
       borderWidth: 1,
       borderColor: palette.muted,
       borderRadius: 10,
+      minHeight: 44,
       padding: 12,
     },
     actionText: { color: palette.text, fontWeight: "600" },
