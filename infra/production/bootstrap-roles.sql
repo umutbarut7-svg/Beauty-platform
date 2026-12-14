@@ -44,6 +44,24 @@ BEGIN
 END
 $bootstrap$;
 
+-- Provision the extensions required by the checked-in migrations as the
+-- bootstrap owner. The migration role only creates objects in public.
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+
+DO $extensions$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_extension e
+    JOIN pg_namespace n ON n.oid = e.extnamespace
+    WHERE e.extname IN ('btree_gist', 'vector') AND n.nspname <> 'public'
+  ) THEN
+    RAISE EXCEPTION 'Required production extensions must be installed in public';
+  END IF;
+END
+$extensions$;
+
 REVOKE CONNECT, TEMPORARY ON DATABASE orzell FROM PUBLIC;
 REVOKE CREATE, USAGE ON SCHEMA public FROM PUBLIC;
 GRANT CONNECT ON DATABASE orzell TO orzell_app, orzell_migrate;
