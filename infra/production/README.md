@@ -23,6 +23,12 @@ Migration konteyneri Prisma geçişi başarılı olduktan sonra `runtime-grants.
 
 Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker compose -f compose.yml -f compose.ingress.yml up -d api worker admin gateway` mevcut imajları birlikte başlatır. Gateway üretim TLS durumunu ayrı kalıcı volume'da tutar. DNS, sertifika ve gerçek HTTPS /health/ready sonucu canlı kabulde doğrulanır. Katalog açıldığında `verify-public-release.py` seçilen yayınlanmış işletme/hizmet kimliğiyle katalog, CORS, hizmet sayfası ve iOS bağlantısını salt okunur kontrol eder. İlk rezervasyon kabulü için mevcut işletme/hizmet kapsamını `ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED` üzerinden API ve web birlikte kullanır. Kampanya ve rezervasyon ayarları varsayılan olarak kapalıdır.
 
+### Kamusal politika sayfaları
+
+Müşteri HTTPS hostu `/privacy`, `/terms` ve `/data-deletion` yollarını sunar. Onaylı tam Türkçe metinleri üretim Compose ortamına sırasıyla `ORZELL_PUBLIC_PRIVACY_TEXT`, `ORZELL_PUBLIC_TERMS_TEXT` ve `ORZELL_PUBLIC_DATA_DELETION_TEXT` olarak aktar. Çok satırlı metinleri Compose ortamında gerçek satır sonlarıyla sağla. Bunlar halka açık içerik alanlarıdır. Sır, müşteri bilgisi ve taslak metin içermezler.
+
+Metni tanımlanmamış sayfa 404 döndürür. Mağaza ve sağlayıcı panellerine eklemeden önce yayın onayı alınmış metinlerin üretim HTTPS adresinde oturumsuz açıldığını ve güncel sürümü gösterdiğini doğrula.
+
 ## Kapasite ve süreklilik
 
 - Her API süreci için en çok 8, worker için 4 ve migration için 1 Prisma bağlantısı ayrılır. Havuz bekleme sınırı 10 saniyedir. Replika eklemeden önce toplam havuz bütçesi ile yönetim/göç rezervini ölçülen PostgreSQL `max_connections` ve yük sonuçlarıyla karşılaştır. Host ağındaki 3001 portu nedeniyle aynı makinede ikinci API kopyası açılmaz. Birden fazla host için giriş katmanı ve kapasite bütçesi ayrı doğrulanır.

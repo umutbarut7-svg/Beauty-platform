@@ -14,7 +14,7 @@
 
 	@servicePages {
 		method GET HEAD
-		path /discover/service /book/service /_next/static/* /orzell-original-reference.jpg
+		path /discover/service /book/service /_next/static/* /orzell-original-reference.jpg /privacy /terms /data-deletion
 	}
 	handle @servicePages {
 		reverse_proxy 127.0.0.1:3000
