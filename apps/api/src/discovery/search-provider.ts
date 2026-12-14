@@ -6,6 +6,7 @@ export interface SearchCandidate {
   description: string | null;
   logoUrl: string | null;
   city: string | null;
+  timezone?: string;
   district: string | null;
   latitude: number | null;
   longitude: number | null;

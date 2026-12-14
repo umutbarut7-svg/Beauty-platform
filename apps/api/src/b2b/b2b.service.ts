@@ -66,6 +66,26 @@ export class B2BService {
       write ? "b2b:manage" : "b2b:read",
     );
   }
+  private auditQuote(
+    tx: Prisma.TransactionClient,
+    user: AuthenticatedUser,
+    businessId: string,
+    quoteId: string,
+    status: "REQUESTED" | "QUOTED" | "DECLINED" | "CANCELLED",
+  ) {
+    return tx.auditLog.create({
+      data: {
+        businessId,
+        actorId: user.id,
+        actorType: "USER",
+        action: `B2B_QUOTE_${status}`,
+        resourceType: "B2BQuoteRequest",
+        resourceId: quoteId,
+        result: "SUCCEEDED",
+      },
+    });
+  }
+
   async profile(user: AuthenticatedUser, businessId: string) {
     await this.access(user, businessId);
     return this.db.supplierProfile.findUnique({ where: { businessId } });
@@ -253,6 +273,7 @@ export class B2BService {
                 requestHash,
               },
             });
+            await this.auditQuote(tx, user, businessId, quote.id, "REQUESTED");
             return { id: quote.id };
           },
           { isolationLevel: "Serializable" },
@@ -305,33 +326,38 @@ export class B2BService {
       (dto.unitPrice !== undefined || dto.currency !== undefined)
     )
       throw new BadRequestException("Decline cannot set a price");
-    if (
-      !(await this.db.b2BQuoteRequest.findFirst({
-        where: { id: quoteId, supplierBusinessId: businessId },
-        select: { id: true },
-      }))
-    )
-      throw new NotFoundException("Quote not found");
-    const updated = await this.db.b2BQuoteRequest.updateMany({
-      where: {
-        id: quoteId,
-        supplierBusinessId: businessId,
-        status: "REQUESTED",
-        revision: dto.expectedRevision,
-      },
-      data: {
-        status: dto.action === "QUOTE" ? "QUOTED" : "DECLINED",
-        quotedUnitPrice: dto.action === "QUOTE" ? dto.unitPrice : null,
-        currency: dto.action === "QUOTE" ? dto.currency : null,
-        supplierNote: dto.note.trim(),
-        respondedBy: user.id,
-        revision: { increment: 1 },
-      },
+    const status = dto.action === "QUOTE" ? "QUOTED" : "DECLINED";
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      const scope = { id: quoteId, supplierBusinessId: businessId };
+      if (
+        !(await tx.b2BQuoteRequest.findFirst({
+          where: scope,
+          select: { id: true },
+        }))
+      )
+        throw new NotFoundException("Quote not found");
+      const updated = await tx.b2BQuoteRequest.updateMany({
+        where: {
+          ...scope,
+          status: "REQUESTED",
+          revision: dto.expectedRevision,
+        },
+        data: {
+          status,
+          quotedUnitPrice: status === "QUOTED" ? dto.unitPrice : null,
+          currency: status === "QUOTED" ? dto.currency : null,
+          supplierNote: dto.note.trim(),
+          respondedBy: user.id,
+          revision: { increment: 1 },
+        },
+      });
+      if (updated.count !== 1)
+        throw new ConflictException("Quote changed or already answered");
+      await this.auditQuote(tx, user, businessId, quoteId, status);
+      return { id: quoteId };
     });
-    if (updated.count !== 1)
-      throw new ConflictException("Quote changed or already answered");
-    return { id: quoteId };
   }
+
   async cancel(
     user: AuthenticatedUser,
     businessId: string,
@@ -339,24 +365,27 @@ export class B2BService {
     revision: number,
   ) {
     await this.access(user, businessId, true);
-    if (
-      !(await this.db.b2BQuoteRequest.findFirst({
-        where: { id: quoteId, buyerBusinessId: businessId },
-        select: { id: true },
-      }))
-    )
-      throw new NotFoundException("Quote not found");
-    const changed = await this.db.b2BQuoteRequest.updateMany({
-      where: {
-        id: quoteId,
-        buyerBusinessId: businessId,
-        revision,
-        status: { in: ["REQUESTED", "QUOTED"] },
-      },
-      data: { status: "CANCELLED", revision: { increment: 1 } },
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      const scope = { id: quoteId, buyerBusinessId: businessId };
+      if (
+        !(await tx.b2BQuoteRequest.findFirst({
+          where: scope,
+          select: { id: true },
+        }))
+      )
+        throw new NotFoundException("Quote not found");
+      const changed = await tx.b2BQuoteRequest.updateMany({
+        where: {
+          ...scope,
+          revision,
+          status: { in: ["REQUESTED", "QUOTED"] },
+        },
+        data: { status: "CANCELLED", revision: { increment: 1 } },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException("Quote changed or already closed");
+      await this.auditQuote(tx, user, businessId, quoteId, "CANCELLED");
+      return { id: quoteId };
     });
-    if (changed.count !== 1)
-      throw new ConflictException("Quote changed or already closed");
-    return { id: quoteId };
   }
 }

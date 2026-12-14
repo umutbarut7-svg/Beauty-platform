@@ -8,7 +8,10 @@ import { DatabaseSearchProvider } from "./database-search.provider.js";
 import type { DiscoverySearchQueryDto } from "./discovery.dto.js";
 import { RankingService } from "./ranking.service.js";
 import { normalizeSearchText } from "./search-normalization.js";
-import { DiscoveryAvailabilityService } from "./discovery-availability.service.js";
+import {
+  DiscoveryAvailabilityService,
+  MAX_DISCOVERY_AVAILABILITY_WINDOW_MS,
+} from "./discovery-availability.service.js";
 import { UnavailableResultProbabilityProvider } from "./result-probability.provider.js";
 import { MetricsService } from "../infrastructure/metrics.service.js";
 import type { DiscoveryIntent } from "@beauty-platform/types";
@@ -209,11 +212,18 @@ export class DiscoveryService {
       throw new BadRequestException(
         "availability range requires both boundaries",
       );
-    if (
-      q.availableFrom &&
-      new Date(q.availableFrom) >= new Date(q.availableTo!)
-    )
-      throw new BadRequestException("availableFrom must be before availableTo");
+    if (q.availableFrom && q.availableTo) {
+      const window =
+        new Date(q.availableTo).getTime() - new Date(q.availableFrom).getTime();
+      if (!Number.isFinite(window) || window <= 0)
+        throw new BadRequestException(
+          "availableFrom must be before availableTo",
+        );
+      if (window > MAX_DISCOVERY_AVAILABILITY_WINDOW_MS)
+        throw new BadRequestException(
+          "Availability discovery is limited to seven days",
+        );
+    }
     if (q.availableFrom && !q.serviceId)
       throw new BadRequestException(
         "Availability discovery requires an exact serviceId",

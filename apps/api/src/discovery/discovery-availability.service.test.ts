@@ -164,3 +164,42 @@ describe("professional slot identity", () => {
     ]);
   });
 });
+it("finds the next local day within a UTC-bounded availability window", async () => {
+  const calculate = vi
+    .fn()
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([
+      {
+        startsAt: "2026-10-01T21:30:00Z",
+        endsAt: "2026-10-01T22:00:00Z",
+        staffId: "staff-a",
+      },
+    ]);
+  const service = new DiscoveryAvailabilityService({ calculate } as never);
+  const rows = await service.resolve(
+    [{ ...candidate, timezone: "Europe/Istanbul" }],
+    {
+      serviceId: "service-a",
+      availableFrom: "2026-10-01T20:30:00Z",
+      availableTo: "2026-10-01T22:30:00Z",
+    },
+  );
+  expect(calculate.mock.calls.map(([request]) => request.date)).toEqual([
+    "2026-10-01",
+    "2026-10-02",
+  ]);
+  expect(rows[0]?.nextAvailabilityAt).toBe("2026-10-01T21:30:00Z");
+});
+
+it("uses the business day rather than the date written in the input offset", async () => {
+  const calculate = vi.fn().mockResolvedValue([]);
+  const service = new DiscoveryAvailabilityService({ calculate } as never);
+  await service.resolve([{ ...candidate, timezone: "Europe/Istanbul" }], {
+    serviceId: "service-a",
+    availableFrom: "2026-10-01T21:30:00Z",
+    availableTo: "2026-10-01T22:15:00Z",
+  });
+  expect(calculate).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ date: "2026-10-02" }),
+  );
+});

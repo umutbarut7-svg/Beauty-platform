@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -58,7 +59,9 @@ export class B2BController {
   ) {
     return this.b2b.requestQuote(u, b, dto);
   }
-  @Get("quotes") quotes(
+  @Get("quotes")
+  @Header("Cache-Control", "private, no-store")
+  quotes(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Query() p: QuotePageDto,

@@ -1,8 +1,11 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { Injectable } from "@nestjs/common";
+import { DateTime } from "luxon";
 import type { DiscoverySearchQuery } from "@beauty-platform/types";
 import { AvailabilityService } from "../appointments/availability.service.js";
 import type { SearchCandidate } from "./search-provider.js";
+
+export const MAX_DISCOVERY_AVAILABILITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class DiscoveryAvailabilityService {
@@ -11,37 +14,46 @@ export class DiscoveryAvailabilityService {
     candidates: SearchCandidate[],
     query: DiscoverySearchQuery,
   ): Promise<SearchCandidate[]> {
-    if (!query.availableFrom || !query.availableTo || !query.serviceId)
-      return candidates;
+    const { availableFrom, availableTo, serviceId } = query;
+    if (!availableFrom || !availableTo || !serviceId) return candidates;
+    const from = new Date(availableFrom).getTime();
+    const to = new Date(availableTo).getTime();
+    const requiresProfessional = Boolean(
+      query.professionalId ||
+      query.professional ||
+      query.professionalSkill ||
+      query.verifiedResultSkill ||
+      query.entityType === "PROFESSIONAL",
+    );
     const result: SearchCandidate[] = [];
     for (let index = 0; index < candidates.length; index += 10) {
       const batch = candidates.slice(index, index + 10);
       const resolved = await Promise.all(
         batch.map(async (candidate) => {
           try {
-            const slots = await this.availability.calculate({
-              businessId: candidate.id,
-              serviceId: query.serviceId!,
-              staffMemberId: query.professionalId,
-              locationId: query.locationId,
-              date: query.availableFrom!.slice(0, 10),
-            });
-            const from = new Date(query.availableFrom!).getTime();
-            const to = new Date(query.availableTo!).getTime();
-            const requiresProfessional = Boolean(
-              query.professionalId ||
-              query.professional ||
-              query.professionalSkill ||
-              query.verifiedResultSkill ||
-              query.entityType === "PROFESSIONAL",
-            );
+            const zone = candidate.timezone ?? "UTC";
+            const first = DateTime.fromMillis(from, { zone }).startOf("day");
+            const last = DateTime.fromMillis(to - 1, { zone }).startOf("day");
+            if (!first.isValid || !last.isValid) return null;
+            const slots = [];
+            for (let day = first; day <= last; day = day.plus({ days: 1 })) {
+              slots.push(
+                ...(await this.availability.calculate({
+                  businessId: candidate.id,
+                  serviceId,
+                  staffMemberId: query.professionalId,
+                  locationId: query.locationId,
+                  date: day.toFormat("yyyy-MM-dd"),
+                })),
+              );
+            }
             const eligibleStaffIds = new Set(
               candidate.staff
                 .filter(
                   (staff) =>
                     (!query.professionalId ||
                       staff.id === query.professionalId) &&
-                    staff.serviceIds.includes(query.serviceId!),
+                    staff.serviceIds.includes(serviceId),
                 )
                 .map((staff) => staff.id),
             );
