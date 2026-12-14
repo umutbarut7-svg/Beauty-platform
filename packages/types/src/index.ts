@@ -311,6 +311,7 @@ export * from "./assistant/assistant-client.js";
 export * from "./assistant/assistant-result-routing.js";
 
 export * from "./assistant/assistant-result-cards.js";
+export * from "./assistant/business-operations-result.js";
 
 export * from "./assistant/professional-assistant-results.js";
 

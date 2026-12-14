@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ToolRegistry } from "./tool-registry.service.js";
-function registry(search = vi.fn()) {
+function registry(search = vi.fn(), ledgerForecast = vi.fn()) {
   return new ToolRegistry(
     { search } as never,
     { calculate: vi.fn() } as never,
@@ -28,6 +28,8 @@ function registry(search = vi.fn()) {
       opportunities: vi.fn(),
     } as never,
     { business: { findFirst: vi.fn() } } as never,
+    { lowStockOverview: vi.fn() } as never,
+    { ledgerForecast } as never,
   );
 }
 describe("tool registry", () => {
@@ -78,6 +80,59 @@ describe("tool registry", () => {
         entityType: "SERVICE",
         limit: 20,
       }),
+    );
+  });
+  it("summarizes tenant ledger projections without leaking financial values", async () => {
+    const ledgerForecast = vi.fn().mockResolvedValue({
+      horizonDays: 30,
+      forecasts: [
+        {
+          currency: "TRY",
+          status: "AVAILABLE",
+          operatingExpenseProjection: { netAfterExpenseMinor: "-123456789012" },
+        },
+        {
+          currency: "USD",
+          status: "AVAILABLE",
+          operatingExpenseProjection: null,
+        },
+        { currency: "EUR", status: "INSUFFICIENT_DATA" },
+      ],
+    });
+    const tools = registry(vi.fn(), ledgerForecast);
+    const tool = tools.get("financial.forecast_summary");
+    const user = {
+      id: "owner",
+      email: "owner@test",
+      role: "BUSINESS_OWNER",
+    } as const;
+    expect(tool.operationType).toBe("READ");
+    expect(tool.requiresConfirmation).toBe(false);
+    expect(() =>
+      tools.validate(tool, { businessId: "another-business" }),
+    ).toThrow("Invalid tool arguments");
+    expect(
+      await tool.execute(
+        {},
+        { user, businessId: "own-business", sessionId: "session-1" },
+      ),
+    ).toEqual({
+      horizonDays: 30,
+      hasMore: false,
+      currencies: [
+        { currency: "TRY", status: "AVAILABLE", expenseStatus: "NEGATIVE" },
+        {
+          currency: "USD",
+          status: "AVAILABLE",
+          expenseStatus: "INSUFFICIENT_DATA",
+        },
+        { currency: "EUR", status: "INSUFFICIENT_DATA" },
+      ],
+    });
+    expect(ledgerForecast).toHaveBeenCalledExactlyOnceWith(
+      user,
+      "own-business",
+      30,
     );
   });
   it("keeps intelligence agent tools read-only and tenant-bound", async () => {

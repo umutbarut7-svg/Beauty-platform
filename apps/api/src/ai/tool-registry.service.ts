@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { validate } from "class-validator";
+import { InventoryService } from "../inventory/inventory.service.js";
+import { MonetizationService } from "../monetization/monetization.service.js";
 import { DiscoveryService } from "../discovery/discovery.service.js";
 import { AvailabilityService } from "../appointments/availability.service.js";
 import { AppointmentsService } from "../appointments/appointments.service.js";
@@ -28,6 +30,8 @@ export class ToolRegistry {
     businessIntelligence: BusinessIntelligenceService,
     marketplaceLiquidity: MarketplaceLiquidityService,
     @Inject(PRISMA_SERVICE) db: PrismaService,
+    inventory: InventoryService,
+    monetization: MonetizationService,
   ) {
     const ownCustomerId = async (
       value: unknown,
@@ -268,6 +272,41 @@ export class ToolRegistry {
               { reason: i.reason ? String(i.reason) : undefined },
             ),
           ),
+      ),
+      this.tool("inventory.low_stock", "READ", false, [], (_i, c) =>
+        inventory.lowStockOverview(c.user, c.businessId),
+      ),
+      this.tool(
+        "financial.forecast_summary",
+        "READ",
+        false,
+        [],
+        async (_i, c) => {
+          const forecast = await monetization.ledgerForecast(
+            c.user,
+            c.businessId,
+            30,
+          );
+          return {
+            horizonDays: forecast.horizonDays,
+            hasMore: forecast.forecasts.length > 20,
+            currencies: forecast.forecasts.slice(0, 20).map((row) => {
+              if (row.status !== "AVAILABLE")
+                return { currency: row.currency, status: row.status };
+              const expense = row.operatingExpenseProjection;
+              return {
+                currency: row.currency,
+                status: row.status,
+                expenseStatus:
+                  expense === null
+                    ? "INSUFFICIENT_DATA"
+                    : BigInt(expense.netAfterExpenseMinor) < 0n
+                      ? "NEGATIVE"
+                      : "NON_NEGATIVE",
+              };
+            }),
+          };
+        },
       ),
       this.tool("business_intelligence.metrics", "READ", false, [], (_i, c) =>
         businessIntelligence.metrics(c.user, c.businessId),

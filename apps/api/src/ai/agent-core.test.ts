@@ -34,6 +34,25 @@ const tool = (overrides: Partial<AgentTool> = {}): AgentTool => ({
 });
 describe("agent core", () => {
   it.each([
+    ["Gelir ve gider tahmini", "financial.forecast_summary"],
+    ["Düşük stoktaki ürünler", "inventory.low_stock"],
+  ])(
+    "routes the business operations prompt %s to its read tool",
+    (content, expected) => {
+      const planner = new AgentPlanner();
+      expect(
+        planner.plan({ source: "TEXT", content }, "BUSINESS_GROWTH"),
+      ).toMatchObject({
+        intent: "BUSINESS_INSIGHT",
+        toolName: expected,
+        arguments: {},
+      });
+      expect(
+        planner.plan({ source: "TEXT", content }, "CUSTOMER_BEAUTY").toolName,
+      ).not.toBe(expected);
+    },
+  );
+  it.each([
     ["İşletmemin performansı nasıl?", "business_intelligence.insights"],
     ["How can I increase revenue?", "business_intelligence.recommendations"],
     [

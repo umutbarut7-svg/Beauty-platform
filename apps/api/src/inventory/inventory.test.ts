@@ -31,6 +31,53 @@ describe("inventory rollout and permissions", () => {
     ).rejects.toThrow("INVENTORY_DISABLED");
     expect(permissions.assertBusinessAccess).not.toHaveBeenCalled();
   });
+  it("checks low stock against each active product threshold within the authorized business", async () => {
+    vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+    const threshold = Symbol("catalog threshold");
+    const findMany = vi.fn().mockResolvedValue(
+      Array.from({ length: 21 }, (_, index) => ({
+        name: `Ürün ${index}`,
+        unit: "ML",
+        stockQuantity: new Prisma.Decimal("0.125"),
+        price: "123.45",
+      })),
+    );
+    const assertBusinessAccess = vi.fn();
+    const service = new InventoryService(
+      {
+        catalogProduct: { fields: { lowStockThreshold: threshold }, findMany },
+      } as never,
+      { assertBusinessAccess } as never,
+    );
+    const result = await service.lowStockOverview(user, "salon-a");
+    expect(assertBusinessAccess).toHaveBeenCalledExactlyOnceWith(
+      user,
+      "salon-a",
+      "inventory:read",
+    );
+    expect(findMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: {
+          businessId: "salon-a",
+          isActive: true,
+          stockQuantity: { lte: threshold },
+        },
+        take: 21,
+      }),
+    );
+    expect(result.hasMore).toBe(true);
+    expect(result.products).toHaveLength(20);
+    expect(result.products[0]).toEqual({
+      name: "Ürün 0",
+      unit: "ML",
+      quantity: 0.125,
+    });
+    vi.stubEnv("MVP_INVENTORY_ENABLED", "false");
+    await expect(service.lowStockOverview(user, "salon-a")).rejects.toThrow(
+      "INVENTORY_DISABLED",
+    );
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
   it("gives inventory access to management roles and denies staff/customer", () => {
     const permissions = new PermissionsService({} as never);
     for (const role of [

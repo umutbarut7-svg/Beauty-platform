@@ -7,6 +7,9 @@ import {
   createAssistantClient,
   allowedResultTool,
   businessGuidanceCards,
+  businessOperationsResult,
+  businessAssistantDestinationLabels,
+  type BusinessAssistantDestination,
   marketplaceObservationView,
   professionalResultView,
   professionalTimelineView,
@@ -19,6 +22,7 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   role: string;
+  onOpen: (destination: BusinessAssistantDestination) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -26,13 +30,38 @@ const date = (v: string) => new Date(v).toLocaleDateString("tr-TR");
 function Result({
   kind,
   response,
+  onOpen,
+  busy,
 }: {
   kind: AssistantKind;
   response: AssistantResponse;
+  onOpen: Props["onOpen"];
+  busy: boolean;
 }) {
   const tool = allowedResultTool(kind, response);
   if (!tool)
     return <p>Bu ekranda doğrulanabilir ayrıntılı sonuç bulunmuyor.</p>;
+  if (tool === "inventory.low_stock" || tool === "financial.forecast_summary") {
+    const result = businessOperationsResult(tool, response.result);
+    if (!result) return <p>İşletme kayıtları doğrulanamadı.</p>;
+    return (
+      <>
+        <h5>{result.title}</h5>
+        {!result.rows.length && <p>{result.empty}</p>}
+        {result.rows.map((row, index) => (
+          <p key={index}>{row}</p>
+        ))}
+        {result.detail && <p>{result.detail}</p>}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onOpen(result.destination)}
+        >
+          {businessAssistantDestinationLabels[result.destination]}
+        </button>
+      </>
+    );
+  }
   if (tool === "marketplace.demand" || tool === "marketplace.capacity") {
     const rows = marketplaceObservationView(response.result, tool);
     return (
@@ -119,6 +148,13 @@ function Result({
             <h6>{x.title}</h6>
             <p>{x.guidance}</p>
             <p>{date(x.observedAt)}</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onOpen(x.destination)}
+            >
+              {businessAssistantDestinationLabels[x.destination]}
+            </button>
           </div>
         ))}
         <p>
@@ -135,6 +171,7 @@ function Panel({
   businessId,
   busy,
   run,
+  onOpen,
   kind,
 }: Props & { kind: AssistantKind }) {
   const [response, setResponse] = useState<AssistantResponse | null>(null),
@@ -200,7 +237,12 @@ function Panel({
                 : "Ek bilgi gerekiyor; bu ekranda desteklenen seçeneklerden birini seçin."}
             </p>
           ) : response.status === "COMPLETED" ? (
-            <Result kind={kind} response={response} />
+            <Result
+              kind={kind}
+              response={response}
+              onOpen={onOpen}
+              busy={busy}
+            />
           ) : (
             <p>
               Oturum durumu:{" "}

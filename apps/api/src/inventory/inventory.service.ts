@@ -70,6 +70,28 @@ export class InventoryService {
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
+  async lowStockOverview(user: AuthenticatedUser, businessId: string) {
+    await this.access(user, businessId);
+    const products = this.db.catalogProduct;
+    const rows = await products.findMany({
+      where: {
+        businessId,
+        isActive: true,
+        stockQuantity: { lte: products.fields.lowStockThreshold },
+      },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { name: true, unit: true, stockQuantity: true },
+      take: 21,
+    });
+    return {
+      products: rows.slice(0, 20).map(({ name, unit, stockQuantity }) => ({
+        name,
+        unit,
+        quantity: stockQuantity.toNumber(),
+      })),
+      hasMore: rows.length > 20,
+    };
+  }
   async publicCatalog(businessId: string, after?: string) {
     this.enabled();
     const business = await this.db.business.findFirst({

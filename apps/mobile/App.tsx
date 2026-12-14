@@ -206,6 +206,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("discover");
   const [businessView, setBusinessView] = useState<BusinessView>("daily");
   const [insightSection, setInsightSection] = useState<InsightSection>("cash");
+  const workspaceScroll = useRef<ScrollView>(null);
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
   const [loading, setLoading] = useState(false);
@@ -764,6 +765,7 @@ export default function App() {
         onOpenNative={openSharedBooking}
       />
       <ScrollView
+        ref={workspaceScroll}
         key={user ? JSON.stringify([user.id, mode, screen]) : "auth"}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -2129,6 +2131,8 @@ export default function App() {
                           run={run}
                           renderResult={(kind, value) => {
                             if (
+                              kind !== "inventory.low_stock" &&
+                              kind !== "financial.forecast_summary" &&
                               kind !== "business_intelligence.insights" &&
                               kind !== "business_intelligence.opportunities" &&
                               kind !==
@@ -2141,6 +2145,19 @@ export default function App() {
                               <BusinessAssistantResult
                                 kind={kind}
                                 result={value}
+                                busy={busy}
+                                onOpen={(destination) => {
+                                  if (destination === "finance") {
+                                    setInsightSection("cash");
+                                    workspaceScroll.current?.scrollTo({ y: 0 });
+                                    return;
+                                  }
+                                  navigate(
+                                    destination === "appointments"
+                                      ? "bookings"
+                                      : destination,
+                                  );
+                                }}
                               />
                             );
                           }}

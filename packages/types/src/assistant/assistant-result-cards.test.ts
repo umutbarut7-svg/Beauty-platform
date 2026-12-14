@@ -22,6 +22,7 @@ describe("business assistant guidance", () => {
     ).toEqual([
       {
         title: "Boş saatleri değerlendirin",
+        destination: "appointments",
         guidance:
           "Bir zaman aralığı ve hizmet seçin. Kampanya oluşturmadan önce kapasiteyi ve maliyeti kontrol edin.",
         observedAt,

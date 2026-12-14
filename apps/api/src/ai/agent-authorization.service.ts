@@ -78,6 +78,8 @@ export class AgentAuthorizationService {
       ],
       BUSINESS_GROWTH: [
         "business.get",
+        "inventory.low_stock",
+        "financial.forecast_summary",
         "business_intelligence.metrics",
         "business_intelligence.insights",
         "business_intelligence.opportunities",

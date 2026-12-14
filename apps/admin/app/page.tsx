@@ -431,6 +431,13 @@ export default function HomePage() {
                     run={run}
                   />
                   <BusinessAssistants
+                    onOpen={(destination) =>
+                      visitArea(
+                        destination === "inventory"
+                          ? "management"
+                          : destination,
+                      )
+                    }
                     api={api}
                     businessId={selected.id}
                     role={user.role}
