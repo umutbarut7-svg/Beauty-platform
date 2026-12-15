@@ -226,14 +226,13 @@ const scale = (v: string) => {
 };
 const unscale = (v: bigint) =>
   (v / 1000n).toString() + "." + (v % 1000n).toString().padStart(3, "0");
-export function prepareStockMovement(
+function calculateStock(
   businessId: string,
   product: ScopedProduct,
-  draft: StockDraft,
-): ConfirmedStockMovement {
+  draft: Pick<StockDraft, "direction" | "quantity">,
+) {
   base(businessId);
-  const quantity = draft.quantity.trim().replace(",", "."),
-    reason = draft.reason.trim();
+  const quantity = draft.quantity.trim().replace(",", ".");
   if (
     product.businessId !== businessId ||
     !resourceId(product.id) ||
@@ -243,9 +242,7 @@ export function prepareStockMovement(
     (draft.direction !== "IN" && draft.direction !== "OUT") ||
     !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(quantity) ||
     scale(quantity) <= 0n ||
-    (product.unit === "UNIT" && scale(quantity) % 1000n !== 0n) ||
-    !reason ||
-    reason.length > 200
+    (product.unit === "UNIT" && scale(quantity) % 1000n !== 0n)
   )
     throw new Error("Invalid stock movement");
   const current = scale(decimal(product.stockQuantity)),
@@ -253,6 +250,49 @@ export function prepareStockMovement(
       current + (draft.direction === "IN" ? scale(quantity) : -scale(quantity));
   if (after < 0n || after > 999999999999999n)
     throw new Error("Stock quantity out of bounds");
+  return { quantity, after, current };
+}
+
+export function stockPreview(
+  businessId: string,
+  product: ScopedProduct,
+  draft: Pick<StockDraft, "direction" | "quantity">,
+  unit: string,
+) {
+  if (!draft.quantity.trim()) return "";
+  try {
+    const { current, quantity, after } = calculateStock(
+      businessId,
+      product,
+      draft,
+    );
+    const display = (v: bigint) =>
+      unscale(v)
+        .replace(/\.?0+$/, "")
+        .replace(".", ",");
+    return (
+      display(current) +
+      " " +
+      (draft.direction === "IN" ? "+" : "−") +
+      " " +
+      display(scale(quantity)) +
+      " = " +
+      display(after) +
+      " " +
+      unit
+    );
+  } catch {
+    return "Miktarı, birimi ve mevcut stoku kontrol et.";
+  }
+}
+export function prepareStockMovement(
+  businessId: string,
+  product: ScopedProduct,
+  draft: StockDraft,
+): ConfirmedStockMovement {
+  const { quantity, after } = calculateStock(businessId, product, draft);
+  const reason = draft.reason.trim();
+  if (!reason || reason.length > 200) throw new Error("Invalid stock movement");
   return {
     businessId,
     productId: product.id,

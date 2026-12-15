@@ -413,3 +413,39 @@ export async function searchSaleCustomers(
   });
   return { items, nextPage: page < r.pages ? page + 1 : null };
 }
+
+// Read-only previews use the same unit rounding and limits as confirmation.
+export function changeQuantity(quote: ProductQuote, raw: string, step: 1 | -1) {
+  const value = raw.trim();
+  if (value && !/^[1-9]\d{0,3}$/.test(value)) return raw;
+  const next = Number(value) + step;
+  if (next < 0 || next > 1000 || BigInt(next) > quote.stock) return raw;
+  return next === 0 ? "" : String(next);
+}
+export function productSubtotal(
+  quotes: readonly ProductQuote[],
+  counts: Readonly<Record<string, string>>,
+  discount: string,
+) {
+  try {
+    const products = quotes
+      .filter((p) => counts[p.productId]?.trim())
+      .map((p) => selectProduct(p, counts[p.productId]!.trim()));
+    if (!products.length) return null;
+    validateSelections(products, false);
+    const percent = ticketDiscount(discount).discountPercent;
+    let units = 0,
+      subtotal = 0n;
+    for (const line of products) {
+      const unit = BigInt(
+        discountedUnit(line.expectedUnitAmountMinor, percent),
+      );
+      if (unit <= 0n) return null;
+      subtotal += unit * BigInt(line.quantity);
+      units += line.quantity;
+    }
+    return { units, amountMinor: String(subtotal) };
+  } catch {
+    return null;
+  }
+}

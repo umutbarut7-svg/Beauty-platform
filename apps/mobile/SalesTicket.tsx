@@ -283,6 +283,40 @@ function Panel({
       <Text style={{ color: palette.lavender }}>{label}</Text>
     </Pressable>
   );
+  const subtotal = salesTicket.productSubtotal(products, counts, discount);
+  const stepper = (p: ProductQuote, step: 1 | -1) => {
+    const raw = counts[p.productId] ?? "";
+    const disabled = busy || salesTicket.changeQuantity(p, raw, step) === raw;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={p.label + (step === 1 ? " artır" : " azalt")}
+        disabled={disabled}
+        accessibilityState={{ disabled }}
+        style={{
+          width: 48,
+          minHeight: 48,
+          justifyContent: "center",
+          alignItems: "center",
+          borderRadius: 14,
+          backgroundColor: palette.raised,
+          opacity: disabled ? 0.5 : 1,
+        }}
+        onPress={() =>
+          setCounts((old) => ({
+            ...old,
+            [p.productId]: salesTicket.changeQuantity(
+              p,
+              old[p.productId] ?? "",
+              step,
+            ),
+          }))
+        }
+      >
+        <Text style={{ fontSize: 22 }}>{step === 1 ? "+" : "−"}</Text>
+      </Pressable>
+    );
+  };
   const total = (ticket: TicketDraft) =>
     ticket.products
       .reduce(
@@ -374,7 +408,12 @@ function Panel({
                 link("Müşteri bağlantısını kaldır", () => setCustomer(null))}
             </>
           )}
-          {link("Satılabilir ürünleri yükle", () => void run(() => load()))}
+          {link(
+            loaded
+              ? "Seçimleri sıfırla ve ürünleri yenile"
+              : "Satılabilir ürünleri yükle",
+            () => void run(() => load()),
+          )}
           {loaded && !products.length && (
             <Text>Satılabilir TRY birim ürünü bulunamadı.</Text>
           )}
@@ -384,23 +423,31 @@ function Panel({
                 {p.label} · {formatMinorUnits(p.unitAmountMinor, "TRY")} · Stok:{" "}
                 {p.stock.toString()}
               </Text>
-              <TextInput
-                accessibilityLabel={p.label + " satış adedi"}
-                placeholder="Satış adedi (boş: ekleme)"
-                keyboardType="number-pad"
-                maxLength={4}
-                editable={!busy}
-                value={counts[p.productId] ?? ""}
-                onChangeText={(value) =>
-                  setCounts((old) => ({ ...old, [p.productId]: value }))
-                }
-                style={{
-                  color: palette.text,
-                  borderColor: palette.border,
-                  borderWidth: 1,
-                  padding: 8,
-                }}
-              />
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {stepper(p, -1)}
+                <TextInput
+                  accessibilityLabel={p.label + " satış adedi"}
+                  placeholder="Adet"
+                  placeholderTextColor={palette.muted}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  editable={!busy}
+                  value={counts[p.productId] ?? ""}
+                  onChangeText={(value) =>
+                    setCounts((old) => ({ ...old, [p.productId]: value }))
+                  }
+                  style={{
+                    flex: 1,
+                    textAlign: "center",
+                    borderRadius: 12,
+                    color: palette.text,
+                    borderColor: palette.border,
+                    borderWidth: 1,
+                    padding: 8,
+                  }}
+                />
+                {stepper(p, 1)}
+              </View>
             </View>
           ))}
           {cursor &&
@@ -421,6 +468,15 @@ function Panel({
                 borderColor: palette.border,
               }}
             />
+          )}
+          {subtotal && (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{ color: palette.lavender, fontWeight: "600" }}
+            >
+              Ürün ara toplamı · {subtotal.units} adet ·{" "}
+              {formatMinorUnits(subtotal.amountMinor, "TRY")}
+            </Text>
           )}
           {loaded && link("Adisyonu hazırla", prepare)}
         </>

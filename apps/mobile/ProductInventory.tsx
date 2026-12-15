@@ -482,6 +482,19 @@ export function ProductInventory({
                 quantity,
                 setQuantity,
               )}
+              {!pendingMovement && !!quantity.trim() && (
+                <View style={styles.card}>
+                  <Text style={styles.body}>İşlem sonrası stok · Önizleme</Text>
+                  <Text accessibilityLiveRegion="polite" style={styles.heading}>
+                    {businessInventory.stockPreview(
+                      businessId,
+                      selected,
+                      { direction, quantity },
+                      unitLabel[selected.unit],
+                    )}
+                  </Text>
+                </View>
+              )}
               {field("Stok hareketi açıklaması", reason, setReason)}
               {!pendingMovement &&
                 button("Stok hareketini kaydet", async () => {

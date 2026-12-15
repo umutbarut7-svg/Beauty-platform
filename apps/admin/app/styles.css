@@ -498,3 +498,26 @@ nav button:has(svg),
   background: var(--raised);
   border-color: var(--accent);
 }
+.oz-sale-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px 68px 46px;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.oz-sale-line :is(button, input) {
+  min-width: 0;
+  min-height: 46px;
+  padding: 6px;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .oz-sale-line {
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
+  }
+  .oz-sale-line span {
+    grid-column: 1/-1;
+  }
+}

@@ -154,7 +154,7 @@ export function DailyBoard({
               disabled={busy}
               onClick={() => open("suppliers", "business-suppliers-heading")}
             >
-              <Glyph name="box" />
+              <Glyph name="bag" />
               B2B
             </button>
           </>

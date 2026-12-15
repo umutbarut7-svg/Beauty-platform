@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { StudioIcon } from "./StudioIcon";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { discoveryCategories, type MvpApiClient } from "@beauty-platform/types";
 
@@ -8,6 +9,7 @@ type DiscoveryCategory = discoveryCategories.DiscoveryCategory;
 type DiscoveryCategoryFilter = discoveryCategories.DiscoveryCategoryFilter;
 
 export function DiscoveryCategories({
+  autoOpen = false,
   api,
   busy,
   run,
@@ -15,6 +17,7 @@ export function DiscoveryCategories({
   onChoose,
   onClear,
 }: {
+  autoOpen?: boolean;
   api: MvpApiClient;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -30,16 +33,31 @@ export function DiscoveryCategories({
   const [selectedId, setSelectedId] = useState("");
   const category = categories?.find(({ id }) => id === selectedId);
 
-  async function open() {
-    if (!categories)
-      setCategories(
-        discoveryCategories.parseDiscoveryCategories(
+  const [failed, setFailed] = useState(false);
+  const [requested, setRequested] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const visible = expanded || (autoOpen && !closed);
+  useEffect(() => {
+    if (!visible || categories || failed) return;
+    let current = true;
+    void Promise.resolve().then(async () => {
+      if (!current) return;
+      setRequested(true);
+      try {
+        const data = discoveryCategories.parseDiscoveryCategories(
           await api.request<unknown>("/categories/discovery"),
-        ),
-      );
-    setExpanded(true);
-  }
-
+        );
+        if (current) setCategories(data);
+      } catch {
+        if (current) setFailed(true);
+      } finally {
+        if (current) setRequested(false);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [visible, api, categories, failed]);
   const action = (label: string, onPress: () => void, selected?: boolean) => (
     <Pressable
       accessibilityRole="button"
@@ -54,27 +72,60 @@ export function DiscoveryCategories({
 
   return (
     <View style={styles.group}>
-      {action(expanded ? "Kategorileri kapat" : "Kategorilere göz at", () => {
-        if (expanded) setExpanded(false);
-        else void run(open);
-      })}
+      {failed ? (
+        action("Kategorileri yeniden yükle", () => {
+          setFailed(false);
+          setExpanded(true);
+        })
+      ) : !visible ? (
+        action("Kategorilere göz at", () => setExpanded(true))
+      ) : requested ? (
+        <Text>Kategoriler yükleniyor…</Text>
+      ) : null}
       {filter && action(filter.label + " · Filtreyi kaldır", onClear, true)}
-      {expanded && (
+      {visible && (
         <>
           {categories?.length === 0 && (
             <Text>Şu anda gösterilecek kategori yok.</Text>
           )}
           <View style={styles.row}>
             {categories?.map((item) => (
-              <View key={item.id}>
-                {action(
-                  item.name,
-                  () => setSelectedId(item.id),
-                  item.id === selectedId,
-                )}
-              </View>
+              <Pressable
+                key={item.id}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel={item.name}
+                accessibilityState={{
+                  selected: item.id === selectedId,
+                  disabled: busy,
+                }}
+                style={[
+                  styles.action,
+                  styles.tile,
+                  item.id === selectedId && styles.selected,
+                ]}
+                onPress={() =>
+                  setSelectedId(item.id === selectedId ? "" : item.id)
+                }
+              >
+                <StudioIcon
+                  name={
+                    /spor/i.test(item.name)
+                      ? "sport"
+                      : /sağlık/iu.test(item.name.toLocaleLowerCase("tr"))
+                        ? "health"
+                        : "service"
+                  }
+                />
+                <Text>{item.name}</Text>
+              </Pressable>
             ))}
           </View>
+          {categories &&
+            action("Kategorileri kapat", () => {
+              setExpanded(false);
+              setClosed(true);
+            })}
           {category && (
             <View style={styles.group}>
               {!!category.subcategories.length && (
@@ -84,6 +135,7 @@ export function DiscoveryCategories({
                 <View key={item.id}>
                   {action(item.name, () => {
                     setExpanded(false);
+                    setClosed(true);
                     void run(() =>
                       onChoose({
                         label: item.name,
@@ -108,6 +160,7 @@ export function DiscoveryCategories({
                   <View key={item.id}>
                     {action(label, () => {
                       setExpanded(false);
+                      setClosed(true);
                       void run(() =>
                         onChoose({
                           label,
@@ -135,6 +188,15 @@ const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     group: { gap: 8 },
     row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    tile: {
+      flexGrow: 1,
+      flexBasis: "28%",
+      minWidth: 85,
+      minHeight: 68,
+      alignItems: "center",
+      gap: 6,
+      backgroundColor: palette.surface,
+    },
     action: {
       minHeight: 44,
       justifyContent: "center",

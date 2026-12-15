@@ -296,9 +296,11 @@ export function BusinessSales({
   async function loadProducts(more = false) {
     const old = more ? products : null;
     if (more && !old?.nextCursor) return;
-    setProducts(null);
+    if (!more) {
+      setProducts(null);
+      setCounts({});
+    }
     setDraft(null);
-    if (!more) setCounts({});
     const next = await t.readSaleProducts(
       api,
       businessId,
@@ -479,6 +481,27 @@ export function BusinessSales({
     if (target) setData(await col.readAppointmentCollection(api, target));
     setNotice(success);
   }
+  const subtotal = products
+    ? t.productSubtotal(products.products, counts, discount)
+    : null;
+  const stepper = (p: t.ProductQuote, step: 1 | -1) => {
+    const raw = counts[p.productId] ?? "";
+    return (
+      <button
+        type="button"
+        aria-label={p.label + (step === 1 ? " artır" : " azalt")}
+        disabled={busy || t.changeQuantity(p, raw, step) === raw}
+        onClick={() =>
+          setCounts((old) => ({
+            ...old,
+            [p.productId]: t.changeQuantity(p, old[p.productId] ?? "", step),
+          }))
+        }
+      >
+        {step === 1 ? "+" : "−"}
+      </button>
+    );
+  };
   const ticketForm =
     writable &&
     !draft &&
@@ -944,11 +967,25 @@ export function BusinessSales({
               )}
             </>
           )}
-          {btn("Satılabilir ürünleri yükle", () => loadProducts())}
+          {btn(
+            products
+              ? "Seçimleri sıfırla ve ürünleri yenile"
+              : "Satılabilir ürünleri yükle",
+            () => loadProducts(),
+          )}
+          {products && !products.products.length && !products.nextCursor && (
+            <p>Satılabilir ürün yok.</p>
+          )}
           {products?.products.map((p) => (
-            <label key={p.productId}>
-              {p.label} · {money(p.unitAmountMinor)} · Stok {p.stock.toString()}
+            <div key={p.productId} className="oz-sale-line">
+              <span>
+                {p.label} · {money(p.unitAmountMinor)} · Stok{" "}
+                {p.stock.toString()}
+              </span>
+              {stepper(p, -1)}
               <input
+                aria-label={p.label + " satış adedi"}
+                placeholder="0"
                 inputMode="numeric"
                 maxLength={4}
                 disabled={busy}
@@ -957,7 +994,8 @@ export function BusinessSales({
                   setCounts({ ...counts, [p.productId]: e.target.value })
                 }
               />
-            </label>
+              {stepper(p, 1)}
+            </div>
           ))}
           {products?.nextCursor &&
             btn("Daha fazla ürün", () => loadProducts(true))}
@@ -973,6 +1011,12 @@ export function BusinessSales({
                 onChange={(event) => setDiscount(event.target.value)}
               />
             </label>
+          )}
+          {subtotal && (
+            <output aria-live="polite">
+              Ürün ara toplamı · {subtotal.units} adet ·{" "}
+              {money(subtotal.amountMinor)}
+            </output>
           )}
           {products && (
             <button type="button" disabled={busy} onClick={prepareTicket}>

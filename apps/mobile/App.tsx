@@ -151,7 +151,10 @@ type MobileDiscoveryMatch = Pick<
   "businessId" | "name" | "verified" | "city" | "services" | "professionals"
 > &
   Partial<
-    Pick<DiscoverySearchResponse["items"][number], "rating" | "googleRating">
+    Pick<
+      DiscoverySearchResponse["items"][number],
+      "rating" | "googleRating" | "district"
+    >
   >;
 const transitions: Record<string, string[]> = {
   PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
@@ -1344,6 +1347,12 @@ export default function App() {
                       )}
                       {discoveryMode === "service" && (
                         <DiscoveryCategories
+                          autoOpen={
+                            exploring &&
+                            !searched &&
+                            !discoveryQuery.trim() &&
+                            !discoveryCategory
+                          }
                           api={api}
                           busy={busy}
                           run={run}
@@ -1360,24 +1369,26 @@ export default function App() {
                         />
                       )}
                     </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Fotoğraflı danışmanlık"
-                      disabled={busy}
-                      onPress={() => navigate("consultation")}
-                      style={styles.featureCard}
-                    >
-                      <Text style={styles.featureMark}>✧</Text>
-                      <View style={styles.grow}>
-                        <Text style={styles.heading}>
-                          Görünümüne birlikte bakalım
-                        </Text>
-                        <Text style={styles.body}>
-                          Fotoğraflı danışmanlık ve sana uygun hizmetler.
-                        </Text>
-                      </View>
-                      <Text style={styles.arrow}>›</Text>
-                    </Pressable>
+                    {!searched && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Fotoğraflı danışmanlık"
+                        disabled={busy}
+                        onPress={() => navigate("consultation")}
+                        style={styles.featureCard}
+                      >
+                        <StudioIcon name="spark" />
+                        <View style={styles.grow}>
+                          <Text style={styles.heading}>
+                            Görünümüne birlikte bakalım
+                          </Text>
+                          <Text style={styles.body}>
+                            Fotoğraflı danışmanlık ve sana uygun hizmetler.
+                          </Text>
+                        </View>
+                        <Text style={styles.arrow}>›</Text>
+                      </Pressable>
+                    )}
                     <Text style={styles.heading}>
                       {searched ? "Arama sonuçları" : "İlk adım senin"}
                     </Text>
@@ -1433,7 +1444,9 @@ export default function App() {
                           <View style={styles.grow}>
                             <Text style={styles.heading}>{item.name}</Text>
                             <Text style={styles.small}>
-                              {item.city ?? "Konum belirtilmemiş"}
+                              {[item.district, item.city]
+                                .filter(Boolean)
+                                .join(" · ") || "Konum belirtilmemiş"}
                             </Text>
                             {item.verified && (
                               <Text style={styles.badge}>
@@ -1442,6 +1455,24 @@ export default function App() {
                             )}
                           </View>
                         </View>
+                        {item.city?.trim() &&
+                          button(
+                            "Google Haritalar’da ara ↗",
+                            async () => {
+                              const query = [
+                                item.name,
+                                item.district,
+                                item.city,
+                              ]
+                                .filter(Boolean)
+                                .join(", ");
+                              await Linking.openURL(
+                                "https://www.google.com/maps/search/?api=1&query=" +
+                                  encodeURIComponent(query),
+                              );
+                            },
+                            true,
+                          )}
                         {(discoveryMode === "service" ||
                           discoveryMode === "smart") &&
                           item.services.map((service) => (
@@ -2011,45 +2042,65 @@ export default function App() {
                     )}
                   </View>
                 )}
-                {passport.map((item) => (
-                  <View key={item.id} style={styles.card}>
-                    {item.appointment && (
-                      <Text style={styles.heading}>
-                        {item.appointment.service.name} ·{" "}
-                        {item.appointment.business.name}
-                      </Text>
-                    )}
-                    <Text style={styles.small}>
-                      {item.appointment
-                        ? "Hizmet tarihi: "
-                        : "Sonucun kaydedildiği tarih: "}
-                      {new Date(
-                        item.appointment?.completedAt ??
-                          item.appointment?.startsAt ??
-                          item.createdAt,
-                      ).toLocaleDateString("tr-TR", {
-                        day: "numeric",
-                        month: "long",
-                        year: "numeric",
-                      })}
-                    </Text>
-                    <Text style={styles.heading}>{item.summary}</Text>
-                    <Text style={styles.badge}>
-                      Memnuniyet:{" "}
-                      {item.satisfaction
-                        ? (outcomeLabels[item.satisfaction.outcome] ??
-                          "Bildirildi")
-                        : "Henüz bildirilmedi"}
-                    </Text>
-                    {user.role === "CUSTOMER" &&
-                      rebook(
-                        historicalBookingTarget(
-                          item.businessId,
-                          item.appointment,
-                        ),
-                      )}
-                  </View>
-                ))}
+                {passport.length > 0 && (
+                  <Text style={styles.heading}>Bakım geçmişim</Text>
+                )}
+                {[...passport]
+                  .sort(
+                    (a, b) =>
+                      Date.parse(
+                        b.appointment?.completedAt ??
+                          b.appointment?.startsAt ??
+                          b.createdAt,
+                      ) -
+                      Date.parse(
+                        a.appointment?.completedAt ??
+                          a.appointment?.startsAt ??
+                          a.createdAt,
+                      ),
+                  )
+                  .map((item) => (
+                    <View key={item.id} style={styles.timeline}>
+                      <View style={styles.timelineDot} />
+                      <View style={styles.card}>
+                        {item.appointment && (
+                          <Text style={styles.heading}>
+                            {item.appointment.service.name} ·{" "}
+                            {item.appointment.business.name}
+                          </Text>
+                        )}
+                        <Text style={styles.small}>
+                          {item.appointment
+                            ? "Hizmet tarihi: "
+                            : "Sonucun kaydedildiği tarih: "}
+                          {new Date(
+                            item.appointment?.completedAt ??
+                              item.appointment?.startsAt ??
+                              item.createdAt,
+                          ).toLocaleDateString("tr-TR", {
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric",
+                          })}
+                        </Text>
+                        <Text style={styles.heading}>{item.summary}</Text>
+                        <Text style={styles.badge}>
+                          Memnuniyet:{" "}
+                          {item.satisfaction
+                            ? (outcomeLabels[item.satisfaction.outcome] ??
+                              "Bildirildi")
+                            : "Henüz bildirilmedi"}
+                        </Text>
+                        {user.role === "CUSTOMER" &&
+                          rebook(
+                            historicalBookingTarget(
+                              item.businessId,
+                              item.appointment,
+                            ),
+                          )}
+                      </View>
+                    </View>
+                  ))}
                 {passportReady &&
                   passportCursor &&
                   button("Daha eski bakım kayıtları", loadMorePassport, true)}
@@ -3189,6 +3240,23 @@ export default function App() {
 
 const useAppStyles = createThemedStyles((palette) =>
   StyleSheet.create({
+    timeline: {
+      borderLeftWidth: 1,
+      borderColor: palette.border,
+      marginLeft: 7,
+      paddingLeft: 16,
+    },
+    timelineDot: {
+      position: "absolute",
+      left: -6,
+      top: 20,
+      width: 11,
+      height: 11,
+      borderRadius: 6,
+      borderWidth: 2,
+      borderColor: palette.lavender,
+      backgroundColor: palette.primary,
+    },
     header: {
       paddingHorizontal: 20,
       paddingVertical: 12,

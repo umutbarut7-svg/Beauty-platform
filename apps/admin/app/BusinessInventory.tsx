@@ -689,6 +689,19 @@ export function BusinessInventory({
               }
             />
           </label>
+          {stockDraft.quantity.trim() && (
+            <output aria-live="polite">
+              İşlem sonrası stok · Önizleme{" "}
+              <strong>
+                {inventory.stockPreview(
+                  businessId,
+                  selected,
+                  stockDraft,
+                  units[selected.unit],
+                )}
+              </strong>
+            </output>
+          )}
           <label>
             İşlem nedeni
             <textarea
