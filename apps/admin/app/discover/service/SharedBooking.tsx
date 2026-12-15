@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
   MvpApiClient,
@@ -8,6 +8,7 @@ import {
   type PublishedShareService,
 } from "@beauty-platform/types";
 import {
+  initialSharedBookingSelection,
   parseSharedQuote,
   parseSharedReceipt,
   sameSharedPrice,
@@ -42,11 +43,14 @@ export function SharedBooking({
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const [message, setMessage] = useState("");
-  const [locationId, setLocationId] = useState("");
-  const [professionalId, setProfessionalId] = useState(
-    target.professionalId ?? "",
+  const [initialSelection] = useState(() =>
+    initialSharedBookingSelection(target, published),
   );
-  const [date, setDate] = useState("");
+  const [locationId, setLocationId] = useState(initialSelection.locationId);
+  const [professionalId, setProfessionalId] = useState(
+    initialSelection.professionalId,
+  );
+  const [date, setDate] = useState(initialSelection.date);
   const [timezone, setTimezone] = useState(published.business.timezone);
   const [quote, setQuote] = useState<ReturnType<typeof parseSharedQuote>>(null);
   const [startsAt, setStartsAt] = useState("");
@@ -81,6 +85,39 @@ export function SharedBooking({
       setBusy(false);
     }
   }
+  async function loadQuote(selection: typeof initialSelection) {
+    clearQuote();
+    const params = new URLSearchParams({
+      businessId: target.businessId,
+      serviceId: target.serviceId,
+      ...selection,
+    });
+    const next = parseSharedQuote(
+      await api.request<unknown>(
+        `/discovery/shared-service/availability?${params}`,
+      ),
+      { ...target, ...selection },
+    );
+    if (!next) throw new Error("Invalid availability quote");
+    setQuote(next);
+    setTimezone(next.published.business.timezone);
+    if (!next.slots.length)
+      setMessage(
+        "Bu seçim için uygun saat bulunamadı. Başka bir gün veya uzman seçin.",
+      );
+  }
+  const started = useRef(false);
+  useEffect(() => {
+    if (
+      !existingSession ||
+      started.current ||
+      !initialSelection.locationId ||
+      !initialSelection.professionalId
+    )
+      return;
+    started.current = true;
+    void run(() => loadQuote(initialSelection));
+  }, [existingSession, initialSelection]);
   const time = (value: string) =>
     new Intl.DateTimeFormat("tr-TR", {
       dateStyle: "medium",
@@ -182,29 +219,7 @@ export function SharedBooking({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void run(async () => {
-                clearQuote();
-                const params = new URLSearchParams({
-                  businessId: target.businessId,
-                  serviceId: target.serviceId,
-                  professionalId,
-                  locationId,
-                  date,
-                });
-                const next = parseSharedQuote(
-                  await api.request<unknown>(
-                    `/discovery/shared-service/availability?${params}`,
-                  ),
-                  { ...target, professionalId },
-                );
-                if (!next) throw new Error("Invalid quote");
-                setQuote(next);
-                setTimezone(next.published.business.timezone);
-                if (!next.slots.length)
-                  setMessage(
-                    "Bu seçim için uygun saat bulunamadı. Başka bir gün veya uzman seçin.",
-                  );
-              });
+              void run(() => loadQuote({ locationId, professionalId, date }));
             }}
           >
             <label>

@@ -1,7 +1,7 @@
 "use client";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
-import { CustomerBooking } from "./CustomerBooking";
+import { CustomerBooking, type CustomerBookingOffer } from "./CustomerBooking";
 import { AppointmentConversation } from "./AppointmentConversation";
 import { useEffect, useRef, useState } from "react";
 import { CustomerDemands } from "./CustomerDemands";
@@ -73,10 +73,22 @@ export function CustomerPanel({
   const lock = useRef(false);
   const accountNavigation = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (actor) accountNavigation.current?.focus();
+    if (!actor) return;
+    if (window.location.hash === "#hizmet-taleplerim")
+      document.getElementById("hizmet-taleplerim")?.focus();
+    else accountNavigation.current?.focus();
   }, [actor]);
   const [assistantEntry, setAssistantEntry] =
     useState<CustomerAssistantEntry>();
+  const [bookingOffer, setBookingOffer] = useState<
+    (CustomerBookingOffer & { revision: number }) | null
+  >(null);
+  function openBookingOffer(offer: CustomerBookingOffer) {
+    setBookingOffer((prior) => ({
+      ...offer,
+      revision: (prior?.revision ?? 0) + 1,
+    }));
+  }
   useEffect(() => {
     if (assistantEntry) document.getElementById("bakim-asistani")?.focus();
   }, [assistantEntry]);
@@ -102,6 +114,7 @@ export function CustomerPanel({
     setBookings(null);
     setPassport(null);
     setAssistantEntry(undefined);
+    setBookingOffer(null);
     clearDetail();
     setPassword("");
   }
@@ -301,6 +314,8 @@ export function CustomerPanel({
               bookings={bookings?.items ?? []}
               assistantEntry={assistantEntry}
               passport={passport?.items ?? []}
+              publication={bookingOffer}
+              onPublication={openBookingOffer}
             />
             <section
               id="randevularim"
@@ -520,7 +535,14 @@ export function CustomerPanel({
               busy={busy}
               run={run}
             />
-            <CustomerDemands key={actor} api={api} busy={busy} run={run} />
+            <CustomerDemands
+              key={actor}
+              api={api}
+              busy={busy}
+              run={run}
+              bookingSetting={bookingSetting}
+              onBook={openBookingOffer}
+            />
           </div>
         </div>
       )}

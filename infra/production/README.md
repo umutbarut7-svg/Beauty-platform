@@ -13,7 +13,7 @@ Migration konteyneri Prisma geçişi başarılı olduktan sonra `runtime-grants.
 - Mevcut API ve migration imajlarını onaylı digest değerleriyle `ORZELL_API_IMAGE` ve `ORZELL_MIGRATION_IMAGE` olarak ver. `ORZELL_DB_HOST` RDS uç noktasını, `ORZELL_RDS_CA_FILE` doğrulanmış AWS CA paketini göstermeli.
 - Uygulama ve migration parolalarını ayrı, yalnız ilgili süreçlere okunabilir dosyalarda tut. Mevcut API/worker çalışma ayarlarını korumalı `ORZELL_RUNTIME_ENV_FILE` üzerinden sağla. `DATABASE_URL` üretim giriş noktasında, parolayı yazdırmadan üretilir. API ve worker için `orzell_app`, migration için `orzell_migrate` kullanılır.
 - API ve worker, mevcut EC2 uygulama kimliğini kullanabilmek için host ağına bağlanır. Yalnız güvenilir ve digest ile sabitlenen üretim süreçleri bu ağda çalıştırılır. Güvenlik grubunda 3001 kapalı kalır. Mevcut HTTPS gateway API'ye host loopback üzerinden bağlanır. Migration özel profildedir ve ayrı sır dosyasını kullanır.
-- Onaylı snapshot ve yayın penceresi hazırken `docker compose --profile migration run --rm migrate` tek seferlik geçişi çalıştırır. Başarılı çıkış ve migration durumu doğrulandıktan sonra `docker compose up -d api worker` süreçleri başlatır. Başlangıç ve kesinti kontrolleri canlıdan önce kaydedilir.
+- Onaylı snapshot ve yayın penceresi hazırken [ilk yayın sırasındaki `initial-launch.py stage` adımını](INITIAL-LAUNCH.md#uygulama-sırası) kullanın. Bu adım onaylı digest’leri ve snapshot’ı doğrular, migration sonucunu kaydeder ve API, worker ve işletme panelini gateway kapalıyken hazırlar.
 
 ## Müşteri ve işletme HTTPS katmanı
 
@@ -21,7 +21,7 @@ Migration konteyneri Prisma geçişi başarılı olduktan sonra `runtime-grants.
 
 `ORZELL_WEB_HOST`, `ORZELL_ADMIN_HOST` ve `ORZELL_LINKS_HOST` için doğrulanmış ayrı üretim DNS adları gerekir. Mevcut canlı link adresi veya DNS kaydı ancak yönlendirme, rollback ve dağıtım ayrı ayrı onaylandığında değiştirilir. Bağlantı hostu yalnız hizmet keşfi, rezervasyon sayfası, gerekli statik dosyalar ve onaylı iOS ilişkilendirme dosyasını sunar. Android dağıtım hedefi ayrı kabul aşamasında doğrulanır.
 
-Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker compose -f compose.yml -f compose.ingress.yml up -d api worker admin gateway` mevcut imajları birlikte başlatır. Gateway üretim TLS durumunu ayrı kalıcı volume'da tutar. DNS, sertifika ve gerçek HTTPS /health/ready sonucu canlı kabulde doğrulanır. Katalog açıldığında `verify-public-release.py` seçilen yayınlanmış işletme/hizmet kimliğiyle katalog, CORS, hizmet sayfası ve iOS bağlantısını salt okunur kontrol eder. İlk rezervasyon kabulü için mevcut işletme/hizmet kapsamını `ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED` üzerinden API ve web birlikte kullanır. Kampanya ve rezervasyon ayarları varsayılan olarak kapalıdır.
+DNS hazırlığı ve ayrı trafik açılışı onayı tamamlandığında [ilk yayın sırasındaki `initial-launch.py open` adımını](INITIAL-LAUNCH.md#uygulama-sırası) kullanın. Gateway kayıtlı adayla açılır ve üretim TLS durumunu ayrı kalıcı volume’da tutar. DNS, sertifika ve gerçek HTTPS `/health/ready` sonucu canlı kabulde doğrulanır. Katalog açıldığında `verify-public-release.py` seçilen yayınlanmış işletme/hizmet kimliğiyle katalog, CORS, hizmet sayfası ve iOS bağlantısını salt okunur kontrol eder. İlk rezervasyon kabulü için mevcut işletme/hizmet kapsamını `ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED` üzerinden API ve web birlikte kullanır. Kampanya ve rezervasyon ayarları varsayılan olarak kapalıdır.
 
 ### Müşteri edinimi ve web çalışma alanı
 

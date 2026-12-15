@@ -19,6 +19,11 @@ import { CustomerBusinesses } from "./CustomerBusinesses";
 
 const resourceId = /^[A-Za-z0-9_-]{1,64}$/;
 
+export type CustomerBookingOffer = {
+  target: OrzellShareTarget;
+  service: PublishedShareService;
+};
+
 export function CustomerBooking({
   api,
   busy,
@@ -31,6 +36,8 @@ export function CustomerBooking({
   bookings,
   assistantEntry,
   passport,
+  publication,
+  onPublication,
 }: {
   api: MvpApiClient;
   busy: boolean;
@@ -43,12 +50,10 @@ export function CustomerBooking({
   bookings: readonly customerPanel.OwnBooking[];
   assistantEntry?: CustomerAssistantEntry;
   passport: readonly PassportEntry[];
+  publication: (CustomerBookingOffer & { revision: number }) | null;
+  onPublication: (offer: CustomerBookingOffer) => void;
 }) {
   const [linkTarget, setLinkTarget] = useState<OrzellShareTarget | null>(null);
-  const [publication, setPublication] = useState<{
-    target: OrzellShareTarget;
-    service: PublishedShareService;
-  } | null>(null);
   const target = publication?.target ?? linkTarget;
   const bookingHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -101,7 +106,7 @@ export function CustomerBooking({
     const service = parsePublishedShareService(raw, choice);
     if (!service || !service.locations.length || !service.professionals.length)
       throw new Error("Bu hizmetin randevu seçenekleri şu anda açık değil.");
-    setPublication({ target: choice, service });
+    onPublication({ target: choice, service });
   }
 
   const enabled = target && sharedBookingEnabled(bookingSetting, target);
@@ -141,7 +146,7 @@ export function CustomerBooking({
               {publication.service.service.name}
             </p>
             <SharedBooking
-              key={JSON.stringify(target)}
+              key={publication.revision}
               apiBase={api.baseUrl}
               existingSession={{ api, onExpired, onBookingsChanged }}
               target={target}

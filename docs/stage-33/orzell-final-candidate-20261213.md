@@ -53,6 +53,8 @@ Akıllı eşleştirme veya Bakım Asistanı sonucunda tek uygun şube ve uzman b
 
 Pilot ölçümlerinde süre, örnek sayısı, başlangıç değeri ve sonuç birlikte görülür. Sentetik kabul ve canlı pilot ayrı kaydedilir. Karşılaştırma için eşdeğer görev, cihaz ve ağ koşulları kullanılır. Ölçüm yoksa sonuç açık kalır.
 
+Web ve masaüstü müşteri kabulünde, güncel eşleşmesi bulunan kayıtlı bir hizmet talebiyle başlayın. Randevu seçenekleri aynı oturumda ve doğru işletme ile hizmet için açılır. Tek uygun konum ve uzman olduğunda ilk saatler otomatik yüklenir. Saati seçip talebi onaylayın ve oluşan kaydın Hesabım bölümünde göründüğünü doğrulayın. Yanlış şube veya işletmenin yerel takviminde farklı bir gün içeren teklif gösterilmez. Kampanya izni yalnız kampanya bağlantısından gelen akışta verilebilir.
+
 | Başarı göstergesi    | Ölçüm                                                                                                                                                                 |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Müşteri memnuniyeti  | Gönüllü kısa memnuniyet yanıtlarının puanı ve yanıt sayısı                                                                                                            |

@@ -222,7 +222,9 @@ export function ServiceMatchPanel({
           Bu aramada uygun kayıt bulunamadı. Arama terimini veya şehri
           değiştirebilirsiniz.{" "}
           {customerEnabled && (
-            <a href="/customer">Hesabınızdan hizmet talebi oluşturun</a>
+            <a href="/customer#hizmet-taleplerim">
+              Hesabınızdan hizmet talebi oluşturun
+            </a>
           )}
         </p>
       )}
