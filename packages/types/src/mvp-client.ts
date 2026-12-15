@@ -154,6 +154,12 @@ export interface MvpCatalog {
     price: string;
     currency: string;
     durationMinutes: number;
+    categoryId?: string;
+    serviceGroup?: string | null;
+    subgroup?: string | null;
+    series?: string | null;
+    modelName?: string | null;
+    measure?: string | null;
   }>;
   locations: Array<{ id: string; name: string; city?: string }>;
   staff: Array<{

@@ -54,6 +54,7 @@ export function BusinessSetup({
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [option, setOption] = useState<typeof m.emptyOption | null>(null);
   const [serviceName, setServiceName] = useState("");
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("");
@@ -158,6 +159,7 @@ export function BusinessSetup({
     return {
       categoryId,
       name: serviceName.trim(),
+      ...m.serviceOption(serviceName, option),
       price,
       currency,
       durationMinutes: Number(duration),
@@ -412,7 +414,8 @@ export function BusinessSetup({
           onPress={() =>
             void run(async () => {
               setServiceId(s.id);
-              setServiceName(s.name);
+              setServiceName(s.serviceGroup ?? s.name);
+              setOption(s.serviceGroup ? m.editOption(s) : null);
               setPrice(s.price);
               setCurrency(s.currency);
               setDuration(String(s.durationMinutes));
@@ -422,6 +425,25 @@ export function BusinessSetup({
         />
       ))}
       {field("Hizmet adı", serviceName, setServiceName)}
+      {button(option ? "Tek seçime dön" : "Alt grup ve model ekle", async () =>
+        setOption(option ? null : m.emptyOption),
+      )}
+      {option && (
+        <>
+          {field("Alt grup (isteğe bağlı)", option.subgroup, (subgroup) =>
+            setOption({ ...option, subgroup }),
+          )}
+          {field("Seri (isteğe bağlı)", option.series, (series) =>
+            setOption({ ...option, series }),
+          )}
+          {field("Model", option.modelName, (modelName) =>
+            setOption({ ...option, modelName }),
+          )}
+          {field("Ölçü (isteğe bağlı)", option.measure, (measure) =>
+            setOption({ ...option, measure }),
+          )}
+        </>
+      )}
       {field("Fiyat (ondalık metin)", price, setPrice)}
       {field("Para birimi", currency, setCurrency)}
       {field("Süre (dakika)", duration, setDuration)}

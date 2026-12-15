@@ -68,7 +68,7 @@ import {
 } from "./BusinessCustomers";
 import { TeamSchedule } from "./PersonnelSchedule";
 import { BusinessSetup } from "./BusinessSetup";
-import { ServiceChoice } from "./ServiceChoice";
+import { ServiceMenu } from "./ServiceMenu";
 import { ProductInventory } from "./ProductInventory";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
@@ -1582,29 +1582,26 @@ export default function App() {
                           Bu işletmenin henüz rezervasyona açık hizmeti yok.
                         </Text>
                       )}
-                      {catalog.services.map((service) => (
-                        <ServiceChoice
-                          key={service.id}
-                          service={service}
-                          label={`${service.name} hizmetini seç`}
-                          selected={serviceId === service.id}
-                          disabled={busy}
-                          onPress={() => {
-                            setServiceId(service.id);
-                            setStaffId(
-                              preferredStaffForBooking(
-                                catalog,
-                                service.id,
-                                locationId,
-                                preferredStaffId,
-                              ),
-                            );
-                            setAvailabilityNotice("");
-                            setSlots([]);
-                            setPendingSlot(null);
-                          }}
-                        />
-                      ))}
+                      <ServiceMenu
+                        key={catalog.id}
+                        services={catalog.services}
+                        selected={serviceId}
+                        busy={busy}
+                        onSelect={(service) => {
+                          setServiceId(service.id);
+                          setStaffId(
+                            preferredStaffForBooking(
+                              catalog,
+                              service.id,
+                              locationId,
+                              preferredStaffId,
+                            ),
+                          );
+                          setAvailabilityNotice("");
+                          setSlots([]);
+                          setPendingSlot(null);
+                        }}
+                      />
                     </View>
                     {user.role === "CUSTOMER" && (
                       <View style={styles.card}>

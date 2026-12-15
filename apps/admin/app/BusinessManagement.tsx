@@ -56,6 +56,7 @@ export function BusinessManagement({
     isActive: true,
     isBookable: true,
   };
+  const [option, setOption] = useState<typeof m.emptyOption | null>(null);
   const [service, setService] = useState(emptyService);
   const [assignmentId, setAssignmentId] = useState("");
   const [notice, setNotice] = useState("");
@@ -648,7 +649,11 @@ export function BusinessManagement({
                     api,
                     businessId,
                     serviceId || undefined,
-                    { ...service, name: service.name.trim() },
+                    {
+                      ...service,
+                      name: service.name.trim(),
+                      ...m.serviceOption(service.name, option),
+                    },
                   );
                   setServiceId(row.id);
                 }),
@@ -659,11 +664,12 @@ export function BusinessManagement({
             {select("Hizmet", serviceId, records.services, (id) => {
               const row = records.services.find((item) => item.id === id);
               setServiceId(id);
+              setOption(row?.serviceGroup ? m.editOption(row) : null);
               setService(
                 row
                   ? {
                       categoryId: row.categoryId ?? "",
-                      name: row.name,
+                      name: row.serviceGroup ?? row.name,
                       price: row.price,
                       currency: row.currency,
                       durationMinutes: row.durationMinutes,
@@ -685,6 +691,40 @@ export function BusinessManagement({
               service.name,
               (name) => setService({ ...service, name }),
               120,
+            )}
+            {flag("Alt gruplu hizmet", !!option, (enabled) =>
+              setOption(enabled ? m.emptyOption : null),
+            )}
+            {option && (
+              <>
+                {field(
+                  "Alt grup (isteğe bağlı)",
+                  option.subgroup,
+                  (subgroup) => setOption({ ...option, subgroup }),
+                  60,
+                  0,
+                )}
+                {field(
+                  "Seri (isteğe bağlı)",
+                  option.series,
+                  (series) => setOption({ ...option, series }),
+                  60,
+                  0,
+                )}
+                {field(
+                  "Model",
+                  option.modelName,
+                  (modelName) => setOption({ ...option, modelName }),
+                  60,
+                )}
+                {field(
+                  "Ölçü (isteğe bağlı)",
+                  option.measure,
+                  (measure) => setOption({ ...option, measure }),
+                  60,
+                  0,
+                )}
+              </>
             )}
             {field(
               `Fiyat (${service.currency})`,

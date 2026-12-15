@@ -20,6 +20,7 @@ import type {
 } from "./catalog.dto.js";
 import { normalizeSlug } from "./slug.js";
 
+import { optionName } from "./service-options.js";
 @Injectable()
 export class CatalogService {
   constructor(
@@ -135,14 +136,16 @@ export class CatalogService {
     });
     if (!business) throw new NotFoundException("Business not found");
     const { slug: requested, ...data } = dto;
+    const name = optionName(dto).name ?? dto.name;
     return this.createWithSlug(
       "service",
       businessId,
-      normalizeSlug(requested ?? dto.name),
+      normalizeSlug(requested ?? name),
       (slug) =>
         this.prisma.service.create({
           data: {
             ...data,
+            name,
             businessId,
             slug,
             currency: dto.currency ?? business.currency,
@@ -194,13 +197,15 @@ export class CatalogService {
       businessId,
       "service:update",
     );
-    await this.scopedService(businessId, serviceId);
+    const current = await this.scopedService(businessId, serviceId);
+    const option = optionName(dto, current);
     if (dto.categoryId) await this.scopedCategory(businessId, dto.categoryId);
     try {
       return await this.prisma.service.update({
         where: { id: serviceId },
         data: {
           ...dto,
+          ...option,
           ...(dto.slug ? { slug: normalizeSlug(dto.slug) } : {}),
         },
         include: { category: true },

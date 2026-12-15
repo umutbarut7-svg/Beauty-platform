@@ -1330,6 +1330,11 @@ model Staff {
 }
 
 model Service {
+  serviceGroup          String?                      @db.VarChar(60)
+  subgroup              String?                      @db.VarChar(60)
+  series                String?                      @db.VarChar(60)
+  modelName             String?                      @db.VarChar(60)
+  measure               String?                      @db.VarChar(60)
   id                    String                       @id @default(cuid())
   businessId            String
   categoryId            String
