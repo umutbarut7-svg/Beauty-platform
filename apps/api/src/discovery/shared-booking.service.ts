@@ -102,6 +102,12 @@ function replayId(
 
 @Injectable()
 export class SharedBookingService {
+  // Only overlapping calls share a promise. Completed receipts always go
+  // through PostgreSQL again so cancellation and expiry remain authoritative.
+  private readonly inFlight = new Map<
+    string,
+    Promise<ReturnType<typeof receipt>>
+  >();
   constructor(
     @Inject(PRISMA_SERVICE) private readonly db: PrismaService,
     private readonly published: SharedServiceService,
@@ -169,107 +175,126 @@ export class SharedBookingService {
         user.role !== "CUSTOMER")
     )
       throw new ConflictException("Invalid campaign consent");
-    try {
-      const row = await this.appointments.create(
-        user,
-        input.businessId,
-        {
-          serviceId: input.serviceId,
-          staffMemberId: input.professionalId,
-          locationId: input.locationId,
-          startsAt: input.startsAt,
-          bookForSelf: true,
-        },
-        {
-          prepare: async (tx) => {
-            this.enabled(input);
-            await tx.$queryRawUnsafe(
-              "SELECT pg_advisory_xact_lock(hashtext($1))::text",
-              `shared-booking:${input.businessId}:${user.id}:${scope.keyHash}`,
-            );
-            const existing = replayId(
-              await tx.idempotencyRecord.findUnique({ where }),
-              requestHash,
-            );
-            if (existing) return existing;
-            if (input.campaignReference) {
-              campaignLinksEnabled();
-              campaignId = (
-                await resolveCampaignReference(
-                  tx,
-                  input.campaignReference,
-                  input.businessId,
-                  input.serviceId,
-                )
-              ).campaignId;
-            }
-            const reservation = await tx.idempotencyRecord.create({
-              data: {
-                ...scope,
-                requestHash,
-                expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-              },
-              select: { id: true },
-            });
-            reservationId = reservation.id;
-            const current = await this.published.resolve(input, tx);
-            this.atLocation(current, input.locationId);
-            const staff = current.professionals.find(
-              (item) => item.id === input.professionalId,
-            );
-            if (
-              !staff ||
-              minor(staff.price) !== minor(input.expectedPrice) ||
-              current.service.currency !== input.expectedCurrency ||
-              staff.durationMinutes !== input.expectedDurationMinutes
-            )
-              throw new ConflictException(
-                "Quote changed; refresh availability before booking",
-              );
-            return null;
-          },
-          complete: async (tx, appointmentId) => {
-            if (!reservationId)
-              throw new ConflictException("Booking request is unbound");
-            if (campaignId)
-              await tx.growthCampaignBooking.create({
-                data: {
-                  businessId: input.businessId,
-                  appointmentId,
-                  campaignId,
-                  consentVersion: CAMPAIGN_CONSENT_VERSION,
-                },
-              });
-            await tx.idempotencyRecord.update({
-              where: { id: reservationId },
-              data: { statusCode: 201, response: { appointmentId } },
-            });
-          },
-        },
-      );
-      return receipt(row);
-    } catch (error) {
-      // A concurrently committed identical request can invalidate a serializable
-      // snapshot. Read its own result on a fresh snapshot; never retry the write.
-      const existingId = replayId(
-        await this.db.idempotencyRecord.findUnique({ where }),
-        requestHash,
-      );
-      if (existingId) {
-        const own: BookingRow | null = await this.db.appointment.findFirst({
-          where: {
-            id: existingId,
-            businessId: input.businessId,
+    const flight = JSON.stringify([
+      scope.businessId,
+      scope.actorId,
+      user.role,
+      scope.operation,
+      scope.keyHash,
+      requestHash,
+    ]);
+    const running = this.inFlight.get(flight);
+    if (running) return running;
+    const createOnce = async () => {
+      try {
+        const row = await this.appointments.create(
+          user,
+          input.businessId,
+          {
             serviceId: input.serviceId,
-            staffId: input.professionalId,
+            staffMemberId: input.professionalId,
             locationId: input.locationId,
-            customer: { userId: user.id },
+            startsAt: input.startsAt,
+            bookForSelf: true,
           },
-          select: receiptSelect,
-        });
-        if (own) return receipt(own);
+          {
+            prepare: async (tx) => {
+              this.enabled(input);
+              await tx.$queryRawUnsafe(
+                "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+                `shared-booking:${input.businessId}:${user.id}:${scope.keyHash}`,
+              );
+              const existing = replayId(
+                await tx.idempotencyRecord.findUnique({ where }),
+                requestHash,
+              );
+              if (existing) return existing;
+              if (input.campaignReference) {
+                campaignLinksEnabled();
+                campaignId = (
+                  await resolveCampaignReference(
+                    tx,
+                    input.campaignReference,
+                    input.businessId,
+                    input.serviceId,
+                  )
+                ).campaignId;
+              }
+              const reservation = await tx.idempotencyRecord.create({
+                data: {
+                  ...scope,
+                  requestHash,
+                  expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+                },
+                select: { id: true },
+              });
+              reservationId = reservation.id;
+              const current = await this.published.resolve(input, tx);
+              this.atLocation(current, input.locationId);
+              const staff = current.professionals.find(
+                (item) => item.id === input.professionalId,
+              );
+              if (
+                !staff ||
+                minor(staff.price) !== minor(input.expectedPrice) ||
+                current.service.currency !== input.expectedCurrency ||
+                staff.durationMinutes !== input.expectedDurationMinutes
+              )
+                throw new ConflictException(
+                  "Quote changed; refresh availability before booking",
+                );
+              return null;
+            },
+            complete: async (tx, appointmentId) => {
+              if (!reservationId)
+                throw new ConflictException("Booking request is unbound");
+              if (campaignId)
+                await tx.growthCampaignBooking.create({
+                  data: {
+                    businessId: input.businessId,
+                    appointmentId,
+                    campaignId,
+                    consentVersion: CAMPAIGN_CONSENT_VERSION,
+                  },
+                });
+              await tx.idempotencyRecord.update({
+                where: { id: reservationId },
+                data: { statusCode: 201, response: { appointmentId } },
+              });
+            },
+          },
+        );
+        return receipt(row);
+      } catch (error) {
+        // A concurrently committed identical request can invalidate a serializable
+        // snapshot. Read its own result on a fresh snapshot; never retry the write.
+        const existingId = replayId(
+          await this.db.idempotencyRecord.findUnique({ where }),
+          requestHash,
+        );
+        if (existingId) {
+          const own: BookingRow | null = await this.db.appointment.findFirst({
+            where: {
+              id: existingId,
+              businessId: input.businessId,
+              serviceId: input.serviceId,
+              staffId: input.professionalId,
+              locationId: input.locationId,
+              customer: { userId: user.id },
+            },
+            select: receiptSelect,
+          });
+          if (own) return receipt(own);
+        }
+        throw error;
       }
-      throw error;
+    };
+    const pending = createOnce();
+    this.inFlight.set(flight, pending);
+    try {
+      return await pending;
+    } finally {
+      this.inFlight.delete(flight);
     }
   }
   async mine(user: AuthenticatedUser, target: OrzellShareTarget) {
