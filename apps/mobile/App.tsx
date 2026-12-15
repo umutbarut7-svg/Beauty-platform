@@ -2228,6 +2228,24 @@ export default function App() {
                           Onayladığında randevu talebin işletmeye iletilir. Bu
                           adımda ödeme alınmaz.
                         </Text>
+                        {products.length > 0 && (
+                          <Text style={styles.price}>
+                            Ürünlerle birlikte tahmini toplam ·{" "}
+                            {formatPrice(
+                              bookingBasket.total(
+                                [
+                                  {
+                                    price: pendingSlot.quote.price,
+                                    currency: pendingSlot.quote.currency,
+                                  },
+                                  ...products,
+                                ],
+                                pendingSlot.quote.currency,
+                              ),
+                              pendingSlot.quote.currency,
+                            )}
+                          </Text>
+                        )}
                         {button("Randevuyu onayla", async () => {
                           let created: MvpBooking;
                           try {

@@ -154,7 +154,8 @@ export function SharedBooking({
       ),
       { ...target, ...selection },
     );
-    if (!next) throw new Error("Invalid availability quote");
+    if (!next || next.published.service.currency !== fee)
+      throw new Error("Invalid availability quote");
     setQuote(next);
     setTimezone(next.published.business.timezone);
     if (!next.slots.length)
@@ -187,7 +188,7 @@ export function SharedBooking({
   if (!published.locations.length || !published.professionals.length)
     return <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>;
   return (
-    <section aria-label="Web randevusu">
+    <section className="visit-booking" aria-label="Web randevusu">
       <h2>Randevu talebi</h2>
       {!signedIn ? (
         <>
@@ -306,15 +307,7 @@ export function SharedBooking({
             >
               <legend>Sepetim · {published.service.name}</legend>
               {choices.map((s) => (
-                <label
-                  key={s.id}
-                  style={{
-                    display: "flex",
-                    gap: 8,
-                    alignItems: "center",
-                    minHeight: 44,
-                  }}
-                >
+                <label key={s.id} className="visit-option">
                   <input
                     type="checkbox"
                     checked={extras.includes(s.id)}
@@ -339,7 +332,13 @@ export function SharedBooking({
                         );
                     }}
                   />
-                  {s.name} · {s.price} {fee} · {s.durationMinutes} dk
+                  <span>
+                    {s.name}
+                    <small>{s.durationMinutes} dk</small>
+                  </span>
+                  <strong>
+                    {s.price} {fee}
+                  </strong>
                 </label>
               ))}
               {catalog.inventoryAvailable && !goods.length && (
@@ -360,45 +359,70 @@ export function SharedBooking({
                 .map((p) => {
                   const q =
                     products.find((l) => l.productId === p.id)?.quantity ?? 0;
+                  function changeQuantity(quantity: number) {
+                    if (
+                      !Number.isInteger(quantity) ||
+                      quantity < 0 ||
+                      quantity > 99
+                    )
+                      return;
+                    const rest = products.filter((l) => l.productId !== p.id);
+                    setProducts(
+                      quantity
+                        ? [
+                            ...rest,
+                            {
+                              productId: p.id,
+                              name: p.name,
+                              price: p.price,
+                              currency: fee,
+                              quantity,
+                            },
+                          ]
+                        : rest,
+                    );
+                    clearQuote();
+                  }
                   return (
-                    <label key={p.id}>
-                      {p.name} · {p.price} {fee} / adet
-                      <input
-                        type="number"
-                        min={0}
-                        max={99}
-                        step={1}
-                        value={q}
-                        disabled={!q && products.length >= 20}
-                        onChange={(e) => {
-                          const quantity = Number(e.target.value);
-                          if (
-                            !Number.isInteger(quantity) ||
-                            quantity < 0 ||
-                            quantity > 99
-                          )
-                            return;
-                          const rest = products.filter(
-                            (l) => l.productId !== p.id,
-                          );
-                          setProducts(
-                            quantity
-                              ? [
-                                  ...rest,
-                                  {
-                                    productId: p.id,
-                                    name: p.name,
-                                    price: p.price,
-                                    currency: fee,
-                                    quantity,
-                                  },
-                                ]
-                              : rest,
-                          );
-                          clearQuote();
-                        }}
-                      />
-                    </label>
+                    <div className="visit-product" key={p.id}>
+                      <span>
+                        {p.name}
+                        <small>
+                          {p.price} {fee} / adet
+                        </small>
+                      </span>
+                      <div className="visit-quantity">
+                        <button
+                          type="button"
+                          disabled={!q}
+                          aria-label={p.name + " azalt"}
+                          onClick={() => changeQuantity(q - 1)}
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          aria-label={p.name + " adet"}
+                          min={0}
+                          max={99}
+                          step={1}
+                          value={q}
+                          disabled={!q && products.length >= 20}
+                          onChange={(e) =>
+                            changeQuantity(Number(e.target.value))
+                          }
+                        />
+                        <button
+                          type="button"
+                          disabled={q >= 99 || (!q && products.length >= 20)}
+                          aria-label={p.name + " artır"}
+                          onClick={() => changeQuantity(q + 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
               {cursor && (
@@ -409,7 +433,7 @@ export function SharedBooking({
                   Diğer ürünler
                 </button>
               )}
-              <p>
+              <p className="visit-estimate">
                 Katalog toplamı ·{" "}
                 {bookingBasket.total(
                   [
@@ -421,12 +445,17 @@ export function SharedBooking({
                 )}{" "}
                 {fee}. Uzman seçimiyle kesin hizmet bedeli ve süre güncellenir.
               </p>
-              <button type="button" onClick={clearBasket}>
+              <button
+                className="visit-secondary"
+                type="button"
+                onClick={clearBasket}
+              >
                 Tek hizmete dön
               </button>
             </fieldset>
           )}
           <form
+            className="visit-plan"
             onSubmit={(event) => {
               event.preventDefault();
               void run(() => loadQuote({ locationId, professionalId, date }));
@@ -522,45 +551,90 @@ export function SharedBooking({
             ))}
           {quote && quote.slots.length > 0 && (
             <>
-              <label>
-                Uygun saat
-                <select
-                  aria-label="Uygun saat"
-                  disabled={busy}
-                  value={startsAt}
-                  onChange={(e) => setStartsAt(e.target.value)}
-                >
-                  <option value="">Saat seçin</option>
-                  {quote.slots.map((slot) => (
-                    <option key={slot.startsAt} value={slot.startsAt}>
-                      {time(slot.startsAt)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div
+                className="visit-times"
+                role="group"
+                aria-label="İlk uygun saatler"
+              >
+                {quote.slots.slice(0, 6).map((slot) => (
+                  <button
+                    type="button"
+                    key={slot.startsAt}
+                    disabled={busy}
+                    aria-label={time(slot.startsAt)}
+                    aria-pressed={startsAt === slot.startsAt}
+                    onClick={() => setStartsAt(slot.startsAt)}
+                  >
+                    {new Intl.DateTimeFormat("tr-TR", {
+                      timeZone: timezone,
+                      timeStyle: "short",
+                    }).format(new Date(slot.startsAt))}
+                  </button>
+                ))}
+              </div>
+              {quote.slots.length > 6 && (
+                <label>
+                  Uygun saat
+                  <select
+                    aria-label="Uygun saat"
+                    disabled={busy}
+                    value={startsAt}
+                    onChange={(e) => setStartsAt(e.target.value)}
+                  >
+                    <option value="">Saat seçin</option>
+                    {quote.slots.map((slot) => (
+                      <option key={slot.startsAt} value={slot.startsAt}>
+                        {time(slot.startsAt)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {selectedSlot && selectedStaff && (
                 <>
-                  <p>
-                    {[
-                      quote.published.service.name,
-                      ...choices
-                        .filter((s) => extras.includes(s.id))
-                        .map((s) => s.name),
-                    ].join(" + ")}{" "}
-                    · {selectedStaff.displayName} ·{" "}
-                    {time(selectedSlot.startsAt)} · {selectedStaff.price}{" "}
-                    {quote.published.service.currency} ·{" "}
-                    {selectedStaff.durationMinutes} dakika
-                  </p>
-                  {products.length > 0 && (
+                  <div className="visit-summary" aria-live="polite">
                     <p>
-                      {products
-                        .map((p) => p.name + " × " + p.quantity)
-                        .join(", ")}{" "}
-                      · Teslimde ayrıca {bookingBasket.total(products, fee)}{" "}
-                      {fee}. Stok ayrılmaz.
+                      <strong>
+                        {[
+                          quote.published.service.name,
+                          ...choices
+                            .filter((s) => extras.includes(s.id))
+                            .map((s) => s.name),
+                        ].join(" + ")}
+                      </strong>
+                      <br />
+                      {selectedStaff.displayName} ·{" "}
+                      {time(selectedSlot.startsAt)} · {selectedStaff.price}{" "}
+                      {quote.published.service.currency} ·{" "}
+                      {selectedStaff.durationMinutes} dakika
                     </p>
-                  )}
+                    {products.length > 0 && (
+                      <p>
+                        {products
+                          .map((p) => p.name + " × " + p.quantity)
+                          .join(", ")}{" "}
+                        · Teslimde ayrıca {bookingBasket.total(products, fee)}{" "}
+                        {fee}. Stok ayrılmaz.
+                      </p>
+                    )}
+                    {products.length > 0 && (
+                      <strong>
+                        Ürünlerle birlikte tahmini toplam ·{" "}
+                        {bookingBasket.total(
+                          [
+                            {
+                              price: selectedStaff.price,
+                              currency: quote.published.service.currency,
+                            },
+                            ...products,
+                          ],
+                          fee,
+                        )}{" "}
+                        {fee}
+                      </strong>
+                    )}
+                    <small>Bu adımda ödeme alınmaz.</small>
+                  </div>
                   {campaignReference && (
                     <label>
                       <input
@@ -650,6 +724,7 @@ export function SharedBooking({
             </>
           )}
           <button
+            className="visit-secondary"
             disabled={busy}
             onClick={() =>
               void run(async () => {

@@ -521,3 +521,159 @@ nav button:has(svg),
     grid-column: 1/-1;
   }
 }
+
+.visit-booking {
+  background:
+    radial-gradient(
+      ellipse 75% 15rem at 100% 0,
+      color-mix(in srgb, var(--accent) 13%, transparent),
+      transparent
+    ),
+    var(--surface);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.visit-booking h2 {
+  margin-top: 0;
+  letter-spacing: -0.025em;
+}
+.visit-booking legend {
+  padding: 0 0.5rem;
+  color: var(--accent);
+  font-weight: 650;
+  max-width: 100%;
+}
+.visit-booking fieldset {
+  min-width: 0;
+  margin: 0;
+}
+.visit-option,
+.visit-product,
+.visit-times,
+.visit-quantity {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.visit-option,
+.visit-product {
+  margin: 0.5rem 0;
+  min-height: 44px;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.visit-option:has(:checked),
+.visit-times button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--raised);
+}
+.visit-option input[type="checkbox"] {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+}
+.visit-option span,
+.visit-product span {
+  flex: 1 1 5rem;
+}
+.visit-booking small,
+.visit-plan p,
+.visit-estimate {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.visit-quantity {
+  gap: 0;
+  background: var(--background);
+  border-radius: 12px;
+}
+.visit-quantity button,
+.visit-booking .visit-secondary,
+.visit-times button {
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--border);
+}
+.visit-quantity button,
+.visit-times button {
+  margin: 0;
+  min-width: 44px;
+  padding: 0.6rem;
+}
+.visit-quantity input {
+  appearance: textfield;
+  margin: 0;
+  padding: 0.25rem;
+  width: 2.6rem;
+  height: 44px;
+  border: 0;
+  text-align: center;
+}
+.visit-quantity input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.visit-plan {
+  display: grid;
+  gap: 1rem;
+  align-items: center;
+  margin: 1rem 0;
+  padding: 1rem;
+}
+.visit-plan label,
+.visit-plan p,
+.visit-plan button {
+  margin: 0;
+  min-width: 0;
+}
+.visit-plan select,
+.visit-plan input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.visit-times {
+  margin: 1rem 0;
+  gap: 0.5rem;
+}
+.visit-times button {
+  flex: 1 0 4rem;
+}
+.visit-summary {
+  border-inline-start: 3px solid var(--accent);
+  padding: 1rem;
+  background: var(--raised);
+  border-radius: 4px 14px 14px 4px;
+  margin-bottom: 1rem;
+}
+.visit-summary p {
+  margin: 0 0 0.6rem;
+}
+.visit-summary small {
+  margin-top: 0.4rem;
+}
+@container (min-width: 41rem) {
+  .visit-plan {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .visit-plan p {
+    grid-column: span 2;
+  }
+  .visit-booking fieldset {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1rem;
+    align-items: center;
+  }
+  .visit-booking fieldset > button {
+    justify-self: start;
+  }
+  .visit-estimate {
+    grid-column: 1/-1;
+    margin-bottom: 0;
+  }
+}
