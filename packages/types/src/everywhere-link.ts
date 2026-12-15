@@ -44,6 +44,25 @@ export function createOrzellShareLink(
   return url.toString();
 }
 
+// These decorations may be added after sharing. Never forward them to booking,
+// use them as campaign evidence, or include them in the resolved target.
+const discardedKeys = new Set([
+  "fbclid",
+  "igsh",
+  "igshid",
+  "gclid",
+  "gbraid",
+  "wbraid",
+  "ttclid",
+  "si",
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+  "utm_id",
+]);
+
 /** Reject foreign domains and ambiguous/malformed URLs before booking navigation. */
 export function parseOrzellShareLink(
   link: string,
@@ -74,7 +93,13 @@ export function parseOrzellShareLink(
       "resultId",
     ]);
     for (const key of url.searchParams.keys()) {
-      if (!allowed.has(key) || url.searchParams.getAll(key).length !== 1)
+      const values = url.searchParams.getAll(key);
+      if (values.length !== 1) return null;
+      if (allowed.has(key)) continue;
+      if (
+        !discardedKeys.has(key) ||
+        !/^[A-Za-z0-9._~-]{1,512}={0,2}$/.test(values[0] ?? "")
+      )
         return null;
     }
     const businessId = requireId(

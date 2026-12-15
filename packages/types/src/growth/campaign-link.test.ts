@@ -95,3 +95,29 @@ describe("campaign sharing and explicit measurement", () => {
     await expect(read([row, row])).rejects.toThrow("Duplicate");
   });
 });
+
+it.each([
+  "fbclid",
+  "igsh",
+  "gclid",
+  "gbraid",
+  "wbraid",
+  "ttclid",
+  "si",
+  "utm_source",
+])("discards %s without changing booking scope or granting consent", (key) => {
+  const base = campaignShareLink(origin, target, token);
+  const decorated = base + "&" + key + "=sample_123";
+  const parsed = parseCampaignLink(decorated, origin);
+  expect(parsed).toEqual({ target, token });
+  expect(campaignBookingFields(parsed?.token ?? null, false)).toEqual({});
+  for (const suffix of [
+    "&serviceId=elsewhere",
+    "&redirect=other",
+    "&" + key + "=again",
+  ])
+    expect(parseCampaignLink(decorated + suffix, origin)).toBeNull();
+  expect(
+    parseCampaignLink(base + "&" + key + "=https%3A%2F%2Fexample.test", origin),
+  ).toBeNull();
+});

@@ -154,3 +154,24 @@ describe("Shared-service server lookup", () => {
       ).toBeNull();
   });
 });
+it("stops oversized discovery streams and rejects corrupt service names", async () => {
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new Uint8Array(4 * 1024 * 1024 + 1));
+    },
+    cancel,
+  });
+  const broken = new TextEncoder().encode(JSON.stringify(published));
+  broken[JSON.stringify(published).indexOf("Salon")] = 255;
+  for (const response of [new Response(body), new Response(broken)]) {
+    await expect(
+      resolvePublishedService(
+        target,
+        "https://api.example.test",
+        async () => response,
+      ),
+    ).resolves.toBeNull();
+  }
+  expect(cancel).toHaveBeenCalledOnce();
+});

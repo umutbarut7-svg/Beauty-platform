@@ -614,7 +614,17 @@ export class NotificationsService {
     });
   }
   async setPreference(u: AuthenticatedUser, b: string, d: PreferenceDto) {
-    await this.allow(u, b, "notification:manage");
+    const ownDevice =
+      d.channel === "PUSH" && d.userId === u.id && !d.customerId;
+    await this.allow(
+      u,
+      b,
+      ownDevice ? "notification:read" : "notification:manage",
+    );
+    if (d.channel === "PUSH" && d.userId && (!ownDevice || d.marketingEnabled))
+      throw new ForbiddenException(
+        "Only the device owner can set transactional push preferences",
+      );
     if ((d.customerId ? 1 : 0) + (d.userId ? 1 : 0) !== 1)
       throw new BadRequestException(
         "Exactly one preference subject is required",

@@ -187,3 +187,38 @@ it("pins Expo to the selected operator device and suppresses customer content", 
     "Provider acceptance unavailable",
   );
 });
+it("rejects contradictory email and SMS receipts", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        id: "12345678-1234-1234-1234-123456789012",
+        error: "failed",
+      }),
+    );
+  const transport = createTransactionalPilotTransport(env, request);
+  await expect(transport.send(emailMessage)).rejects.toThrow(
+    "Provider acceptance unavailable",
+  );
+  for (const fields of [
+    { status: ["queued"] },
+    { error_code: 1 },
+    { from: "+905551111111" },
+  ]) {
+    request.mockResolvedValueOnce(
+      Response.json(
+        {
+          sid: messageSid,
+          account_sid: account,
+          to: smsMessage.recipient,
+          status: "queued",
+          ...fields,
+        },
+        { status: 201 },
+      ),
+    );
+    await expect(transport.send(smsMessage)).rejects.toThrow(
+      "Provider acceptance unavailable",
+    );
+  }
+});

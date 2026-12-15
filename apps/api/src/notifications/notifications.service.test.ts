@@ -378,3 +378,20 @@ it.each([
     expect(send).toHaveBeenCalledTimes(member && consent ? 1 : 0);
   },
 );
+it("prevents a manager granting another user's push consent", async () => {
+  const f = fixture();
+  const preference = {
+    userId: "other",
+    channel: "PUSH",
+    category: "SYSTEM",
+    transactionalEnabled: true,
+    marketingEnabled: false,
+  };
+  await expect(f.s.setPreference(user, "a", preference)).rejects.toThrow(
+    "device owner",
+  );
+  expect(f.prefs).toHaveLength(0);
+  await expect(
+    f.s.setPreference(user, "a", { ...preference, userId: user.id }),
+  ).resolves.toMatchObject({ scopeKey: "user:u" });
+});

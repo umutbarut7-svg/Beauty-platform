@@ -57,6 +57,7 @@ export async function generateMetadata({
   const query = encodeQuery(await searchParams);
   const { origin, target, published } = await loadService(query);
   const defaults = {
+    referrer: "no-referrer" as const,
     title: "ORZELL · Hizmet keşfi",
     description: "ORZELL hizmet paylaşımı",
     robots: { index: false, follow: false },
@@ -87,7 +88,6 @@ export async function generateMetadata({
       ),
     },
     alternates: { canonical: createOrzellShareLink(origin, target) },
-    referrer: "no-referrer",
     title,
     description,
     openGraph: {

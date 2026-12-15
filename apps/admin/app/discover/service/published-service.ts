@@ -42,8 +42,30 @@ export async function resolvePublishedService(
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) return null;
-    return parsePublishedShareService(await response.json(), target);
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      return null;
+    }
+    // Bound the decoded response even when the reverse proxy streams compressed JSON.
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let size = 0,
+      raw = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 4 * 1024 * 1024) return null;
+        raw += decoder.decode(value, { stream: true });
+      }
+      return parsePublishedShareService(
+        JSON.parse(raw + decoder.decode()),
+        target,
+      );
+    } finally {
+      await reader.cancel();
+    }
   } catch {
     return null;
   }
