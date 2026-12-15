@@ -72,7 +72,7 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
   const local = await db.catalogProduct.create({
     data: {
       businessId,
-      sku: "care",
+      sku: "CARE",
       name: "Care concentrate",
       price: "75",
       currency: "TRY",
