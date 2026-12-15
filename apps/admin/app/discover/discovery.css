@@ -194,3 +194,48 @@
   border: 1px solid currentColor;
   border-radius: 2rem;
 }
+.oz-places {
+  border: 1px solid var(--border);
+  padding: 1rem;
+  border-radius: 1rem;
+}
+.oz-places summary {
+  cursor: pointer;
+  min-height: 44px;
+}
+.oz-places > a {
+  display: inline-block;
+  padding: 0.7rem;
+}
+.oz-map {
+  position: relative;
+  aspect-ratio: 2;
+  background:
+    linear-gradient(#b190fe1c 1px, transparent 1px),
+    linear-gradient(90deg, #b190fe1c 1px, transparent 1px), #101122;
+  background-size: 10% 20%;
+  border-radius: 1rem;
+  color: #eee3ff;
+  padding: 0.6rem;
+}
+.oz-map a {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: #7124cf;
+  color: white;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #d1a4ff;
+  border-radius: 100%;
+}
+.oz-map a:focus,
+.oz-map a:hover {
+  z-index: 2;
+  background: #4d1799;
+}
+.discovery-result:target {
+  outline: 2px solid var(--accent);
+  scroll-margin-top: 5rem;
+}

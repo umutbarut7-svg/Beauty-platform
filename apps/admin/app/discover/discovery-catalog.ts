@@ -1,4 +1,4 @@
-import { discoveryCategories } from "@beauty-platform/types";
+import { discoveryCategories, storefront } from "@beauty-platform/types";
 import type {
   DiscoverySearchResponse,
   MvpApiClient,
@@ -41,8 +41,18 @@ export async function readCatalogMatches(
         city,
         services,
         professionals,
+        coverImageUrl,
+        logoUrl,
+        latitude,
+        longitude,
         googleRating,
       }) => ({
+        ...storefront.storefront({
+          coverImageUrl,
+          logoUrl,
+          latitude,
+          longitude,
+        }),
         ...(googleRating ? { googleRating } : {}),
         businessId,
         name,

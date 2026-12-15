@@ -1,7 +1,11 @@
 import { StudioIcon } from "./StudioIcon";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { discoveryCategories, type MvpApiClient } from "@beauty-platform/types";
+import { Image, Pressable, StyleSheet, View } from "react-native";
+import {
+  storefront,
+  discoveryCategories,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 
 import { AppText as Text, createThemedStyles } from "./ui";
 
@@ -108,15 +112,42 @@ export function DiscoveryCategories({
                   setSelectedId(item.id === selectedId ? "" : item.id)
                 }
               >
-                <StudioIcon
-                  name={
-                    /spor/i.test(item.name)
-                      ? "sport"
-                      : /sağlık/iu.test(item.name.toLocaleLowerCase("tr"))
-                        ? "health"
-                        : "service"
-                  }
-                />
+                {storefront.sectorPosition(item.name) !== null ? (
+                  <View
+                    style={{
+                      width: "100%",
+                      aspectRatio: 1.25,
+                      overflow: "hidden",
+                      borderRadius: 10,
+                    }}
+                  >
+                    <Image
+                      // eslint-disable-next-line @typescript-eslint/no-require-imports
+                      source={require("./assets/sectors.jpg")}
+                      accessible={false}
+                      style={{
+                        width: "300%",
+                        height: "100%",
+                        left:
+                          storefront.sectorPosition(item.name) === 0
+                            ? "0%"
+                            : storefront.sectorPosition(item.name) === 1
+                              ? "-100%"
+                              : "-200%",
+                      }}
+                    />
+                  </View>
+                ) : (
+                  <StudioIcon
+                    name={
+                      /spor/i.test(item.name)
+                        ? "sport"
+                        : /sağlık/iu.test(item.name.toLocaleLowerCase("tr"))
+                          ? "health"
+                          : "service"
+                    }
+                  />
+                )}
                 <Text>{item.name}</Text>
               </Pressable>
             ))}
@@ -193,6 +224,7 @@ const useStyles = createThemedStyles((palette) =>
       flexBasis: "28%",
       minWidth: 85,
       minHeight: 68,
+      padding: 6,
       alignItems: "center",
       gap: 6,
       backgroundColor: palette.surface,

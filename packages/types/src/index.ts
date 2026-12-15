@@ -157,7 +157,11 @@ export interface DiscoveryIntent extends DiscoverySearchQuery {
   customerId?: string;
   attributes?: Readonly<Record<string, string | number | boolean>>;
 }
+export * as storefront from "./storefront.js";
 export interface PublicBusinessSummary {
+  coverImageUrl?: string | null;
+  latitude?: number;
+  longitude?: number;
   businessId: string;
   name: string;
   slug: string;

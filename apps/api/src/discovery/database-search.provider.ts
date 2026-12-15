@@ -9,6 +9,7 @@ interface DatabaseBusinessRow {
   name: string;
   slug: string;
   description: string | null;
+  coverImageUrl?: string | null;
   logoUrl: string | null;
   city: string | null;
   timezone: string;
@@ -304,6 +305,7 @@ export class DatabaseSearchProvider implements SearchProvider {
         slug: true,
         description: true,
         logoUrl: true,
+        coverImageUrl: true,
         city: true,
         timezone: true,
         district: true,
@@ -390,6 +392,7 @@ GROUP BY r."businessId",r."staffId"`
         slug: r.slug,
         description: r.description,
         logoUrl: r.logoUrl,
+        coverImageUrl: r.coverImageUrl,
         timezone: r.timezone,
         city: r.city ?? r.locations[0]?.city ?? null,
         district: r.district ?? r.locations[0]?.district ?? null,

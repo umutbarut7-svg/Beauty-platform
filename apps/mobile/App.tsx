@@ -1,3 +1,4 @@
+import { DiscoveryMap } from "./DiscoveryMap";
 import { StudioDock } from "./StudioDock";
 import { CustomerHome, BusinessHome, PassportIntro } from "./StudioHome";
 import { StudioIcon } from "./StudioIcon";
@@ -5,6 +6,7 @@ import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState } from "react";
 import {
+  Image,
   Linking,
   ActivityIndicator,
   Pressable,
@@ -28,6 +30,7 @@ import {
   customerDemand,
   customerPanel,
   discoveryCategories,
+  storefront,
   serviceMatch,
   type MvpBooking,
   type MvpCatalog,
@@ -146,14 +149,15 @@ const discoveryModes = {
   smart: { path: "match", label: "Akıllı eşleştirme" },
 };
 type DiscoveryMode = keyof typeof discoveryModes;
-type MobileDiscoveryMatch = Pick<
-  DiscoverySearchResponse["items"][number],
-  "businessId" | "name" | "verified" | "city" | "services" | "professionals"
-> &
+type MobileDiscoveryMatch = storefront.Storefront &
+  Pick<
+    DiscoverySearchResponse["items"][number],
+    "businessId" | "name" | "verified" | "city" | "services" | "professionals"
+  > &
   Partial<
     Pick<
       DiscoverySearchResponse["items"][number],
-      "rating" | "googleRating" | "district"
+      "rating" | "googleRating" | "district" | "description"
     >
   >;
 const transitions: Record<string, string[]> = {
@@ -710,11 +714,14 @@ export default function App() {
     if (after && response.nextCursor === after)
       throw new Error("Discovery cursor did not advance");
     setMatches((previous) => {
-      if (!after) return response.items;
+      const hits = response.items.map((item) =>
+        "logoUrl" in item ? { ...item, ...storefront.storefront(item) } : item,
+      );
+      if (!after) return hits;
       const seen = new Set(previous.map(({ businessId }) => businessId));
       return [
         ...previous,
-        ...response.items.filter(({ businessId }) => !seen.has(businessId)),
+        ...hits.filter(({ businessId }) => !seen.has(businessId)),
       ];
     });
     setDiscoveryCursor(response.nextCursor);
@@ -1348,7 +1355,7 @@ export default function App() {
                       {discoveryMode === "service" && (
                         <DiscoveryCategories
                           autoOpen={
-                            exploring &&
+                            (exploring || home) &&
                             !searched &&
                             !discoveryQuery.trim() &&
                             !discoveryCategory
@@ -1430,8 +1437,24 @@ export default function App() {
                           />
                         </View>
                       )}
+                    <DiscoveryMap
+                      items={matches}
+                      busy={busy}
+                      open={(id) => void run(() => choose({ id }))}
+                    />
                     {matches.map((item) => (
                       <View key={item.businessId} style={styles.card}>
+                        {item.cover && (
+                          <Image
+                            source={{ uri: item.cover }}
+                            accessibilityLabel={item.name}
+                            style={{
+                              width: "100%",
+                              aspectRatio: 2.4,
+                              borderRadius: 16,
+                            }}
+                          />
+                        )}
                         <View style={styles.row}>
                           <View style={styles.avatar}>
                             <Text style={styles.avatarText}>
@@ -1455,6 +1478,11 @@ export default function App() {
                             )}
                           </View>
                         </View>
+                        {item.description && (
+                          <Text style={styles.body} numberOfLines={3}>
+                            {item.description}
+                          </Text>
+                        )}
                         {item.city?.trim() &&
                           button(
                             "Google Haritalar’da ara ↗",
@@ -1505,28 +1533,33 @@ export default function App() {
                               )}
                             </View>
                           ))}
-                        {discoveryMode === "professional" &&
-                          item.professionals.map((expert) => (
-                            <View key={expert.id}>
-                              {expert.staffRating && (
-                                <Text style={styles.small}>
-                                  {customerPanel.staffRatingLabel(
-                                    expert.staffRating,
-                                  )}
-                                </Text>
-                              )}
-                              {button(
-                                expert.displayName,
-                                () =>
-                                  choose(
-                                    { id: item.businessId },
-                                    undefined,
-                                    expert.id,
-                                  ),
-                                true,
-                              )}
-                            </View>
-                          ))}
+                        {item.professionals.length > 0 && (
+                          <Text style={styles.heading}>Uzmanlar</Text>
+                        )}
+                        {item.professionals.map((expert) => (
+                          <View key={expert.id}>
+                            {expert.title && (
+                              <Text style={styles.small}>{expert.title}</Text>
+                            )}
+                            {expert.staffRating && (
+                              <Text style={styles.small}>
+                                {customerPanel.staffRatingLabel(
+                                  expert.staffRating,
+                                )}
+                              </Text>
+                            )}
+                            {button(
+                              expert.displayName,
+                              () =>
+                                choose(
+                                  { id: item.businessId },
+                                  undefined,
+                                  expert.id,
+                                ),
+                              true,
+                            )}
+                          </View>
+                        ))}
                         {button(`${item.name} hizmetlerini gör`, () =>
                           choose({ id: item.businessId }),
                         )}
@@ -1560,6 +1593,20 @@ export default function App() {
                       true,
                     )}
                     <View style={styles.hero}>
+                      {matches
+                        .filter((x) => x.businessId === catalog.id && x.cover)
+                        .map((x) => (
+                          <Image
+                            key={x.businessId}
+                            source={{ uri: x.cover }}
+                            accessibilityLabel={catalog.name}
+                            style={{
+                              width: "100%",
+                              aspectRatio: 2,
+                              borderRadius: 18,
+                            }}
+                          />
+                        ))}
                       <Text style={styles.eyebrow}>RANDEVUNU PLANLA</Text>
                       <Text style={styles.title}>{catalog.name}</Text>
                       <Text style={styles.body}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { storefront } from "@beauty-platform/types";
 import { useState } from "react";
 import { discoveryCategories, type MvpApiClient } from "@beauty-platform/types";
 
@@ -75,6 +76,56 @@ export function DiscoverySectorPicker({
 
   return (
     <div className="discovery-criteria">
+      <div
+        style={{
+          display: "flex",
+          gap: 10,
+          flexWrap: "wrap",
+          gridColumn: "1 / -1",
+        }}
+      >
+        {categories.map(({ id, name }) => {
+          const pos = storefront.sectorPosition(name);
+          return (
+            <button
+              key={id}
+              type="button"
+              disabled={busy}
+              aria-pressed={categoryId === id}
+              onClick={() => {
+                setCategoryId(id);
+                onChange(null);
+              }}
+              style={{
+                flex: "1 1 90px",
+                padding: 6,
+                borderRadius: 16,
+                border:
+                  categoryId === id
+                    ? "2px solid var(--accent)"
+                    : "1px solid var(--border)",
+              }}
+            >
+              {pos !== null && (
+                <span
+                  aria-hidden
+                  style={{
+                    display: "block",
+                    height: 92,
+                    borderRadius: 12,
+                    marginBottom: 6,
+                    backgroundImage: "url(/sectors.jpg)",
+                    backgroundPosition: pos * 50 + "% center",
+                    backgroundSize: "300% auto",
+                    backgroundRepeat: "no-repeat",
+                  }}
+                />
+              )}
+              {name}
+            </button>
+          );
+        })}
+      </div>
       <label>
         Sektör
         <select

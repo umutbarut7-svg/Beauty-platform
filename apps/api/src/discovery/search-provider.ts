@@ -4,6 +4,7 @@ export interface SearchCandidate {
   name: string;
   slug: string;
   description: string | null;
+  coverImageUrl?: string | null;
   logoUrl: string | null;
   city: string | null;
   timezone?: string;

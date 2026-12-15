@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {
+  storefront,
   customerPanel,
   googlePlaces,
   MvpApiClient,
@@ -135,6 +136,7 @@ export function ServiceMatchPanel({
       noMatch: !prior?.items.length && next.noMatch,
     });
   }
+  const pins = storefront.places(results?.items ?? []);
   const publication = selected?.publication;
   const offerHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -284,22 +286,62 @@ export function ServiceMatchPanel({
           )}
         </p>
       )}
+      {pins.length > 0 && (
+        <details className="oz-places">
+          <summary>Konum haritası · {pins.length} işletme</summary>
+          <div className="oz-map">
+            <span>Kuzey ↑</span>
+            {pins.map(({ row, left, top }, i) => (
+              <a
+                key={row.businessId}
+                aria-label={row.name}
+                href={"#salon-" + row.businessId}
+                style={{ left: left + "%", top: top + "%" }}
+              >
+                {i + 1}
+              </a>
+            ))}
+          </div>
+          {pins.map(({ row }, i) => (
+            <a key={row.businessId} href={"#salon-" + row.businessId}>
+              {i + 1} · {row.name}
+            </a>
+          ))}
+        </details>
+      )}
       <div className="discovery-results">
         {results?.items.map((b) => (
-          <article className="discovery-result" key={b.businessId}>
+          <article
+            className="discovery-result"
+            id={"salon-" + b.businessId}
+            key={b.businessId}
+          >
+            {b.cover && (
+              <img
+                src={b.cover}
+                alt={b.name}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                style={{
+                  width: "100%",
+                  aspectRatio: "2.5",
+                  objectFit: "cover",
+                  borderRadius: 16,
+                }}
+              />
+            )}
             <h2>{b.name}</h2>
             <GoogleScore value={b.googleRating} />
             <p>
               {b.city ?? "Şehir bilgisi yok"} ·{" "}
               {b.verified ? "İşletme doğrulanmış" : "İşletme doğrulaması yok"}
             </p>
-            {mode === "professional" &&
-              b.professionals?.map((professional) => (
-                <p key={professional.id}>
-                  {professional.displayName}{" "}
-                  {customerPanel.staffRatingLabel(professional.staffRating)}
-                </p>
-              ))}
+            {b.professionals?.map((professional) => (
+              <p key={professional.id}>
+                {professional.displayName}{" "}
+                {customerPanel.staffRatingLabel(professional.staffRating)}
+              </p>
+            ))}
             {b.services.length === 0 && (
               <p>Rezervasyona açık hizmet bulunamadı.</p>
             )}

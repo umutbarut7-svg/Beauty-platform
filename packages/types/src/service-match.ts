@@ -48,7 +48,8 @@ export type MatchService = {
   currency: string;
   durationMinutes: number;
 };
-export type ServiceMatch = {
+import { storefront, type Storefront } from "./storefront.js";
+export type ServiceMatch = Storefront & {
   googleRating?: GoogleRating;
   businessId: string;
   name: string;
@@ -121,6 +122,12 @@ export function parseServiceMatches(raw: unknown, input: ServiceMatchInput) {
     });
     const googleRating = parseGoogleRating(x.googleRating);
     return {
+      ...storefront({
+        coverImageUrl: x.coverImageUrl,
+        logoUrl: x.logoUrl,
+        latitude: x.latitude,
+        longitude: x.longitude,
+      }),
       ...(googleRating ? { googleRating } : {}),
       businessId: x.businessId,
       name: x.name,
