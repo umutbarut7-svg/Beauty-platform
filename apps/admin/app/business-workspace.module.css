@@ -239,3 +239,36 @@
 .switcher :global(.theme-preference) {
   margin-inline-start: auto;
 }
+
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-block: 0.75rem;
+}
+.quick button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.6rem 0.85rem;
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.quick button span {
+  font-size: 1.25rem;
+  color: var(--focus);
+}
+.quick button:is(:hover, :focus-visible) {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--border);
+}
+.content :is(h3, h4)[tabindex="-1"] {
+  scroll-margin-top: 5rem;
+}
+.content :is(h3, h4)[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}

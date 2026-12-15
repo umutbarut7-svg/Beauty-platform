@@ -8,6 +8,8 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import {
   appointmentCollection as col,
+  businessInventory,
+  recordAppointmentMaterials,
   salesRecovery,
   MvpApiClient,
 } from "@beauty-platform/types";
@@ -336,6 +338,114 @@ it("reconciles partial manual collections, concurrent corrections, cash close an
     ).toBe("3");
     expect(await client.request(base + "/daily-close")).toMatchObject({
       totals: [{ netMinor: "14000", discountMinor: "1000" }],
+    });
+
+    const cut = await db.service.create({
+      data: {
+        businessId,
+        categoryId: category.id,
+        name: "Cut",
+        slug: "cut",
+        durationMinutes: 30,
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    const end = new Date(completedAt.getTime() - 3600000);
+    const visit = await db.appointment.create({
+      data: {
+        businessId,
+        staffId: staff.id,
+        businessCustomerId: customer.id,
+        serviceId: cut.id,
+        status: "COMPLETED",
+        startsAt: new Date(end.getTime() - 1800000),
+        endsAt: end,
+        completedAt: end,
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    const rate = await db.staffCommissionRate.create({
+      data: {
+        businessId,
+        staffId: staff.id,
+        reason: "Synthetic commission configuration",
+        actorId: buyer.owner.id,
+        basisPoints: 2000,
+        requestId: randomUUID(),
+        effectiveAt: new Date(completedAt.getTime() - 86_400_000),
+      },
+    });
+    await db.staffEarning.create({
+      data: {
+        id: randomUUID(),
+        businessId,
+        staffId: staff.id,
+        appointmentId: visit.id,
+        rateId: rate.id,
+        basisPoints: 2000,
+        serviceMinor: 10000n,
+        amountMinor: 2000n,
+        currency: "TRY",
+        actorId: buyer.owner.id,
+        reason: "Synthetic earned commission",
+      },
+    });
+
+    await recordAppointmentMaterials(client, businessId, visit.id, {
+      reason: "No materials",
+      noMaterials: true,
+      items: [],
+    });
+    const visitScope = { businessId, appointmentId: visit.id };
+    await salesRecovery.createRecoveredTicket(
+      client,
+      businessId,
+      buyer.owner.id,
+      visit.id,
+      { requestId: randomUUID(), discountPercent: 10, products: [] },
+    );
+    const income = async () =>
+      (
+        await businessInventory.readServiceContribution(client, businessId)
+      ).items.find((row) => row.serviceId === cut.id);
+    const first = await col.writeCollection(client, visitScope, {
+      amountMinor: "4000",
+      method: "POS",
+      requestId: randomUUID(),
+    });
+    expect(await income()).toMatchObject({
+      collected: "4000",
+      missingCollection: "1",
+      contribution: null,
+    });
+    await col.writeCollection(client, visitScope, {
+      amountMinor: "5000",
+      method: "BANK_TRANSFER",
+      requestId: randomUUID(),
+    });
+    expect(await income()).toMatchObject({
+      collected: "9000",
+      commission: "2000",
+      contribution: "7000",
+    });
+    await client.request(base + "/refunds", "POST", {
+      originalEntryId: first.id,
+      amountMinor: "500",
+      reason: "Partial service refund",
+      idempotencyKey: randomUUID(),
+    });
+    expect(await income()).toMatchObject({
+      refunded: "500",
+      commission: "2000",
+      contribution: "6500",
+    });
+    expect(await client.request(base + "/summary")).toMatchObject({
+      netRevenueMinor: "22500",
+    });
+    expect(await client.request(base + "/daily-close")).toMatchObject({
+      totals: [{ netMinor: "22500", discountMinor: "2000" }],
     });
   } finally {
     await app?.close();

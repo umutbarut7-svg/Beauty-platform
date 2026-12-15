@@ -352,9 +352,12 @@ export function BusinessB2B({
           )}
         </div>
       )}
-      <h4>Teklif talepleri</h4>
-      {button("Gönderdiğim talepleri yükle", () => readQuotes("BUYER"))}
-      {button("Gelen talepleri yükle", () => readQuotes("SUPPLIER"))}
+      <h4 id="business-quotes" tabIndex={-1}>
+        Teklifler ve siparişler
+      </h4>
+      <p>Siparişin durumunu ve teslimatı görmek için ürünü seçin.</p>
+      {button("Alımlarım", () => readQuotes("BUYER"))}
+      {button("Gelen talepler", () => readQuotes("SUPPLIER"))}
       {quotes && (
         <p>
           {side === "BUYER" ? "Gönderilen talepler" : "Gelen talepler"}
@@ -365,6 +368,7 @@ export function BusinessB2B({
         <div key={item.id}>
           <p>
             {item.productName} · {item.quantity} {units[item.unit]} ·{" "}
+            {item.orderRecordedAt ? "Sipariş · " : ""}
             {statuses[item.status]} · {item.buyer.name} → {item.supplier.name}
           </p>
           <button

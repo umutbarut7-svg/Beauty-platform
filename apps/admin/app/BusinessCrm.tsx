@@ -234,6 +234,14 @@ export function BusinessCrm({ api, businessId, timezone, busy, run }: Props) {
         Ad, soyad, telefon veya e-posta
         <input
           maxLength={100}
+          type="search"
+          enterKeyHint="search"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && !busy) {
+              e.preventDefault();
+              void run(() => load(search.trim()));
+            }
+          }}
           value={search}
           disabled={busy}
           onChange={(e) => {
@@ -364,10 +372,22 @@ export function BusinessCrm({ api, businessId, timezone, busy, run }: Props) {
           })}
         </article>
       )}
-      {btn("Müşterileri listele", () => load(search.trim()))}
+      {btn(search.trim() ? "Müşteri ara" : "Müşterileri listele", () =>
+        load(search.trim()),
+      )}
       {page && !detail && (
         <>
-          {!page.items.length && <p>Müşteri bulunamadı.</p>}
+          {!page.items.length && (
+            <div role="status">
+              Müşteri bulunamadı.{" "}
+              {search.trim() &&
+                btn("Tüm müşterileri göster", async () => {
+                  setSearch("");
+                  clearDetail();
+                  await load("");
+                })}
+            </div>
+          )}
           {page.items.map((c) => (
             <article key={c.id}>
               <h4>{label(c)}</h4>

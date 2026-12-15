@@ -312,6 +312,13 @@ export function CustomerPanel({
               tabIndex={-1}
             >
               <ul>
+                {discoveryEnabled && (
+                  <li>
+                    <a href="/discover">
+                      <span aria-hidden="true">◇ </span>Hizmet ve uzman bul
+                    </a>
+                  </li>
+                )}
                 {customerSections.map(([id, label]) => (
                   <li key={id}>
                     <a
@@ -374,7 +381,12 @@ export function CustomerPanel({
                 bookings ? "Randevularımı yenile" : "Randevularımı göster",
                 () => loadBookings(),
               )}
-              {bookings?.items.length === 0 && <p>Randevu kaydı yok.</p>}
+              {bookings?.items.length === 0 && (
+                <p>
+                  Henüz randevun yok.{" "}
+                  <a href="#yeni-randevu">İlk randevunu planla</a>
+                </p>
+              )}
               {bookings?.items.map((b) => (
                 <article key={b.id}>
                   <h3>
@@ -540,7 +552,17 @@ export function CustomerPanel({
                 () => loadPassport(),
               )}
               {passport?.items.length === 0 && (
-                <p>Henüz yayımlanmış sonuç yok.</p>
+                <p>
+                  Tamamlanan hizmetlerinin sonuçları burada görünecek.{" "}
+                  <a
+                    href="#randevularim"
+                    onClick={() => {
+                      if (!bookings) void run(() => loadBookings());
+                    }}
+                  >
+                    Randevularıma git
+                  </a>
+                </p>
               )}
               {passport?.items.map((v) => (
                 <article key={v.id}>

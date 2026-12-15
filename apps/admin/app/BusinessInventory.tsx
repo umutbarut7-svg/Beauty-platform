@@ -73,11 +73,11 @@ export function BusinessInventory({
     </button>
   );
   async function load(more = false, lowStock = lowOnly) {
-    setLowOnly(lowStock);
+    if (!more) setLowOnly(lowStock);
     setCost(null);
     if (more && !page?.nextCursor) return;
     const prior = more ? page : null;
-    setPage(null);
+    if (!more) setPage(null);
     setSelected(null);
     setHistory(null);
     setEdit(null);
@@ -325,7 +325,18 @@ export function BusinessInventory({
       </article>
       {page && (
         <>
-          {!page.items.length && <p>Ürün bulunamadı.</p>}
+          {!page.items.length && (
+            <div role="status">
+              {lowOnly ? (
+                <>
+                  Kritik seviyede ürün yok.{" "}
+                  {btn("Tüm ürünlere dön", () => load(false, false))}
+                </>
+              ) : (
+                "Henüz ürün yok. İlk ürününüzü ekleyebilir veya toplu kayıt yapabilirsiniz."
+              )}
+            </div>
+          )}
           {page.items.map((p) => (
             <article key={p.id}>
               <h4>{p.name}</h4>

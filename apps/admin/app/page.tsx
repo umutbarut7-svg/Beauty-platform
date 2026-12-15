@@ -164,7 +164,13 @@ export default function HomePage() {
       if (error instanceof ApiError && error.status === 401) clear();
       setMessage(
         error instanceof ApiError
-          ? error.message
+          ? error.status === 401
+            ? "Oturumunuz sona erdi. Yeniden giriş yapın."
+            : error.status === 403
+              ? "Bu işlem için yetkiniz yok."
+              : error.status >= 500
+                ? "Sunucuya ulaşılamadı. Ödeme veya stok işlemini tekrarlamadan önce kaydı kontrol edin."
+                : error.message
           : "Kayıt doğrulanamadı. Bilgileri yenileyin.",
       );
     } finally {
@@ -332,6 +338,35 @@ export default function HomePage() {
                     <span>Profesyonel</span>
                   </label>
                 </fieldset>
+                <nav className={styles.quick} aria-label="Hızlı işlemler">
+                  {selected.canManageSchedule && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        visitArea("management", "business-stock-heading")
+                      }
+                    >
+                      <span aria-hidden="true">▦</span> Stok
+                    </button>
+                  )}
+                  {selected.canManageSchedule && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => visitArea("suppliers", "business-quotes")}
+                    >
+                      <span aria-hidden="true">▤</span> Teklif ve sipariş
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => visitArea("growth", "business-assistants")}
+                  >
+                    <span aria-hidden="true">✧</span> Asistanlar
+                  </button>
+                </nav>
                 <nav className={styles.areas} aria-label="İşletme bölümleri">
                   {workspaceAreas
                     .filter(

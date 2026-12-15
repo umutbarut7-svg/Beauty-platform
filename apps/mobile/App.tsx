@@ -220,6 +220,7 @@ export default function App() {
   const workspaceScroll = useRef<ScrollView>(null);
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
+  const [readFailure, setReadFailure] = useState<Screen | null>(null);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -339,7 +340,13 @@ export default function App() {
     }
     setNotice(
       error instanceof ApiError
-        ? error.message
+        ? error.status === 401
+          ? "Oturumun sona erdi. Yeniden giriş yap."
+          : error.status === 403
+            ? "Bu işlem için yetkin yok."
+            : error.status >= 500
+              ? "Sunucuya ulaşılamadı. Ödeme veya stok işlemini tekrarlamadan önce kaydı kontrol et."
+              : error.message
         : "Bağlantı kurulamadı. Yeniden deneyin.",
     );
   }
@@ -365,6 +372,7 @@ export default function App() {
     const load = async () => {
       if (!["bookings", "passport", "workspace", "insights"].includes(screen))
         return;
+      setReadFailure(null);
       setLoading(true);
       try {
         if (screen === "bookings") {
@@ -419,7 +427,10 @@ export default function App() {
           if (current) setRevenue(value);
         }
       } catch (error) {
-        if (current) report(error);
+        if (current) {
+          setReadFailure(screen);
+          report(error);
+        }
       } finally {
         if (current) setLoading(false);
       }
@@ -1061,6 +1072,23 @@ export default function App() {
                 {notice}
               </Text>
             ) : null}
+            {readFailure === screen && !loading && (
+              <View style={styles.card}>
+                <Text style={styles.heading}>Bilgiler güncellenemedi</Text>
+                <Text style={styles.body}>
+                  Bağlantını kontrol et. Yalnızca bu ekranın bilgileri yeniden
+                  alınacak.
+                </Text>
+                {button(
+                  "Tekrar yükle",
+                  async () => {
+                    setNotice("");
+                    setRefresh((v) => v + 1);
+                  },
+                  true,
+                )}
+              </View>
+            )}
             {mode === "customer" && screen === "discover" && (
               <>
                 {!catalog ? (
@@ -1073,6 +1101,12 @@ export default function App() {
                         bul.
                       </Text>
                     </View>
+                    {discoveryMode === "smart" && (
+                      <Text style={styles.body}>
+                        Aradığın hizmeti yaz. Şehir ve doğrulanmış işletme
+                        filtreleriyle sonuçları daraltabilirsin.
+                      </Text>
+                    )}
                     <View style={styles.searchCard}>
                       <View style={styles.row}>
                         {(Object.keys(discoveryModes) as DiscoveryMode[]).map(
@@ -1834,6 +1868,11 @@ export default function App() {
                       İşletmenin kaydettiği sonuç ve senin memnuniyet bildirimin
                       tamamlandığında bakım geçmişin güncellenir.
                     </Text>
+                    {button(
+                      "Randevularıma git",
+                      async () => navigate("bookings"),
+                      true,
+                    )}
                   </View>
                 )}
                 {passport.map((item) => (
@@ -1932,7 +1971,7 @@ export default function App() {
                       item.id !== business?.id,
                     ),
                   )}
-                  {!loading && !businesses.length && (
+                  {!loading && readFailure !== screen && !businesses.length && (
                     <Text style={styles.body}>
                       Henüz bir işletmen yok. İlk işletmeni ekleyerek
                       başlayabilirsin.
@@ -2229,7 +2268,14 @@ export default function App() {
                   <Text>Bu işletmede finans görüntüleme yetkiniz yok.</Text>
                 )}
                 {business?.canReadFinance && (
-                  <>
+                  <View
+                    key={JSON.stringify([
+                      user.id,
+                      business.id,
+                      business.canWriteFinance,
+                    ])}
+                    style={styles.card}
+                  >
                     <InsightNavigation
                       section={insightSection}
                       onSelect={setInsightSection}
@@ -2483,7 +2529,7 @@ export default function App() {
                         />
                       </View>
                     </NavigationPane>
-                  </>
+                  </View>
                 )}
               </>
             )}
@@ -2504,27 +2550,33 @@ export default function App() {
                       : "Randevuları takip et, işlem ve sonuçlarını yönet."}
                   </Text>
                 </View>
-                {button("Randevuları yenile", () => loadBookings(), true)}
+                {readFailure !== screen &&
+                  !loading &&
+                  (mode === "customer" || business) &&
+                  button("Randevuları yenile", () => loadBookings(), true)}
                 {mode === "business" && !business && (
                   <Text style={styles.notice}>
                     İşletmem ekranından bir işletme seç.
                   </Text>
                 )}
-                {!loading && !bookings.length && (
-                  <View style={styles.empty}>
-                    <Text style={styles.emptyMark}>▤</Text>
-                    <Text style={styles.heading}>Henüz randevu yok</Text>
-                    <Text style={styles.body}>
-                      {mode === "customer"
-                        ? "Sana uygun bir hizmet seçerek ilk randevunu oluşturabilirsin."
-                        : "Seçilen işletmenin randevuları burada görünecek."}
-                    </Text>
-                    {mode === "customer" &&
-                      button("Hizmetleri keşfet", async () => {
-                        setScreen("discover");
-                      })}
-                  </View>
-                )}
+                {!loading &&
+                  readFailure !== screen &&
+                  (mode === "customer" || !!business) &&
+                  !bookings.length && (
+                    <View style={styles.empty}>
+                      <Text style={styles.emptyMark}>▤</Text>
+                      <Text style={styles.heading}>Henüz randevu yok</Text>
+                      <Text style={styles.body}>
+                        {mode === "customer"
+                          ? "Sana uygun bir hizmet seçerek ilk randevunu oluşturabilirsin."
+                          : "Seçilen işletmenin randevuları burada görünecek."}
+                      </Text>
+                      {mode === "customer" &&
+                        button("Hizmetleri keşfet", async () => {
+                          setScreen("discover");
+                        })}
+                    </View>
+                  )}
                 {bookings.map((item) => (
                   <Pressable
                     key={item.id}

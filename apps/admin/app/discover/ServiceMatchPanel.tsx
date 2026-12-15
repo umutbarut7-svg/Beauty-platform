@@ -55,7 +55,9 @@ export function ServiceMatchPanel({
   const [category, setCategory] =
     useState<discoveryCategories.DiscoveryCategoryFilter | null>(null);
   const lock = useRef(false);
+  const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
   function clear() {
+    setRetry(null);
     setResults(null);
     setSelected(null);
     setNotice("");
@@ -63,12 +65,14 @@ export function ServiceMatchPanel({
   async function run(fn: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
+    setRetry(null);
     setBusy(true);
     setNotice("");
     try {
       await fn();
     } catch {
-      setNotice("İşlem tamamlanamadı. Lütfen tekrar deneyin.");
+      setRetry(() => fn);
+      setNotice("Sonuçlar alınamadı. Bağlantınızı kontrol edin.");
     } finally {
       lock.current = false;
       setBusy(false);
@@ -215,10 +219,42 @@ export function ServiceMatchPanel({
           Ara
         </button>
       </form>
-      {notice && <p role="alert">{notice}</p>}
+      {notice && (
+        <div role="alert">
+          {notice}{" "}
+          {retry && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(retry)}
+            >
+              Yeniden dene
+            </button>
+          )}
+        </div>
+      )}
+      {results && !results.noMatch && (
+        <p role="status">
+          {results.items.length} işletme gösteriliyor
+          {results.nextCursor ? " · Daha fazla sonuç var" : ""}
+        </p>
+      )}
       {busy && <p role="status">Kontrol ediliyor…</p>}
       {results?.noMatch && (
         <p>
+          {(verifiedOnly || city.trim()) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                clear();
+                setCity("");
+                setVerifiedOnly(false);
+              }}
+            >
+              Şehir ve doğrulama filtrelerini temizle
+            </button>
+          )}{" "}
           Bu aramada uygun kayıt bulunamadı. Arama terimini veya şehri
           değiştirebilirsiniz.{" "}
           {customerEnabled && (

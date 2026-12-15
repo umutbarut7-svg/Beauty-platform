@@ -225,7 +225,7 @@ export function BusinessB2B({
         {(
           [
             ["catalog", "Tedarikçi bul"],
-            ["quotes", "Teklifler"],
+            ["quotes", "Teklifler ve siparişler"],
             ["profile", "Firma profilim"],
           ] as const
         ).map(([value, label]) => (
@@ -386,7 +386,7 @@ export function BusinessB2B({
       )}
       {section === "quotes" && (
         <View style={styles.card}>
-          <Text style={styles.heading}>Talepler ve fiyat yanıtları</Text>
+          <Text style={styles.heading}>Teklifler ve siparişler</Text>
           {quotesLoaded && (
             <Text style={styles.body}>
               {quoteSide === "BUYER"
@@ -395,12 +395,8 @@ export function BusinessB2B({
               {quotes.length ? "" : " · Henüz kayıt yok"}
             </Text>
           )}
-          {button("Gönderdiğim teklif taleplerini yükle", () =>
-            loadQuotes("BUYER"),
-          )}
-          {button("Gelen teklif taleplerini yükle", () =>
-            loadQuotes("SUPPLIER"),
-          )}
+          {button("Alımlarım", () => loadQuotes("BUYER"))}
+          {button("Gelen talepler", () => loadQuotes("SUPPLIER"))}
           {quote && (
             <View style={styles.card}>
               <Text style={styles.heading}>{quote.productName} · Talep</Text>
@@ -542,7 +538,10 @@ export function BusinessB2B({
                 setReplyNote("");
               }}
             >
-              <Text style={styles.heading}>{q.productName}</Text>
+              <Text style={styles.heading}>
+                {q.orderRecordedAt ? "Sipariş · " : ""}
+                {q.productName}
+              </Text>
               <Text style={styles.body}>
                 {q.buyer.name} → {q.supplier.name}
               </Text>

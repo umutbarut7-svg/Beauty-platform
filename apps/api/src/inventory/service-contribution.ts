@@ -53,6 +53,8 @@ export async function readServiceContribution(
                   WHEN attribution.verified THEN charges.service_refunded
                   ELSE 0::numeric END AS refunded,
              (charges.entries = 0 OR charges.refunded > charges.collected
+               OR (ticket."discountPercent" IS NOT NULL AND billed.products = 0
+                   AND (ticket.currency <> a.currency OR charges.collected <> billed.service - adjustments.service))
                OR (billed.products > 0 AND NOT attribution.verified)) AS collection_missing,
              CASE
                WHEN receipt.response->>'noMaterials' = 'true' THEN 0::numeric

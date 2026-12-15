@@ -89,6 +89,7 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
       setMessage("");
     } catch (error) {
       if (current === generation.current) {
+        setMessage(question);
         setFailed(true);
         throw error;
       }
@@ -148,10 +149,12 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
       >
         <Text style={styles.white}>Sor</Text>
       </Pressable>
-      {sending && <Text>Yanıt hazırlanıyor.</Text>}
+      {sending && (
+        <Text accessibilityLiveRegion="polite">Yanıt hazırlanıyor.</Text>
+      )}
       {failed && (
         <Text accessibilityRole="alert">
-          İstek doğrulanamadı. Otomatik tekrar yapılmadı.
+          Yanıt alınamadı. Sorunu düzenleyip tekrar gönderebilirsin.
         </Text>
       )}
       {response && !failed && response.status !== "COMPLETED" && (
@@ -207,11 +210,13 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
             if (locked.current || busy) return;
             generation.current += 1;
             setResponse(null);
-            setMessage("");
+            if (!failed) setMessage("");
             setFailed(false);
           }}
         >
-          <Text style={styles.white}>Yeni soru başlat</Text>
+          <Text style={styles.white}>
+            {failed ? "Sorumu düzenle" : "Yeni soru başlat"}
+          </Text>
         </Pressable>
       )}
     </View>

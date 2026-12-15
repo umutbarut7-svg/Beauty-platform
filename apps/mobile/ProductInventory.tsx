@@ -102,7 +102,7 @@ export function ProductInventory({
     />
   );
   async function load(more = false, lowStock = lowOnly) {
-    setLowOnly(lowStock);
+    if (more && !cursor) return;
     setCost(null);
     const page = await businessInventory.readProducts(
       api,
@@ -110,11 +110,10 @@ export function ProductInventory({
       more ? (cursor ?? undefined) : undefined,
       lowStock,
     );
+    setLowOnly(lowStock);
+    const known = new Set(products.map((p) => p.id));
     const values = more
-      ? [
-          ...products,
-          ...page.items.filter((p) => !products.some((old) => old.id === p.id)),
-        ]
+      ? [...products, ...page.items.filter((p) => !known.has(p.id))]
       : page.items;
     setProducts(values);
     setCursor(page.nextCursor);

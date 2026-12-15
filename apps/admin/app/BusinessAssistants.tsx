@@ -206,11 +206,14 @@ function Panel({
       const session = active ?? (await client.start(kind));
       setResponse(session);
       if (!assistantCanAsk(session)) return;
-      setResponse(await client.ask(session.sessionId, prompt));
+      const answer = await client.ask(session.sessionId, prompt);
+      if (answer.sessionId !== session.sessionId)
+        throw new Error("Yanıt bu görüşmeye ait değil.");
+      setResponse(answer);
       setNotice("");
     } catch (error) {
       setFailed(true);
-      setNotice("İstek doğrulanamadı; otomatik tekrar yapılmadı.");
+      setNotice("Yanıt alınamadı. Sorunuz yeniden gönderilmedi.");
       throw error;
     }
   }
@@ -297,7 +300,9 @@ export function BusinessAssistants(props: Props) {
   if (!manager && props.role !== "STAFF") return null;
   return (
     <section aria-label="ORZELL AI asistanları">
-      <h3>ORZELL AI asistanları</h3>
+      <h3 id="business-assistants" tabIndex={-1}>
+        ORZELL AI asistanları
+      </h3>
       {manager && (
         <Panel
           key={props.businessId + ":business"}

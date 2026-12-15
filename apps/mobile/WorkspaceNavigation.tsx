@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import {
   dailyDestinations,
@@ -120,6 +120,9 @@ export function NavigationPane({
   children: ReactNode;
 }) {
   const styles = useStyles();
+  const [visited, setVisited] = useState(visible);
+  if (!visited && !visible) return null;
+  if (!visited && visible) setVisited(true);
   return (
     <View
       style={[styles.group, !visible && styles.hidden]}
