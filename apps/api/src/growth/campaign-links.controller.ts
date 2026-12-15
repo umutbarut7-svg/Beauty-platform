@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post } from "@nestjs/common";
 import { IsDateString, IsString, Matches } from "class-validator";
 import { Throttle } from "@nestjs/throttler";
 import { CurrentUser } from "../auth/auth.decorators.js";
@@ -26,7 +26,9 @@ export class CampaignLinksController {
   ) {
     return this.service.options(user, b);
   }
-  @Get("summary") summary(
+  @Get("summary")
+  @Header("Cache-Control", "private, no-store")
+  summary(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
   ) {

@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   campaignLinks as g,
   businessGrowth as growth,
+  formatMinorUnits,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { ServiceQr } from "./discover/service/ServiceQr";
@@ -48,9 +49,25 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
       {summary && (
         <p>
           Son 30 gün: {summary.linked} izinli bağlantı kaydı ·{" "}
-          {summary.completed} şu anda tamamlanmış randevu. Benzersiz müşteri,
-          doğrulanmış kanal dönüşümü veya gelir değildir.
+          {summary.completed} tamamlanmış randevu.
         </p>
+      )}
+      {summary?.revenue && (
+        <div>
+          <h5>İzinli tamamlanan randevuların tahsilatı</h5>
+          {!summary.revenue.items.length && <p>Kayıtlı tahsilat yok.</p>}
+          {summary.revenue.items.map((row) => (
+            <p key={`${row.campaignId}:${row.currency}`}>
+              {row.campaignName} · {row.currency} · Tahsilat{" "}
+              {formatMinorUnits(row.collectedMinor, row.currency)} · İade{" "}
+              {formatMinorUnits(row.refundedMinor, row.currency)} · İade sonrası{" "}
+              {formatMinorUnits(row.netMinor, row.currency)}
+            </p>
+          ))}
+          {summary.revenue.truncated && (
+            <p>İlk 100 kampanya ve para birimi satırı gösteriliyor.</p>
+          )}
+        </div>
       )}
       {origin && (
         <>

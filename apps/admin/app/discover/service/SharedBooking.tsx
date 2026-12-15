@@ -315,8 +315,8 @@ export function SharedBooking({
                         onChange={(e) => setMeasure(e.target.checked)}
                       />
                       Bu randevunun kampanya bağlantısıyla ilişkilendirilerek
-                      ölçülmesine izin veriyorum (isteğe bağlı). Reklam izni
-                      veya ödül değildir. Hesabımdan kaldırabilirim.
+                      tamamlanma ve toplu tahsilat ölçümüne dahil edilmesine
+                      izin veriyorum (isteğe bağlı). Hesabımdan kaldırabilirim.
                     </label>
                   )}
                   <button

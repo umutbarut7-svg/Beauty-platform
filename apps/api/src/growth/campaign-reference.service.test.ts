@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ForbiddenException } from "@nestjs/common";
 import {
   CampaignReferenceService,
   campaignReferenceHash,
@@ -8,6 +9,8 @@ const user = { id: "owner", role: "BUSINESS_OWNER" } as const;
 const token = Buffer.alloc(32, 1).toString("base64url");
 function setup() {
   const db = {
+    growthCampaignBooking: { count: vi.fn().mockResolvedValue(0) },
+    $queryRawUnsafe: vi.fn(),
     growthCampaign: {
       findFirst: vi
         .fn()
@@ -34,6 +37,33 @@ function setup() {
 }
 
 describe("opaque campaign references", () => {
+  it("keeps consented booking counts available without granting access to the financial query", async () => {
+    const { db, service, permissions } = setup();
+    permissions.assertBusinessAccess.mockImplementation(
+      async (_user, _business, permission) => {
+        if (permission === "financial:read") throw new ForbiddenException();
+      },
+    );
+    vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "true");
+    try {
+      await expect(service.summary(user as never, "b")).resolves.toMatchObject({
+        linked: 0,
+        completed: 0,
+        revenue: null,
+      });
+      expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
+      expect(db.growthCampaignBooking.count).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            businessId: "b",
+            consentVersion: "CAMPAIGN_MEASUREMENT_V1",
+          }),
+        }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("stores only a digest of a random token and exact target", async () => {
     const { db, service, permissions } = setup();
     const expiresAt = new Date(Date.now() + 60_000);

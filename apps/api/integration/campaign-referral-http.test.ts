@@ -293,7 +293,91 @@ it("accepts campaign booking consent, withdrawal and referral redemption through
     ).toBeNull();
     expect(
       await campaignLinks.readCampaignSummary(manager, businessId),
-    ).toMatchObject({ linked: 1, completed: 0 });
+    ).toMatchObject({ linked: 1, completed: 0, revenue: { items: [] } });
+    await db.appointment.updateMany({
+      where: { businessId, id: { in: [accepted.id, plain.id] } },
+      data: { status: "COMPLETED" },
+    });
+    const charge = await db.financialLedgerEntry.create({
+      data: {
+        businessId,
+        type: "CHARGE",
+        currency: "TRY",
+        amountMinor: 10000n,
+        sourceType: "APPOINTMENT",
+        sourceId: accepted.id,
+        idempotencyKey: randomUUID(),
+        reason: "CI consented collection",
+      },
+    });
+    await db.financialLedgerEntry.createMany({
+      data: [
+        {
+          ...charge,
+          id: randomUUID(),
+          sourceId: plain.id,
+          idempotencyKey: randomUUID(),
+        },
+        {
+          ...charge,
+          id: randomUUID(),
+          businessId: other.id,
+          idempotencyKey: randomUUID(),
+        },
+        {
+          ...charge,
+          id: randomUUID(),
+          sourceType: "RETAIL_TICKET",
+          idempotencyKey: randomUUID(),
+        },
+      ],
+    });
+    for (const amountMinor of [1000n, 1500n]) {
+      const refund = await db.financialLedgerEntry.create({
+        data: {
+          businessId,
+          type: "REFUND",
+          currency: "TRY",
+          amountMinor,
+          sourceType: "REFUND",
+          sourceId: charge.id,
+          idempotencyKey: randomUUID(),
+          reason: "CI partial refund",
+          reversalOfId: charge.id,
+        },
+      });
+      await db.refundRecord.create({
+        data: {
+          businessId,
+          originalEntryId: charge.id,
+          ledgerEntryId: refund.id,
+          currency: "TRY",
+          amountMinor,
+          idempotencyKey: randomUUID(),
+          reason: "CI partial refund",
+          actorId: owner.id,
+        },
+      });
+    }
+    expect(
+      await campaignLinks.readCampaignSummary(manager, businessId),
+    ).toMatchObject({
+      linked: 1,
+      completed: 1,
+      revenue: {
+        truncated: false,
+        items: [
+          {
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            currency: "TRY",
+            collectedMinor: "10000",
+            refundedMinor: "2500",
+            netMinor: "7500",
+          },
+        ],
+      },
+    });
     await expect(
       campaignLinks.withdrawCampaignMeasurement(
         stranger,
@@ -334,6 +418,20 @@ it("accepts campaign booking consent, withdrawal and referral redemption through
       await db.growthCampaignBooking.count({ where: { businessId } }),
     ).toBe(0);
     expect(await db.appointment.count({ where: { businessId } })).toBe(2);
+    vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "true");
+    expect(
+      await campaignLinks.readCampaignSummary(manager, businessId),
+    ).toMatchObject({
+      linked: 0,
+      completed: 0,
+      revenue: { items: [] },
+    });
+    expect(
+      await db.financialLedgerEntry.findUnique({
+        where: { id: charge.id },
+        select: { amountMinor: true },
+      }),
+    ).toEqual({ amountMinor: 10000n });
 
     const growth = "/businesses/" + businessId + "/growth";
     const code = await manager.request<{ id: string; code: string }>(

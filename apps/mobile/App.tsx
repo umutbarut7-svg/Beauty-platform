@@ -702,19 +702,25 @@ export default function App() {
   }
   async function openPublishedService(
     target: OrzellShareTarget,
-    verify: Promise<{
+    verify: () => Promise<{
       locations: readonly unknown[];
       professionals: readonly unknown[];
     } | null>,
     expiresAt?: string,
   ) {
+    const current = () =>
+      expiresAt === undefined || Date.parse(expiresAt) > Date.now();
+    if (!current()) {
+      setNotice("Bu önerinin süresi doldu.");
+      return;
+    }
     const [publication, catalog] = await Promise.all([
-      verify,
+      verify(),
       api.request<MvpCatalog>(
         `/mvp/v1/catalog/${encodeURIComponent(target.businessId)}`,
       ),
     ]);
-    if (expiresAt !== undefined && !(Date.parse(expiresAt) > Date.now())) {
+    if (!current()) {
       setNotice("Bu önerinin süresi doldu.");
       return;
     }
@@ -1198,14 +1204,15 @@ export default function App() {
                                         businessId: item.businessId,
                                         serviceId: service.id,
                                       },
-                                      serviceMatch.readMatchPublication(
-                                        api,
-                                        {
-                                          ...item,
-                                          services: [...item.services],
-                                        },
-                                        service.id,
-                                      ),
+                                      () =>
+                                        serviceMatch.readMatchPublication(
+                                          api,
+                                          {
+                                            ...item,
+                                            services: [...item.services],
+                                          },
+                                          service.id,
+                                        ),
                                     );
                                   await choose(
                                     { id: item.businessId },
@@ -1352,11 +1359,12 @@ export default function App() {
                                               businessId: match.businessId,
                                               serviceId: service.id,
                                             },
-                                            serviceMatch.readMatchPublication(
-                                              api,
-                                              match,
-                                              service.id,
-                                            ),
+                                            () =>
+                                              serviceMatch.readMatchPublication(
+                                                api,
+                                                match,
+                                                service.id,
+                                              ),
                                           );
                                         },
                                         true,
@@ -1381,25 +1389,17 @@ export default function App() {
                                 busy={busy}
                                 onChooseService={(suggestion) =>
                                   void run(async () => {
-                                    if (
-                                      !(
-                                        Date.parse(suggestion.expiresAt) >
-                                        Date.now()
-                                      )
-                                    ) {
-                                      setNotice("Bu önerinin süresi doldu.");
-                                      return;
-                                    }
                                     await openPublishedService(
                                       {
                                         businessId: catalog.id,
                                         serviceId: suggestion.serviceId,
                                       },
-                                      customerAssistant.readBookableSuggestion(
-                                        api,
-                                        catalog.id,
-                                        suggestion,
-                                      ),
+                                      () =>
+                                        customerAssistant.readBookableSuggestion(
+                                          api,
+                                          catalog.id,
+                                          suggestion,
+                                        ),
                                       suggestion.expiresAt,
                                     );
                                   })
@@ -1781,8 +1781,17 @@ export default function App() {
                       entries={passport}
                       busy={busy}
                       run={run}
-                      onBook={(businessId, serviceId) =>
-                        choose({ id: businessId }, serviceId)
+                      onBook={(businessId, suggestion) =>
+                        openPublishedService(
+                          { businessId, serviceId: suggestion.serviceId },
+                          () =>
+                            customerAssistant.readBookableSuggestion(
+                              api,
+                              businessId,
+                              suggestion,
+                            ),
+                          suggestion.expiresAt,
+                        )
                       }
                     />
                   </View>

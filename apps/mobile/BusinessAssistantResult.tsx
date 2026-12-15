@@ -74,6 +74,16 @@ export function BusinessAssistantResult({ kind, result, onOpen, busy }: Props) {
           Geçmiş gözlemler farklı dönemleri kapsayabilir; toplanmaz. Güncel
           müsaitlik veya doğrulanmış müşteri talebi değildir.
         </Text>
+        {kind === "marketplace.capacity" &&
+          rows.some((row) => (row.slots ?? 0) > 0) && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => onOpen("appointments")}
+            >
+              <Text>Güncel randevuları aç</Text>
+            </Pressable>
+          )}
       </View>
     );
   }

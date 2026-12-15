@@ -15,7 +15,10 @@ type Props = {
   entries: readonly PassportItem[];
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
-  onBook: (businessId: string, serviceId: string) => Promise<void>;
+  onBook: (
+    businessId: string,
+    suggestion: Parameters<typeof assistant.readBookableSuggestion>[2],
+  ) => Promise<void>;
 };
 
 function Action({
@@ -56,7 +59,9 @@ export function PassportAssistant(props: Props) {
     setOpen(true);
     setBusinessId("");
     setChoices(null);
-    setChoices(await assistant.readChoices(api, actorId));
+    const available = await assistant.readChoices(api, actorId);
+    setChoices(available);
+    if (available.length === 1) setBusinessId(available[0]!.businessId);
   }
 
   return (
@@ -128,7 +133,6 @@ function Questions({
     evaluatedAt: number;
   } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [bookingNotice, setBookingNotice] = useState("");
   const blocked = failed || !assistantCanAsk(response?.value ?? null);
   const date = (instant: string) =>
     new Date(instant).toLocaleDateString("tr-TR", {
@@ -138,7 +142,6 @@ function Questions({
   async function ask(question: assistant.Question) {
     if (blocked) return;
     setResponse(null);
-    setBookingNotice("");
     try {
       setResponse({
         question,
@@ -243,30 +246,10 @@ function Questions({
                 label="Önerilen hizmetin randevu seçeneklerini gör"
                 busy={busy}
                 onPress={() =>
-                  void run(async () => {
-                    setBookingNotice("");
-                    const publication = await assistant.readBookableSuggestion(
-                      api,
-                      selected.businessId,
-                      item,
-                    );
-                    if (!publication) {
-                      setBookingNotice(
-                        "Bu önerinin güncel randevu seçeneği bulunamadı.",
-                      );
-                      return;
-                    }
-                    await onBook(
-                      publication.business.id,
-                      publication.service.id,
-                    );
-                  })
+                  void run(() => onBook(selected.businessId, item))
                 }
               />
             ),
-          )}
-          {!!bookingNotice && (
-            <Text accessibilityLiveRegion="polite">{bookingNotice}</Text>
           )}
         </View>
       )}
@@ -277,7 +260,6 @@ function Questions({
           onPress={() => {
             setResponse(null);
             setFailed(false);
-            setBookingNotice("");
           }}
         />
       )}

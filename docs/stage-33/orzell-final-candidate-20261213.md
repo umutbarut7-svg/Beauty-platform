@@ -57,6 +57,8 @@ Web ve masaüstü müşteri kabulünde, güncel eşleşmesi bulunan kayıtlı bi
 
 İşletme kabulünde tamamlanan randevudan adisyonu açın. iPhone aynı eylemle kayıtlı adisyonu, kalan tutarı ve işletme hesabının finansal kurtarma durumunu alır. Bekleyen işlem veya doğrulanamayan kurtarma durumu yeni yazmayı kapalı tutar. iPhone ve webde tam kalan tutarı veya bir kısmını hazırlayın. Önizlemede ödeme yöntemi ve tutarı doğrulayıp kaydı ayrıca onaylayın. Sarfı açtığınızda kayıtlı fiş varsa onu, ilk kayıtsa ilgili işletmenin ürünlerini görün. Stok düşümünü yalnız sarf onayından sonra kontrol edin.
 
+Kampanya kabulünde izinli bir kampanya bağlantısıyla gelen randevuyu tamamlayın ve sentetik tahsilat ile kısmi iade kaydedin. Finans yetkili büyüme panelinde kampanyanın tahsilatını ve iade sonrası tutarını ilgili para biriminde doğrulayın. Ölçüm izni geri çekildiğinde o randevu kampanya toplamından çıkar, finans kaydı korunur. Beauty Passport önerisi açık ve uygun olduğunda iPhone’da rezervasyon ekranına, işletme asistanındaki kapasite gözlemi ise güncel randevu listesine bağlanır.
+
 | Başarı göstergesi    | Ölçüm                                                                                                                                                                 |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Müşteri memnuniyeti  | Gönüllü kısa memnuniyet yanıtlarının puanı ve yanıt sayısı                                                                                                            |

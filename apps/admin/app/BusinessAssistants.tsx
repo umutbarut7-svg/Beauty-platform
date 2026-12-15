@@ -84,6 +84,16 @@ function Result({
         <p>
           Geçmiş gözlemlerdir; güncel uygunluk veya doğrulanmış talep değildir.
         </p>
+        {tool === "marketplace.capacity" &&
+          rows.some((row) => (row.slots ?? 0) > 0) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onOpen("appointments")}
+            >
+              Güncel randevuları aç
+            </button>
+          )}
       </>
     );
   }
