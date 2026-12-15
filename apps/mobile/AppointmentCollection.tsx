@@ -296,6 +296,12 @@ function Panel({
                 onSaved={refresh}
               />
             )}
+          {data.ticket?.discountPercent && (
+            <Text>
+              Adisyon indirimi %{data.ticket.discountPercent} ·{" "}
+              {formatMinorUnits(data.ticket.discountMinor, "TRY")}
+            </Text>
+          )}
           {data.ticket?.lines.map((line) => (
             <Text key={line.position}>
               {line.label} · {line.quantity} ×{" "}

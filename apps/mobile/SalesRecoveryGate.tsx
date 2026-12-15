@@ -7,7 +7,11 @@ import {
   type ReactNode,
 } from "react";
 import { Pressable, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  salesTicket,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   readSalesRecovery,
@@ -62,13 +66,23 @@ function describe(c: SalesCommand) {
         ? "Randevu adisyonu · " + c.appointmentId
         : "Perakende adisyonu") +
       " · " +
+      (c.discountPercent
+        ? "%" + c.discountPercent + " adisyon indirimi · "
+        : "") +
       c.products.length +
       " ürün satırı · " +
       money(
         c.products
           .reduce(
             (n, p) =>
-              n + BigInt(p.expectedUnitAmountMinor) * BigInt(p.quantity),
+              n +
+              BigInt(
+                salesTicket.discountedUnit(
+                  p.expectedUnitAmountMinor,
+                  c.discountPercent,
+                ),
+              ) *
+                BigInt(p.quantity),
             0n,
           )
           .toString(),

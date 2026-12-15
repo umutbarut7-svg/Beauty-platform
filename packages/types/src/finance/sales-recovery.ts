@@ -2,6 +2,7 @@ import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId } from "./financial-cash.js";
 import { METHODS, type CollectionCommand } from "./appointment-collection.js";
 import {
+  discountedUnit,
   parseSaleTicket,
   validateSelections,
   type TicketDraft,
@@ -38,6 +39,7 @@ export type SalesCommand =
     }
   | {
       kind: "ticket";
+      discountPercent?: number;
       appointmentId: string | null;
       businessCustomerId: string | null;
       products: ProductSelection[];
@@ -135,7 +137,12 @@ export function parseSalesCommand(input: unknown): SalesCommand {
     };
   if (
     v.kind === "ticket" &&
-    keys(v, "appointmentId,businessCustomerId,kind,products") &&
+    (keys(v, "appointmentId,businessCustomerId,kind,products") ||
+      (keys(
+        v,
+        "appointmentId,businessCustomerId,discountPercent,kind,products",
+      ) &&
+        int(v.discountPercent, 1, 99))) &&
     (v.appointmentId === null || resourceId(v.appointmentId)) &&
     (v.businessCustomerId === null ||
       (v.appointmentId === null && resourceId(v.businessCustomerId))) &&
@@ -166,6 +173,9 @@ export function parseSalesCommand(input: unknown): SalesCommand {
     return {
       kind: "ticket",
       appointmentId: v.appointmentId,
+      ...(typeof v.discountPercent === "number"
+        ? { discountPercent: v.discountPercent }
+        : {}),
       businessCustomerId: v.businessCustomerId,
       products,
     };
@@ -382,6 +392,9 @@ export async function createRecoveredTicket(
       appointmentId,
       businessCustomerId: draft.businessCustomerId ?? null,
       products: draft.products,
+      ...(draft.discountPercent !== undefined
+        ? { discountPercent: draft.discountPercent }
+        : {}),
     },
   );
   if (!operation.resultId) throw new Error("Missing recovered ticket ID");
@@ -398,6 +411,7 @@ export async function createRecoveredTicket(
   const raw = object(wrapper.ticket),
     products = ticket.lines.filter((l) => l.kind === "PRODUCT");
   if (
+    ticket.discountPercent !== draft.discountPercent ||
     ticket.id !== operation.resultId ||
     (!appointmentId &&
       (raw.retailRequestId !== "sales-" + operation.id ||
@@ -410,7 +424,8 @@ export async function createRecoveredTicket(
           (l) =>
             l.referenceId === p.productId &&
             l.quantity === p.quantity &&
-            l.unitAmountMinor === p.expectedUnitAmountMinor,
+            l.unitAmountMinor ===
+              discountedUnit(p.expectedUnitAmountMinor, draft.discountPercent),
         ),
     )
   )

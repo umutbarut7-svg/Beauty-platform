@@ -1,3 +1,4 @@
+import { parseDiscount } from "./sales-ticket.js";
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId, minor, currencyCode } from "./financial-cash.js";
 export const METHODS = ["CASH", "POS", "BANK_TRANSFER"] as const;
@@ -117,7 +118,7 @@ export function parseTicket(input: unknown, scope: Scope, currency: string) {
         lines.slice(1).some((line) => line.kind !== "PRODUCT")
   )
     throw new Error("Invalid appointment ticket");
-  return { id: r.id, lines };
+  return { id: r.id, lines, ...parseDiscount(r) };
 }
 export async function readAppointmentCollection(
   api: Pick<MvpApiClient, "request">,

@@ -218,6 +218,10 @@ export class MonetizationController {
       businessId,
       appointmentId,
       dto?.products,
+      ...((dto?.discountPercent ? [undefined, dto.discountPercent] : []) as [
+        undefined?,
+        number?,
+      ]),
     );
   }
   @Get("retail-tickets") retailTickets(

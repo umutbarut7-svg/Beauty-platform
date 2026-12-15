@@ -47,13 +47,23 @@ const describe = (v: r.SalesCommand) => {
     return (
       (v.appointmentId ? "Randevu " + v.appointmentId : "Perakende") +
       " · " +
+      (v.discountPercent
+        ? "%" + v.discountPercent + " adisyon indirimi · "
+        : "") +
       v.products.length +
       " ürün · " +
       money(
         v.products
           .reduce(
             (sum, p) =>
-              sum + BigInt(p.quantity) * BigInt(p.expectedUnitAmountMinor),
+              sum +
+              BigInt(p.quantity) *
+                BigInt(
+                  t.discountedUnit(
+                    p.expectedUnitAmountMinor,
+                    v.discountPercent,
+                  ),
+                ),
             0n,
           )
           .toString(),
@@ -144,6 +154,7 @@ export function BusinessSales({
       ReturnType<typeof t.searchSaleCustomers>
     > | null>(null),
     [customer, setCustomer] = useState<t.SaleCustomer | null>(null);
+  const [discount, setDiscount] = useState("");
   const [amount, setAmount] = useState(""),
     [method, setMethod] = useState<col.Method | "">("");
   const [draft, setDraft] = useState<{
@@ -209,6 +220,7 @@ export function BusinessSales({
     </button>
   );
   function clearSale() {
+    setDiscount("");
     clearReturn();
     setScope(null);
     setData(null);
@@ -313,8 +325,10 @@ export function BusinessSales({
         appointmentId,
         businessCustomerId: appointmentId ? null : (customer?.id ?? null),
         products: selected,
+        ...t.ticketDiscount(discount),
       });
       setDraft({ requestId: crypto.randomUUID(), command });
+      setDiscount("");
       setNotice("");
     } catch (error) {
       setNotice(
@@ -625,6 +639,12 @@ export function BusinessSales({
       {data && (
         <>
           <h4>Seçili adisyon</h4>
+          {data.ticket?.discountPercent && (
+            <p>
+              Adisyon indirimi %{data.ticket.discountPercent} ·{" "}
+              {money(data.ticket.discountMinor!)}
+            </p>
+          )}
           <p>Kalan tahsilat: {money(data.remainingMinor, data.currency)}</p>
           {data.ticket ? (
             data.ticket.lines.map((l) => (
@@ -937,6 +957,19 @@ export function BusinessSales({
           {products?.nextCursor &&
             btn("Daha fazla ürün", () => loadProducts(true))}
           {products && (
+            <label>
+              Adisyon indirimi (%)
+              <input
+                disabled={busy}
+                inputMode="numeric"
+                placeholder="İsteğe bağlı"
+                maxLength={2}
+                value={discount}
+                onChange={(event) => setDiscount(event.target.value)}
+              />
+            </label>
+          )}
+          {products && (
             <button type="button" disabled={busy} onClick={prepareTicket}>
               Adisyonu hazırla
             </button>
@@ -968,7 +1001,15 @@ export function BusinessSales({
               <p key={p.productId}>
                 {products?.products.find((x) => x.productId === p.productId)
                   ?.label ?? p.productId}{" "}
-                · {p.quantity} × {money(p.expectedUnitAmountMinor)}
+                · {p.quantity} ×{" "}
+                {money(
+                  t.discountedUnit(
+                    p.expectedUnitAmountMinor,
+                    draft.command.kind === "ticket"
+                      ? draft.command.discountPercent
+                      : undefined,
+                  ),
+                )}
               </p>
             ))}
           {draft.command.kind === "return" && (

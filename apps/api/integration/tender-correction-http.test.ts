@@ -8,6 +8,7 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import {
   appointmentCollection as col,
+  salesRecovery,
   MvpApiClient,
 } from "@beauty-platform/types";
 import { hash } from "bcryptjs";
@@ -265,6 +266,77 @@ it("reconciles partial manual collections, concurrent corrections, cash close an
     await expect(
       db.tenderCorrection.deleteMany({ where: { businessId } }),
     ).rejects.toThrow();
+
+    await expect(
+      client.request(
+        base + "/appointments/" + appointment.id + "/ticket",
+        "POST",
+        { discountPercent: 10, products: [] },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    const product = await db.catalogProduct.create({
+      data: {
+        businessId,
+        sku: "RETAIL",
+        name: "Salon shampoo",
+        price: "50",
+        currency: "TRY",
+        unit: "UNIT",
+        stockQuantity: 4,
+        lowStockThreshold: 1,
+      },
+    });
+    const draft = {
+      requestId: randomUUID(),
+      discountPercent: 10,
+      products: [
+        {
+          productId: product.id,
+          quantity: 2,
+          expectedRevision: product.revision,
+          expectedUnitAmountMinor: "5000",
+        },
+      ],
+    };
+    const recover = () =>
+      salesRecovery.createRecoveredTicket(
+        client,
+        businessId,
+        buyer.owner.id,
+        null,
+        draft,
+      );
+    const ticket = await recover();
+    expect(ticket.discountMinor).toBe("1000");
+    expect((await recover()).id).toBe(ticket.id);
+    const paid = await col.writeCollection(
+      client,
+      { businessId, ticketId: ticket.id, retail: true },
+      { amountMinor: "9000", method: "POS", requestId: randomUUID() },
+    );
+    const itemReturn = {
+      quantity: 1,
+      reason: "Unopened return",
+      restock: true,
+      requestId: randomUUID(),
+      allocations: [{ originalEntryId: paid.id, amountMinor: "4500" }],
+    };
+    const refundProduct = () =>
+      client.request(
+        base + "/tickets/" + ticket.id + "/lines/1/returns",
+        "POST",
+        itemReturn,
+      );
+    await refundProduct();
+    await refundProduct();
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: product.id } })
+      ).stockQuantity.toString(),
+    ).toBe("3");
+    expect(await client.request(base + "/daily-close")).toMatchObject({
+      totals: [{ netMinor: "14000", discountMinor: "1000" }],
+    });
   } finally {
     await app?.close();
     vi.unstubAllEnvs();

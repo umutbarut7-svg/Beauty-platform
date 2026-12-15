@@ -4546,6 +4546,8 @@ model CashShift {
 }
 
 model AppointmentTicket {
+  discountPercent    Int?
+  discountMinor      BigInt?
   id                 String                  @id @default(cuid())
   businessId         String
   appointmentId      String?

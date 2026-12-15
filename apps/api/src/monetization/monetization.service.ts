@@ -15,6 +15,7 @@ import {
   type FinancialLedgerEntry,
   type TicketLineReturn,
 } from "@prisma/client";
+import { salesTicket } from "@beauty-platform/types";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
@@ -2104,6 +2105,7 @@ export class MonetizationService {
             tx.appointmentTicket.groupBy({
               by: ["currency", "createdById"],
               where,
+              _sum: { discountMinor: true },
               _count: { _all: true },
             }),
             tx.cashShift.findMany({
@@ -2210,8 +2212,12 @@ export class MonetizationService {
               commissionMinor: commission.toString(),
               platformFeeMinor: fees.toString(),
               discountMinor: (
-                discounts.find((row) => row.currency === currency)?._sum
-                  .amountMinor ?? 0n
+                (discounts.find((row) => row.currency === currency)?._sum
+                  .amountMinor ?? 0n) +
+                sales.reduce(
+                  (sum, row) => sum + (row._sum?.discountMinor ?? 0n),
+                  0n,
+                )
               ).toString(),
               personnel:
                 personnel.find((row) => row.currency === currency) ?? null,
@@ -2719,7 +2725,11 @@ export class MonetizationService {
       where: { businessId_appointmentId: { businessId, appointmentId: id } },
       include: { lines: true, returns: { select: { waivedMinor: true } } },
     });
-    if (!ticket?.lines.some((line) => line.kind === "PRODUCT"))
+    if (
+      !ticket ||
+      (!ticket.discountPercent &&
+        !ticket.lines.some((line) => line.kind === "PRODUCT"))
+    )
       return {
         currency: booking.currency,
         total:
@@ -2807,6 +2817,7 @@ export class MonetizationService {
     appointmentId: string,
     products?: TicketProductDto[],
     expectedCurrency?: string,
+    discountPercent?: number,
   ) {
     return this.createTicket(
       user,
@@ -2815,6 +2826,7 @@ export class MonetizationService {
       products,
       undefined,
       expectedCurrency,
+      discountPercent,
     );
   }
 
@@ -2897,6 +2909,7 @@ export class MonetizationService {
       input.products,
       input,
       expectedCurrency,
+      input.discountPercent,
     );
   }
 
@@ -2907,6 +2920,7 @@ export class MonetizationService {
     products?: TicketProductDto[],
     retail?: RetailTicketDto,
     expectedCurrency?: string,
+    discountPercent?: number,
   ): Promise<{ ticket: ReturnType<MonetizationService["ticketReceipt"]> }> {
     await this.permissions.assertBusinessAccess(
       user,
@@ -2983,6 +2997,8 @@ export class MonetizationService {
           },
         });
         if (previous) {
+          if ((previous.discountPercent ?? undefined) !== discountPercent)
+            throw new ConflictException("Ticket discount changed");
           const recorded = previous.lines.filter(
             (line) => line.kind === "PRODUCT",
           );
@@ -3003,7 +3019,10 @@ export class MonetizationService {
                     line.quantity !== items[index]?.quantity ||
                     (items[index]?.expectedUnitAmountMinor !== undefined &&
                       line.unitAmountMinor.toString() !==
-                        items[index]?.expectedUnitAmountMinor),
+                        salesTicket.discountedUnit(
+                          items[index]!.expectedUnitAmountMinor!,
+                          discountPercent,
+                        )),
                 )))
           )
             throw new ConflictException(
@@ -3040,6 +3059,21 @@ export class MonetizationService {
         const currency = retail?.currency ?? appointment!.currency;
         if (expectedCurrency !== undefined && currency !== expectedCurrency)
           throw new ConflictException("Ticket currency changed");
+        if (discountPercent !== undefined) {
+          if (
+            currency !== "TRY" ||
+            !Number.isInteger(discountPercent) ||
+            discountPercent < 1 ||
+            discountPercent > 99
+          )
+            throw new BadRequestException("Invalid ticket discount");
+          if (
+            appointmentId &&
+            (await this.appointmentCharges(tx, businessId, appointmentId))
+              .length
+          )
+            throw new ConflictException("Cannot discount after collection");
+        }
         const serviceLine = appointment && {
           position: 1,
           kind: "SERVICE",
@@ -3138,11 +3172,32 @@ export class MonetizationService {
             unitAmountMinor,
           });
         }
+        let discountMinor = 0n;
+        if (discountPercent) {
+          for (const line of lines) {
+            const net = BigInt(
+              salesTicket.discountedUnit(
+                line.unitAmountMinor.toString(),
+                discountPercent,
+              ),
+            );
+            if (net <= 0n)
+              throw new ConflictException(
+                "Discount leaves no collectible balance",
+              );
+            discountMinor +=
+              (line.unitAmountMinor - net) * BigInt(line.quantity);
+            line.unitAmountMinor = net;
+          }
+          if (!discountMinor || discountMinor >= 10n ** 18n)
+            throw new ConflictException("Invalid rounded discount");
+        }
         const ticket = await tx.appointmentTicket.create({
           data: {
             businessId,
             appointmentId,
             retailRequestId: retail?.requestId,
+            ...(discountPercent ? { discountPercent, discountMinor } : {}),
             businessCustomerId: retail
               ? retail.businessCustomerId
               : appointment?.businessCustomerId,
@@ -3154,6 +3209,23 @@ export class MonetizationService {
           },
           include: { lines: { orderBy: { position: "asc" } } },
         });
+        if (discountPercent)
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              actorType: "USER",
+              action: "financial.ticket_discount",
+              resourceType: "AppointmentTicket",
+              resourceId: ticket.id,
+              result: "SUCCEEDED",
+              metadata: {
+                discountPercent,
+                discountMinor: discountMinor.toString(),
+                currency,
+              },
+            },
+          });
         return { ticket: this.ticketReceipt(ticket) };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -3175,6 +3247,12 @@ export class MonetizationService {
       businessCustomerId: ticket.businessCustomerId,
       currency: ticket.currency,
       createdAt: ticket.createdAt,
+      ...(ticket.discountPercent
+        ? {
+            discountPercent: ticket.discountPercent,
+            discountMinor: ticket.discountMinor!.toString(),
+          }
+        : {}),
       lines: ticket.lines.map((line) => ({
         position: line.position,
         kind: line.kind,

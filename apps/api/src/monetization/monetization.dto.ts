@@ -90,6 +90,7 @@ export class TicketProductDto {
 }
 
 export class AppointmentTicketDto {
+  @IsOptional() @IsInt() @Min(1) @Max(99) discountPercent?: number;
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(20)
