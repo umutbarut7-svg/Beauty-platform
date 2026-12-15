@@ -79,12 +79,22 @@ export function ServiceContribution({
               {row.serviceName} · {row.completed} hizmet
             </Text>
             <Text>
+              Brüt {money(row.gross)} · İndirim {money(row.discount)}
+            </Text>
+            {row.usage.map((x) => (
+              <Text key={x.productId + ":" + x.unit}>
+                {x.productName} · {x.quantity.replace(".", ",")} {x.unit}
+              </Text>
+            ))}
+            <Text>
               Tahsilat {money(row.collected)} · İade {money(row.refunded)}
             </Text>
             <Text>
               Sarf {money(row.materials)} · Komisyon {money(row.commission)}
             </Text>
-            <Text>Doğrudan katkı {money(row.contribution)}</Text>
+            <Text>
+              Hizmet kârı (sabit giderler hariç) {money(row.contribution)}
+            </Text>
             {row.contribution === null && (
               <Text>
                 İncelenecek kayıtlar · Tahsilat {row.missingCollection} · Sarf{" "}

@@ -40,6 +40,7 @@ export function businessOperationsResult(tool: OperationsTool, value: unknown) {
   if (tool === "inventory.low_stock") {
     if (!Array.isArray(result.products) || result.products.length > 20)
       return null;
+    let depleted = 0;
     for (const item of result.products) {
       const row = record(item);
       if (
@@ -55,15 +56,19 @@ export function businessOperationsResult(tool: OperationsTool, value: unknown) {
         (row.unit === "UNIT" && !Number.isInteger(row.quantity)) ||
         (row.minimumShortfall !== undefined &&
           (typeof row.minimumShortfall !== "string" ||
-            !/^\d{1,12}(?:\.\d{1,3})?$/.test(row.minimumShortfall)))
+            !/^\d{1,12}(?:\.\d{1,3})?$/.test(row.minimumShortfall) ||
+            (row.unit === "UNIT" &&
+              !Number.isInteger(Number(row.minimumShortfall)))))
       )
         return null;
+      if (row.quantity === 0) depleted++;
       const stock =
         row.quantity === 0
           ? "Stok tükendi"
           : `${row.quantity.toLocaleString("tr-TR", { maximumFractionDigits: 3 })} ${units[row.unit]}`;
       const shortfall =
-        typeof row.minimumShortfall === "string" && row.minimumShortfall !== "0"
+        typeof row.minimumShortfall === "string" &&
+        Number(row.minimumShortfall) > 0
           ? ` · Stok eşiğine ${row.minimumShortfall.replace(".", ",")} ${units[row.unit]} eksik`
           : "";
       rows.push(`${row.name} · ${stock}${shortfall}`);
@@ -71,7 +76,18 @@ export function businessOperationsResult(tool: OperationsTool, value: unknown) {
     return {
       title: "Stok eşiğine ulaşan ürünler",
       empty: "Aktif ürünlerde düşük stok uyarısı yok.",
-      detail: result.hasMore ? "İlk 20 ürün gösteriliyor." : null,
+      detail:
+        [
+          result.hasMore ? "İlk 20 ürün gösteriliyor." : "",
+          depleted
+            ? `Listede ${depleted} ürün tükendi. Önce bu ürünlerin bekleyen siparişlerini kontrol edin.`
+            : "",
+          rows.length
+            ? "Teklif istemeden önce açık siparişleri ve planlanan sarfı ihtiyaç listesiyle karşılaştırın."
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ") || null,
       destination: "inventory" as const,
       rows,
     };
@@ -84,6 +100,7 @@ export function businessOperationsResult(tool: OperationsTool, value: unknown) {
   )
     return null;
   const seen = new Set<string>();
+  const risks: string[] = [];
   for (const item of result.currencies) {
     const row = record(item);
     if (
@@ -102,6 +119,7 @@ export function businessOperationsResult(tool: OperationsTool, value: unknown) {
     } else if (row.expenseStatus === "INSUFFICIENT_DATA") {
       status = "Gelir tahmini hesaplanabildi. Gider kaydı yetersiz.";
     } else if (row.expenseStatus === "NEGATIVE") {
+      risks.push(row.currency);
       status = "Kayıtlı giderler tahmini net geliri aşıyor.";
     } else if (row.expenseStatus === "NON_NEGATIVE") {
       status = "Tahmini net gelir kayıtlı giderleri karşılıyor.";
@@ -113,9 +131,15 @@ export function businessOperationsResult(tool: OperationsTool, value: unknown) {
   return {
     title: "30 günlük gelir ve kayıtlı gider görünümü",
     empty: "Tahmin için yeterli geçmiş kayıt yok.",
-    detail: result.hasMore
-      ? "İlk 20 para birimi gösteriliyor. Hesaplama geçmiş kayıtlara dayanır ve kayıtların eksiksizliği doğrulanmamıştır."
-      : "Hesaplama geçmiş kayıtlara dayanır ve kayıtların eksiksizliği doğrulanmamıştır.",
+    detail: [
+      result.hasMore ? "İlk 20 para birimi gösteriliyor." : "",
+      risks.length
+        ? `${risks.join(", ")} için gider kayıtlarını, iadeleri ve tahsilatları ayrı ayrı kontrol edin.`
+        : "",
+      "Hesaplama geçmiş kayıtlara dayanır ve kayıtların eksiksizliği doğrulanmamıştır.",
+    ]
+      .filter(Boolean)
+      .join(" "),
     destination: "finance" as const,
     rows,
   };

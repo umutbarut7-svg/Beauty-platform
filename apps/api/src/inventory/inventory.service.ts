@@ -679,6 +679,7 @@ export class InventoryService {
         id: true,
         status: true,
         serviceId: true,
+        additionalServiceIds: true,
         service: { select: { name: true } },
       },
     });
@@ -692,7 +693,29 @@ export class InventoryService {
   ) {
     this.enabled();
     return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
-      await this.consumptionAccess(tx, user, businessId, appointmentId, false);
+      const appointment = await this.consumptionAccess(
+        tx,
+        user,
+        businessId,
+        appointmentId,
+        false,
+      );
+      const additional = appointment.additionalServiceIds.length
+        ? await tx.service.findMany({
+            where: { businessId, id: { in: appointment.additionalServiceIds } },
+            select: { id: true, name: true },
+          })
+        : [];
+      const services = [
+        {
+          serviceId: appointment.serviceId,
+          serviceName: appointment.service.name,
+        },
+        ...additional.map(({ id, name }) => ({
+          serviceId: id,
+          serviceName: name,
+        })),
+      ];
       const receipt = await tx.inventoryOperation.findUnique({
         where: {
           businessId_keyHash: {
@@ -702,6 +725,7 @@ export class InventoryService {
         },
       });
       return {
+        services,
         consumption:
           receipt?.type === "MOVEMENT" &&
           receipt.response &&
@@ -729,18 +753,28 @@ export class InventoryService {
       items: dto.items
         .map((item) => ({
           productId: item.productId,
+          ...(item.serviceId !== undefined
+            ? { serviceId: item.serviceId }
+            : {}),
           quantity: new Prisma.Decimal(item.quantity).toString(),
         }))
-        .sort((a, b) => a.productId.localeCompare(b.productId, "en")),
+        .sort(
+          (a, b) =>
+            a.productId.localeCompare(b.productId, "en") ||
+            (a.serviceId ?? "").localeCompare(b.serviceId ?? "", "en"),
+        ),
     };
     if (
       !payload.reason ||
       (dto.noMaterials === true) !== (payload.items.length === 0) ||
-      new Set(payload.items.map((item) => item.productId)).size !==
-        payload.items.length
+      new Set(
+        payload.items.map((item) =>
+          JSON.stringify([item.productId, item.serviceId]),
+        ),
+      ).size !== payload.items.length
     )
       throw new BadRequestException(
-        "Reason required; use each product only once",
+        "Reason required; use each product only once per service",
       );
     return this.operation(
       user,
@@ -760,6 +794,32 @@ export class InventoryService {
           throw new ConflictException(
             "Only completed appointments can record material use",
           );
+        const additional = appointment.additionalServiceIds;
+        const names = new Map([
+          [appointment.serviceId, appointment.service.name],
+        ]);
+        if (additional.length && payload.items.length) {
+          for (const service of await tx.service.findMany({
+            where: { businessId, id: { in: additional } },
+            select: { id: true, name: true },
+          }))
+            names.set(service.id, service.name);
+        }
+        const seen = new Set<string>();
+        for (const item of payload.items) {
+          const id = item.serviceId ?? appointment.serviceId;
+          const key = JSON.stringify([id, item.productId]);
+          if (
+            (additional.length && !item.serviceId) ||
+            !names.has(id) ||
+            seen.has(key)
+          ) {
+            throw new BadRequestException(
+              "Each material must identify a unique product and booked service",
+            );
+          }
+          seen.add(key);
+        }
         const items: Prisma.InputJsonValue[] = [];
         const createdAt = new Date().toISOString();
         for (const item of payload.items) {
@@ -791,7 +851,8 @@ export class InventoryService {
               actorId: user.id,
               type: "MOVEMENT",
               keyHash: digest(
-                `appointment-material\0${appointmentId}\0${product.id}`,
+                `appointment-material\0${appointmentId}\0${product.id}` +
+                  (item.serviceId ? "\0" + item.serviceId : ""),
               ),
               requestHash: digest(JSON.stringify([parentOperationId, item])),
               response: {},
@@ -811,7 +872,10 @@ export class InventoryService {
               reason: payload.reason,
             },
           });
+          const serviceId = item.serviceId ?? appointment.serviceId;
           const line = {
+            serviceId,
+            serviceName: names.get(serviceId)!,
             productId: product.id,
             productName: product.name,
             sku: product.sku,
@@ -828,8 +892,6 @@ export class InventoryService {
                 kind: "APPOINTMENT_MATERIAL",
                 ...line,
                 appointmentId,
-                serviceId: appointment.serviceId,
-                serviceName: appointment.service.name,
                 parentOperationId,
               },
             },

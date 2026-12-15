@@ -1,4 +1,5 @@
 "use client";
+import { ProductOrders } from "./ProductOrders";
 import { businessToday } from "./business-contract";
 import { InvoiceHandoff } from "./InvoiceHandoff";
 import { ApiError } from "@beauty-platform/types";
@@ -644,6 +645,18 @@ export function BusinessSales({
       )}
       {mode === "retail" && (
         <>
+          <ProductOrders
+            key={JSON.stringify([actorId, businessId])}
+            api={api}
+            mode="staff"
+            run={run}
+            busy={busy || !!draft || !!evidence}
+            businessId={businessId}
+            writable={writable}
+            openTicket={(ticketId) =>
+              selectSale({ businessId, ticketId, retail: true })
+            }
+          />
           {btn("Perakende satış geçmişini yükle", () => loadRetail())}
           {retail?.items.map((x) => (
             <p key={x.id}>

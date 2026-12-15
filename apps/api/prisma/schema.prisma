@@ -317,6 +317,7 @@ enum GrowthActionClass {
 }
 
 model User {
+  productOrders                ProductOrder[]
   id                           String                     @id @default(cuid())
   email                        String                     @unique
   passwordHash                 String
@@ -373,6 +374,7 @@ model AccountDeletionRequest {
 }
 
 model Business {
+  productOrders                    ProductOrder[]
   providerConnections              ProviderConnection[]
   connectorOAuthAttempts           ConnectorOAuthAttempt[]
   externalTenderLinks              ExternalTenderLink[]
@@ -4573,6 +4575,7 @@ model CashShift {
 }
 
 model AppointmentTicket {
+  productOrder       ProductOrder?
   discountPercent    Int?
   discountMinor      BigInt?
   id                 String                  @id @default(cuid())
@@ -5110,4 +5113,26 @@ view EffectiveLedgerEntry {
   tenderMethod   LedgerTenderMethod?
   cashShiftId    String?
   tenderRevision Int
+}
+
+model ProductOrder {
+  id          String             @id @default(cuid())
+  businessId  String
+  userId      String
+  requestId   String
+  requestHash String
+  currency    String             @db.Char(3)
+  products    Json
+  status      String             @default("PENDING")
+  ticketId    String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  business    Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  ticket      AppointmentTicket? @relation(fields: [businessId, ticketId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([userId, requestId])
+  @@unique([businessId, ticketId])
+  @@index([businessId, createdAt, id])
+  @@index([userId, createdAt, id])
 }

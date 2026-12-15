@@ -1,8 +1,16 @@
 import { useState } from "react";
-import { View, Pressable, ScrollView } from "react-native";
+import { StreetDetail } from "./StreetDetail";
+import { StudioIcon } from "./StudioIcon";
+import { Image, View, Pressable, ScrollView } from "react-native";
 import { storefront } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
-type Place = storefront.Storefront & { businessId: string; name: string };
+type Place = storefront.Storefront & {
+  businessId: string;
+  name: string;
+  verified?: boolean;
+  city?: string | null;
+  district?: string | null;
+};
 export function DiscoveryMap({
   items,
   busy,
@@ -14,9 +22,48 @@ export function DiscoveryMap({
 }) {
   const p = useOrzellPalette();
   const [selected, pick] = useState("");
-  const points = storefront.places(items);
+  const [facet, filter] = useState<storefront.Facet>("all");
+  const pins = storefront.places(items);
+  const points = pins.filter(({ row }) => facet === "all" || !!row[facet]);
+  const choices = storefront.facets.filter(([key]) => key !== "point");
+  const header = (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ gap: 8 }}
+    >
+      {choices.map(([key, label]) => (
+        <Pressable
+          key={key}
+          accessibilityRole="button"
+          accessibilityState={{ selected: key === facet }}
+          onPress={() => filter(key)}
+          style={{
+            minHeight: 44,
+            justifyContent: "center",
+            paddingHorizontal: 12,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: key === facet ? p.lavender : p.border,
+            backgroundColor: key === facet ? p.raised : p.field,
+          }}
+        >
+          <Text style={{ color: key === facet ? p.lavender : p.text }}>
+            {label}
+          </Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
   const active = points.find((x) => x.row.businessId === selected) ?? points[0];
-  if (!active) return null;
+  if (!pins.length) return null;
+  if (!active)
+    return (
+      <View style={{ gap: 10 }}>
+        {header}
+        <Text>Haritada bu filtreyle eşleşen işletme yok.</Text>
+      </View>
+    );
   return (
     <View
       style={{
@@ -24,9 +71,17 @@ export function DiscoveryMap({
         backgroundColor: p.surface,
         borderRadius: 20,
         padding: 12,
+        borderWidth: 1,
+        borderColor: p.border,
       }}
     >
-      <Text style={{ color: p.lavender }}>Konum haritası · Kuzey ↑</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <StudioIcon name="discover" size={19} />
+        <Text style={{ color: p.lavender, fontWeight: "600" }}>
+          Konum özeti · {points.length} işletme · Kuzey ↑
+        </Text>
+      </View>
+      {header}
       <View
         style={{
           width: "100%",
@@ -106,6 +161,44 @@ export function DiscoveryMap({
           </Pressable>
         ))}
       </ScrollView>
+      <View
+        style={{
+          flexDirection: "row",
+          gap: 12,
+          alignItems: "center",
+          paddingVertical: 4,
+        }}
+      >
+        {active.row.cover && (
+          <Image
+            source={{ uri: active.row.cover }}
+            accessible={false}
+            style={{ width: 80, height: 76, borderRadius: 14 }}
+          />
+        )}
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontWeight: "700", fontSize: 17 }}>
+            {active.row.name}
+          </Text>
+          {!!(active.row.district || active.row.city) && (
+            <Text style={{ color: p.muted }}>
+              {[active.row.district, active.row.city]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          )}
+          {active.row.verified && (
+            <Text style={{ color: p.lavender }}>✓ Doğrulanmış işletme</Text>
+          )}
+        </View>
+      </View>
+      {active.row.point && (
+        <StreetDetail
+          key={active.row.businessId}
+          point={active.row.point}
+          name={active.row.name}
+        />
+      )}
       <Pressable
         accessibilityRole="button"
         disabled={busy}

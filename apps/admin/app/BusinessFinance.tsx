@@ -234,6 +234,27 @@ export function BusinessFinance({
                 {row.serviceName} · {row.completed} hizmet
               </h4>
               <dl>
+                <dt>Brüt hizmet bedeli</dt>
+                <dd>{amount(row.gross)}</dd>
+                <dt>İndirim</dt>
+                <dd>{amount(row.discount)}</dd>
+                {row.usage.length > 0 && (
+                  <>
+                    <dt>Kullanılan ürünler</dt>
+                    <dd>
+                      {row.usage
+                        .map(
+                          (x) =>
+                            x.productName +
+                            " · " +
+                            x.quantity.replace(".", ",") +
+                            " " +
+                            x.unit,
+                        )
+                        .join(" / ")}
+                    </dd>
+                  </>
+                )}
                 <dt>Tahsilat</dt>
                 <dd>{amount(row.collected)}</dd>
                 <dt>İade</dt>
@@ -242,7 +263,7 @@ export function BusinessFinance({
                 <dd>{amount(row.materials)}</dd>
                 <dt>Personel komisyonu</dt>
                 <dd>{amount(row.commission)}</dd>
-                <dt>Doğrudan katkı</dt>
+                <dt>Hizmet kârı (sabit giderler hariç)</dt>
                 <dd>{amount(row.contribution)}</dd>
               </dl>
               {row.contribution === null && (

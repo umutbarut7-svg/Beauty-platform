@@ -70,3 +70,33 @@ it("rejects foreign bookings and mismatched stock receipts", async () => {
     recordAppointmentMaterials(api, "business-a", "appointment-a", payload),
   ).rejects.toThrow();
 });
+it("matches the same stock item independently across services and rejects a shifted quantity", async () => {
+  const items = ["a", "b"].map((id, i) => ({
+    ...receipt.items[0]!,
+    serviceId: "service-" + id,
+    serviceName: id,
+    movementId: "move-" + id,
+    quantity: String(i + 1),
+  }));
+  const api = { request: vi.fn().mockResolvedValue({ ...receipt, items }) };
+  const input = {
+    ...payload,
+    items: items.map(({ productId, quantity, serviceId }) => ({
+      productId,
+      quantity,
+      serviceId,
+    })),
+  };
+  await expect(
+    recordAppointmentMaterials(api, "business-a", "appointment-a", input),
+  ).resolves.toMatchObject({ items });
+  await expect(
+    recordAppointmentMaterials(api, "business-a", "appointment-a", {
+      ...input,
+      items: input.items.map((x) => ({
+        ...x,
+        quantity: x.quantity === "1" ? "2" : "1",
+      })),
+    }),
+  ).rejects.toThrow();
+});

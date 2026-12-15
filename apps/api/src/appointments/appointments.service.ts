@@ -928,6 +928,15 @@ export class AppointmentsService {
             );
           continue;
         }
+        // Contention can affect rows unrelated to the selected slot.
+        // Keep the conflict status, but never claim another booking exists.
+        if (publicBooking && prismaError?.code === "P2034")
+          throw new ConflictException({
+            statusCode: 409,
+            error: "Conflict",
+            code: "BOOKING_TRANSACTION_CONFLICT",
+            message: "Booking could not be confirmed. Refresh availability.",
+          });
         if (identityRace)
           throw new ConflictException(
             "Customer profile was created concurrently",

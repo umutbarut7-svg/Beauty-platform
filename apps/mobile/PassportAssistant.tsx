@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import {
   passportProductNames,
   assistantCanAsk,
+  assistantCanSubmitQuestion,
   customerAssistant as assistant,
   type AssistantResponse,
   type MvpApiClient,
@@ -134,7 +135,8 @@ function Questions({
     evaluatedAt: number;
   } | null>(null);
   const [failed, setFailed] = useState(false);
-  const blocked = failed || !assistantCanAsk(response?.value ?? null);
+  const blocked =
+    failed || !assistantCanSubmitQuestion(response?.value ?? null);
   const date = (instant: string) =>
     new Date(instant).toLocaleDateString("tr-TR", {
       timeZone: selected.timezone,
@@ -150,7 +152,9 @@ function Questions({
           api,
           selected.businessId,
           question,
-          response?.value ?? null,
+          assistantCanAsk(response?.value ?? null)
+            ? (response?.value ?? null)
+            : null,
         ),
         evaluatedAt: Date.now(),
       });
@@ -242,24 +246,44 @@ function Questions({
         <View style={styles.section}>
           <Text style={styles.heading}>Bakım önerisi</Text>
           {!result.items.length && <Text>Güncel öneri bulunamadı.</Text>}
-          {result.items.map((item) => (
-            <View key={item.kind} style={styles.section}>
-              {item.kind === "maintenance" && (
-                <Text>
-                  {date(item.windowStart)} – {date(item.windowEnd)}
-                </Text>
-              )}
-              {item.serviceId && (
-                <Action
-                  label="Önerilen hizmetin randevu seçeneklerini gör"
-                  busy={busy}
-                  onPress={() =>
-                    void run(() => onBook(selected.businessId, item))
-                  }
-                />
-              )}
-            </View>
-          ))}
+          {result.items.map((item) => {
+            const history = assistant.suggestionHistory(
+              entries,
+              selected.businessId,
+              item,
+              response?.evaluatedAt ?? 0,
+            );
+            return (
+              <View key={item.kind} style={styles.section}>
+                {item.kind === "maintenance" && (
+                  <Text>
+                    {date(item.windowStart)} – {date(item.windowEnd)}
+                  </Text>
+                )}
+                {history && (
+                  <Text>
+                    {history.name} · Pasaportta {history.count} ziyaret · Son
+                    ziyaret {date(history.lastVisit)}
+                  </Text>
+                )}
+                {history?.reconsider && (
+                  <Text>
+                    Son ziyaretinden memnun kalmadığını belirttin. Yeni
+                    randevudan önce alternatifleri uzmanına danışabilirsin.
+                  </Text>
+                )}
+                {item.serviceId && !history?.reconsider && (
+                  <Action
+                    label="Önerilen hizmetin randevu seçeneklerini gör"
+                    busy={busy}
+                    onPress={() =>
+                      void run(() => onBook(selected.businessId, item))
+                    }
+                  />
+                )}
+              </View>
+            );
+          })}
         </View>
       )}
       {blocked && !response?.value.pendingAction && (

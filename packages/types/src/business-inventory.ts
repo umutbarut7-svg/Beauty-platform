@@ -516,6 +516,30 @@ export async function readServiceContribution(
     if (!resourceId(serviceId) || seen.has(serviceId + ":" + currency))
       throw new Error("Hizmet katkısı kapsamı doğrulanamadı.");
     seen.add(serviceId + ":" + currency);
+    const gross = row.grossMinor == null ? null : amount(row.grossMinor);
+    const discount =
+      row.discountMinor == null ? null : amount(row.discountMinor);
+    if (
+      (gross === null && discount !== null) ||
+      (gross !== null && discount !== null && BigInt(discount) > BigInt(gross))
+    )
+      throw new Error("Geçersiz hizmet indirimi.");
+    const details: unknown = row.usage ?? [];
+    if (!Array.isArray(details)) throw new Error("Geçersiz sarf listesi.");
+    const usage = details.map((entry: unknown) => {
+      const x = object(entry);
+      if (
+        !resourceId(x.productId) ||
+        !(x.unit === "UNIT" || x.unit === "G" || x.unit === "ML")
+      )
+        throw new Error("Geçersiz sarf birimi.");
+      return {
+        productId: x.productId,
+        productName: text(x.productName, 500),
+        quantity: decimal(x.quantity),
+        unit: x.unit === "UNIT" ? "adet" : x.unit.toLowerCase(),
+      };
+    });
     const collected = amount(row.collectedMinor);
     const refunded = amount(row.refundedMinor);
     const materials =
@@ -556,6 +580,9 @@ export async function readServiceContribution(
       missingCollection,
       missingMaterials,
       missingCommission,
+      gross,
+      discount,
+      usage,
       collected,
       refunded,
       materials,

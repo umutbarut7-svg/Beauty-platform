@@ -1,3 +1,4 @@
+import { ProductOrders } from "./ProductOrders";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type {
@@ -56,6 +57,14 @@ export function PublicProducts({
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>İşletmenin ürünleri</Text>
+      <ProductOrders
+        key={businessId}
+        api={api}
+        mode="shop"
+        businessId={businessId}
+        run={run}
+        busy={busy}
+      />
       {button(loaded ? "Ürün kataloğunu yenile" : "İşletmenin ürünlerini gör")}
       {loaded && !items.length && (
         <Text style={styles.body}>Henüz müşteriye açık ürün yok.</Text>
@@ -83,7 +92,7 @@ export function PublicProducts({
                 onPress={() => add(item)}
                 style={styles.button}
               >
-                <Text style={styles.action}>Sepete ekle · {item.name}</Text>
+                <Text style={styles.action}>Randevuya ekle · {item.name}</Text>
               </Pressable>
             )}
         </View>

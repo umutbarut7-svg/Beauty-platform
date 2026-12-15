@@ -1,3 +1,4 @@
+import { ProductOrdersService } from "../src/monetization/product-orders.js";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { DateTime } from "luxon";
@@ -331,6 +332,151 @@ it("creates, reschedules and cancels appointments under PostgreSQL transaction l
     await expect(
       finance.appointmentCollection(customer, businessId, saved.id),
     ).rejects.toMatchObject({ status: 403 });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("delivers a standalone order once and links payment, cancellation and restocked returns", async () => {
+  const key = randomUUID(),
+    businessId = "pickup-" + key;
+  const owner = {
+    id: "owner-" + key,
+    email: "owner-" + key + "@example.test",
+    role: "BUSINESS_OWNER" as const,
+  };
+  const buyer = {
+    id: "buyer-" + key,
+    email: "buyer-" + key + "@example.test",
+    role: "CUSTOMER" as const,
+  };
+  const other = {
+    ...buyer,
+    id: "other-" + key,
+    email: "other-" + key + "@example.test",
+  };
+  const permissions = new PermissionsService(prisma);
+  const finance = new MonetizationService(
+    prisma,
+    permissions,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+  const orders = new ProductOrdersService(prisma, permissions, finance);
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  try {
+    await db.user.createMany({
+      data: [owner, buyer, other].map((user) => ({
+        ...user,
+        passwordHash: "integration-not-a-credential",
+      })),
+    });
+    await db.business.create({
+      data: {
+        id: businessId,
+        name: "Pickup",
+        slug: businessId,
+        isPublic: true,
+        currency: "TRY",
+      },
+    });
+    await db.businessMember.create({
+      data: { businessId, userId: owner.id, role: "BUSINESS_OWNER" },
+    });
+    const { id: productId } = await db.catalogProduct.create({
+      data: {
+        businessId,
+        name: "Care",
+        sku: "SKU1",
+        price: "12.55",
+        currency: "TRY",
+        unit: "UNIT",
+        isPublic: true,
+        stockQuantity: 5,
+      },
+    });
+    const stock = async () =>
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: productId } })
+      ).stockQuantity.toString();
+    const input = {
+      requestId: randomUUID(),
+      currency: "TRY",
+      products: [{ productId, quantity: 2, price: "12.55" }],
+    };
+    const [a, b] = await Promise.all([
+      orders.place(buyer, businessId, input),
+      orders.place(buyer, businessId, input),
+    ]);
+    expect(a.id).toEqual(b.id);
+    expect(a.total).toBe("25.10");
+    expect(await stock()).toBe("5");
+    expect((await orders.list(other)).items).toHaveLength(0);
+    await expect(orders.cancel(other, businessId, a.id)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      orders.place(buyer, businessId, {
+        ...input,
+        products: [{ productId, quantity: 1, price: "12.55" }],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await orders.cancel(buyer, businessId, a.id);
+    await expect(orders.deliver(owner, businessId, a.id)).rejects.toMatchObject(
+      { status: 409 },
+    );
+    const order = await orders.place(buyer, businessId, {
+      ...input,
+      requestId: randomUUID(),
+    });
+    await db.catalogProduct.update({
+      where: { id: productId },
+      data: { price: "13.00", revision: { increment: 1 } },
+    });
+    await expect(
+      orders.deliver(owner, businessId, order.id),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await stock()).toBe("5");
+    await db.catalogProduct.update({
+      where: { id: productId },
+      data: { price: "12.55", revision: { increment: 1 } },
+    });
+    const deliver = () => orders.deliver(owner, businessId, order.id);
+    const [one, two] = await Promise.all([deliver(), deliver()]);
+    const ticketId = one.ticketId!;
+    expect(ticketId).toBeTruthy();
+    expect(two.ticketId).toBe(ticketId);
+    expect(await stock()).toBe("3");
+    await expect(
+      orders.cancel(buyer, businessId, order.id),
+    ).rejects.toMatchObject({ status: 409 });
+    const payment = await finance.collectAppointment(
+      owner,
+      businessId,
+      ticketId,
+      "POS",
+      "2510",
+      randomUUID(),
+      true,
+    );
+    const refund = {
+      requestId: randomUUID(),
+      reason: "Returned unopened",
+      restock: true,
+      quantity: 2,
+      allocations: [{ originalEntryId: payment.id, amountMinor: "2510" }],
+    };
+    const returned = () =>
+      finance.returnTicketLine(owner, businessId, ticketId, 1, refund);
+    expect(await returned()).toEqual(await returned());
+    expect(await stock()).toBe("5");
+    expect(
+      (await orders.list(buyer)).items.find((row) => row.id === order.id),
+    ).toMatchObject({
+      status: "RETURNED",
+      products: [{ returnedQuantity: 2 }],
+    });
   } finally {
     vi.unstubAllEnvs();
   }

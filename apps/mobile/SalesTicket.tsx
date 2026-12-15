@@ -1,3 +1,4 @@
+import { ProductOrders } from "./ProductOrders";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import {
@@ -587,6 +588,15 @@ function Panel({
       )}
       {!appointmentId && (
         <>
+          <ProductOrders
+            api={api}
+            mode="staff"
+            businessId={businessId}
+            run={run}
+            busy={busy || !!draft || !!uncertain}
+            writable={writable}
+            openTicket={async (id) => setSelectedTicketId(id)}
+          />
           {link(
             "Perakende adisyon geçmişini yükle",
             () => void run(() => loadHistory()),

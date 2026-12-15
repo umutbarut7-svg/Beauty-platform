@@ -1,4 +1,5 @@
 "use client";
+import { ProductOrders } from "../ProductOrders";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
 import { CustomerBooking, type CustomerBookingOffer } from "./CustomerBooking";
@@ -19,6 +20,7 @@ import {
   readPublishedBooking,
   sharedBookingEnabled,
   type OrzellShareTarget,
+  type MvpCatalog,
   type MvpResult,
 } from "@beauty-platform/types";
 function VisitRating({
@@ -141,14 +143,16 @@ export function CustomerPanel({
     [outcome, setOutcome] = useState<Outcome | "">(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
+  const [shop, setShop] = useState<{ id: string; name: string } | null>(null);
   const lock = useRef(false);
   const accountNavigation = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!actor) return;
-    if (window.location.hash === "#hizmet-taleplerim")
+    if (shop) document.getElementById("randevularim")?.focus();
+    else if (window.location.hash === "#hizmet-taleplerim")
       document.getElementById("hizmet-taleplerim")?.focus();
     else accountNavigation.current?.focus();
-  }, [actor]);
+  }, [actor, shop]);
   const [assistantEntry, setAssistantEntry] =
     useState<CustomerAssistantEntry>();
   const [bookingOffer, setBookingOffer] = useState<
@@ -217,6 +221,7 @@ export function CustomerPanel({
     setOutcome("");
   }
   function clear() {
+    setShop(null);
     setActor("");
     setBookings(null);
     setPassport(null);
@@ -309,6 +314,25 @@ export function CustomerPanel({
                   throw new Error("Customer account required");
                 }
                 setActor(user.id);
+                const id = new URLSearchParams(window.location.search).get(
+                  "shop",
+                );
+                if (
+                  discoveryEnabled &&
+                  id &&
+                  /^[A-Za-z0-9_-]{1,64}$/.test(id)
+                ) {
+                  const catalog = await api.request<MvpCatalog>(
+                    "/mvp/v1/catalog/" + id,
+                  );
+                  if (
+                    catalog.id === id &&
+                    catalog.inventoryAvailable &&
+                    catalog.name
+                  )
+                    setShop({ id, name: catalog.name });
+                  else setNotice("Bu işletmenin mağazası şu anda kapalı.");
+                }
               } finally {
                 setPassword("");
               }
@@ -444,6 +468,27 @@ export function CustomerPanel({
               aria-labelledby="customer-bookings-heading"
             >
               <h2 id="customer-bookings-heading">Randevularım</h2>
+              {shop ? (
+                <>
+                  <h3>{shop.name}</h3>
+                  <ProductOrders
+                    key={actor + ":" + shop.id}
+                    api={api}
+                    mode="shop"
+                    businessId={shop.id}
+                    run={run}
+                    busy={busy}
+                  />
+                </>
+              ) : (
+                <ProductOrders
+                  key={actor}
+                  api={api}
+                  mode="history"
+                  run={run}
+                  busy={busy}
+                />
+              )}
               {btn(
                 bookings ? "Randevularımı yenile" : "Randevularımı göster",
                 () => loadBookings(),

@@ -4,6 +4,8 @@ import {
   ApiError,
   businessInventory,
   readAppointmentMaterials,
+  readMaterialContext,
+  materialTotal,
   recordAppointmentMaterials,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
@@ -13,7 +15,11 @@ import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { unitLabel } from "./ProductInventory";
 
 type CatalogProduct = businessInventory.ScopedProduct;
-type DraftLine = { product: CatalogProduct; quantity: string };
+type DraftLine = {
+  serviceId?: string;
+  product: CatalogProduct;
+  quantity: string;
+};
 export function AppointmentMaterials({
   onRestock,
   api,
@@ -32,12 +38,24 @@ export function AppointmentMaterials({
   const styles = useStyles();
   const palette = useOrzellPalette();
   const [loaded, setLoaded] = useState(false);
+  const [services, setServices] = useState<
+    Awaited<ReturnType<typeof readMaterialContext>>["services"]
+  >([]);
+  const [choice, setChoice] = useState("");
+  const active = services.find((x) => x.serviceId === choice) ?? services[0];
+  const label = (id?: string) =>
+    services.find((x) => x.serviceId === id)?.serviceName;
   const [receipt, setReceipt] = useState<AppointmentConsumption | null>(null);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<CatalogProduct | null>(null);
   const [quantity, setQuantity] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([]);
+  const total = (id: string, extra = "") =>
+    materialTotal([
+      ...lines.filter((x) => x.product.id === id).map((x) => x.quantity),
+      extra,
+    ]);
   const [reason, setReason] = useState("");
   const [review, setReview] = useState(false);
   const [pending, setPending] = useState<AppointmentConsumptionInput | null>(
@@ -57,11 +75,9 @@ export function AppointmentMaterials({
   );
   async function read() {
     setLoaded(false);
-    const result = await readAppointmentMaterials(
-      api,
-      businessId,
-      appointmentId,
-    );
+    const { consumption: result, services: options } =
+      await readMaterialContext(api, businessId, appointmentId);
+    setServices(options);
     setReceipt(result);
     setLoaded(true);
     if (result) {
@@ -196,7 +212,11 @@ export function AppointmentMaterials({
             {new Date(receipt.createdAt).toLocaleString("tr-TR")}
           </Text>
           {receipt.items.map((item) => (
-            <Text key={item.productId} style={styles.body}>
+            <Text
+              key={(item.serviceId ?? "") + ":" + item.productId}
+              style={styles.body}
+            >
+              {item.serviceName ? item.serviceName + " · " : ""}
               {item.productName} · {item.sku} · −{item.quantity}{" "}
               {unitLabel[item.unit]} · İşlem sonrası: {item.quantityAfter}
             </Text>
@@ -210,7 +230,7 @@ export function AppointmentMaterials({
               )
                 return null;
               return (
-                <View key={item.productId}>
+                <View key={(item.serviceId ?? "") + ":" + item.productId}>
                   <Text style={styles.body}>
                     Sarf sonrası kritik stok · {item.quantityAfter}{" "}
                     {unitLabel[item.unit]}
@@ -234,7 +254,11 @@ export function AppointmentMaterials({
             Sonuç doğrulanana kadar gönderilen liste korunur.
           </Text>
           {pending.items.map((item) => (
-            <Text key={item.productId} style={styles.body}>
+            <Text
+              key={(item.serviceId ?? "") + ":" + item.productId}
+              style={styles.body}
+            >
+              {item.serviceId ? label(item.serviceId) + " · " : ""}
               {lines.find((line) => line.product.id === item.productId)?.product
                 .name ?? item.productId}{" "}
               · {item.quantity}
@@ -270,6 +294,31 @@ export function AppointmentMaterials({
             })}
           {!review && (
             <>
+              {services.length > 1 && (
+                <>
+                  <Text style={styles.heading}>Sarf hangi hizmete ait?</Text>
+                  {services.map((x) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{
+                        selected: active?.serviceId === x.serviceId,
+                      }}
+                      style={[
+                        styles.card,
+                        active?.serviceId === x.serviceId && styles.selected,
+                      ]}
+                      key={x.serviceId}
+                      disabled={busy}
+                      onPress={() => setChoice(x.serviceId)}
+                    >
+                      <Text style={styles.body}>
+                        {active?.serviceId === x.serviceId ? "✓ " : ""}
+                        {x.serviceName}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </>
+              )}
               {products
                 .filter((product) => product.isActive)
                 .map((product) => (
@@ -315,7 +364,9 @@ export function AppointmentMaterials({
                       Number(amount) <= 0 ||
                       (selected.unit === "UNIT" &&
                         !Number.isInteger(Number(amount))) ||
-                      Number(amount) > Number(selected.stockQuantity)
+                      !total(selected.id, amount) ||
+                      Number(total(selected.id, amount)) >
+                        Number(selected.stockQuantity)
                     ) {
                       setMessage(
                         "Stok miktarını aşmayan pozitif miktar gir. Adet için tam sayı kullan.",
@@ -323,17 +374,25 @@ export function AppointmentMaterials({
                       return;
                     }
                     if (
-                      lines.some((line) => line.product.id === selected.id) ||
+                      lines.some(
+                        (line) =>
+                          line.product.id === selected.id &&
+                          line.serviceId === active?.serviceId,
+                      ) ||
                       lines.length >= 50
                     ) {
                       setMessage(
-                        "Her ürünü bir kez ekle; en fazla 50 ürün seçebilirsin.",
+                        "Aynı hizmete bir ürünü yalnız bir kez ekle. Sınır 50 satır.",
                       );
                       return;
                     }
                     setLines((old) => [
                       ...old,
-                      { product: selected, quantity: amount },
+                      {
+                        product: selected,
+                        quantity: amount,
+                        ...(active ? { serviceId: active.serviceId } : {}),
+                      },
                     ]);
                     setSelected(null);
                     setQuantity("");
@@ -349,15 +408,19 @@ export function AppointmentMaterials({
                 {lines.length} ürün sarf listesinde
               </Text>
               {lines.map((line) => (
-                <View key={line.product.id} style={styles.line}>
+                <View
+                  key={(line.serviceId ?? "") + ":" + line.product.id}
+                  style={styles.line}
+                >
                   <Text style={styles.body}>
+                    {line.serviceId ? label(line.serviceId) + " · " : ""}
                     {line.product.name} · {line.quantity}{" "}
                     {unitLabel[line.product.unit]}
                     {" · "}
                     {businessInventory.stockPreview(
                       businessId,
                       line.product,
-                      { direction: "OUT", quantity: line.quantity },
+                      { direction: "OUT", quantity: total(line.product.id) },
                       unitLabel[line.product.unit],
                     )}
                   </Text>
@@ -365,11 +428,7 @@ export function AppointmentMaterials({
                     button(
                       `${line.product.name} sarf listesinden çıkar`,
                       async () =>
-                        setLines((old) =>
-                          old.filter(
-                            (item) => item.product.id !== line.product.id,
-                          ),
-                        ),
+                        setLines((old) => old.filter((item) => item !== line)),
                     )}
                 </View>
               ))}
@@ -402,6 +461,9 @@ export function AppointmentMaterials({
                     submit({
                       reason: reason.trim(),
                       items: lines.map((line) => ({
+                        ...(line.serviceId
+                          ? { serviceId: line.serviceId }
+                          : {}),
                         productId: line.product.id,
                         quantity: line.quantity,
                       })),

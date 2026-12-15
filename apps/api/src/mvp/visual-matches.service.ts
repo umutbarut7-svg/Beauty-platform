@@ -136,6 +136,17 @@ export class VisualMatchesService {
             })),
             isActive: true,
             isBookable: true,
+            category: { isActive: true },
+            staffProfiles: {
+              some: {
+                isActive: true,
+                staff: {
+                  isActive: true,
+                  acceptsBookings: true,
+                  locations: { some: { location: { isActive: true } } },
+                },
+              },
+            },
             business: { isPublic: true, status: "ACTIVE" },
           },
           select: {

@@ -1,0 +1,386 @@
+import {
+  productSelection,
+  total,
+  type RequestedProduct,
+} from "./booking-basket.js";
+import { ApiError, type MvpApiClient } from "./mvp-client.js";
+import type { ProductPage, PublicProduct } from "./mvp-inventory.js";
+
+const money = (value: string) => value.replace(".", ",") + "\u00a0₺";
+const labels = {
+  PENDING: "Teslim bekliyor",
+  CANCELLED: "İptal edildi",
+  DELIVERED: "Teslim edildi",
+  PARTIALLY_RETURNED: "Kısmen iade edildi",
+  RETURNED: "İade edildi",
+};
+type Order = {
+  id: string;
+  businessId: string;
+  businessName: string;
+  requestId?: string;
+  status: keyof typeof labels;
+  currency: string;
+  products: (Omit<RequestedProduct, "currency"> & {
+    returnedQuantity: number;
+  })[];
+  total: string;
+  createdAt: string;
+  ticketId: string | null;
+};
+export type Props = {
+  api: MvpApiClient;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+} & (
+  | { mode: "history" }
+  | { mode: "shop"; businessId: string }
+  | {
+      mode: "staff";
+      businessId: string;
+      writable: boolean;
+      openTicket: (id: string) => Promise<void>;
+    }
+);
+export type State = {
+  goods?: ProductPage<PublicProduct>;
+  orders?: ProductPage<Order>;
+  cart: RequestedProduct[];
+  pending?: string;
+  confirm?: string;
+  message?: string;
+};
+type Action = { label: string; click: () => void };
+type Card = { key: string; title: string; lines: string[]; actions: Action[] };
+
+const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
+function endpoint(id: string) {
+  if (!idPattern.test(id)) throw new Error("Invalid business");
+  return "/businesses/" + id + "/product-orders";
+}
+function checked(row: Order, businessId?: string) {
+  if (
+    !idPattern.test(row.id) ||
+    !idPattern.test(row.businessId) ||
+    (businessId && row.businessId !== businessId) ||
+    !Object.hasOwn(labels, row.status) ||
+    row.currency !== "TRY" ||
+    !row.products.length ||
+    !Number.isFinite(Date.parse(row.createdAt)) ||
+    (row.ticketId != null && !idPattern.test(row.ticketId)) ||
+    row.products.some(
+      (l) =>
+        !Number.isInteger(l.returnedQuantity) ||
+        l.returnedQuantity < 0 ||
+        l.returnedQuantity > l.quantity,
+    )
+  )
+    throw new Error("Invalid order");
+  const lines = productSelection(
+    row.products.map((l) => ({ ...l, currency: row.currency })),
+  ).requestedProducts!;
+  if (
+    total(lines, "TRY") !==
+    total([{ price: row.total, currency: "TRY" }], "TRY")
+  )
+    throw new Error("Invalid total");
+  return row;
+}
+function append<T extends { id: string }>(
+  prior: ProductPage<T> | undefined,
+  page: ProductPage<T>,
+) {
+  if (page.nextCursor && page.nextCursor === prior?.nextCursor)
+    throw new Error("Invalid cursor");
+  const rows = new Map(prior?.items.map((item) => [item.id, item]));
+  page.items.forEach((item) => rows.set(item.id, item));
+  return { items: [...rows.values()], nextCursor: page.nextCursor };
+}
+const query = (cursor?: string | null) =>
+  cursor ? "?after=" + encodeURIComponent(cursor) : "";
+
+// The two renderers share confirmation, recovery and paging rules.
+export function cards(
+  props: Props,
+  state: State,
+  set: (value: State) => void,
+  newId: () => string,
+) {
+  const { api, run } = props;
+  const { cart, orders, goods, pending } = state;
+  const result: Card[] = [];
+  const change = (patch: Partial<State>) =>
+    set({ ...state, confirm: undefined, message: undefined, ...patch });
+  const local = (label: string, click: () => void) => ({ label, click });
+  const act = (label: string, fn: () => Promise<void>) =>
+    local(label, () => void run(fn));
+  const confirm = (
+    key: string,
+    label: string,
+    go: string,
+    fn: () => Promise<void>,
+  ) =>
+    state.confirm === key
+      ? [act(go, fn), local("Vazgeç", () => change({}))]
+      : [local(label, () => change({ confirm: key }))];
+  const staff = props.mode === "staff";
+  const loadOrders = async (more = false) => {
+    const path = staff ? endpoint(props.businessId) : "/product-orders";
+    const page = await api.request<ProductPage<Order>>(
+      path + query(more ? orders?.nextCursor : null),
+    );
+    page.items.forEach((o) => checked(o, staff ? props.businessId : undefined));
+    const next = append(more ? orders : undefined, page);
+    const found =
+      pending &&
+      props.mode === "shop" &&
+      next.items.find(
+        (o) => o.businessId === props.businessId && o.requestId === pending,
+      );
+    change({
+      orders: next,
+      ...(found
+        ? {
+            cart: [],
+            pending: undefined,
+            message: "Sipariş kaydı bulundu · " + found.id,
+          }
+        : {}),
+    });
+  };
+  const show = (order: Order, message: string) => {
+    const remaining = orders?.items.filter((o) => o.id !== order.id) ?? [];
+    change({
+      orders: {
+        items: [order, ...remaining],
+        nextCursor: orders?.nextCursor ?? null,
+      },
+      message,
+    });
+  };
+  if (props.mode === "shop") {
+    const { businessId } = props;
+    const path = endpoint(businessId);
+    const catalog = async (more = false) => {
+      const page = await api.request<ProductPage<PublicProduct>>(
+        "/mvp/v1/catalog/" +
+          businessId +
+          "/products" +
+          query(more ? goods?.nextCursor : null),
+      );
+      change({ goods: append(more ? goods : undefined, page) });
+    };
+    const products =
+      goods?.items.filter(
+        (p) =>
+          p.unit === "UNIT" &&
+          p.currency === "TRY" &&
+          Number(p.price) > 0 &&
+          p.availability === "IN_STOCK",
+      ) ?? [];
+    result.push({
+      key: "catalog",
+      title: "İşletmeden teslim",
+      lines:
+        goods && !products.length ? ["Siparişe açık ürün bulunamadı."] : [],
+      actions: [
+        act(goods ? "Ürünleri yenile" : "Randevusuz ürün siparişi", () =>
+          catalog(),
+        ),
+      ],
+    });
+    const adjust = (item: RequestedProduct, quantity: number) => {
+      const next = cart.filter((l) => l.productId !== item.productId);
+      if (quantity) next.push({ ...item, quantity });
+      change({ cart: productSelection(next).requestedProducts ?? [] });
+    };
+    for (const p of products) {
+      const current = cart.find((l) => l.productId === p.id);
+      const item = current ?? {
+        productId: p.id,
+        name: p.name,
+        price: p.price,
+        currency: p.currency,
+        quantity: 0,
+      };
+      result.push({
+        key: "p" + p.id,
+        title: p.name,
+        lines: [p.brand ?? "", p.description ?? "", money(p.price)].filter(
+          Boolean,
+        ),
+        actions:
+          pending ||
+          item.price !== p.price ||
+          item.quantity >= 99 ||
+          (!current && cart.length >= 20)
+            ? []
+            : [
+                local(current ? "Bir adet daha ekle" : "Sepete ekle", () =>
+                  adjust(item, item.quantity + 1),
+                ),
+              ],
+      });
+    }
+    if (goods?.nextCursor)
+      result.push({
+        key: "more",
+        title: "",
+        lines: [],
+        actions: [act("Diğer ürünler", () => catalog(true))],
+      });
+    if (cart.length) {
+      for (const item of cart)
+        result.push({
+          key: "line" + item.productId,
+          title: item.name,
+          lines: [item.quantity + " × " + money(item.price)],
+          actions: pending
+            ? []
+            : [
+                local(item.quantity === 1 ? "Kaldır" : "Bir azalt", () =>
+                  adjust(item, item.quantity - 1),
+                ),
+              ],
+        });
+      async function place() {
+        const requestId = pending ?? newId();
+        change({ pending: requestId });
+        try {
+          const order = checked(
+            await api.request<Order>(path, "POST", {
+              requestId,
+              currency: "TRY",
+              products: cart.map(({ productId, quantity, price }) => ({
+                productId,
+                quantity,
+                price,
+              })),
+            }),
+            businessId,
+          );
+          if (order.requestId !== requestId)
+            throw new Error("Unexpected order");
+          set({
+            cart: [],
+            orders: { items: [order], nextCursor: null },
+            message: "Sipariş kaydedildi · " + order.id,
+          });
+        } catch (error) {
+          if (
+            !pending &&
+            error instanceof ApiError &&
+            [400, 403, 404, 409, 422].includes(error.status)
+          ) {
+            change({
+              pending: undefined,
+              message:
+                "Sipariş onaylanmadı. Ürünleri yenileyip fiyat ve stokları kontrol et.",
+            });
+            return;
+          }
+          change({ pending: requestId });
+          if (error instanceof ApiError && error.status === 401) throw error;
+        }
+      }
+      result.push({
+        key: "checkout",
+        title: "Ürün toplamı · " + money(total(cart, "TRY")),
+        lines: [
+          "Ödeme ve teslim işletmede. Sipariş stok ayırmaz, randevu oluşturmaz.",
+          ...(pending
+            ? [
+                "Sonuç doğrulanamadı. Siparişlerini yenile veya aynı isteği tekrar gönder.",
+              ]
+            : []),
+        ],
+        actions: pending
+          ? [act("Aynı siparişi tekrar sorgula ve gönder", place)]
+          : [
+              ...confirm(
+                "place",
+                "Siparişi incele",
+                "İşletmeden teslimi onayla",
+                place,
+              ),
+              local("Sepeti temizle", () => change({ cart: [] })),
+            ],
+      });
+    }
+  }
+  result.push({
+    key: "history",
+    title: staff ? "Ürün siparişleri" : "Ürün siparişlerim",
+    lines: orders && !orders.items.length ? ["Henüz sipariş yok."] : [],
+    actions: [
+      act(orders ? "Siparişleri yenile" : "Siparişleri göster", () =>
+        loadOrders(),
+      ),
+    ],
+  });
+  for (const o of orders?.items ?? []) {
+    const actions: Action[] = [];
+    if (o.status === "PENDING" && (!staff || props.writable)) {
+      const transition = async (action: "cancel" | "deliver") => {
+        const updated = checked(
+          await api.request<Order>(
+            endpoint(o.businessId) + "/" + o.id + "/" + action,
+            "POST",
+          ),
+          o.businessId,
+        );
+        if (updated.id !== o.id) throw new Error("Invalid order");
+        show(updated, labels[updated.status]);
+      };
+      if (staff)
+        actions.push(
+          ...confirm(
+            "deliver" + o.id,
+            "Teslim et",
+            "Teslimi onayla ve stoktan düş",
+            () => transition("deliver"),
+          ),
+        );
+      actions.push(
+        ...confirm("cancel" + o.id, "Siparişi iptal et", "İptali onayla", () =>
+          transition("cancel"),
+        ),
+      );
+    }
+    const ticket = o.ticketId;
+    if (staff && ticket)
+      actions.push(act("Tahsilat ve iade", () => props.openTicket(ticket)));
+    result.push({
+      key: "o" + o.id,
+      title: o.businessName + " · " + labels[o.status],
+      lines: [
+        "Sipariş " + o.id,
+        new Date(o.createdAt).toLocaleString("tr-TR"),
+        ...o.products.map(
+          (l) =>
+            l.name +
+            " · " +
+            l.quantity +
+            " × " +
+            money(l.price) +
+            (l.returnedQuantity ? " · İade " + l.returnedQuantity : ""),
+        ),
+        "Sipariş tutarı · " + money(o.total),
+        ...(staff && o.status === "PENDING"
+          ? [
+              "Teslimden önce müşteriyle sipariş numarasını doğrula. Tahsilatı ayrıca kaydet.",
+            ]
+          : []),
+      ],
+      actions,
+    });
+  }
+  if (orders?.nextCursor)
+    result.push({
+      key: "older",
+      title: "",
+      lines: [],
+      actions: [act("Daha eski siparişler", () => loadOrders(true))],
+    });
+  return result;
+}

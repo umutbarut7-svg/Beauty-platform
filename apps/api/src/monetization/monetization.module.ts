@@ -37,9 +37,14 @@ import { StaffPerformanceController } from "./staff-performance.controller.js";
 import { StaffPerformanceService } from "./staff-performance.service.js";
 import { StaffEarningsController } from "./staff-earnings.controller.js";
 import { StaffEarningsService } from "./staff-earnings.service.js";
+import {
+  ProductOrdersController,
+  ProductOrdersService,
+} from "./product-orders.js";
 @Module({
   imports: [AuthModule, GlobalizationModule],
   controllers: [
+    ProductOrdersController,
     MonetizationController,
     AICostOverviewController,
     StaffPerformanceController,
@@ -55,6 +60,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     InvoiceHandoffController,
   ],
   providers: [
+    ProductOrdersService,
     MonetizationEngine,
     MonetizationService,
     AICostReceiptService,

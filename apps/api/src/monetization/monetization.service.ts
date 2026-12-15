@@ -18,6 +18,7 @@ import {
 import { salesTicket } from "@beauty-platform/types";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
+import { orderedProducts } from "./product-order-value.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -2898,6 +2899,8 @@ export class MonetizationService {
     input: RetailTicketDto,
     expectedCurrency?: string,
   ) {
+    if (input.requestId?.startsWith("pickup_"))
+      throw new BadRequestException("Reserved order reference");
     if (!input.products?.length)
       throw new BadRequestException(
         "Retail sale requires at least one product",
@@ -2913,6 +2916,40 @@ export class MonetizationService {
     );
   }
 
+  async deliverProductOrder(
+    user: AuthenticatedUser,
+    businessId: string,
+    orderId: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    const order = await this.db.productOrder.findFirst({
+      where: { id: orderId, businessId },
+    });
+    if (!order) throw new NotFoundException("Order not found");
+    if (order.status === "CANCELLED")
+      throw new ConflictException("Order cancelled");
+    const products = orderedProducts(order.products);
+    // Reserve this namespace so a direct retail sale cannot claim an order key.
+    return this.createTicket(
+      user,
+      businessId,
+      undefined,
+      products,
+      {
+        requestId: "pickup_" + order.id,
+        currency: order.currency,
+        products,
+      },
+      undefined,
+      undefined,
+      order,
+    );
+  }
+
   private async createTicket(
     user: AuthenticatedUser,
     businessId: string,
@@ -2921,6 +2958,7 @@ export class MonetizationService {
     retail?: RetailTicketDto,
     expectedCurrency?: string,
     discountPercent?: number,
+    order?: import("@prisma/client").ProductOrder,
   ): Promise<{ ticket: ReturnType<MonetizationService["ticketReceipt"]> }> {
     await this.permissions.assertBusinessAccess(
       user,
@@ -2997,6 +3035,18 @@ export class MonetizationService {
           },
         });
         if (previous) {
+          if (
+            order &&
+            !(await tx.productOrder.findFirst({
+              where: {
+                id: order.id,
+                businessId,
+                ticketId: previous.id,
+                status: "DELIVERED",
+              },
+            }))
+          )
+            throw new ConflictException("Unlinked order ticket");
           if ((previous.discountPercent ?? undefined) !== discountPercent)
             throw new ConflictException("Ticket discount changed");
           const recorded = previous.lines.filter(
@@ -3136,6 +3186,20 @@ export class MonetizationService {
               "Service prices do not match appointment",
             );
         }
+        const quote = order ? orderedProducts(order.products) : undefined;
+        if (
+          order &&
+          !(await tx.business.findFirst({
+            where: {
+              id: businessId,
+              status: "ACTIVE",
+              currency,
+              isPublic: true,
+            },
+            select: { id: true },
+          }))
+        )
+          throw new ConflictException("Store unavailable");
         for (const item of items) {
           const product = await tx.catalogProduct.findFirst({
             where: {
@@ -3151,6 +3215,14 @@ export class MonetizationService {
             throw new ConflictException(
               "Product currency does not match ticket",
             );
+          if (
+            quote &&
+            (!product.isPublic ||
+              !product.price.equals(
+                quote.find((q) => q.productId === item.productId)!.price,
+              ))
+          )
+            throw new ConflictException("Ordered product or price changed");
           const unitAmountMinor = await this.appointmentAmount(tx, product);
           if (unitAmountMinor <= 0n)
             throw new ConflictException("Product has no collectible price");
@@ -3278,6 +3350,33 @@ export class MonetizationService {
           },
           include: { lines: { orderBy: { position: "asc" } } },
         });
+        if (order) {
+          // Cancellation races this compare-and-set. A lost race rolls back the ticket and every movement.
+          const claimed = await tx.productOrder.updateMany({
+            where: {
+              id: order.id,
+              businessId,
+              status: "PENDING",
+              ticketId: null,
+              requestHash: order.requestHash,
+            },
+            data: { status: "DELIVERED", ticketId: ticket.id },
+          });
+          if (claimed.count !== 1)
+            throw new ConflictException("Order no longer pending");
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              actorType: "USER",
+              action: "product_order.deliver",
+              resourceType: "ProductOrder",
+              resourceId: order.id,
+              result: "SUCCEEDED",
+              metadata: { ticketId: ticket.id },
+            },
+          });
+        }
         if (discountPercent)
           await tx.auditLog.create({
             data: {

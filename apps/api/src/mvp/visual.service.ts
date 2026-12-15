@@ -43,6 +43,13 @@ type VisualSessionSummaryRow = {
   photo: { consentId: string };
 };
 
+function consentPolicy(policy: NonNullable<ReturnType<typeof photoPolicy>>) {
+  return {
+    policyVersion: policy.version,
+    noticeHash: createHash("sha256").update(policy.notice).digest("hex"),
+  };
+}
+
 export const visualProjection = {
   attempts: true,
   id: true,
@@ -245,8 +252,7 @@ export class VisualService {
       const consent = await tx.mvpPhotoConsent.create({
         data: {
           ownerId: user.id,
-          policyVersion: policy.version,
-          noticeHash: createHash("sha256").update(policy.notice).digest("hex"),
+          ...consentPolicy(policy),
           expiresAt: new Date(Date.now() + policy.retentionHours * 3600000),
           auditExpiresAt: new Date(Date.now() + policy.auditDays * 86400000),
         },
@@ -268,6 +274,7 @@ export class VisualService {
   }
   private activePhoto(ownerId: string, photoId: string, db = this.db) {
     const policy = photoPolicy();
+    if (!policy) return null;
     return db.mvpPhoto.findFirst({
       where: {
         id: photoId,
@@ -278,7 +285,8 @@ export class VisualService {
         consent: {
           revokedAt: null,
           expiresAt: { gt: new Date() },
-          policyVersion: policy?.version ?? "DISABLED",
+          ownerId,
+          ...consentPolicy(policy),
         },
       },
       include: { consent: true },
@@ -307,7 +315,7 @@ export class VisualService {
         where: {
           id: consentId,
           ownerId: user.id,
-          policyVersion: policy.version,
+          ...consentPolicy(policy),
           revokedAt: null,
           expiresAt: { gt: new Date() },
         },
@@ -391,7 +399,7 @@ export class VisualService {
               ownerId: user.id,
               revokedAt: null,
               expiresAt: { gt: now },
-              policyVersion: policy.version,
+              ...consentPolicy(policy),
             },
           },
         },
@@ -416,6 +424,8 @@ export class VisualService {
   }
   async get(user: AuthenticatedUser, id: string, db = this.db) {
     assertMvpEnabled();
+    const policy = photoPolicy();
+    if (!policy) throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
     const row = await db.mvpPhotoAnalysis.findFirst({
       where: {
         id,
@@ -428,7 +438,8 @@ export class VisualService {
           consent: {
             revokedAt: null,
             expiresAt: { gt: new Date() },
-            policyVersion: photoPolicy()?.version ?? "DISABLED",
+            ownerId: user.id,
+            ...consentPolicy(policy),
           },
         },
       },
@@ -493,6 +504,9 @@ export class VisualService {
         photo.bytes,
         photo.mime,
       );
+      // Storage and sanitization can finish after withdrawal. Re-check before disclosure.
+      if (!(await this.activePhoto(user.id, session.photoId)))
+        throw new NotFoundException("PHOTO_UNAVAILABLE");
       const result = await this.ai.analyzeForActor(
         {
           jpeg,

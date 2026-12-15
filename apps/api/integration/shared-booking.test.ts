@@ -681,7 +681,35 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     expect(await db.appointment.findUnique({ where: { id } })).not.toBeNull();
     vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "false");
   });
-  it("rechecks the same key after a serialization abort inside a shared booking", async () => {
+  it("distinguishes exhausted transaction retries from an occupied slot without keeping a receipt", async () => {
+    const input = { ...body(), startsAt: day.set({ hour: 12 }).toISO()! };
+    const counts = () =>
+      Promise.all([
+        db.appointment.count({ where: { businessId } }),
+        db.idempotencyRecord.count({ where: { businessId } }),
+      ]);
+    const before = await counts();
+    const calculate = vi
+      .spyOn(app!.get<AvailabilityService>(AvailabilityService), "calculate")
+      .mockRejectedValue(
+        Object.assign(new Error("serialization abort"), { code: "P2034" }),
+      );
+    try {
+      const result = await request(
+        "POST",
+        "/discovery/shared-service/bookings",
+        userId,
+        input,
+      );
+      expect(result.statusCode).toBe(409);
+      expect(result.json().code).toBe("BOOKING_TRANSACTION_CONFLICT");
+      expect(calculate).toHaveBeenCalledTimes(3);
+      expect(await counts()).toEqual(before);
+    } finally {
+      calculate.mockRestore();
+    }
+  });
+  it("recovers concurrent identical requests after a serialization abort inside a shared booking", async () => {
     const input = body();
     const before = await db.appointment.count({ where: { businessId } });
     const calculate = vi
@@ -692,8 +720,10 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     try {
       const send = () =>
         request("POST", "/discovery/shared-service/bookings", userId, input);
-      const first = await send();
+      const [first, concurrent] = await Promise.all([send(), send()]);
       expect(first.statusCode, first.body).toBe(201);
+      expect(concurrent.statusCode, concurrent.body).toBe(201);
+      expect(concurrent.json().id).toBe(first.json().id);
       expect(calculate.mock.calls.length).toBeGreaterThanOrEqual(2);
       const replay = await send();
       expect(replay.statusCode).toBe(201);

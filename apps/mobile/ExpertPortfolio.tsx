@@ -15,15 +15,49 @@ export function ExpertPortfolio({
   const samples = portfolio.samples(links);
   if (!samples.length) return null;
   return (
-    <View style={{ gap: 10 }}>
+    <View
+      style={{
+        gap: 10,
+        borderRadius: 18,
+        borderColor: colors.border,
+        borderWidth: 1,
+        padding: 10,
+        backgroundColor: colors.field,
+      }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
-        style={{ minHeight: 44, justifyContent: "center" }}
+        style={{
+          minHeight: 44,
+          alignItems: "center",
+          flexDirection: "row",
+          gap: 10,
+        }}
       >
-        <Text style={{ color: colors.lavender }}>
-          {name} · Portföy ({samples.length}) {open ? "−" : "+"}
+        <View
+          style={{
+            height: 42,
+            width: 42,
+            borderRadius: 21,
+            backgroundColor: colors.raised,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Text style={{ color: colors.lavender, fontSize: 18 }}>
+            {name.trim().slice(0, 1).toLocaleUpperCase("tr")}
+          </Text>
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontWeight: "700" }}>{name}</Text>
+          <Text style={{ color: colors.lavender }}>
+            Portföy · {samples.length} çalışma
+          </Text>
+        </View>
+        <Text style={{ color: colors.lavender, fontSize: 22 }}>
+          {open ? "−" : "+"}
         </Text>
       </Pressable>
       {open && (

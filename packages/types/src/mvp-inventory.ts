@@ -52,6 +52,8 @@ export interface StockMovement {
 }
 
 export interface AppointmentMaterialLine {
+  serviceId?: string;
+  serviceName?: string;
   productId: string;
   productName: string;
   sku: string;
@@ -73,5 +75,5 @@ export interface AppointmentConsumption {
 export interface AppointmentConsumptionInput {
   noMaterials?: true;
   reason: string;
-  items: Array<{ productId: string; quantity: string }>;
+  items: Array<{ productId: string; quantity: string; serviceId?: string }>;
 }

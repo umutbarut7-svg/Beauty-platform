@@ -1,0 +1,147 @@
+import { expect, it, vi } from "vitest";
+import { cards, type Props, type State } from "./product-orders.js";
+import type { MvpApiClient } from "./mvp-client.js";
+const item = {
+  name: "Bakım",
+  unit: "UNIT",
+  availability: "IN_STOCK",
+  price: "12.50",
+  currency: "TRY",
+  id: "product",
+};
+const order = {
+  businessId: "shop",
+  businessName: "Pilot",
+  id: "order",
+  currency: "TRY",
+  createdAt: "2026-12-16T12:00:00Z",
+  products: [
+    {
+      productId: item.id,
+      name: item.name,
+      price: item.price,
+      quantity: 2,
+      returnedQuantity: 0,
+    },
+  ],
+  total: "25.00",
+  status: "PENDING",
+  requestId: "request_1",
+  ticketId: null,
+};
+function harness(mode: "shop" | "staff" | "history" = "shop", writable = true) {
+  let state: State = { cart: [] },
+    action: Promise<void> | undefined;
+  const request = vi.fn(),
+    openTicket = vi.fn(async () => {});
+  const common = {
+    api: { request } as unknown as MvpApiClient,
+    busy: false,
+    run: (fn: () => Promise<void>) => (action = fn()),
+  };
+  const props: Props =
+    mode === "staff"
+      ? { ...common, mode, businessId: "shop", openTicket, writable }
+      : mode === "shop"
+        ? { ...common, mode, businessId: "shop" }
+        : { ...common, mode };
+  const view = () =>
+    cards(
+      props,
+      state,
+      (next) => {
+        state = next;
+      },
+      () => "request_1",
+    );
+  const labels = () => view().flatMap((c) => c.actions.map((a) => a.label));
+  async function click(label: string) {
+    action = undefined;
+    const button = view()
+      .flatMap((c) => c.actions)
+      .find((a) => a.label === label);
+    if (!button) throw new Error("Missing " + label);
+    button.click();
+    await action;
+  }
+  return { request, openTicket, view, click, labels, state: () => state };
+}
+it("orders without an appointment and reconciles a lost response by request id", async () => {
+  const h = harness();
+  h.request
+    .mockResolvedValueOnce({ items: [item], nextCursor: null })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ items: [order], nextCursor: null });
+  for (const label of [
+    "Randevusuz ürün siparişi",
+    "Sepete ekle",
+    "Bir adet daha ekle",
+    "Siparişi incele",
+    "İşletmeden teslimi onayla",
+  ])
+    await h.click(label);
+  expect(h.request.mock.calls[1]).toEqual([
+    "/businesses/shop/product-orders",
+    "POST",
+    {
+      requestId: "request_1",
+      currency: "TRY",
+      products: [{ productId: item.id, quantity: 2, price: item.price }],
+    },
+  ]);
+  expect(h.labels()).not.toContain("Sepeti temizle");
+  await h.click("Siparişleri göster");
+  expect(h.request.mock.calls[2]).toEqual(["/product-orders"]);
+  expect(h.state().pending).toBeUndefined();
+  expect(h.state().cart).toEqual([]);
+  expect(h.state().orders?.items[0]?.id).toBe("order");
+});
+it("confirmation sends a scoped delivery and opens the resulting retail ticket", async () => {
+  const h = harness("staff");
+  h.request
+    .mockResolvedValueOnce({ items: [order], nextCursor: null })
+    .mockResolvedValueOnce({
+      ...order,
+      status: "DELIVERED",
+      ticketId: "ticket",
+    });
+  await h.click("Siparişleri göster");
+  await h.click("Teslim et");
+  expect(h.request).toHaveBeenCalledTimes(1);
+  await h.click("Teslimi onayla ve stoktan düş");
+  expect(h.request.mock.calls[1]).toEqual([
+    "/businesses/shop/product-orders/order/deliver",
+    "POST",
+  ]);
+  expect(h.labels()).not.toContain("Siparişi iptal et");
+  await h.click("Tahsilat ve iade");
+  expect(h.openTicket).toHaveBeenCalledWith("ticket");
+});
+it("rejects another business, suppresses writes on a blocked sales journal", async () => {
+  const h = harness("staff", false);
+  h.request
+    .mockResolvedValueOnce({
+      items: [{ ...order, businessId: "other" }],
+      nextCursor: null,
+    })
+    .mockResolvedValueOnce({ items: [order], nextCursor: null });
+  await expect(h.click("Siparişleri göster")).rejects.toThrow();
+  await h.click("Siparişleri göster");
+  expect(h.labels()).not.toContain("Teslim et");
+  expect(h.labels()).not.toContain("Siparişi iptal et");
+});
+it("cancels a pending order from the customer's own history", async () => {
+  const h = harness("history");
+  h.request
+    .mockResolvedValueOnce({ items: [order], nextCursor: null })
+    .mockResolvedValueOnce({ ...order, status: "CANCELLED" });
+  await h.click("Siparişleri göster");
+  expect(h.labels()).not.toContain("Teslim et");
+  await h.click("Siparişi iptal et");
+  await h.click("İptali onayla");
+  expect(h.request.mock.calls[1]).toEqual([
+    "/businesses/shop/product-orders/order/cancel",
+    "POST",
+  ]);
+  expect(h.labels()).not.toContain("Siparişi iptal et");
+});

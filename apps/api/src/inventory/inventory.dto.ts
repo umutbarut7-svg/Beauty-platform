@@ -82,6 +82,10 @@ export class PurchaseDeliveryDto {
 }
 
 export class AppointmentMaterialInput {
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/)
+  serviceId?: string;
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
   @IsString() @Matches(QUANTITY) quantity!: string;
 }

@@ -4,6 +4,8 @@ import {
   ApiError,
   businessInventory,
   readAppointmentMaterials,
+  readMaterialContext,
+  materialTotal,
   recordAppointmentMaterials,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
@@ -28,6 +30,13 @@ export function AppointmentMaterials({
 }: Props) {
   const [opened, setOpened] = useState(false);
   const [notice, setNotice] = useState("");
+  const [services, setServices] = useState<
+    Awaited<ReturnType<typeof readMaterialContext>>["services"]
+  >([]);
+  const [choice, setChoice] = useState("");
+  const active = services.find((x) => x.serviceId === choice) ?? services[0];
+  const label = (id?: string) =>
+    services.find((x) => x.serviceId === id)?.serviceName;
   const [receipt, setReceipt] = useState<AppointmentConsumption | null>(null);
   const [products, setProducts] = useState<Awaited<
     ReturnType<typeof businessInventory.readProducts>
@@ -59,11 +68,9 @@ export function AppointmentMaterials({
     });
   }
   async function load() {
-    const stored = await readAppointmentMaterials(
-      api,
-      businessId,
-      appointmentId,
-    );
+    const { consumption: stored, services: options } =
+      await readMaterialContext(api, businessId, appointmentId);
+    setServices(options);
     setReceipt(stored);
     setOpened(true);
     if (stored) {
@@ -73,25 +80,39 @@ export function AppointmentMaterials({
       await loadProducts();
     }
   }
+  const slots = services.length ? services.map((x) => x.serviceId) : [""];
+  const keyFor = (id: string, serviceId = active?.serviceId ?? "") =>
+    serviceId + ":" + id;
+  const total = (id: string) =>
+    materialTotal(slots.map((slot) => amounts[keyFor(id, slot)] ?? ""));
   async function prepare() {
     const items: AppointmentConsumptionInput["items"] = [];
     for (const product of products?.items ?? []) {
-      const quantity = amounts[product.id]?.trim().replace(",", ".");
-      if (!quantity) continue;
-      if (
-        !product.isActive ||
-        !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(quantity) ||
-        Number(quantity) <= 0 ||
-        Number(quantity) > Number(product.stockQuantity) ||
-        (product.unit === "UNIT" && !Number.isInteger(Number(quantity)))
-      ) {
-        setNotice(
-          product.name +
-            " için kullanılabilir stoğu aşmayan geçerli bir miktar girin.",
-        );
-        return;
+      for (const serviceId of slots) {
+        const quantity = amounts[keyFor(product.id, serviceId)]
+          ?.trim()
+          .replace(",", ".");
+        if (!quantity) continue;
+        if (
+          !product.isActive ||
+          !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(quantity) ||
+          Number(quantity) <= 0 ||
+          !total(product.id) ||
+          Number(total(product.id)) > Number(product.stockQuantity) ||
+          (product.unit === "UNIT" && !Number.isInteger(Number(quantity)))
+        ) {
+          setNotice(
+            product.name +
+              " için kullanılabilir stoğu aşmayan geçerli bir miktar girin.",
+          );
+          return;
+        }
+        items.push({
+          productId: product.id,
+          quantity,
+          ...(serviceId ? { serviceId } : {}),
+        });
       }
-      items.push({ productId: product.id, quantity });
     }
     if (!reason.trim() || items.length < 1 || items.length > 50) {
       setNotice("Sarf açıklaması ve 1–50 ürün gerekiyor.");
@@ -153,7 +174,8 @@ export function AppointmentMaterials({
           </p>
           <ul>
             {receipt.items.map((line) => (
-              <li key={line.productId}>
+              <li key={(line.serviceId ?? "") + ":" + line.productId}>
+                {line.serviceId ? label(line.serviceId) + " · " : ""}
                 {line.productName} · {line.quantity} {unit[line.unit]} · Kalan
                 stok {line.quantityAfter}
               </li>
@@ -179,7 +201,8 @@ export function AppointmentMaterials({
           <p>{review.reason}</p>
           <ul>
             {review.items.map((line) => (
-              <li key={line.productId}>
+              <li key={(line.serviceId ?? "") + ":" + line.productId}>
+                {line.serviceId ? label(line.serviceId) + " · " : ""}
                 {
                   products?.items.find((item) => item.id === line.productId)
                     ?.name
@@ -235,6 +258,27 @@ export function AppointmentMaterials({
                   void run(prepare);
                 }}
               >
+                {services.length > 1 && (
+                  <fieldset>
+                    <legend>Sarf hangi hizmete ait?</legend>
+                    {services.map((x) => (
+                      <button
+                        type="button"
+                        key={x.serviceId}
+                        aria-pressed={active?.serviceId === x.serviceId}
+                        disabled={busy}
+                        onClick={() => setChoice(x.serviceId)}
+                      >
+                        {active?.serviceId === x.serviceId ? "✓ " : ""}
+                        {x.serviceName}
+                      </button>
+                    ))}
+                    <p>
+                      Her hizmetin miktarını ayrı girin. Kalan stok tüm
+                      hizmetleri içerir.
+                    </p>
+                  </fieldset>
+                )}
                 {products.items
                   .filter(
                     (product) =>
@@ -251,12 +295,12 @@ export function AppointmentMaterials({
                             product.unit === "UNIT" ? "numeric" : "decimal"
                           }
                           maxLength={16}
-                          value={amounts[product.id] ?? ""}
+                          value={amounts[keyFor(product.id)] ?? ""}
                           disabled={busy}
                           onChange={(event) =>
                             setAmounts({
                               ...amounts,
-                              [product.id]: event.target.value,
+                              [keyFor(product.id)]: event.target.value,
                             })
                           }
                         />
@@ -267,7 +311,10 @@ export function AppointmentMaterials({
                           product,
                           {
                             direction: "OUT",
-                            quantity: amounts[product.id] ?? "",
+                            quantity:
+                              total(product.id) === "0"
+                                ? ""
+                                : total(product.id),
                           },
                           unit[product.unit],
                         )}

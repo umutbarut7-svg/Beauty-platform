@@ -18,6 +18,7 @@ describe("business operations results", () => {
       }),
     ).toMatchObject({
       destination: "inventory",
+      detail: expect.stringContaining("1 ürün tükendi"),
       rows: [
         "Şampuan · 0,125 ml · Stok eşiğine 0,875 ml eksik",
         "Fırça · Stok tükendi",
@@ -34,6 +35,7 @@ describe("business operations results", () => {
       businessOperationsResult("financial.forecast_summary", value),
     ).toMatchObject({
       destination: "finance",
+      detail: expect.stringContaining("TRY için gider"),
       rows: [
         "TRY · Kayıtlı giderler tahmini net geliri aşıyor.",
         "USD · Gelir tahmini için yeterli kayıt yok.",

@@ -1,4 +1,5 @@
 "use client";
+import { ProductOrders } from "../../ProductOrders";
 import { useEffect, useRef, useState } from "react";
 import {
   bookingBasket,
@@ -185,17 +186,52 @@ export function SharedBooking({
     (staff) => staff.id === professionalId,
   );
   const selectedSlot = quote?.slots.find((slot) => slot.startsAt === startsAt);
-  if (!published.locations.length || !published.professionals.length)
-    return <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>;
+  const bookingAvailable =
+    published.locations.length > 0 && published.professionals.length > 0;
+  const shop = (
+    <ProductOrders
+      key={target.businessId}
+      api={api}
+      mode="shop"
+      businessId={target.businessId}
+      run={run}
+      busy={busy}
+    />
+  );
+  if (signedIn && !bookingAvailable)
+    return (
+      <section className="visit-booking">
+        {!existingSession && (
+          <button
+            disabled={busy}
+            type="button"
+            onClick={() =>
+              void run(async () => {
+                try {
+                  await api.logout();
+                } finally {
+                  clearBasket();
+                  setSignedIn(false);
+                  setReceipts([]);
+                  clearQuote();
+                }
+              })
+            }
+          >
+            Çıkış yap
+          </button>
+        )}
+        <p>Bu hizmet için web randevusu şu anda kullanılamıyor.</p>
+        {shop}
+        {message && <p role="alert">{message}</p>}
+      </section>
+    );
   return (
     <section className="visit-booking" aria-label="Web randevusu">
-      <h2>Randevu talebi</h2>
+      <h2>{bookingAvailable ? "Randevu ve ürünler" : "Ürün siparişi"}</h2>
       {!signedIn ? (
         <>
-          <p>
-            Hizmet bilgilerini inceleyebilirsiniz. Uygun saatleri görmek ve
-            kendi adınıza talep göndermek için giriş yapın.
-          </p>
+          <p>Ürün siparişi veya randevu talebi için giriş yapın.</p>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -274,6 +310,7 @@ export function SharedBooking({
               Çıkış yap
             </button>
           )}
+          {shop}
           {!catalog ? (
             <button
               type="button"

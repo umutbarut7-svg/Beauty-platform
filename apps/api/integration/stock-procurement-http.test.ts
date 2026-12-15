@@ -508,6 +508,142 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       contribution: null,
     });
 
+    // One visit, two service prices, two uses of the same SKU and a single staff earning.
+    const split = await Promise.all(
+      ["Color", "Cut"].map((name) =>
+        db.service.create({
+          data: {
+            businessId,
+            categoryId: category.id,
+            name,
+            slug: name.toLowerCase(),
+            durationMinutes: 30,
+            price: "100",
+            currency: "TRY",
+          },
+        }),
+      ),
+    );
+    const booked = split.map(({ id, name }, index) => ({
+      serviceId: id,
+      name,
+      price: index ? "40.00" : "60.00",
+    }));
+    const visit = await db.appointment.create({
+      data: {
+        businessId,
+        businessCustomerId: customer.id,
+        serviceId: split[0]!.id,
+        bookingLabel: "Color + Cut",
+        additionalServiceIds: [split[1]!.id],
+        bookedServiceLines: booked,
+        staffId: staff.id,
+        status: "COMPLETED",
+        startsAt: new Date(completedAt.getTime() - 7200000),
+        endsAt: new Date(completedAt.getTime() - 3600000),
+        completedAt,
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    await db.appointmentTicket.create({
+      data: {
+        businessId,
+        appointmentId: visit.id,
+        currency: "TRY",
+        createdById: buyer.owner.id,
+        discountPercent: 10,
+        discountMinor: 1000n,
+        lines: {
+          create: split.map(({ id, name }, index) => ({
+            position: index + 1,
+            kind: "SERVICE",
+            referenceId: id,
+            label: name,
+            quantity: 1,
+            unitAmountMinor: index ? 3600n : 5400n,
+          })),
+        },
+      },
+    });
+    await db.staffEarning.create({
+      data: {
+        id: randomUUID(),
+        businessId,
+        staffId: staff.id,
+        appointmentId: visit.id,
+        rateId: rate.id,
+        basisPoints: 2000,
+        serviceMinor: 9000n,
+        amountMinor: 1800n,
+        currency: "TRY",
+        actorId: buyer.owner.id,
+        reason: "Synthetic split",
+      },
+    });
+    await db.financialLedgerEntry.create({
+      data: {
+        businessId,
+        type: "CHARGE",
+        amountMinor: 9000n,
+        currency: "TRY",
+        sourceType: "APPOINTMENT",
+        sourceId: visit.id,
+        idempotencyKey: randomUUID(),
+        reason: "Synthetic split",
+      },
+    });
+    const endpoint = `/businesses/${businessId}/appointments/${visit.id}/materials`;
+    const reason = "Split consumption";
+    for (const serviceId of [undefined, service.id]) {
+      await expect(
+        client.request(endpoint, "POST", {
+          reason,
+          items: [{ productId: local.id, quantity: "1", serviceId }],
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    const command = {
+      reason,
+      items: split.map(({ id }, index) => ({
+        serviceId: id,
+        productId: local.id,
+        quantity: index ? "1" : "2",
+      })),
+    };
+    const result = await client.request(endpoint, "POST", command);
+    expect(await client.request(endpoint, "POST", command)).toEqual(result);
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: local.id } })
+      ).stockQuantity.toString(),
+    ).toBe("9");
+    const report = await client.request<{ items: { serviceId: string }[] }>(
+      `/businesses/${businessId}/products/service-contribution`,
+    );
+    expect(
+      report.items.find((row) => row.serviceId === split[0]!.id),
+    ).toMatchObject({
+      grossMinor: "6000",
+      discountMinor: "600",
+      collectedMinor: "5400",
+      commissionMinor: "1080",
+      materialMinor: "500",
+      contributionMinor: "3820",
+      usage: [{ productId: local.id, quantity: "2", unit: "UNIT" }],
+    });
+    expect(
+      report.items.find((row) => row.serviceId === split[1]!.id),
+    ).toMatchObject({
+      grossMinor: "4000",
+      discountMinor: "400",
+      collectedMinor: "3600",
+      commissionMinor: "720",
+      materialMinor: "250",
+      contributionMinor: "2630",
+      usage: [{ productId: local.id, quantity: "1", unit: "UNIT" }],
+    });
+
     const ids = Array.from({ length: 100 }, () => randomUUID());
     await db.service.createMany({
       data: ids.map((id) => ({
@@ -547,7 +683,12 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
     expect(all.until).toBe(first.until);
     expect(all.nextCursor).toBeNull();
     expect(all.items.map((row) => row.serviceId)).toEqual(
-      [...ids, service.id, mixedService.id].sort(),
+      [
+        ...ids,
+        service.id,
+        mixedService.id,
+        ...split.map(({ id }) => id),
+      ].sort(),
     );
     await expect(
       businessInventory.readServiceContribution(

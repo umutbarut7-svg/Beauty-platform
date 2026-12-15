@@ -15,10 +15,13 @@ import {
   type CatalogSearchMode,
 } from "./discovery-catalog";
 
+import { StreetDetail } from "./StreetDetail";
 import { DiscoverySectorPicker } from "./DiscoverySectorPicker";
 
 type SearchMode = "service" | CatalogSearchMode;
 type DiscoveryMatch = m.ServiceMatch & {
+  district?: string | null;
+  description?: string | null;
   professionals?: {
     id: string;
     displayName: string;
@@ -80,7 +83,9 @@ export function ServiceMatchPanel({
     useState<discoveryCategories.DiscoveryCategoryFilter | null>(null);
   const lock = useRef(false);
   const [retry, setRetry] = useState<null | (() => Promise<void>)>(null);
+  const [facet, filter] = useState<storefront.Facet>("all");
   function clear() {
+    filter("all");
     setRetry(null);
     setResults(null);
     setSelected(null);
@@ -139,7 +144,8 @@ export function ServiceMatchPanel({
       noMatch: !prior?.items.length && next.noMatch,
     });
   }
-  const pins = storefront.places(results?.items ?? []);
+  const rows = storefront.visible(results?.items ?? [], facet);
+  const pins = storefront.places(rows);
   const publication = selected?.publication;
   const offerHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -259,10 +265,32 @@ export function ServiceMatchPanel({
         </div>
       )}
       {results && !results.noMatch && (
-        <p role="status">
-          {results.items.length} işletme gösteriliyor
-          {results.nextCursor ? " · Daha fazla sonuç var" : ""}
-        </p>
+        <>
+          <div
+            className="oz-facets"
+            role="group"
+            aria-label="Yüklenen işletmeleri filtrele"
+          >
+            {storefront.facets.map(([key, label]) => (
+              <button
+                type="button"
+                key={key}
+                disabled={busy}
+                aria-pressed={key === facet}
+                onClick={() => {
+                  filter(key);
+                  setSelected(null);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p role="status">
+            {rows.length} / {results.items.length} işletme gösteriliyor
+            {results.nextCursor ? " · Daha fazla sonuç var" : ""}
+          </p>
+        </>
       )}
       {busy && <p role="status">Kontrol ediliyor…</p>}
       {results?.noMatch && (
@@ -291,7 +319,7 @@ export function ServiceMatchPanel({
       )}
       {pins.length > 0 && (
         <details className="oz-places">
-          <summary>Konum haritası · {pins.length} işletme</summary>
+          <summary>Konum özeti · {pins.length} işletme</summary>
           <div className="oz-map">
             <span>Kuzey ↑</span>
             {pins.map(({ row, left, top }, i) => (
@@ -313,7 +341,7 @@ export function ServiceMatchPanel({
         </details>
       )}
       <div className="discovery-results">
-        {results?.items.map((b) => (
+        {rows.map((b) => (
           <article
             className="discovery-result"
             id={"salon-" + b.businessId}
@@ -336,61 +364,81 @@ export function ServiceMatchPanel({
             <h2>{b.name}</h2>
             <GoogleScore value={b.googleRating} />
             <p>
-              {b.city ?? "Şehir bilgisi yok"} ·{" "}
-              {b.verified ? "İşletme doğrulanmış" : "İşletme doğrulaması yok"}
+              {[b.district, b.city].filter(Boolean).join(" · ") ||
+                "Şehir bilgisi yok"}{" "}
+              · {b.verified ? "İşletme doğrulanmış" : "İşletme doğrulaması yok"}
             </p>
+            {b.description && <p>{b.description}</p>}
+            {b.point && <StreetDetail point={b.point} name={b.name} />}
+            {customerEnabled && /^[A-Za-z0-9_-]{1,64}$/.test(b.businessId) && (
+              <a
+                className="oz-shop"
+                href={`/customer?shop=${encodeURIComponent(b.businessId)}#randevularim`}
+              >
+                Randevusuz ürün siparişi · {b.name} ›
+              </a>
+            )}
             {b.professionals?.map((professional) => (
-              <div key={professional.id}>
-                <strong>{professional.displayName}</strong> {professional.title}{" "}
-                {customerPanel.staffRatingLabel(professional.staffRating)}
-                {!!professional.portfolioLinks?.length && (
-                  <details>
-                    <summary style={{ paddingBlock: 12, cursor: "pointer" }}>
-                      {professional.displayName} · Portföy
-                    </summary>
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: 12,
-                        overflowX: "auto",
-                        alignItems: "center",
-                      }}
-                    >
-                      {portfolio
-                        .samples(professional.portfolioLinks)
-                        .map(({ url, kind }, i) => (
-                          <a
-                            key={url}
-                            href={url}
-                            rel="noopener noreferrer"
-                            target="_blank"
-                            style={{ minWidth: 120 }}
-                          >
-                            {kind === "Fotoğraf" && (
-                              <img
-                                alt={
-                                  professional.displayName +
-                                  " çalışma " +
-                                  (i + 1)
-                                }
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                src={url}
-                                style={{
-                                  width: 120,
-                                  height: 145,
-                                  objectFit: "cover",
-                                  borderRadius: 16,
-                                  display: "block",
-                                }}
-                              />
-                            )}
-                            {kind} · {i + 1} ↗
-                          </a>
-                        ))}
-                    </div>
-                  </details>
-                )}
+              <div className="oz-expert" key={professional.id}>
+                <span className="oz-monogram" aria-hidden="true">
+                  {professional.displayName
+                    .trim()
+                    .slice(0, 1)
+                    .toLocaleUpperCase("tr")}
+                </span>
+                <div>
+                  <strong>{professional.displayName}</strong>{" "}
+                  {professional.title}{" "}
+                  {customerPanel.staffRatingLabel(professional.staffRating)}
+                  {!!professional.portfolioLinks?.length && (
+                    <details>
+                      <summary style={{ paddingBlock: 12, cursor: "pointer" }}>
+                        {professional.displayName} · Portföy
+                      </summary>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 12,
+                          overflowX: "auto",
+                          alignItems: "center",
+                        }}
+                      >
+                        {portfolio
+                          .samples(professional.portfolioLinks)
+                          .map(({ url, kind }, i) => (
+                            <a
+                              key={url}
+                              href={url}
+                              rel="noopener noreferrer"
+                              target="_blank"
+                              style={{ minWidth: 120 }}
+                            >
+                              {kind === "Fotoğraf" && (
+                                <img
+                                  alt={
+                                    professional.displayName +
+                                    " çalışma " +
+                                    (i + 1)
+                                  }
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  src={url}
+                                  style={{
+                                    width: 120,
+                                    height: 145,
+                                    objectFit: "cover",
+                                    borderRadius: 16,
+                                    display: "block",
+                                  }}
+                                />
+                              )}
+                              {kind} · {i + 1} ↗
+                            </a>
+                          ))}
+                      </div>
+                    </details>
+                  )}
+                </div>
               </div>
             ))}
             {b.services.length === 0 && (

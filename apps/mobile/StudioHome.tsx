@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, View, StyleSheet, ScrollView } from "react-native";
+import { Image, Pressable, View, StyleSheet, ScrollView } from "react-native";
 import {
   customerPanel,
   historicalBookingTarget,
@@ -75,8 +75,32 @@ export function CustomerHome({
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
   return (
     <View style={s.stack}>
-      <Text style={s.kicker}>SANA ÖZEL</Text>
+      <View style={s.inline}>
+        <StudioIcon name="spark" size={17} />
+        <Text style={s.kicker}>SANA ÖZEL</Text>
+      </View>
       <Text style={s.title}>Bugün sana ne iyi gelir?</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Hizmet, işletme veya uzman keşfet"
+        disabled={busy}
+        onPress={() => onOpen("discover")}
+        style={s.explore}
+      >
+        <Image
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          source={require("./assets/sectors.jpg")}
+          accessible={false}
+          style={{ width: "100%", height: 106 }}
+        />
+        <View style={s.search}>
+          <StudioIcon name="discover" size={20} />
+          <Text style={[s.small, { flex: 1 }]}>
+            Hizmet, işletme veya uzman ara
+          </Text>
+          <Text style={s.action}>›</Text>
+        </View>
+      </Pressable>
       <StudioTiles
         busy={busy}
         items={[
@@ -215,18 +239,6 @@ export function BusinessHome({
   return (
     <View style={s.stack}>
       <Text style={s.kicker}>{data?.date ?? "Gün özeti"}</Text>
-      <StudioTiles
-        busy={busy}
-        items={shortcuts({
-          manage: b.canManageSchedule === true,
-          finance: b.canReadFinance === true,
-          selected: true,
-        })}
-        open={(screen, section) => {
-          if (screen !== "home" && screen !== "quick")
-            open({ screen, ...(section ? { section } : {}) });
-        }}
-      />
       {data?.money && (
         <Pressable
           accessibilityRole="button"
@@ -234,9 +246,12 @@ export function BusinessHome({
           onPress={() => open({ screen: "insights", section: "cash" })}
           style={s.hero}
         >
-          <Text style={s.eyeline}>GÜNLÜK CİRO · TAHSİLAT</Text>
+          <View style={s.inline}>
+            <StudioIcon name="chart" size={20} color="#e6caff" />
+            <Text style={s.eyeline}>GÜNLÜK TAHSİLAT</Text>
+          </View>
           {data.money.totals.map((t) => (
-            <View key={t.gross}>
+            <View key={t.gross} style={{ gap: 4 }}>
               <Text style={s.white}>{t.gross}</Text>
               <Text style={s.whiteSmall}>İade sonrası {t.net}</Text>
             </View>
@@ -244,15 +259,20 @@ export function BusinessHome({
           {!data.money.totals.length && (
             <Text style={s.white}>Tahsilat yok</Text>
           )}
-          <Text style={s.whiteSmall}>
-            Kasa {data.money.open ? "açık" : "kapalı"} →
-          </Text>
+          <View style={s.status}>
+            <Text style={s.whiteSmall}>
+              Kasa {data.money.open ? "açık" : "kapalı"} →
+            </Text>
+          </View>
         </Pressable>
       )}
       <View style={s.row}>
         {data && data.capacity !== undefined && (
           <View style={s.cell}>
-            <Text style={s.small}>Doluluk</Text>
+            <View style={s.inline}>
+              <StudioIcon name="chart" size={17} />
+              <Text style={s.small}>Doluluk</Text>
+            </View>
             <Text style={s.heading}>
               {data.capacity === null ? "Mesai yok" : "%" + data.capacity}
             </Text>
@@ -270,7 +290,10 @@ export function BusinessHome({
             style={s.cell}
             onPress={() => open({ screen: "inventory" })}
           >
-            <Text style={s.small}>Kritik stok</Text>
+            <View style={s.inline}>
+              <StudioIcon name="inventory" size={17} />
+              <Text style={s.small}>Kritik stok</Text>
+            </View>
             <Text style={s.heading}>{data.stock.count} ürün →</Text>
             <Text numberOfLines={1} style={s.small}>
               {data.stock.names}
@@ -278,6 +301,18 @@ export function BusinessHome({
           </Pressable>
         )}
       </View>
+      <StudioTiles
+        busy={busy}
+        items={shortcuts({
+          manage: b.canManageSchedule === true,
+          finance: b.canReadFinance === true,
+          selected: true,
+        })}
+        open={(screen, section) => {
+          if (screen !== "home" && screen !== "quick")
+            open({ screen, ...(section ? { section } : {}) });
+        }}
+      />
       {data?.calendar && (
         <Pressable
           accessibilityRole="button"
@@ -287,10 +322,16 @@ export function BusinessHome({
         >
           <Text style={s.heading}>Sıradaki randevular →</Text>
           {data.calendar.items.map((x) => (
-            <Text key={x.id} style={s.action}>
-              {x.time} {x.name}
-              {x.staff ? " · " + x.staff : ""}
-            </Text>
+            <View key={x.id} style={s.agenda}>
+              <StudioIcon name="bookings" size={20} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontWeight: "600" }}>{x.name}</Text>
+                {!!x.staff && <Text style={s.small}>{x.staff}</Text>}
+              </View>
+              <View style={s.time}>
+                <Text style={s.action}>{x.time}</Text>
+              </View>
+            </View>
           ))}
           {data.calendar.more ? (
             <Text style={s.small}>İlk 50 kayıt · Tümünü gör</Text>
@@ -349,7 +390,10 @@ export function PassportIntro({
   const s = useStudio();
   return (
     <View style={s.hero}>
-      <Text style={s.eyeline}>BEAUTY PASSPORT</Text>
+      <View style={s.inline}>
+        <StudioIcon name="passport" size={22} color="#e6caff" />
+        <Text style={s.eyeline}>BEAUTY PASSPORT</Text>
+      </View>
       <Text style={s.white}>Bakım yolculuğun</Text>
       <Text style={s.whiteSmall}>
         {count
@@ -364,6 +408,48 @@ export function PassportIntro({
 const useStudio = createThemedStyles((p) =>
   StyleSheet.create({
     stack: { gap: 12 },
+    explore: {
+      borderWidth: 1,
+      borderColor: p.border,
+      overflow: "hidden",
+      backgroundColor: p.surface,
+      borderRadius: 20,
+    },
+    search: {
+      flexDirection: "row",
+      gap: 10,
+      padding: 14,
+      alignItems: "center",
+    },
+    inline: {
+      flexDirection: "row",
+      gap: 7,
+      alignItems: "center",
+      flexWrap: "wrap",
+    },
+    agenda: {
+      flexDirection: "row",
+      gap: 10,
+      alignItems: "center",
+      paddingTop: 10,
+      borderTopColor: p.border,
+      borderTopWidth: 1,
+    },
+    time: {
+      paddingVertical: 6,
+      paddingHorizontal: 11,
+      backgroundColor: p.raised,
+      borderRadius: 14,
+    },
+    status: {
+      alignSelf: "flex-start",
+      backgroundColor: "#ffffff14",
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: "#ffffff33",
+    },
     row: {
       flexDirection: "row",
       gap: 10,
@@ -399,14 +485,15 @@ const useStudio = createThemedStyles((p) =>
     heading: { fontWeight: "700", fontSize: 18 },
     white: {
       fontWeight: "700",
-      fontSize: 26,
+      fontSize: 28,
       color: "#fff8ed",
       letterSpacing: -0.6,
     },
     whiteSmall: { fontSize: 14, color: "#fff7f1" },
     eyeline: {
       fontSize: 11,
-      color: "#e8cdef",
+      color: "#ebd7ff",
+      flexShrink: 1,
       letterSpacing: 1.8,
       fontWeight: "700",
     },

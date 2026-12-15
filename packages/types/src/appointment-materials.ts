@@ -21,6 +21,30 @@ function endpoint(businessId: string, appointmentId: string) {
     throw new Error("Sarf randevusu doğrulanamadı.");
   return `/businesses/${businessId}/appointments/${appointmentId}/materials`;
 }
+function service(value: unknown) {
+  const row = object(value);
+  if (
+    !resourceId(row.serviceId) ||
+    typeof row.serviceName !== "string" ||
+    !row.serviceName.trim()
+  )
+    throw new Error("Sarf hizmeti doğrulanamadı.");
+  return { serviceId: row.serviceId, serviceName: row.serviceName };
+}
+function lineKey(line: { productId: string; serviceId?: string }) {
+  return (line.serviceId ?? "") + ":" + line.productId;
+}
+export function materialTotal(values: string[]) {
+  let total = 0;
+  for (const value of values) {
+    const v = value.trim().replace(",", ".");
+    if (!v) continue;
+    if (!decimal.test(v)) return "";
+    total += Math.round(Number(v) * 1000);
+    if (!Number.isSafeInteger(total)) return "";
+  }
+  return (total / 1000).toString();
+}
 function parseReceipt(
   value: unknown,
   appointmentId: string,
@@ -52,6 +76,7 @@ function parseReceipt(
       )
         throw new Error("Sarf ürün satırı doğrulanamadı.");
       return {
+        ...(line.serviceId == null ? {} : service(line)),
         productId: line.productId,
         movementId: line.movementId,
         productName: line.productName,
@@ -62,7 +87,7 @@ function parseReceipt(
       };
     },
   );
-  if (new Set(items.map((line) => line.productId)).size !== items.length)
+  if (new Set(items.map(lineKey)).size !== items.length)
     throw new Error("Yinelenen sarf satırı.");
   return {
     appointmentId,
@@ -75,7 +100,7 @@ function parseReceipt(
     items,
   };
 }
-export async function readAppointmentMaterials(
+export async function readMaterialContext(
   api: Api,
   businessId: string,
   appointmentId: string,
@@ -83,9 +108,27 @@ export async function readAppointmentMaterials(
   const row = object(
     await api.request<unknown>(endpoint(businessId, appointmentId)),
   );
-  return row.consumption === null
-    ? null
-    : parseReceipt(row.consumption, appointmentId);
+  const options: unknown = row.services ?? [];
+  if (!Array.isArray(options) || options.length > 4)
+    throw new Error("Geçersiz hizmet listesi.");
+  const services = options.map(service);
+  if (new Set(services.map((x) => x.serviceId)).size !== services.length)
+    throw new Error("Yinelenen hizmet.");
+  return {
+    services,
+    consumption:
+      row.consumption === null
+        ? null
+        : parseReceipt(row.consumption, appointmentId),
+  };
+}
+export async function readAppointmentMaterials(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+) {
+  return (await readMaterialContext(api, businessId, appointmentId))
+    .consumption;
 }
 export async function recordAppointmentMaterials(
   api: Api,
@@ -102,16 +145,21 @@ export async function recordAppointmentMaterials(
     appointmentId,
   );
   const requested = new Map(
-    payload.items.map((line) => [line.productId, quantity(line.quantity)]),
+    payload.items.map((line) => [lineKey(line), quantity(line.quantity)]),
   );
   if (
     receipt.reason !== payload.reason.trim() ||
     (receipt.noMaterials === true) !== (payload.noMaterials === true) ||
+    requested.size !== payload.items.length ||
     requested.size !== receipt.items.length ||
     receipt.items.some(
       (line) =>
-        !requested.has(line.productId) ||
-        Number(requested.get(line.productId)) !== Number(line.quantity),
+        Number(
+          requested.get(lineKey(line)) ??
+            (line.serviceId === receipt.serviceId
+              ? requested.get(":" + line.productId)
+              : undefined),
+        ) !== Number(line.quantity),
     )
   )
     throw new Error("Sarf yanıtı onaylanan listeyle eşleşmiyor.");
