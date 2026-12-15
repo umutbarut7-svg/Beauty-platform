@@ -1,3 +1,4 @@
+import { StudioDock } from "./StudioDock";
 import { CustomerHome, BusinessHome, PassportIntro } from "./StudioHome";
 import { StudioIcon } from "./StudioIcon";
 import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
@@ -45,8 +46,6 @@ import {
 } from "./booking-options";
 import {
   connectionDestination,
-  tabs,
-  tabForScreen,
   type BusinessView,
   type InsightSection,
   type Mode,
@@ -273,6 +272,7 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [mode, setMode] = useState<Mode>("customer");
+  const [exploring, setExploring] = useState(false);
   const [screen, setScreen] = useState<Screen>("discover");
   const [businessView, setBusinessView] = useState<BusinessView>("daily");
   const [insightSection, setInsightSection] = useState<InsightSection>("cash");
@@ -352,6 +352,7 @@ export default function App() {
   const reset = () => {
     setMode("customer");
     setScreen("discover");
+    setExploring(false);
     setBusinessView("daily");
     setInsightSection("cash");
     setName("");
@@ -1034,7 +1035,34 @@ export default function App() {
     : "";
   const singleBusiness =
     !!business && businesses.length === 1 && businesses[0]?.id === business.id;
-  const activeTab = tabForScreen(screen);
+  const home =
+    screen === "discover" &&
+    !exploring &&
+    !catalog &&
+    !matches.length &&
+    !discoveryQuery.trim() &&
+    !searched;
+  function openDock(route: Screen | "home", section?: InsightSection) {
+    if (busy) return;
+    if (route === "discover" || route === "home") {
+      setCatalog(null);
+      setExploring(route === "discover");
+      if (route === "home") {
+        setDiscoveryQuery("");
+        setDiscoveryCategory(null);
+        setDiscoveryMode("service");
+        clearDiscoveryResults();
+        setMatchCity("");
+        setVerifiedMatchesOnly(false);
+      }
+    }
+    if (route === "b2b") setRestock(undefined);
+    openWorkspaceDestination({
+      screen: route === "home" ? "discover" : route,
+      ...(section ? { section } : {}),
+    });
+    workspaceScroll.current?.scrollTo({ y: 0, animated: false });
+  }
   function openWorkspaceDestination(route: {
     screen: Screen;
     section?: InsightSection;
@@ -1202,26 +1230,18 @@ export default function App() {
                   <>
                     <View style={styles.hero}>
                       {user.role === "CUSTOMER" && (
-                        <View
-                          style={
-                            matches.length || discoveryQuery.trim()
-                              ? { display: "none" }
-                              : undefined
-                          }
-                        >
+                        <View style={!home ? { display: "none" } : undefined}>
                           <CustomerHome
                             key={user.id}
                             api={api}
                             actor={user.id}
                             busy={busy}
-                            onOpen={navigate}
+                            onOpen={openDock}
                             onBook={openSharedBooking}
                           />
                         </View>
                       )}
-                      {(user.role !== "CUSTOMER" ||
-                        matches.length > 0 ||
-                        !!discoveryQuery.trim()) && (
+                      {(user.role !== "CUSTOMER" || !home) && (
                         <Text style={styles.title}>Hizmetleri keşfet</Text>
                       )}
                     </View>
@@ -3149,32 +3169,19 @@ export default function App() {
         )}
       </ScrollView>
       {user && (
-        <View style={styles.tabBar} accessibilityRole="tablist">
-          {tabs[mode].map((tab) => (
-            <Pressable
-              key={tab.screen}
-              accessibilityRole="tab"
-              accessibilityLabel={tab.label}
-              accessibilityState={{
-                selected: activeTab === tab.screen,
-                disabled: busy,
-              }}
-              disabled={busy}
-              onPress={() => navigate(tab.screen)}
-              style={[styles.tab, activeTab === tab.screen && styles.activeTab]}
-            >
-              <StudioIcon name={tab.screen} />
-              <Text
-                style={[
-                  styles.tabLabel,
-                  activeTab === tab.screen && styles.activeTabText,
-                ]}
-              >
-                {tab.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <StudioDock
+          key={JSON.stringify([user.id, mode, business?.id, screen])}
+          mode={mode}
+          screen={screen}
+          home={home}
+          access={{
+            manage: business?.canManageSchedule === true,
+            finance: business?.canReadFinance === true,
+            selected: !!business,
+          }}
+          busy={busy}
+          open={openDock}
+        />
       )}
     </KeyboardScreen>
   );
@@ -3409,27 +3416,5 @@ const useAppStyles = createThemedStyles((palette) =>
       alignItems: "center",
     },
     amount: { color: palette.lavender, fontSize: 32, fontWeight: "600" },
-    tabBar: {
-      flexDirection: "row",
-      paddingHorizontal: 8,
-      paddingTop: 8,
-      paddingBottom: 10,
-      backgroundColor: palette.surface,
-      borderTopWidth: 1,
-      borderTopColor: palette.border,
-    },
-    tab: {
-      flex: 1,
-      minHeight: 58,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 4,
-      borderRadius: 16,
-      paddingHorizontal: 2,
-    },
-    activeTab: { backgroundColor: palette.raised },
-    tabMark: { color: palette.muted, fontSize: 23, lineHeight: 27 },
-    tabLabel: { color: palette.muted, fontSize: 10, fontWeight: "500" },
-    activeTabText: { color: palette.lavender },
   }),
 );

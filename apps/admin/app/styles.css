@@ -24,14 +24,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --background: #0b0910;
-    --surface: #17121f;
-    --raised: #2a2038;
-    --champagne: #2d2330;
-    --text: #f5efff;
-    --muted: #bfb0ce;
-    --border: #584769;
-    --accent: #e0c0f2;
+    --background: #06060d;
+    --surface: #101122;
+    --raised: #221939;
+    --champagne: #19172b;
+    --text: #faf8ff;
+    --muted: #c1bbd6;
+    --border: #393052;
+    --accent: #d1a4ff;
     --accent-text: #21112e;
     --focus: #d1a4ee;
     --alert: #38233c;
@@ -40,14 +40,14 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #0b0910;
-  --surface: #17121f;
-  --raised: #2a2038;
-  --champagne: #2d2330;
-  --text: #f5efff;
-  --muted: #bfb0ce;
-  --border: #584769;
-  --accent: #e0c0f2;
+  --background: #06060d;
+  --surface: #101122;
+  --raised: #221939;
+  --champagne: #19172b;
+  --text: #faf8ff;
+  --muted: #c1bbd6;
+  --border: #393052;
+  --accent: #d1a4ff;
   --accent-text: #21112e;
   --focus: #d1a4ee;
   --alert: #38233c;
@@ -319,8 +319,8 @@ button[aria-pressed="true"] {
 }
 .oz-board .oz-metrics .oz-feature {
   background:
-    radial-gradient(ellipse at top right, #936fa5, transparent 74%),
-    linear-gradient(118deg, #291937, #523267);
+    radial-gradient(ellipse at top right, #502989, transparent 74%),
+    linear-gradient(118deg, #100d21, #241640);
   color: #fff8ef;
   border-color: #82599a;
 }
@@ -472,4 +472,29 @@ nav button:has(svg),
 }
 .oz-track {
   min-width: 0;
+}
+.oz-board .oz-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+  gap: 8px;
+}
+.oz-board .oz-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-height: 52px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.oz-board .oz-actions svg {
+  color: var(--accent);
+}
+.oz-board .oz-actions button:is(:hover, :focus-visible) {
+  background: var(--raised);
+  border-color: var(--accent);
 }

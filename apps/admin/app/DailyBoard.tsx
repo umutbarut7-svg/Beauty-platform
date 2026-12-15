@@ -79,7 +79,7 @@ export function DailyBoard({
   role: string;
   busy: boolean;
   open: (
-    to: "finance" | "appointments" | "management" | "growth",
+    to: "finance" | "appointments" | "management" | "growth" | "suppliers",
     focus?: string,
   ) => void;
 }) {
@@ -127,6 +127,48 @@ export function DailyBoard({
         </div>
         {retry}
       </div>
+      <nav className="oz-actions" aria-label="Günün kısayolları">
+        <button disabled={busy} onClick={() => open("appointments")}>
+          <Glyph name="clock" />
+          Takvim
+        </button>
+        {day.money && (
+          <button
+            disabled={busy}
+            onClick={() => open("finance", "business-earnings")}
+          >
+            <Glyph name="people" />
+            Hakedişler
+          </button>
+        )}
+        {b.canManageSchedule && (
+          <>
+            <button
+              disabled={busy}
+              onClick={() => open("management", "business-stock-heading")}
+            >
+              <Glyph name="box" />
+              Stok
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => open("suppliers", "business-suppliers-heading")}
+            >
+              <Glyph name="box" />
+              B2B
+            </button>
+          </>
+        )}
+        {day.tip !== undefined && (
+          <button
+            disabled={busy}
+            onClick={() => open("growth", "business-assistants")}
+          >
+            <Glyph name="spark" />
+            Asistan
+          </button>
+        )}
+      </nav>
       <div className="oz-metrics">
         {day.money && (
           <button

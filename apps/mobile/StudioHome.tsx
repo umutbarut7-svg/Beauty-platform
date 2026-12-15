@@ -12,6 +12,7 @@ import {
   type PublishedShareService,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles, formatPrice } from "./ui";
+import { StudioTiles, shortcuts } from "./StudioDock";
 import { StudioIcon } from "./StudioIcon";
 import type { Screen, InsightSection } from "./navigation";
 type Base = { api: MvpApiClient; busy: boolean };
@@ -76,6 +77,22 @@ export function CustomerHome({
     <View style={s.stack}>
       <Text style={s.kicker}>SANA ÖZEL</Text>
       <Text style={s.title}>Bugün sana ne iyi gelir?</Text>
+      <StudioTiles
+        busy={busy}
+        items={[
+          ["discover", "Keşfet"],
+          ["passport", "Pasaport"],
+          ["consultation", "Danışmanlık"],
+        ]}
+        open={(route) => {
+          if (
+            route === "discover" ||
+            route === "passport" ||
+            route === "consultation"
+          )
+            onOpen(route);
+        }}
+      />
       {next && (
         <Pressable
           accessibilityRole="button"
@@ -157,7 +174,7 @@ export function CustomerHome({
         style={s.link}
         onPress={() => onOpen("consultation")}
       >
-        <StudioIcon name="discover" />
+        <StudioIcon name="spark" />
         <View style={{ flex: 1 }}>
           <Text style={s.action}>Görünümünü planla</Text>
           <Text style={s.small}>Ne istediğini birlikte netleştirelim.</Text>
@@ -198,6 +215,18 @@ export function BusinessHome({
   return (
     <View style={s.stack}>
       <Text style={s.kicker}>{data?.date ?? "Gün özeti"}</Text>
+      <StudioTiles
+        busy={busy}
+        items={shortcuts({
+          manage: b.canManageSchedule === true,
+          finance: b.canReadFinance === true,
+          selected: true,
+        })}
+        open={(screen, section) => {
+          if (screen !== "home" && screen !== "quick")
+            open({ screen, ...(section ? { section } : {}) });
+        }}
+      />
       {data?.money && (
         <Pressable
           accessibilityRole="button"
@@ -279,7 +308,7 @@ export function BusinessHome({
           style={s.link}
           onPress={() => open({ screen: "insights", section: "growth" })}
         >
-          <StudioIcon name="discover" />
+          <StudioIcon name="spark" />
           <View style={{ flex: 1 }}>
             <Text style={s.action}>İşletme asistanı →</Text>
             <Text style={s.small}>
@@ -351,12 +380,14 @@ const useStudio = createThemedStyles((p) =>
       gap: 10,
     },
     hero: {
-      backgroundColor: p.background === "#0b0910" ? "#36224b" : "#49305e",
+      backgroundColor: p.background === "#06060d" ? "#1c1234" : "#49305e",
       borderRadius: 24,
       padding: 21,
       gap: 7,
-      borderTopWidth: 3,
-      borderTopColor: "#cb9d91",
+      borderWidth: 1,
+      borderColor: p.border,
+      borderTopWidth: 1,
+      borderTopColor: p.lavender,
     },
     kicker: {
       letterSpacing: 2,
