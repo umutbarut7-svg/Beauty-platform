@@ -147,7 +147,10 @@ function Panel({
     setDraft(null);
     try {
       const next = await readAppointmentCollection(api, scope);
-      if (current === epoch.current) setData(next);
+      if (current === epoch.current) {
+        setData(next);
+        setMessage("");
+      }
     } finally {
       if (current === epoch.current) locked.current = false;
     }
@@ -190,6 +193,7 @@ function Panel({
     setDraft(null);
     setData(null);
     setMessage("");
+    let receiptVerified = false;
     try {
       await submitSalesRecovery(
         api,
@@ -205,6 +209,7 @@ function Panel({
         },
       );
       // Only a verified receipt clears the exact pending request.
+      receiptVerified = true;
       pendingStore.delete(scopeKey);
       if (current === epoch.current) {
         setUncertain(null);
@@ -215,6 +220,12 @@ function Panel({
       }
     } catch (error) {
       if (current === epoch.current) {
+        if (receiptVerified) {
+          setMessage(
+            "Tahsilat kaydı doğrulandı. Güncel bakiye yüklenemedi. Ödemeyi tekrarlamayın. Adisyon ve tahsilatı yenileyin.",
+          );
+          throw error;
+        }
         invalidateRecovery?.();
         setMessage(
           "Kurtarma kayıtlarını kontrol edin; yeni tahsilat yapmayın.",
