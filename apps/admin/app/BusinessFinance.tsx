@@ -152,12 +152,6 @@ export function BusinessFinance({
                 <dd>{money(t.commissionMinor, t.currency)}</dd>
                 <dt>Platform ücreti</dt>
                 <dd>{money(t.platformFeeMinor, t.currency)}</dd>
-                <dt>Komisyon</dt>
-                <dd>{money(t.commissionMinor, t.currency)}</dd>
-                <dt>Platform ücreti</dt>
-                <dd>{money(t.platformFeeMinor, t.currency)}</dd>
-                <dt>Kayıtlı indirim</dt>
-                <dd>{money(t.discountMinor, t.currency)}</dd>
                 <dt>Net kayıtlı gelir</dt>
                 <dd>{money(t.netRevenueMinor, t.currency)}</dd>
               </dl>
@@ -171,7 +165,7 @@ export function BusinessFinance({
         </h3>
         <p>
           Son 30 günde tamamlanan hizmetlerin tahsilatı, iadesi, sarf maliyeti
-          ve personel komisyonu.
+          ve personel komisyonu. Genel giderler katkıya dahil değildir.
         </p>
         {btn("Hizmet katkısını yükle", async () => {
           setContribution(null);
@@ -182,6 +176,28 @@ export function BusinessFinance({
         {contribution && !contribution.items.length && (
           <p>Bu dönemde tamamlanmış hizmet bulunamadı.</p>
         )}
+        {contribution?.hasMore && (
+          <p>
+            {contribution.items.length} hizmet ve para birimi grubu yüklendi.
+            Toplam için kalan kayıtları yükleyin.
+          </p>
+        )}
+        {contribution &&
+          businessInventory.contributionTotals(contribution).map((group) => (
+            <p key={"summary-" + group.currency}>
+              {group.currency} · {group.completed} işlem ·{" "}
+              {group.contribution === null
+                ? group.incomplete + " hizmet grubunda eksik kayıt var."
+                : "Toplam doğrudan katkı " +
+                  (group.minorUnit === null
+                    ? group.contribution + " alt birim"
+                    : formatMinorUnits(
+                        group.contribution,
+                        group.currency,
+                        group.minorUnit,
+                      ))}
+            </p>
+          ))}
         {contribution?.items.map((row) => {
           const amount = (value: string | null) =>
             value === null
@@ -227,7 +243,7 @@ export function BusinessFinance({
           })}
       </section>
       <AICostOverview
-        key={actorId + ":" + businessId}
+        key={"ai-" + actorId + ":" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
@@ -241,7 +257,7 @@ export function BusinessFinance({
       />
       <OperatingExpenses
         writable={writable}
-        key={actorId + ":" + businessId}
+        key={"finance-" + actorId + ":" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
@@ -514,7 +530,7 @@ export function BusinessFinance({
         )}
       </section>
       <FinanceIntegrity
-        key={actorId + ":" + businessId}
+        key={"integrity-" + actorId + ":" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}

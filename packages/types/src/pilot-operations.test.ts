@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  contributionTotals,
   readServiceContribution,
   moreServiceContribution,
 } from "./business-inventory.js";
@@ -93,4 +94,51 @@ it("only totals complete expense days and subtracts each reversal on its posting
   expect(() =>
     appendExpenses(page, { ...next, day: "2026-12-16" }, "a"),
   ).toThrow();
+});
+it("never publishes a partial or mixed-currency margin", async () => {
+  const page = await readServiceContribution(api(first), "a");
+  expect(contributionTotals(page)).toEqual([]);
+  const next = {
+    ...first,
+    hasMore: false,
+    nextCursor: null,
+    items: [
+      row(99, "USD"),
+      {
+        ...row(100),
+        commissionMinor: null,
+        missingCommission: "1",
+        contributionMinor: null,
+      },
+    ],
+  };
+  const all = await moreServiceContribution(api(next), "a", page);
+  expect(contributionTotals(all)).toMatchObject([
+    { currency: "TRY", completed: "101", contribution: null, incomplete: 1 },
+    { currency: "USD", completed: "1", contribution: "7200", incomplete: 0 },
+  ]);
+});
+
+it("counts a row with inconsistent currency precision only once", async () => {
+  const page = await readServiceContribution(
+    api({
+      ...first,
+      items: [
+        row(1),
+        {
+          ...row(2),
+          minorUnit: 3,
+          contributionMinor: null,
+          missingMaterials: "1",
+          materialMinor: null,
+        },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    }),
+    "a",
+  );
+  expect(contributionTotals(page)).toMatchObject([
+    { currency: "TRY", completed: "2", incomplete: 1, contribution: null },
+  ]);
 });

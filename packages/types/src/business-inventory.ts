@@ -574,3 +574,40 @@ export async function moreServiceContribution(
     throw new Error("Hizmet dönemi değişti.");
   return { ...next, items: [...report.items, ...next.items] };
 }
+
+export function contributionTotals(
+  report: Awaited<ReturnType<typeof readServiceContribution>>,
+) {
+  if (report.hasMore) return [];
+  const groups = new Map<
+    string,
+    {
+      currency: string;
+      minorUnit: number | null;
+      completed: bigint;
+      incomplete: number;
+      amount: bigint;
+    }
+  >();
+  for (const row of report.items) {
+    const group = groups.get(row.currency) ?? {
+      currency: row.currency,
+      minorUnit: row.minorUnit,
+      completed: 0n,
+      incomplete: 0,
+      amount: 0n,
+    };
+    group.completed += BigInt(row.completed);
+    if (row.contribution === null || group.minorUnit !== row.minorUnit)
+      group.incomplete++;
+    else group.amount += BigInt(row.contribution);
+    groups.set(row.currency, group);
+  }
+  return Array.from(groups.values(), (g) => ({
+    currency: g.currency,
+    minorUnit: g.minorUnit,
+    completed: g.completed.toString(),
+    incomplete: g.incomplete,
+    contribution: g.incomplete ? null : g.amount.toString(),
+  }));
+}

@@ -26,7 +26,7 @@ export function ServiceContribution({
       <Text accessibilityRole="header">Hizmet katkısı</Text>
       <Text>
         Son 30 günde tamamlanan hizmetlerin tahsilatı, iadesi, sarf maliyeti ve
-        personel komisyonu.
+        personel komisyonu. Genel giderler katkıya dahil değildir.
       </Text>
       <Button
         title="Hizmet katkısını yükle"
@@ -43,6 +43,28 @@ export function ServiceContribution({
       {report && !report.items.length && (
         <Text>Bu dönemde tamamlanmış hizmet bulunamadı.</Text>
       )}
+      {report?.hasMore && (
+        <Text>
+          {report.items.length} hizmet ve para birimi grubu yüklendi. Toplam
+          için kalan kayıtları yükleyin.
+        </Text>
+      )}
+      {report &&
+        businessInventory.contributionTotals(report).map((group) => (
+          <Text key={"summary-" + group.currency}>
+            {group.currency} · {group.completed} işlem ·{" "}
+            {group.contribution === null
+              ? group.incomplete + " hizmet grubunda eksik kayıt var."
+              : "Toplam doğrudan katkı " +
+                (group.minorUnit === null
+                  ? group.contribution + " alt birim"
+                  : formatMinorUnits(
+                      group.contribution,
+                      group.currency,
+                      group.minorUnit,
+                    ))}
+          </Text>
+        ))}
       {report?.items.map((row) => {
         const money = (value: string | null) =>
           value === null
