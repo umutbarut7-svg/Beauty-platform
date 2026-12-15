@@ -216,15 +216,15 @@ export function parseSaleTicket(
     r.currency !== "TRY" ||
     !Array.isArray(r.lines) ||
     !r.lines.length ||
-    r.lines.length > (appointmentId ? 21 : 20)
+    r.lines.length > (appointmentId ? 24 : 20)
   )
     throw new Error("Invalid sale ticket");
   const lines = r.lines.map((raw: unknown, index: number) => {
     const l = object(raw),
-      kind = appointmentId && index === 0 ? "SERVICE" : "PRODUCT";
+      kind = l.kind;
     if (
       l.position !== index + 1 ||
-      l.kind !== kind ||
+      (kind !== "SERVICE" && kind !== "PRODUCT") ||
       !resourceId(l.referenceId) ||
       typeof l.label !== "string" ||
       !l.label.trim() ||
@@ -251,9 +251,30 @@ export function parseSaleTicket(
     };
   });
   const products = lines.filter((l) => l.kind === "PRODUCT");
+  const services = lines.filter((l) => l.kind === "SERVICE");
+  if (
+    !validTicketOrder(lines, !appointmentId) ||
+    new Set(services.map((l) => l.referenceId)).size !== services.length
+  )
+    throw new Error("Invalid ticket services");
   if (new Set(products.map((l) => l.referenceId)).size !== products.length)
     throw new Error("Duplicate ticket product");
   return { id: r.id, currency: "TRY", lines, ...parseDiscount(r) };
+}
+export function validTicketOrder(
+  lines: readonly { kind: string; quantity: number }[],
+  retail: boolean,
+) {
+  const count = lines.filter((l) => l.kind === "SERVICE").length;
+  return (
+    (retail ? count === 0 : count >= 1 && count <= 4) &&
+    lines.length - count <= 20 &&
+    lines.every((l, i) =>
+      i < count
+        ? l.kind === "SERVICE" && l.quantity === 1
+        : l.kind === "PRODUCT",
+    )
+  );
 }
 export async function createSaleTicket(
   api: Pick<MvpApiClient, "request">,

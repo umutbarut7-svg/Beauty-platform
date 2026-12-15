@@ -53,6 +53,7 @@ export async function serviceExtras(
     },
   });
   const names: string[] = [];
+  const prices: string[] = [];
   let minutes = 0,
     amount = new Prisma.Decimal(0);
   for (const id of ids) {
@@ -72,8 +73,9 @@ export async function serviceExtras(
     minutes += duration + s.bufferBeforeMinutes + s.bufferAfterMinutes;
     amount = amount.plus(price);
     names.push(s.name);
+    prices.push(new Prisma.Decimal(price).toFixed(2));
   }
-  return { names, minutes, amount };
+  return { names, prices, minutes, amount };
 }
 
 export async function productRequests(

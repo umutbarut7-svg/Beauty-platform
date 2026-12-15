@@ -1484,6 +1484,7 @@ model StaffTimeOff {
 model Appointment {
   additionalServiceIds  String[]                   @default([])
   bookingLabel          String?
+  bookedServiceLines    Json?
   requestedProducts     Json?
   staffRating           StaffRating?
   id                    String                     @id @default(cuid())

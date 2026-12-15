@@ -872,6 +872,67 @@ it("connects published service discovery, consented demand and observed growth m
     expect(
       await db.inventoryMovement.count({ where: { appointmentId: booked.id } }),
     ).toBe(0);
+    // A completed visit must use the contracted service prices, even after a menu edit.
+    expect(stored.bookedServiceLines).toEqual([
+      { serviceId: service.id, name: service.name, price: "100.00" },
+      { serviceId: addon.id, name: addon.name, price: "25.50" },
+    ]);
+    await db.staffProfileService.updateMany({
+      where: {
+        businessId: business.id,
+        staffId: staff.id,
+        serviceId: addon.id,
+      },
+      data: { customPrice: "77" },
+    });
+    await db.appointment.update({
+      where: { id: booked.id },
+      data: { status: "COMPLETED", price: "125.49" },
+    });
+    const ticketPath = `/businesses/${business.id}/financial/appointments/${booked.id}/ticket`;
+    const delivery = { products: [{ productId: product.id, quantity: 2 }] };
+    await expect(
+      manager.request(ticketPath, "POST", delivery),
+    ).rejects.toMatchObject({ status: 409 });
+    await db.appointment.update({
+      where: { id: booked.id },
+      data: { price: stored.price },
+    });
+    const issuedVisit = await manager.request(ticketPath, "POST", delivery);
+    expect(issuedVisit).toMatchObject({
+      ticket: {
+        appointmentId: booked.id,
+        lines: [
+          {
+            position: 1,
+            kind: "SERVICE",
+            referenceId: service.id,
+            unitAmountMinor: "10000",
+          },
+          {
+            position: 2,
+            kind: "SERVICE",
+            referenceId: addon.id,
+            unitAmountMinor: "2550",
+          },
+          {
+            position: 3,
+            kind: "PRODUCT",
+            referenceId: product.id,
+            quantity: 2,
+            unitAmountMinor: "1450",
+          },
+        ],
+      },
+    });
+    expect(await manager.request(ticketPath, "POST", delivery)).toEqual(
+      issuedVisit,
+    );
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: product.id } })
+      ).stockQuantity.toString(),
+    ).toBe("213");
     await db.business.update({
       where: { id: business.id },
       data: { isPublic: false },

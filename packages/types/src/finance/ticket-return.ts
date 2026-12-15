@@ -133,7 +133,7 @@ export async function writeTicketReturn(
     !resourceId(command.requestId) ||
     !Number.isInteger(command.position) ||
     command.position < 1 ||
-    command.position > 21
+    command.position > 24
   )
     throw new Error("Invalid return scope");
   const { position, ...body } = command;

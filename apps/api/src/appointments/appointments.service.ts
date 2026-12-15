@@ -770,6 +770,18 @@ export class AppointmentsService {
           const basket = add
             ? {
                 additionalServiceIds: extras,
+                bookedServiceLines: [
+                  {
+                    serviceId: dto.serviceId,
+                    name: assignment.service.name,
+                    price: basePrice.toFixed(2),
+                  },
+                  ...extras.map((serviceId, i) => ({
+                    serviceId,
+                    name: add.names[i]!,
+                    price: add.prices[i]!,
+                  })),
+                ],
                 bookingLabel: [assignment.service.name, ...add.names].join(
                   " + ",
                 ),

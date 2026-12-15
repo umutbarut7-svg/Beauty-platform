@@ -624,7 +624,7 @@ export class MonetizationService {
     if (
       !Number.isSafeInteger(position) ||
       position < 1 ||
-      position > 21 ||
+      position > 24 ||
       !reason ||
       new Set(allocations.map((item) => item.originalEntryId)).size !==
         allocations.length
@@ -3051,6 +3051,8 @@ export class MonetizationService {
                 price: true,
                 serviceId: true,
                 bookingLabel: true,
+                bookedServiceLines: true,
+                additionalServiceIds: true,
                 businessCustomerId: true,
                 service: { select: { name: true } },
               },
@@ -3084,6 +3086,56 @@ export class MonetizationService {
           unitAmountMinor: await this.appointmentAmount(tx, appointment),
         };
         const lines = serviceLine ? [serviceLine] : [];
+        // Use only the transaction's booked amounts. Older appointments remain a single line.
+        if (
+          appointment &&
+          serviceLine &&
+          appointment.bookedServiceLines != null
+        ) {
+          const ids = [
+            appointment.serviceId,
+            ...appointment.additionalServiceIds,
+          ];
+          const parts = appointment.bookedServiceLines;
+          if (
+            !Array.isArray(parts) ||
+            parts.length !== ids.length ||
+            ids.length < 2 ||
+            ids.length > 4 ||
+            new Set(ids).size !== ids.length
+          )
+            throw new ConflictException("Invalid booked services");
+          lines.length = 0;
+          for (const [i, part] of parts.entries()) {
+            if (
+              !part ||
+              typeof part !== "object" ||
+              Array.isArray(part) ||
+              part.serviceId !== ids[i] ||
+              typeof part.name !== "string" ||
+              !part.name.trim() ||
+              part.name.length > 500 ||
+              typeof part.price !== "string" ||
+              !/^\d{1,10}\.\d{2}$/.test(part.price)
+            )
+              throw new ConflictException("Invalid booked service price");
+            lines.push({
+              position: i + 1,
+              kind: "SERVICE",
+              referenceId: ids[i]!,
+              label: part.name,
+              quantity: 1,
+              unitAmountMinor: await this.appointmentAmount(tx, {
+                currency,
+                price: part.price,
+              }),
+            });
+          }
+          if (this.ticketTotal(lines) !== serviceLine.unitAmountMinor)
+            throw new ConflictException(
+              "Service prices do not match appointment",
+            );
+        }
         for (const item of items) {
           const product = await tx.catalogProduct.findFirst({
             where: {
@@ -3175,13 +3227,29 @@ export class MonetizationService {
         }
         let discountMinor = 0n;
         if (discountPercent) {
+          // Cumulative rounding preserves the single quoted service total to the kuruş.
+          let serviceGross = 0n,
+            serviceNet = 0n;
           for (const line of lines) {
-            const net = BigInt(
-              salesTicket.discountedUnit(
-                line.unitAmountMinor.toString(),
-                discountPercent,
-              ),
-            );
+            let net: bigint;
+            if (line.kind === "SERVICE") {
+              serviceGross += line.unitAmountMinor;
+              const throughLine = BigInt(
+                salesTicket.discountedUnit(
+                  serviceGross.toString(),
+                  discountPercent,
+                ),
+              );
+              net = throughLine - serviceNet;
+              serviceNet = throughLine;
+            } else {
+              net = BigInt(
+                salesTicket.discountedUnit(
+                  line.unitAmountMinor.toString(),
+                  discountPercent,
+                ),
+              );
+            }
             if (net <= 0n)
               throw new ConflictException(
                 "Discount leaves no collectible balance",
@@ -3205,7 +3273,7 @@ export class MonetizationService {
             currency,
             createdById: user.id,
             lines: {
-              create: items.length || !serviceLine ? lines : serviceLine,
+              create: lines.length === 1 && serviceLine ? serviceLine : lines,
             },
           },
           include: { lines: { orderBy: { position: "asc" } } },

@@ -1,4 +1,4 @@
-import { parseDiscount } from "./sales-ticket.js";
+import { parseDiscount, validTicketOrder } from "./sales-ticket.js";
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId, minor, currencyCode } from "./financial-cash.js";
 export const METHODS = ["CASH", "POS", "BANK_TRANSFER"] as const;
@@ -80,7 +80,7 @@ export function parseTicket(input: unknown, scope: Scope, currency: string) {
     r.currency !== currency ||
     !Array.isArray(r.lines) ||
     r.lines.length < 1 ||
-    r.lines.length > (scope.retail ? 20 : 21)
+    r.lines.length > (scope.retail ? 20 : 24)
   )
     throw new Error("Invalid ticket scope");
   const lines = r.lines.map((input: unknown, index: number) => {
@@ -110,13 +110,7 @@ export function parseTicket(input: unknown, scope: Scope, currency: string) {
       unitAmountMinor: minor(line.unitAmountMinor),
     };
   });
-  if (
-    scope.retail
-      ? lines.some((line) => line.kind !== "PRODUCT")
-      : lines[0]?.kind !== "SERVICE" ||
-        lines[0]?.quantity !== 1 ||
-        lines.slice(1).some((line) => line.kind !== "PRODUCT")
-  )
+  if (!validTicketOrder(lines, !!scope.retail))
     throw new Error("Invalid appointment ticket");
   return { id: r.id, lines, ...parseDiscount(r) };
 }
