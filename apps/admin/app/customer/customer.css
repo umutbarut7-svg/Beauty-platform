@@ -209,3 +209,97 @@ button.customer-secondary {
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+
+.customer-dashboard-content > section {
+  background: var(--oz-card);
+  border-radius: 20px;
+}
+.customer-dashboard-content > section > h2 {
+  font-size: clamp(1.32rem, 2.75vw, 1.65rem);
+  font-weight: 650;
+}
+.customer-dashboard-content > section > h2:before {
+  content: "";
+  display: inline-block;
+  width: 0.76em;
+  height: 0.76em;
+  margin-inline-end: 0.43em;
+  background: var(--accent);
+  clip-path: polygon(
+    50% 0,
+    65% 35%,
+    100% 50%,
+    65% 65%,
+    50% 100%,
+    35% 65%,
+    0 50%,
+    35% 35%
+  );
+}
+.customer-sidebar {
+  background: var(--oz-card);
+  box-shadow: var(--panel-shadow);
+}
+.customer-sidebar a {
+  font-size: 0.94rem;
+  font-weight: 500;
+}
+.customer-sidebar a:is(:hover, :focus-visible) {
+  background: var(--raised);
+}
+.customer-booking-options {
+  margin-bottom: 0;
+  gap: 12px;
+}
+.customer-booking-options a {
+  gap: 0.55rem;
+  line-height: 1.4;
+}
+.customer-booking-options a svg {
+  flex-shrink: 0;
+}
+.customer-booking-options .oz-explore {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  aspect-ratio: 3;
+  min-height: 8rem;
+  border-radius: 16px;
+  border-color: var(--oz-line);
+  background:
+    linear-gradient(to top, #090610aa, transparent 62%),
+    url("/sectors.jpg") center/cover;
+  background-color: #140c24;
+}
+.oz-explore > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 8px 14px;
+  color: white;
+  background: #120b20ed;
+  border: 1px solid #a474d2;
+  border-radius: 12px;
+}
+.oz-explore svg {
+  color: #d6a6ff;
+}
+.oz-explore span span {
+  font-size: 1.35rem;
+}
+@media (max-width: 40rem) {
+  .customer-workspace {
+    padding-inline: 12px;
+  }
+  .customer-dashboard-content > section {
+    padding: 14px;
+  }
+  .customer-booking-options a {
+    width: 100%;
+    font-size: 0.89rem;
+  }
+  .customer-sidebar a {
+    font-size: 0.89rem;
+  }
+}

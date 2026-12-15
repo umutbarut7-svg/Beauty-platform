@@ -15,6 +15,34 @@ import { AppText as Text, createThemedStyles, formatPrice } from "./ui";
 import { StudioTiles, shortcuts } from "./StudioDock";
 import { StudioIcon } from "./StudioIcon";
 import type { Screen, InsightSection } from "./navigation";
+// Local alpha ramp works in native and web renderers without remote images.
+function Glow() {
+  return (
+    <Image
+      accessible={false}
+      resizeMode="stretch"
+      source={{
+        uri: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAYAAABpYH0BAAACtUlEQVR42t2aYW7kMAiFwTuH2/PuAWH/tFKGAn7YaWzPSFadZDRJvj7wg4T//VX6pQ87o13+2vHHmaP7snE9r52TmZOZq5mrmUuj5z8M7vOO802/c9v2CoC//Y/hItSpzycBVCfsvO3jASq4rwdn5ndu224bKihTEwIxSvp2v3YWC+j4awEkHoSonbkd7MzvSA9v47UImnfDmXKq8DyIdlGx+7LtUJmvh+CpuXBOQm4UHiX7r8fF8X6a+L/lCswuEoWADLksjBnAY0I4Cl0uqnBmyBdQuVQhWZT0KhFapUAvhGfBMKhGuYCToMTUIDdutYioSdBchORtZ/7WQmSjQnVqYjSEv+fyejjv2YsZgUhF9ZGBJ0EjYQTgoyHs2QgUIhXUx0F9jMy3BehdDBcXDCmUpxIA1CAHZo2H1B08baTVMaoRQEkUJp3zNXOeFoDrtcm2WYUpWel+NCkDP2etSQSZDcgI4nE50CuPrBLFgOuFLRfUp6ACS2Z6RQ5EmgdWhQIAVGNRLLgGqI+BVtqbCleEsHZgeiHaHIhqKgsbuhacdkK4sogsW4UziGIUJIEhztTnwVNwAUFzIK0O4axssiqUwJZEimtg3jsaYKZGW7d6lYNnkiMFZrnvaICaFPFe8W/VGKltJPfNAKSdFMgGIjsgvZuP/F7PtqDPmjPPSjvYmAhiBtIr0dC8lymvApBoAx+I2Juoj0dBT691vvdxAL2ciLTge81RHsh9xwLMlIiEJAPQEPOMAlzazqq0ujLQKLQZ9XVVuBvAXkh7T/aqqqvCSyHuCpCo/9oGF3zeLLwQ4s4AkVU6emCfQRt5DS580H4CQCQ3eiGPgOPJyDgGIAIygqgTyusq8TSAo4qMUsHIW1tv3z8VoHczGUy6Cd6P854OsAozAjvsDD4JYHajiDEfslX/Ab91OG4QDfH0AAAAAElFTkSuQmCC",
+      }}
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        width: "100%",
+        height: "100%",
+      }}
+    />
+  );
+}
+function tenderColor(method: string | null) {
+  return method === "CASH"
+    ? "#c395ff"
+    : method === "POS"
+      ? "#9056f0"
+      : method === "BANK_TRANSFER"
+        ? "#75dbcd"
+        : "#d4cedf";
+}
 type Base = { api: MvpApiClient; busy: boolean };
 type Picked = { target: OrzellShareTarget; service: PublishedShareService };
 export function CustomerHome({
@@ -23,8 +51,10 @@ export function CustomerHome({
   busy,
   onOpen,
   onBook,
+  onSector,
 }: {
   actor: string;
+  onSector?: (sector: number) => void;
   onOpen: (s: Screen) => void;
   onBook: (t: OrzellShareTarget) => Promise<boolean>;
 } & Base) {
@@ -87,12 +117,6 @@ export function CustomerHome({
         onPress={() => onOpen("discover")}
         style={s.explore}
       >
-        <Image
-          // eslint-disable-next-line @typescript-eslint/no-require-imports
-          source={require("./assets/sectors.jpg")}
-          accessible={false}
-          style={{ width: "100%", height: 106 }}
-        />
         <View style={s.search}>
           <StudioIcon name="discover" size={20} />
           <Text style={[s.small, { flex: 1 }]}>
@@ -101,16 +125,47 @@ export function CustomerHome({
           <Text style={s.action}>›</Text>
         </View>
       </Pressable>
+      <View style={s.row}>
+        {["Güzellik", "Spor", "Sağlık"].map((label, i) => (
+          <Pressable
+            key={label}
+            accessibilityRole="button"
+            accessibilityLabel={label + " kategorisini aç"}
+            disabled={busy}
+            onPress={() => (onSector ? onSector(i) : onOpen("discover"))}
+            style={({ pressed }) => [s.sector, pressed && { opacity: 0.75 }]}
+          >
+            <View
+              style={{ width: "100%", aspectRatio: 1.45, overflow: "hidden" }}
+            >
+              <Image
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                source={require("./assets/sectors.jpg")}
+                accessible={false}
+                style={{
+                  width: "300%",
+                  height: "100%",
+                  left: i === 0 ? "0%" : i === 1 ? "-100%" : "-200%",
+                }}
+              />
+            </View>
+            <View style={s.sectorLabel}>
+              <StudioIcon name={["service", "sport", "health"][i]!} size={16} />
+              <Text style={s.sectorText}>{label}</Text>
+            </View>
+          </Pressable>
+        ))}
+      </View>
       <StudioTiles
         busy={busy}
         items={[
-          ["discover", "Keşfet"],
+          ["bookings", "Randevular"],
           ["passport", "Pasaport"],
           ["consultation", "Danışmanlık"],
         ]}
         open={(route) => {
           if (
-            route === "discover" ||
+            route === "bookings" ||
             route === "passport" ||
             route === "consultation"
           )
@@ -124,9 +179,15 @@ export function CustomerHome({
           onPress={() => onOpen("bookings")}
           style={s.hero}
         >
-          <Text style={s.eyeline}>
-            {next.status === "PENDING" ? "ONAY BEKLİYOR" : "YAKLAŞAN RANDEVUN"}
-          </Text>
+          <Glow />
+          <View style={s.inline}>
+            <StudioIcon name="bookings" size={17} color="#ebd7ff" />
+            <Text style={s.eyeline}>
+              {next.status === "PENDING"
+                ? "ONAY BEKLİYOR"
+                : "YAKLAŞAN RANDEVUN"}
+            </Text>
+          </View>
           <Text style={s.white}>{next.serviceName}</Text>
           <Text style={s.whiteSmall}>{next.businessName}</Text>
           <Text style={s.whiteSmall}>
@@ -168,7 +229,7 @@ export function CustomerHome({
                   style={s.service}
                 >
                   <View style={s.row}>
-                    <StudioIcon name="service" size={32} />
+                    <StudioIcon name="service" size={22} />
                     <Text style={s.price}>
                       {formatPrice(
                         expert?.price ?? service.service.price,
@@ -185,7 +246,13 @@ export function CustomerHome({
                     {expert?.durationMinutes ?? service.service.durationMinutes}{" "}
                     dk
                   </Text>
-                  <Text style={s.action}>Saat seç →</Text>
+                  <View style={s.call}>
+                    <Text
+                      style={{ fontSize: 14, fontWeight: "600", color: "#fff" }}
+                    >
+                      Saat seç →
+                    </Text>
+                  </View>
                 </Pressable>
               );
             })}
@@ -246,6 +313,7 @@ export function BusinessHome({
           onPress={() => open({ screen: "insights", section: "cash" })}
           style={s.hero}
         >
+          <Glow />
           <View style={s.inline}>
             <StudioIcon name="chart" size={20} color="#e6caff" />
             <Text style={s.eyeline}>GÜNLÜK TAHSİLAT</Text>
@@ -254,6 +322,42 @@ export function BusinessHome({
             <View key={t.gross} style={{ gap: 4 }}>
               <Text style={s.white}>{t.gross}</Text>
               <Text style={s.whiteSmall}>İade sonrası {t.net}</Text>
+              {!!t.breakdown?.length && (
+                <>
+                  <View style={s.meter} accessible={false}>
+                    {t.breakdown.map((part) => (
+                      <View
+                        key={part.label}
+                        style={{
+                          flex: part.share,
+                          backgroundColor: tenderColor(part.method),
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <View style={s.legend}>
+                    {t.breakdown.map((part) => (
+                      <View
+                        key={part.label}
+                        style={{ flexGrow: 1, maxWidth: "100%", gap: 3 }}
+                      >
+                        <View style={s.inline}>
+                          <View
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: 4,
+                              backgroundColor: tenderColor(part.method),
+                            }}
+                          />
+                          <Text style={s.legendLabel}>{part.label}</Text>
+                        </View>
+                        <Text style={s.value}>{part.amount}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </>
+              )}
             </View>
           ))}
           {!data.money.totals.length && (
@@ -390,6 +494,7 @@ export function PassportIntro({
   const s = useStudio();
   return (
     <View style={s.hero}>
+      <Glow />
       <View style={s.inline}>
         <StudioIcon name="passport" size={22} color="#e6caff" />
         <Text style={s.eyeline}>BEAUTY PASSPORT</Text>
@@ -407,7 +512,53 @@ export function PassportIntro({
 }
 const useStudio = createThemedStyles((p) =>
   StyleSheet.create({
-    stack: { gap: 12 },
+    stack: { gap: 11 },
+    sector: {
+      flex: 1,
+      backgroundColor: p.surface,
+      borderWidth: 1,
+      borderColor: p.border,
+      borderRadius: 15,
+      overflow: "hidden",
+    },
+    sectorLabel: {
+      alignItems: "center",
+      justifyContent: "center",
+      flexWrap: "wrap",
+      gap: 5,
+      flexDirection: "row",
+      paddingVertical: 9,
+    },
+    sectorText: { fontSize: 13, fontWeight: "500", flexShrink: 1 },
+    call: {
+      alignSelf: "flex-start",
+      marginTop: 4,
+      borderRadius: 12,
+      paddingVertical: 8,
+      paddingHorizontal: 14,
+      backgroundColor: p.primary,
+    },
+    meter: {
+      height: 7,
+      borderRadius: 4,
+      flexDirection: "row",
+      gap: 2,
+      overflow: "hidden",
+      marginTop: 10,
+    },
+    legend: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+      marginVertical: 7,
+    },
+    legendLabel: { fontSize: 12, color: "#e8dcfa" },
+    value: {
+      fontSize: 14,
+      color: "#fff",
+      fontWeight: "600",
+      fontVariant: ["tabular-nums"],
+    },
     explore: {
       borderWidth: 1,
       borderColor: p.border,
@@ -466,9 +617,10 @@ const useStudio = createThemedStyles((p) =>
       gap: 10,
     },
     hero: {
-      backgroundColor: p.background === "#06060d" ? "#1c1234" : "#49305e",
-      borderRadius: 24,
-      padding: 21,
+      backgroundColor: p.background === "#06060d" ? "#191129" : "#49305e",
+      overflow: "hidden",
+      borderRadius: 19,
+      padding: 16,
       gap: 7,
       borderWidth: 1,
       borderColor: p.border,
@@ -481,15 +633,16 @@ const useStudio = createThemedStyles((p) =>
       fontSize: 11,
       fontWeight: "700",
     },
-    title: { fontSize: 29, fontWeight: "700", letterSpacing: -1 },
+    title: { fontSize: 26, fontWeight: "700", letterSpacing: -1 },
     heading: { fontWeight: "700", fontSize: 18 },
     white: {
       fontWeight: "700",
-      fontSize: 28,
-      color: "#fff8ed",
+      fontSize: 25,
+      color: "#fff",
+      fontVariant: ["tabular-nums"],
       letterSpacing: -0.6,
     },
-    whiteSmall: { fontSize: 14, color: "#fff7f1" },
+    whiteSmall: { fontSize: 14, color: "#eee3fd" },
     eyeline: {
       fontSize: 11,
       color: "#ebd7ff",
@@ -511,7 +664,7 @@ const useStudio = createThemedStyles((p) =>
       borderRadius: 18,
       gap: 6,
       backgroundColor: p.surface,
-      minHeight: 100,
+      minHeight: 90,
       borderColor: p.border,
       borderWidth: 1,
     },
@@ -524,8 +677,8 @@ const useStudio = createThemedStyles((p) =>
       flexShrink: 1,
     },
     service: {
-      padding: 17,
-      width: 255,
+      padding: 14,
+      width: 248,
       borderRadius: 22,
       borderColor: p.border,
       borderWidth: 1,

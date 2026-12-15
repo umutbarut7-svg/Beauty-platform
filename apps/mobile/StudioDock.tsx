@@ -48,6 +48,7 @@ export function StudioTiles({
           style={({ pressed }) => [s.tile, pressed && s.active]}
         >
           <StudioIcon
+            size={20}
             name={
               section === "growth"
                 ? "spark"
@@ -142,9 +143,10 @@ export function StudioDock({
                   <StudioIcon
                     name={!personal && route === "account" ? "menu" : route}
                     color={active ? p.lavender : p.muted}
-                    size={21}
+                    size={20}
                   />
                   <Text style={[s.label, active && s.current]}>{label}</Text>
+                  {active && <View style={s.indicator} />}
                 </>
               )}
             </Pressable>
@@ -172,12 +174,12 @@ const styles = createThemedStyles((p) =>
       gap: 4,
     },
     orb: {
-      width: 46,
-      height: 46,
+      width: 44,
+      height: 44,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: p.primary,
-      borderRadius: 23,
+      borderRadius: 22,
       borderWidth: 1,
       borderColor: p.lavender,
       shadowColor: "#903aff",
@@ -195,11 +197,11 @@ const styles = createThemedStyles((p) =>
     tile: {
       flexGrow: 1,
       flexBasis: "22%",
-      minWidth: 74,
+      minWidth: 65,
       alignItems: "center",
       justifyContent: "center",
       gap: 5,
-      minHeight: 68,
+      minHeight: 62,
       paddingVertical: 8,
       borderRadius: 14,
       borderWidth: 1,
@@ -207,8 +209,14 @@ const styles = createThemedStyles((p) =>
       backgroundColor: p.surface,
     },
     active: { backgroundColor: p.raised },
-    caption: { fontSize: 12, textAlign: "center" },
+    caption: { fontSize: 12, fontWeight: "500", textAlign: "center" },
     label: { fontSize: 11, textAlign: "center", color: p.muted },
+    indicator: {
+      height: 2,
+      width: 15,
+      borderRadius: 1,
+      backgroundColor: p.lavender,
+    },
     current: { color: p.lavender, fontWeight: "700" },
   }),
 );

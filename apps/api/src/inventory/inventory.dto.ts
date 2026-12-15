@@ -30,6 +30,11 @@ export class ProductPageDto {
 }
 export const QUANTITY = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/;
 export class ProductInput {
+  @IsOptional() @IsString() @Matches(QUANTITY) openingQuantity?: string;
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{1,10}(?:\.\d{1,6})?$/)
+  unitCost?: string;
   @IsString() @Matches(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/) sku!: string;
   @IsString() @MinLength(1) @MaxLength(120) name!: string;
   @IsOptional() @IsString() @MaxLength(120) brand?: string;

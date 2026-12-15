@@ -62,6 +62,26 @@ export async function readWorkspaceDay(
       return {
         open: r.shifts.some((s) => !s.closed),
         totals: r.totals.map((t) => ({
+          breakdown: t.tenders
+            .filter((x) => BigInt(x.collectedMinor) > 0n)
+            .map((x) => ({
+              method: x.method,
+              label:
+                x.method === "POS"
+                  ? "POS"
+                  : x.method === "CASH"
+                    ? "Nakit"
+                    : x.method === "BANK_TRANSFER"
+                      ? "Havale"
+                      : "Belirtilmemiş",
+              amount: formatMinorUnits(x.collectedMinor, t.currency),
+              // Quantize only the display ratio. The ledger and labels retain all minor units.
+              share:
+                Number(
+                  (BigInt(x.collectedMinor) * 1000000n) /
+                    BigInt(t.collectedMinor),
+                ) / 1000000,
+            })),
           gross: formatMinorUnits(t.collectedMinor, t.currency),
           refund: formatMinorUnits(t.refundedMinor, t.currency),
           net: formatMinorUnits(

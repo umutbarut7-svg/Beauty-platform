@@ -229,10 +229,34 @@ export function BusinessFinance({
                 ? `${value} ${row.currency} alt birim`
                 : formatMinorUnits(value, row.currency, row.minorUnit);
           return (
-            <article key={row.serviceId + ":" + row.currency}>
+            <article
+              className="oz-service-margin"
+              key={row.serviceId + ":" + row.currency}
+            >
               <h4>
                 {row.serviceName} · {row.completed} hizmet
               </h4>
+              {row.contribution !== null &&
+                row.materials !== null &&
+                row.commission !== null &&
+                BigInt(row.collected) > BigInt(row.refunded) &&
+                BigInt(row.contribution) >= 0n && (
+                  <div className="oz-allocation" aria-hidden="true">
+                    {[row.materials, row.commission, row.contribution].map(
+                      (value, i) => (
+                        <span
+                          key={i}
+                          style={{
+                            flexGrow: Number(
+                              (BigInt(value) * 1000000n) /
+                                (BigInt(row.collected) - BigInt(row.refunded)),
+                            ),
+                          }}
+                        />
+                      ),
+                    )}
+                  </div>
+                )}
               <dl>
                 <dt>Brüt hizmet bedeli</dt>
                 <dd>{amount(row.gross)}</dd>
@@ -259,11 +283,13 @@ export function BusinessFinance({
                 <dd>{amount(row.collected)}</dd>
                 <dt>İade</dt>
                 <dd>{amount(row.refunded)}</dd>
-                <dt>Sarf</dt>
+                <dt className="oz-material">Sarf</dt>
                 <dd>{amount(row.materials)}</dd>
-                <dt>Personel komisyonu</dt>
+                <dt className="oz-commission">Personel komisyonu</dt>
                 <dd>{amount(row.commission)}</dd>
-                <dt>Hizmet kârı (sabit giderler hariç)</dt>
+                <dt className="oz-profit">
+                  Hizmet kârı (sabit giderler hariç)
+                </dt>
                 <dd>{amount(row.contribution)}</dd>
               </dl>
               {row.contribution === null && (

@@ -397,3 +397,5 @@ export {
 } from "./assistant/assistant-service-match.js";
 export * from "./daily-workspace.js";
 export * as productOrders from "./product-orders.js";
+
+export * as salonImport from "./salon-import.js";

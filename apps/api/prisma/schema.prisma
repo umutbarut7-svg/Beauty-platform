@@ -4718,6 +4718,7 @@ model StaffEarningPayment {
 }
 
 model BeautyJobResult {
+  passportPhotos      PassportPhoto[]
   passportPublishedAt DateTime?
   id                  String                 @id @default(cuid())
   businessId          String
@@ -4766,6 +4767,7 @@ model MvpPhotoConsent {
 }
 
 model MvpPhoto {
+  passportLink    PassportPhoto?
   id              String             @id @default(uuid())
   ownerId         String
   consentId       String
@@ -5135,4 +5137,17 @@ model ProductOrder {
   @@unique([businessId, ticketId])
   @@index([businessId, createdAt, id])
   @@index([userId, createdAt, id])
+}
+
+model PassportPhoto {
+  photoId   String          @id
+  ownerId   String
+  resultId  String
+  side      String
+  createdAt DateTime        @default(now())
+  photo     MvpPhoto        @relation(fields: [ownerId, photoId], references: [ownerId, id], onDelete: Cascade)
+  result    BeautyJobResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, photoId])
+  @@unique([resultId, side])
 }

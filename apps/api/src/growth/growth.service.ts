@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { customerRewards } from "./customer-rewards.js";
 import { randomBytes } from "node:crypto";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -33,6 +34,9 @@ export class GrowthService {
     private readonly engine: GrowthEngine,
     private readonly globalization: GlobalizationEngine,
   ) {}
+  ownRewards(user: AuthenticatedUser, after?: string) {
+    return customerRewards(this.db, user, after);
+  }
   private async marketId(businessId: string) {
     const profile = await this.db.tenantGlobalizationProfile.findUnique({
       where: { businessId },

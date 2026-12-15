@@ -2,6 +2,7 @@ import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
+  salonImport as setup,
   portfolio,
   businessManagement as m,
   type MvpApiClient,
@@ -176,6 +177,14 @@ export function BusinessSetup({
       <Text style={styles.heading}>Profesyoneller, hizmetler ve uygunluk</Text>
       {message && <Text accessibilityRole="alert">{message}</Text>}
       {button("Yönetim kayıtlarını yükle", load)}
+      <SetupImport
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+        reload={load}
+      />
       <Text style={styles.heading}>Konum</Text>
       {locations.map((l) =>
         button(`${l.name}${l.id === locationId ? " ✓" : ""}`, async () => {
@@ -659,3 +668,128 @@ const useStyles = createThemedStyles((palette) =>
     white: { color: "white" },
   }),
 );
+
+function SetupImport({
+  api,
+  businessId,
+  busy,
+  run,
+  reload,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  reload: () => Promise<void>;
+}) {
+  const [sheet, choose] = useState<setup.Sheet>("Hizmetler");
+  const [input, edit] = useState("");
+  const [notice, notify] = useState("");
+  const [plan, set] = useState<Awaited<ReturnType<typeof setup.preview>>>();
+  const reset = (value: string) => {
+    edit(value);
+    set(undefined);
+    notify("");
+  };
+  async function action() {
+    notify("");
+    if (!plan) {
+      try {
+        const next = await setup.preview(api, businessId, sheet, input);
+        set(next);
+        notify(
+          next.count
+            ? next.count + " satır eklenecek."
+            : "Tüm satırlar kayıtlı.",
+        );
+      } catch (error) {
+        notify(error instanceof Error ? error.message : "Önizleme alınamadı.");
+        throw error;
+      }
+      return;
+    }
+    set(undefined);
+    notify("Sonuç kesinleşmedi. Kayıtları yeniden önizleyin.");
+    await setup.apply(api, businessId, plan);
+    edit("");
+    notify(plan.count + " satır aktarıldı.");
+    await reload();
+  }
+  const title = plan ? "Aktarımı onayla" : "Önizle";
+  const hint =
+    setup.instructions +
+    (sheet === "Hizmetler"
+      ? " Eksik hizmet kategorileri eklenir."
+      : sheet === "Vardiyalar"
+        ? " Vardiyalar kişi kişi kaydedilir."
+        : "");
+
+  const [shown, toggle] = useState(false);
+  const styles = useStyles();
+  return (
+    <View style={styles.container}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: shown }}
+        disabled={busy}
+        style={styles.button}
+        onPress={() => toggle(!shown)}
+      >
+        <Text style={styles.white}>
+          Toplu salon aktarımı {shown ? "−" : "+"}
+        </Text>
+      </Pressable>
+      {shown && (
+        <>
+          <Text>{hint}</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {setup.sheets.map((x) => (
+              <Pressable
+                key={x}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityState={{ selected: x === sheet }}
+                onPress={() => {
+                  if (x !== sheet) {
+                    choose(x);
+                    reset("");
+                  }
+                }}
+                style={styles.button}
+              >
+                <Text style={styles.white}>
+                  {sheet === x ? "✓ " : ""}
+                  {x}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text>{setup.formats[sheet]}</Text>
+          <TextInput
+            multiline
+            accessibilityLabel={sheet + " aktarım satırları"}
+            style={[styles.input, { minHeight: 100 }]}
+            editable={!busy}
+            autoCorrect={false}
+            value={input}
+            onChangeText={reset}
+          />
+          {plan?.labels.map((x, i) => (
+            <Text key={i}>{x}</Text>
+          ))}
+          {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
+          {input.trim() !== "" && plan?.count !== 0 && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              style={styles.button}
+              onPress={() => void run(action)}
+            >
+              <Text style={styles.white}>{title}</Text>
+            </Pressable>
+          )}
+        </>
+      )}
+    </View>
+  );
+}

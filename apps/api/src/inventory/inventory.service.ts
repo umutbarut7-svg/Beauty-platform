@@ -348,6 +348,22 @@ export class InventoryService {
         dto.products.some((p) => p.isPublic === true))
     )
       throw new BadRequestException("Invalid confirmed import");
+    const withCost = dto.products.some((p) => p.unitCost !== undefined);
+    for (const p of dto.products) {
+      if (
+        (!confirmed &&
+          (p.openingQuantity !== undefined || p.unitCost !== undefined)) ||
+        (p.openingQuantity !== undefined &&
+          (typeof p.openingQuantity !== "string" ||
+            !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(p.openingQuantity))) ||
+        (p.unitCost !== undefined &&
+          (typeof p.unitCost !== "string" ||
+            !/^\d{1,10}(?:\.\d{1,6})?$/.test(p.unitCost)))
+      )
+        throw new BadRequestException("Invalid opening inventory");
+      if (p.openingQuantity !== undefined)
+        this.quantity(p.openingQuantity, p.unit);
+    }
     const products = dto.products.map((p) => ({
       ...p,
       sku: p.sku.toUpperCase(),
@@ -369,7 +385,7 @@ export class InventoryService {
       dto.idempotencyKey,
       confirmed ? "CONFIRMED_IMPORT" : "IMPORT",
       products,
-      async (tx) => {
+      async (tx, parentId) => {
         const existing = await tx.catalogProduct.count({
           where: { businessId, sku: { in: products.map((p) => p.sku) } },
         });
@@ -378,12 +394,70 @@ export class InventoryService {
             "SKU already exists; no products were imported",
           );
         const ids: string[] = [];
-        for (const product of products) {
+        for (const { openingQuantity, unitCost, ...product } of products) {
+          const opening = new Prisma.Decimal(openingQuantity ?? "0");
+          const cost =
+            unitCost === undefined
+              ? {}
+              : { unitCost, costCurrency: product.currency };
           const created = await tx.catalogProduct.create({
-            data: { ...product, businessId },
+            data: {
+              ...product,
+              businessId,
+              ...cost,
+              ...(openingQuantity === undefined
+                ? {}
+                : { stockQuantity: opening }),
+            },
           });
           ids.push(created.id);
+          if (opening.gt(0)) {
+            const child = await tx.inventoryOperation.create({
+              data: {
+                businessId,
+                actorId: user.id,
+                type: "MOVEMENT",
+                keyHash: digest(
+                  "opening-stock\0" + parentId + "\0" + created.id,
+                ),
+                requestHash: digest(
+                  JSON.stringify([parentId, created.id, opening.toString()]),
+                ),
+                response: {
+                  kind: "OPENING_STOCK",
+                  parentOperationId: parentId,
+                  productId: created.id,
+                  quantity: opening.toString(),
+                },
+              },
+            });
+            await tx.inventoryMovement.create({
+              data: {
+                businessId,
+                productId: created.id,
+                operationId: child.id,
+                direction: "IN",
+                quantity: opening,
+                quantityAfter: opening,
+                reason: "Açılış sayımı",
+                ...cost,
+              },
+            });
+          }
         }
+        if (withCost || products.some((p) => p.openingQuantity !== undefined))
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              actorType: "USER",
+              action: "INVENTORY_OPENING_IMPORT",
+              resourceType: "InventoryOperation",
+              resourceId: parentId,
+              result: "SUCCEEDED",
+              metadata: { products: ids.length, withCost },
+            },
+          });
         return confirmed
           ? {
               businessId,
@@ -395,13 +469,21 @@ export class InventoryService {
             }
           : { ids };
       },
-      (tx) =>
-        this.permissions.assertBusinessAccess(
+      async (tx) => {
+        await this.permissions.assertBusinessAccess(
           user,
           businessId,
           "inventory:manage",
           tx,
-        ),
+        );
+        if (withCost)
+          await this.permissions.assertBusinessAccess(
+            user,
+            businessId,
+            "financial:manage",
+            tx,
+          );
+      },
     );
   }
   async update(

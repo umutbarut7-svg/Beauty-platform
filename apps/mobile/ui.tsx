@@ -19,14 +19,14 @@ const palettes = {
   },
   dark: {
     background: "#06060d",
-    surface: "#101122",
-    raised: "#221939",
-    field: "#0b0c19",
-    border: "#393052",
-    text: "#faf8ff",
-    muted: "#c1bbd6",
-    primary: "#7124cf",
-    lavender: "#d1a4ff",
+    surface: "#11101f",
+    raised: "#231735",
+    field: "#0f0d1b",
+    border: "#3e3153",
+    text: "#fcf9ff",
+    muted: "#c6bfd8",
+    primary: "#721bd1",
+    lavender: "#d6afff",
   },
 };
 
@@ -56,6 +56,8 @@ export function AppText({ style, ...props }: TextProps) {
       style={[
         {
           color: palette.text,
+          fontSize: 15,
+          letterSpacing: 0.05,
           fontFamily:
             Platform.OS === "web"
               ? "system-ui"

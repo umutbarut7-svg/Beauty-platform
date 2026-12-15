@@ -223,10 +223,12 @@ export function BusinessInventory({
           Toplu ürün ekle
         </summary>
         <p>
-          Tablodan 7 sütunu başlık olmadan kopyalayın: ürün kodu, ürün adı,
-          marka, fiyat, para birimi, birim (UNIT / ML / G), düşük stok eşiği. En
-          fazla 50 satır. Fiyatta binlik ayırıcı kullanmayın. İlk stok sıfır,
-          ürünler işletmeye özeldir.
+          Başlık olmadan en fazla 50 satır yapıştırın. İlk yedi sütun ürün kodu,
+          ad, marka, fiyat, para birimi, birim (UNIT / ML / G) ve düşük stok
+          eşiğidir. Ardından açılış miktarını ve birim maliyeti
+          ekleyebilirsiniz. Maliyet ürünün para birimindedir ve finans yetkisi
+          gerektirir. Boş miktar sıfır, boş maliyet bilinmiyor kabul edilir.
+          Ürünler işletmeye özel kaydedilir.
         </p>
 
         {pendingImport ? (
@@ -303,6 +305,8 @@ export function BusinessInventory({
                         <th>Fiyat</th>
                         <th>Birim</th>
                         <th>Eşik</th>
+                        <th>Açılış</th>
+                        <th>Birim maliyet</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -316,6 +320,12 @@ export function BusinessInventory({
                           </td>
                           <td>{units[p.unit]}</td>
                           <td>{p.lowStockThreshold}</td>
+                          <td>{p.openingQuantity ?? "0"}</td>
+                          <td>
+                            {p.unitCost === undefined
+                              ? "Belirtilmedi"
+                              : p.unitCost + " " + p.currency}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -334,7 +344,7 @@ export function BusinessInventory({
                       if (
                         window.confirm(
                           command.products.length +
-                            " ürün sıfır stokla ve işletmeye özel olarak kaydedilsin mi?",
+                            " ürün gösterilen açılış stokları ve maliyetlerle kaydedilsin mi?",
                         )
                       )
                         await submitImport(command);

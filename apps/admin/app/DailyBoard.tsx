@@ -21,12 +21,12 @@ const paths = {
 export function Glyph({ name }: { name: keyof typeof paths }) {
   return (
     <svg
-      width="21"
-      height="21"
+      width="19"
+      height="19"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="1.55"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -127,6 +127,102 @@ export function DailyBoard({
         </div>
         {retry}
       </div>
+      <div className="oz-metrics">
+        {day.money && (
+          <button
+            disabled={busy}
+            className="oz-feature"
+            onClick={() => open("finance")}
+          >
+            <span>
+              <Glyph name="wallet" />
+              Günlük tahsilat
+            </span>
+            {day.money.totals.length ? (
+              day.money.totals.map((t) => (
+                <span className="oz-amount" key={t.gross}>
+                  <strong>{t.gross}</strong>İade sonrası {t.net}
+                </span>
+              ))
+            ) : (
+              <strong>Tahsilat yok</strong>
+            )}
+          </button>
+        )}
+        {day.money && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              open(
+                "finance",
+                b.canWriteFinance ? "business-cash" : "business-close",
+              )
+            }
+          >
+            <span>
+              <Glyph name="wallet" />
+              Kasa
+            </span>
+            <strong className="oz-cash-state" data-open={day.money.open}>
+              {day.money.open ? "Açık" : "Kapalı"}
+            </strong>
+            {b.canWriteFinance ? "Hareketleri gör" : "Gün sonunu gör"}
+          </button>
+        )}
+        {day.capacity !== undefined && (
+          <button
+            disabled={busy}
+            onClick={() => open("appointments", "business-hours")}
+          >
+            <span>
+              <Glyph name="clock" />
+              Doluluk
+            </span>
+            {day.capacity === null ? (
+              <strong>Mesai yok</strong>
+            ) : (
+              <span className="oz-capacity">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 52 52"
+                  width="52"
+                  height="52"
+                  fill="none"
+                  strokeWidth="4"
+                >
+                  <circle cx="26" cy="26" r="21" stroke="var(--border)" />
+                  <circle
+                    cx="26"
+                    cy="26"
+                    r="21"
+                    stroke="var(--accent)"
+                    pathLength="100"
+                    strokeDasharray={
+                      Math.max(0, Math.min(100, day.capacity)) + " 100"
+                    }
+                    transform="rotate(-90 26 26)"
+                  />
+                </svg>
+                <strong>%{day.capacity}</strong>
+              </span>
+            )}
+            İzinler hariç mesai
+          </button>
+        )}
+        {day.stock && (
+          <button
+            disabled={busy}
+            onClick={() => open("management", "business-stock-heading")}
+          >
+            <span>
+              <Glyph name="box" />
+              Kritik stok
+            </span>
+            <strong>{day.stock.count} ürün</strong>
+            {day.stock.names || "Stokları incele"}
+          </button>
+        )}
+      </div>
       <nav className="oz-actions" aria-label="Günün kısayolları">
         <button disabled={busy} onClick={() => open("appointments")}>
           <Glyph name="clock" />
@@ -169,80 +265,6 @@ export function DailyBoard({
           </button>
         )}
       </nav>
-      <div className="oz-metrics">
-        {day.money && (
-          <button
-            disabled={busy}
-            className="oz-feature"
-            onClick={() => open("finance")}
-          >
-            <span>
-              <Glyph name="wallet" />
-              Günlük ciro · tahsilat
-            </span>
-            {day.money.totals.length ? (
-              day.money.totals.map((t) => (
-                <span className="oz-amount" key={t.gross}>
-                  <strong>{t.gross}</strong>İade sonrası {t.net}
-                </span>
-              ))
-            ) : (
-              <strong>Tahsilat yok</strong>
-            )}
-          </button>
-        )}
-        {day.money && (
-          <button
-            disabled={busy}
-            onClick={() =>
-              open(
-                "finance",
-                b.canWriteFinance ? "business-cash" : "business-close",
-              )
-            }
-          >
-            <span>
-              <Glyph name="wallet" />
-              Kasa
-            </span>
-            <strong>{day.money.open ? "Açık" : "Kapalı"}</strong>
-            {b.canWriteFinance ? "Hareketleri gör" : "Gün sonunu gör"}
-          </button>
-        )}
-        {day.capacity !== undefined && (
-          <button
-            disabled={busy}
-            onClick={() => open("appointments", "business-hours")}
-          >
-            <span>
-              <Glyph name="clock" />
-              Doluluk
-            </span>
-            <strong>
-              {day.capacity === null ? "Mesai yok" : "%" + day.capacity}
-            </strong>
-            {day.capacity !== null && (
-              <span className="oz-track">
-                <i style={{ width: day.capacity + "%" }} />
-              </span>
-            )}
-            İzinler hariç mesai
-          </button>
-        )}
-        {day.stock && (
-          <button
-            disabled={busy}
-            onClick={() => open("management", "business-stock-heading")}
-          >
-            <span>
-              <Glyph name="box" />
-              Kritik stok
-            </span>
-            <strong>{day.stock.count} ürün</strong>
-            {day.stock.names || "Stokları incele"}
-          </button>
-        )}
-      </div>
       <div className="oz-pair">
         {day.calendar && (
           <article>
@@ -254,7 +276,7 @@ export function DailyBoard({
               <div key={v.id} className="oz-visit">
                 <time>{v.time}</time>
                 <b>{v.name}</b>
-                <span>{v.staff}</span>
+                {v.staff && <span>{v.staff}</span>}
               </div>
             ))}
             {day.calendar.more ? (

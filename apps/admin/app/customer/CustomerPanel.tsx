@@ -1,4 +1,5 @@
 "use client";
+import { PassportPhotos } from "./PassportPhotos";
 import { ProductOrders } from "../ProductOrders";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
@@ -738,6 +739,11 @@ export function CustomerPanel({
                       ).toLocaleDateString("tr-TR")}{" "}
                       · {v.summary}
                     </p>
+                    <PassportPhotos
+                      key={actor + ":" + v.id}
+                      api={api}
+                      resultId={v.id}
+                    />
                     {v.appointment?.products?.length ? (
                       <p>
                         Kullanılan ürünler ·{" "}

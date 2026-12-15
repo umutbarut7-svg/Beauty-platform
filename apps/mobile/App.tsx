@@ -1,3 +1,5 @@
+import { ActionButton } from "./ActionButton";
+import { PassportPhotos } from "./PassportPhotos";
 import { ExpertPortfolio } from "./ExpertPortfolio";
 import { ExpertDay } from "./ExpertDay";
 import { DiscoveryMap } from "./DiscoveryMap";
@@ -284,6 +286,7 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [mode, setMode] = useState<Mode>("customer");
+  const [sector, setSector] = useState<number>();
   const [exploring, setExploring] = useState(false);
   const [screen, setScreen] = useState<Screen>("discover");
   const [businessView, setBusinessView] = useState<BusinessView>("daily");
@@ -374,6 +377,7 @@ export default function App() {
   const reset = () => {
     setMode("customer");
     setScreen("discover");
+    setSector(undefined);
     setExploring(false);
     setBusinessView("daily");
     setInsightSection("cash");
@@ -1111,6 +1115,7 @@ export default function App() {
     if (route === "discover" || route === "home") {
       setCatalog(null);
       setExploring(route === "discover");
+      setSector(undefined);
       if (route === "home") {
         setDiscoveryQuery("");
         setDiscoveryCategory(null);
@@ -1144,9 +1149,23 @@ export default function App() {
       {user && (
         <View style={styles.header}>
           <OrzellBrand compact />
-          <Text style={styles.modeLabel}>
-            {mode === "customer" ? "Kişisel alan" : "İşletme alanı"}
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              mode === "customer" ? "Profilimi aç" : "İşletme menüsünü aç"
+            }
+            disabled={busy}
+            onPress={() => openDock("account")}
+            style={styles.accountLink}
+          >
+            <Text style={styles.modeLabel}>
+              {mode === "customer" ? "Kişisel alan" : "İşletme alanı"}
+            </Text>
+            <StudioIcon
+              name={mode === "customer" ? "account" : "menu"}
+              size={19}
+            />
+          </Pressable>
         </View>
       )}
       <IncomingService
@@ -1300,6 +1319,11 @@ export default function App() {
                             api={api}
                             actor={user.id}
                             busy={busy}
+                            onSector={(index) => {
+                              openDock("discover");
+                              setDiscoveryMode("service");
+                              setSector(index);
+                            }}
                             onOpen={openDock}
                             onBook={openSharedBooking}
                           />
@@ -1309,160 +1333,156 @@ export default function App() {
                         <Text style={styles.title}>Hizmetleri keşfet</Text>
                       )}
                     </View>
-                    {discoveryMode === "smart" && (
-                      <Text style={styles.body}>
-                        Aradığın hizmeti yaz. Şehir ve doğrulanmış işletme
-                        filtreleriyle sonuçları daraltabilirsin.
-                      </Text>
-                    )}
-                    <View style={styles.searchCard}>
-                      <View style={styles.row}>
-                        {(Object.keys(discoveryModes) as DiscoveryMode[]).map(
-                          (mode) => (
-                            <Pressable
-                              key={mode}
-                              accessibilityRole="button"
-                              accessibilityState={{
-                                selected: mode === discoveryMode,
+                    {(!home || user.role !== "CUSTOMER") && (
+                      <>
+                        {discoveryMode === "smart" && (
+                          <Text style={styles.body}>
+                            Aradığın hizmeti yaz. Şehir ve doğrulanmış işletme
+                            filtreleriyle sonuçları daraltabilirsin.
+                          </Text>
+                        )}
+                        <View style={styles.searchCard}>
+                          <View style={styles.row}>
+                            {(
+                              Object.keys(discoveryModes) as DiscoveryMode[]
+                            ).map((mode) => (
+                              <Pressable
+                                key={mode}
+                                accessibilityRole="button"
+                                accessibilityState={{
+                                  selected: mode === discoveryMode,
+                                }}
+                                disabled={busy}
+                                style={[
+                                  styles.choice,
+                                  mode === discoveryMode &&
+                                    styles.choiceSelected,
+                                ]}
+                                onPress={() => {
+                                  setSector(undefined);
+                                  setDiscoveryMode(mode);
+                                  setDiscoveryCategory(null);
+                                  clearDiscoveryResults();
+                                }}
+                              >
+                                <Text>{discoveryModes[mode].label}</Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                          <TextInput
+                            accessibilityLabel={
+                              discoveryMode === "smart"
+                                ? "Eşleştirilecek hizmet"
+                                : discoveryModes[discoveryMode].label + " ara"
+                            }
+                            placeholder={
+                              discoveryMode === "smart"
+                                ? "Hizmet adı"
+                                : discoveryModes[discoveryMode].label + " adı"
+                            }
+                            placeholderTextColor={palette.muted}
+                            value={discoveryQuery}
+                            onChangeText={(value) => {
+                              setDiscoveryQuery(value);
+                              clearDiscoveryResults();
+                            }}
+                            editable={!busy}
+                            style={styles.searchInput}
+                            maxLength={120}
+                            returnKeyType="search"
+                            onSubmitEditing={() => void run(() => search())}
+                          />
+                          {discoveryMode === "smart" && (
+                            <>
+                              <TextInput
+                                accessibilityLabel="Şehir"
+                                placeholder="Şehir (isteğe bağlı)"
+                                placeholderTextColor={palette.muted}
+                                value={matchCity}
+                                editable={!busy}
+                                maxLength={100}
+                                style={styles.searchInput}
+                                onChangeText={(value) => {
+                                  setMatchCity(value);
+                                  clearDiscoveryResults();
+                                }}
+                              />
+                              <Pressable
+                                accessibilityRole="checkbox"
+                                accessibilityState={{
+                                  checked: verifiedMatchesOnly,
+                                }}
+                                disabled={busy}
+                                style={[
+                                  styles.choice,
+                                  verifiedMatchesOnly && styles.choiceSelected,
+                                ]}
+                                onPress={() => {
+                                  setVerifiedMatchesOnly((value) => !value);
+                                  clearDiscoveryResults();
+                                }}
+                              >
+                                <Text>Yalnızca doğrulanmış işletmeler</Text>
+                              </Pressable>
+                            </>
+                          )}
+                          {button(
+                            discoveryMode === "smart"
+                              ? "Eşleştir"
+                              : discoveryCategory && !discoveryQuery.trim()
+                                ? "Hizmetleri göster"
+                                : "Ara",
+                            () => search(),
+                          )}
+                          {discoveryMode === "service" && (
+                            <DiscoveryCategories
+                              initialSector={sector}
+                              autoOpen={
+                                (exploring || home) &&
+                                !searched &&
+                                !discoveryQuery.trim() &&
+                                !discoveryCategory
+                              }
+                              api={api}
+                              busy={busy}
+                              run={run}
+                              filter={discoveryCategory}
+                              onChoose={async (category) => {
+                                setDiscoveryCategory(category);
+                                setDiscoveryQuery("");
+                                await search(undefined, category);
                               }}
-                              disabled={busy}
-                              style={[
-                                styles.choice,
-                                mode === discoveryMode && styles.choiceSelected,
-                              ]}
-                              onPress={() => {
-                                setDiscoveryMode(mode);
+                              onClear={() => {
                                 setDiscoveryCategory(null);
                                 clearDiscoveryResults();
                               }}
-                            >
-                              <Text>{discoveryModes[mode].label}</Text>
-                            </Pressable>
-                          ),
-                        )}
-                      </View>
-                      <TextInput
-                        accessibilityLabel={
-                          discoveryMode === "smart"
-                            ? "Eşleştirilecek hizmet"
-                            : discoveryModes[discoveryMode].label + " ara"
-                        }
-                        placeholder={
-                          discoveryMode === "smart"
-                            ? "Hizmet adı"
-                            : discoveryModes[discoveryMode].label + " adı"
-                        }
-                        placeholderTextColor={palette.muted}
-                        value={discoveryQuery}
-                        onChangeText={(value) => {
-                          setDiscoveryQuery(value);
-                          clearDiscoveryResults();
-                        }}
-                        editable={!busy}
-                        style={styles.searchInput}
-                        maxLength={120}
-                        returnKeyType="search"
-                        onSubmitEditing={() => void run(() => search())}
-                      />
-                      {discoveryMode === "smart" && (
-                        <>
-                          <TextInput
-                            accessibilityLabel="Şehir"
-                            placeholder="Şehir (isteğe bağlı)"
-                            placeholderTextColor={palette.muted}
-                            value={matchCity}
-                            editable={!busy}
-                            maxLength={100}
-                            style={styles.searchInput}
-                            onChangeText={(value) => {
-                              setMatchCity(value);
-                              clearDiscoveryResults();
-                            }}
-                          />
-                          <Pressable
-                            accessibilityRole="checkbox"
-                            accessibilityState={{
-                              checked: verifiedMatchesOnly,
-                            }}
-                            disabled={busy}
-                            style={[
-                              styles.choice,
-                              verifiedMatchesOnly && styles.choiceSelected,
-                            ]}
-                            onPress={() => {
-                              setVerifiedMatchesOnly((value) => !value);
-                              clearDiscoveryResults();
-                            }}
-                          >
-                            <Text>Yalnızca doğrulanmış işletmeler</Text>
-                          </Pressable>
-                        </>
-                      )}
-                      {button(
-                        discoveryMode === "smart"
-                          ? "Eşleştir"
-                          : discoveryCategory && !discoveryQuery.trim()
-                            ? "Hizmetleri göster"
-                            : "Ara",
-                        () => search(),
-                      )}
-                      {discoveryMode === "service" && (
-                        <DiscoveryCategories
-                          autoOpen={
-                            (exploring || home) &&
-                            !searched &&
-                            !discoveryQuery.trim() &&
-                            !discoveryCategory
-                          }
-                          api={api}
-                          busy={busy}
-                          run={run}
-                          filter={discoveryCategory}
-                          onChoose={async (category) => {
-                            setDiscoveryCategory(category);
-                            setDiscoveryQuery("");
-                            await search(undefined, category);
-                          }}
-                          onClear={() => {
-                            setDiscoveryCategory(null);
-                            clearDiscoveryResults();
-                          }}
-                        />
-                      )}
-                    </View>
-                    {!searched && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Fotoğraflı danışmanlık"
-                        disabled={busy}
-                        onPress={() => navigate("consultation")}
-                        style={styles.featureCard}
-                      >
-                        <StudioIcon name="spark" />
-                        <View style={styles.grow}>
-                          <Text style={styles.heading}>
-                            Görünümüne birlikte bakalım
-                          </Text>
-                          <Text style={styles.body}>
-                            Fotoğraflı danışmanlık ve sana uygun hizmetler.
-                          </Text>
+                            />
+                          )}
                         </View>
-                        <Text style={styles.arrow}>›</Text>
-                      </Pressable>
-                    )}
-                    <Text style={styles.heading}>
-                      {searched ? "Arama sonuçları" : "İlk adım senin"}
-                    </Text>
-                    {!searched && (
-                      <View style={styles.empty}>
-                        <StudioIcon name="discover" size={32} />
-                        <Text style={styles.heading}>
-                          Yeni bir görünüm, doğru bir başlangıç
-                        </Text>
-                        <Text style={styles.body}>
-                          Hizmet, işletme veya uzman adıyla aramaya başla.
-                        </Text>
-                      </View>
+                        {!searched && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Fotoğraflı danışmanlık"
+                            disabled={busy}
+                            onPress={() => navigate("consultation")}
+                            style={styles.featureCard}
+                          >
+                            <StudioIcon name="spark" />
+                            <View style={styles.grow}>
+                              <Text style={styles.heading}>
+                                Görünümüne birlikte bakalım
+                              </Text>
+                              <Text style={styles.body}>
+                                Fotoğraflı danışmanlık ve sana uygun hizmetler.
+                              </Text>
+                            </View>
+                            <Text style={styles.arrow}>›</Text>
+                          </Pressable>
+                        )}
+                        {searched && (
+                          <Text style={styles.heading}>Arama sonuçları</Text>
+                        )}
+                      </>
                     )}
                     {searched && !matches.length && (
                       <View style={styles.empty}>
@@ -1510,14 +1530,16 @@ export default function App() {
                           />
                         )}
                         <View style={styles.row}>
-                          <View style={styles.avatar}>
-                            <Text style={styles.avatarText}>
-                              {item.name
-                                .trim()
-                                .slice(0, 2)
-                                .toLocaleUpperCase("tr")}
-                            </Text>
-                          </View>
+                          {!item.cover && (
+                            <View style={styles.avatar}>
+                              <Text style={styles.avatarText}>
+                                {item.name
+                                  .trim()
+                                  .slice(0, 2)
+                                  .toLocaleUpperCase("tr")}
+                              </Text>
+                            </View>
+                          )}
                           <View style={styles.grow}>
                             <Text style={styles.heading}>{item.name}</Text>
                             <Text style={styles.small}>
@@ -2039,20 +2061,36 @@ export default function App() {
                               profesyonel yok. Başka bir şube seçebilirsin.
                             </Text>
                           ))}
-                        {locationId &&
-                          basketStaff.map((staff) =>
-                            button(
-                              `${staff.displayName}${staffId === staff.id ? " ✓" : ""}`,
-                              async () => {
-                                setStaffId(staff.id);
-                                setPreferredStaffId(staff.id);
-                                setAvailabilityNotice("");
-                                setSlots([]);
-                                setPendingSlot(null);
-                              },
-                              staffId !== staff.id,
-                            ),
-                          )}
+                        {locationId && basketStaff.length > 0 && (
+                          <ExpertChoice
+                            key={JSON.stringify([
+                              catalog.id,
+                              serviceId,
+                              locationId,
+                              extraIds,
+                            ])}
+                            staff={basketStaff}
+                            active={staffId}
+                            busy={busy}
+                            choose={(id) => {
+                              setStaffId(id);
+                              setPreferredStaffId(id);
+                              setAvailabilityNotice("");
+                              setSlots([]);
+                              setPendingSlot(null);
+                            }}
+                            compare={
+                              extraIds.length
+                                ? undefined
+                                : async () =>
+                                    readPublishedBooking(api, {
+                                      businessId: catalog.id,
+                                      serviceId,
+                                    })
+                            }
+                            run={run}
+                          />
+                        )}
                       </View>
                     )}
                     {serviceId && locationId && basketStaff.length > 0 && (
@@ -2408,7 +2446,12 @@ export default function App() {
                             year: "numeric",
                           })}
                         </Text>
-                        <Text style={styles.heading}>{item.summary}</Text>
+                        <Text style={styles.body}>{item.summary}</Text>
+                        <PassportPhotos
+                          key={JSON.stringify([user.id, item.id])}
+                          resultId={item.id}
+                          api={api}
+                        />
                         {item.appointment?.products?.length ? (
                           <Text style={styles.body}>
                             Kullanılan ürünler ·{" "}
@@ -2466,7 +2509,14 @@ export default function App() {
               <>
                 {business?.timezone ? (
                   <>
-                    <Text style={styles.title}>{business.name}</Text>
+                    <View style={styles.row}>
+                      <View style={styles.avatar}>
+                        <StudioIcon name="workspace" size={22} />
+                      </View>
+                      <Text style={[styles.title, { flex: 1 }]}>
+                        {business.name}
+                      </Text>
+                    </View>
                     <BusinessHome
                       key={JSON.stringify([
                         user.id,
@@ -3633,23 +3683,31 @@ const useAppStyles = createThemedStyles((palette) =>
       backgroundColor: palette.primary,
     },
     header: {
-      paddingHorizontal: 20,
-      paddingVertical: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 5,
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
       borderBottomWidth: 1,
       borderBottomColor: palette.border,
     },
-    modeLabel: { fontSize: 12, color: palette.muted },
+    accountLink: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: 8,
+      flexShrink: 1,
+    },
+    modeLabel: { flexShrink: 1, fontSize: 12, color: palette.muted },
     content: {
-      padding: 20,
-      paddingTop: 24,
+      padding: 16,
+      paddingTop: 14,
       paddingBottom: 36,
       maxWidth: 760,
       width: "100%",
       alignSelf: "center",
-      gap: 20,
+      gap: 15,
       flexGrow: 1,
     },
     hero: { gap: 12, paddingVertical: 8 },
@@ -3661,8 +3719,8 @@ const useAppStyles = createThemedStyles((palette) =>
     },
     title: {
       color: palette.text,
-      fontSize: 34,
-      lineHeight: 42,
+      fontSize: 28,
+      lineHeight: 36,
       fontWeight: "600",
       letterSpacing: -1,
     },
@@ -3688,10 +3746,10 @@ const useAppStyles = createThemedStyles((palette) =>
       paddingHorizontal: 12,
     },
     card: {
-      padding: 20,
+      padding: 15,
       backgroundColor: palette.surface,
-      borderRadius: 22,
-      gap: 14,
+      borderRadius: 18,
+      gap: 12,
       borderWidth: 1,
       borderColor: palette.border,
     },
@@ -3743,9 +3801,11 @@ const useAppStyles = createThemedStyles((palette) =>
     },
     button: {
       backgroundColor: palette.primary,
-      borderRadius: 14,
-      padding: 16,
-      minHeight: 52,
+      borderWidth: 1,
+      borderColor: palette.lavender,
+      borderRadius: 13,
+      padding: 13,
+      minHeight: 48,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -3792,15 +3852,15 @@ const useAppStyles = createThemedStyles((palette) =>
       fontSize: 13,
       fontWeight: "600",
     },
-    searchCard: { gap: 12 },
+    searchCard: { gap: 10 },
     searchInput: {
       backgroundColor: palette.surface,
       borderRadius: 16,
       color: palette.text,
       borderColor: palette.border,
       borderWidth: 1,
-      padding: 17,
-      minHeight: 56,
+      padding: 14,
+      minHeight: 50,
       fontSize: 15,
     },
     empty: {
@@ -3820,8 +3880,9 @@ const useAppStyles = createThemedStyles((palette) =>
       letterSpacing: 1.5,
     },
     choice: {
-      padding: 16,
-      borderRadius: 16,
+      minHeight: 44,
+      padding: 12,
+      borderRadius: 13,
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
@@ -3861,3 +3922,102 @@ const useAppStyles = createThemedStyles((palette) =>
     amount: { color: palette.lavender, fontSize: 32, fontWeight: "600" },
   }),
 );
+
+function ExpertChoice({
+  staff,
+  active,
+  choose,
+  busy,
+  compare,
+  run,
+}: {
+  staff: MvpCatalog["staff"];
+  active: string;
+  choose: (id: string) => void;
+  busy: boolean;
+  compare: (() => ReturnType<typeof readPublishedBooking>) | undefined;
+  run: (f: () => Promise<void>) => Promise<void>;
+}) {
+  const [publication, set] =
+    useState<Awaited<ReturnType<typeof readPublishedBooking>>>();
+  const [order, sort] = useState<serviceMatch.ExpertOrder>("default");
+  const options = serviceMatch.orderExperts(
+    publication?.professionals.filter((p) =>
+      staff.some((s) => s.id === p.id),
+    ) ?? [],
+    order,
+  );
+  const ranked =
+    order === "default"
+      ? staff
+      : [...staff].sort((a, b) => {
+          const index = (id: string) => {
+            const i = options.findIndex((x) => x.id === id);
+            return i < 0 ? options.length : i;
+          };
+          return index(a.id) - index(b.id);
+        });
+  return (
+    <View style={{ gap: 8 }}>
+      {compare && staff.length > 1 && (
+        <ActionButton
+          title={
+            publication
+              ? "Fiyatları ve süreleri yenile"
+              : "Uzman fiyatlarını ve sürelerini karşılaştır"
+          }
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              set(undefined);
+              sort("default");
+              set(await compare());
+            })
+          }
+        />
+      )}
+      {publication === null && <Text>Karşılaştırma bilgisi alınamadı.</Text>}
+      {options.length > 1 && (
+        <>
+          <ActionButton
+            title={(order === "price" ? "✓ " : "") + "En düşük fiyat"}
+            disabled={busy}
+            onPress={() => sort("price")}
+          />
+          <ActionButton
+            title={(order === "duration" ? "✓ " : "") + "En kısa işlem süresi"}
+            disabled={busy}
+            onPress={() => sort("duration")}
+          />
+        </>
+      )}
+      {publication && (
+        <Text>
+          Yayınlanan hizmet tarifesi. Saat uygunluğu ve kesin tutar seçimden
+          sonra kontrol edilir.
+        </Text>
+      )}
+      {ranked.map((s) => {
+        const quote = options.find((x) => x.id === s.id);
+        return (
+          <ActionButton
+            key={s.id}
+            disabled={busy}
+            title={
+              (s.id === active ? "✓ " : "") +
+              s.displayName +
+              (quote && publication
+                ? " · " +
+                  formatPrice(quote.price, publication.service.currency) +
+                  " · " +
+                  quote.durationMinutes +
+                  " dk"
+                : "")
+            }
+            onPress={() => choose(s.id)}
+          />
+        );
+      })}
+    </View>
+  );
+}

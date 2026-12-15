@@ -31,6 +31,8 @@ export interface ProductPage<T> {
   nextCursor: string | null;
 }
 export interface ProductImportRow {
+  openingQuantity?: string;
+  unitCost?: string;
   sku: string;
   name: string;
   brand?: string;

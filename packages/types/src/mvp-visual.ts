@@ -1,3 +1,4 @@
+import type { MvpApiClient } from "./mvp-client.js";
 export interface PhotoCapability {
   available: boolean;
   policy: { version: string; notice: string; retentionHours: number } | null;
@@ -87,3 +88,180 @@ export interface SemanticPilotCatalog {
   }>;
   truncated: boolean;
 }
+
+type PhotoSide = "BEFORE" | "AFTER";
+type PhotoSource = {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  side: PhotoSide | null;
+};
+type PassportFrame = PhotoSource & { uri: string };
+type PhotoState = {
+  busy: boolean;
+  open: boolean;
+  frames: PassportFrame[];
+  choices: PhotoSource[];
+  message?: string;
+};
+const emptyPhotos = (): PhotoState => ({
+  busy: false,
+  open: false,
+  frames: [],
+  choices: [],
+});
+const validPhotoId = (s: string) =>
+  typeof s === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(s);
+export const photoSlotLabels = { BEFORE: "Öncesi", AFTER: "Sonrası" };
+export const passportPhotoNotice =
+  "Yalnız kendi fotoğrafını seç. Bağlantı sadece sana görünür, mevcut izin süresini uzatmaz ve yeni analiz başlatmaz.";
+// A visible card owns the only copy in the UI. Close on background, expiry or disposal.
+export function passportGallery(
+  api: Pick<MvpApiClient, "request">,
+  resultId: string,
+  render: (value: PhotoState) => void,
+) {
+  if (!validPhotoId(resultId)) throw new Error("Invalid passport result");
+  const url = "/mvp/v1/passport/" + resultId + "/photos";
+  let generation = 0;
+  let state = emptyPhotos();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function publish(next: PhotoState) {
+    state = next;
+    render(next);
+  }
+  function dispose() {
+    generation++;
+    clearTimeout(timer);
+    state = emptyPhotos();
+  }
+  function close() {
+    dispose();
+    render(state);
+  }
+  async function load(action?: { photo: PhotoSource; side: PhotoSide | null }) {
+    if (state.busy) return;
+    if (
+      action &&
+      !state.frames.some(
+        (f) => f.id === action.photo.id && Date.parse(f.expiresAt) > Date.now(),
+      )
+    )
+      return;
+    dispose();
+    const rev = generation;
+    publish({ ...emptyPhotos(), busy: true, open: true });
+    try {
+      if (action) {
+        const { photo, side } = action;
+        await api.request(
+          url + "/" + photo.id + (side ? "/link" : "/unlink"),
+          "POST",
+          side ? { side, accepted: true } : undefined,
+        );
+        if (rev !== generation) return;
+      }
+      const page = await api.request<{
+        available: boolean;
+        items: PhotoSource[];
+      }>(url);
+      if (rev !== generation) return;
+      if (page.available !== true) {
+        publish({
+          ...emptyPhotos(),
+          open: true,
+          message: "Özel fotoğraflar şu anda kullanılamıyor.",
+        });
+        return;
+      }
+      if (
+        !Array.isArray(page.items) ||
+        page.items.length > 52 ||
+        new Set(page.items.map((x) => x.id)).size !== page.items.length ||
+        page.items.some(
+          (x) =>
+            !validPhotoId(x.id) ||
+            !Number.isFinite(Date.parse(x.createdAt)) ||
+            !(Date.parse(x.expiresAt) > Date.now()) ||
+            !(x.side === null || x.side === "BEFORE" || x.side === "AFTER"),
+        )
+      )
+        throw new Error();
+      const linked = page.items.filter((x) => x.side);
+      if (new Set(linked.map((x) => x.side)).size !== linked.length)
+        throw new Error();
+      const frames = await Promise.all(linked.map(preview));
+      if (rev !== generation) return;
+      display({
+        busy: false,
+        open: true,
+        frames: frames.sort(
+          (a, b) => Number(b.side === "BEFORE") - Number(a.side === "BEFORE"),
+        ),
+        choices: page.items.filter((x) => !x.side),
+        message: page.items.length
+          ? undefined
+          : "Henüz geçerli izinle yüklenmiş fotoğrafın yok.",
+      });
+    } catch {
+      if (rev === generation) fail();
+    }
+  }
+  function fail() {
+    dispose();
+    publish({
+      ...emptyPhotos(),
+      open: true,
+      message:
+        "Fotoğraflar doğrulanamadı. Yeniden yükleyip güncel kaydı kontrol et.",
+    });
+  }
+  async function preview(photo: PhotoSource) {
+    const r = await api.request<{
+      photoId: string;
+      expiresAt: string;
+      jpeg: string;
+    }>(url + "/" + photo.id);
+    if (
+      r.photoId !== photo.id ||
+      r.expiresAt !== photo.expiresAt ||
+      typeof r.jpeg !== "string" ||
+      r.jpeg.length > 8000000 ||
+      !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(r.jpeg)
+    )
+      throw new Error();
+    return { ...photo, uri: "data:image/jpeg;base64," + r.jpeg };
+  }
+  function display(next: PhotoState) {
+    clearTimeout(timer);
+    const ttl = Math.min(
+      60000,
+      ...next.frames.map((f) => Date.parse(f.expiresAt) - Date.now()),
+    );
+    if (ttl <= 0) return close();
+    timer = setTimeout(close, ttl);
+    publish(next);
+  }
+  async function choose(id: string) {
+    const photo = state.choices.find((x) => x.id === id);
+    if (!photo || state.busy || !(Date.parse(photo.expiresAt) > Date.now()))
+      return;
+    const rev = generation;
+    publish({ ...state, busy: true });
+    try {
+      const frame = await preview(photo);
+      if (rev === generation)
+        display({
+          ...state,
+          busy: false,
+          frames: [...state.frames.filter((x) => x.side), frame],
+        });
+    } catch {
+      if (rev === generation) fail();
+    }
+  }
+  return { load, choose, dispose, close };
+}
+export type PassportGalleryState = Parameters<
+  Parameters<typeof passportGallery>[2]
+>[0];

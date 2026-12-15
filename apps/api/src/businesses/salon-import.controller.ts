@@ -1,0 +1,359 @@
+/* eslint-disable @typescript-eslint/consistent-type-imports */
+import {
+  Body,
+  Controller,
+  Inject,
+  Post,
+  Header,
+  Param,
+  ConflictException,
+  BadRequestException,
+  ForbiddenException,
+} from "@nestjs/common";
+import { IsString, IsIn, Matches, MaxLength } from "class-validator";
+import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { salonImport as setup } from "@beauty-platform/types";
+import { CurrentUser } from "../auth/auth.decorators.js";
+import type { AuthenticatedUser } from "../auth/auth.types.js";
+import {
+  PermissionsService,
+  type Permission,
+} from "../auth/permissions.service.js";
+import { PRISMA_SERVICE } from "../database/database.tokens.js";
+import type { PrismaService } from "../database/prisma.service.js";
+import { ResourceIdPipe } from "./resource-id.pipe.js";
+import { normalizeSlug } from "./slug.js";
+
+const permissions = {
+  Komisyonlar: ["staff:read", "financial:read", "financial:manage"],
+  Hizmetler: [
+    "service:read",
+    "service:create",
+    "service_category:read",
+    "service_category:create",
+  ],
+  Personel: ["staff:read", "staff:create", "location:read"],
+  Uzmanlık: ["staff:read", "service:read", "staff_service:manage"],
+} satisfies Record<string, Permission[]>;
+class Draft {
+  @IsString() @IsIn(Object.keys(permissions)) sheet!: keyof typeof permissions;
+  @IsString() @MaxLength(30000) input!: string;
+}
+class Approval extends Draft {
+  @IsString() @Matches(/^[a-f0-9]{64}$/) digest!: string;
+}
+const hash = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const slug = (name: string) =>
+  normalizeSlug(name).slice(0, 58).replace(/-+$/, "") +
+  "-" +
+  hash(setup.key(name)).slice(0, 12);
+class RowProblem extends Error {}
+function one<T>(matches: T[], label: string) {
+  if (matches.length > 1)
+    throw new RowProblem(label + " birden fazla kayıtla eşleşti.");
+  return matches[0];
+}
+const same = (a: string, b: string) => setup.key(a) === setup.key(b);
+
+@Controller("businesses/:businessId/setup-import")
+export class SalonImportController {
+  constructor(
+    @Inject(PRISMA_SERVICE) private readonly db: PrismaService,
+    private readonly access: PermissionsService,
+  ) {}
+  @Post("preview")
+  @Header("Cache-Control", "private, no-store")
+  preview(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Body() dto: Draft,
+  ) {
+    return this.execute(u, b, dto);
+  }
+  @Post("confirm")
+  @Header("Cache-Control", "private, no-store")
+  confirm(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Body() dto: Approval,
+  ) {
+    return this.execute(u, b, dto, dto.digest);
+  }
+  private async execute(
+    u: AuthenticatedUser,
+    businessId: string,
+    { sheet, input }: Draft,
+    approved?: string,
+  ) {
+    if (!Object.hasOwn(permissions, sheet)) throw new BadRequestException();
+    let rows: ReturnType<typeof setup.parse>;
+    try {
+      rows = setup.parse(sheet, input);
+    } catch {
+      throw new BadRequestException("Invalid setup rows");
+    }
+    const where = { businessId };
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        for (const permission of permissions[sheet])
+          await this.access.assertBusinessAccess(u, businessId, permission, tx);
+        if (u.role === "STAFF") throw new ForbiddenException();
+        if (approved)
+          await tx.$queryRaw`SELECT id FROM "Business" WHERE id=${businessId} FOR UPDATE`;
+        const business = await tx.business.findUnique({
+          where: { id: businessId },
+          select: { currency: true, status: true },
+        });
+        if (
+          !business ||
+          business.status !== "ACTIVE" ||
+          (sheet === "Hizmetler" && business.currency !== "TRY")
+        )
+          throw new ConflictException("Business unavailable for setup");
+        const services =
+          sheet === "Personel" || sheet === "Komisyonlar"
+            ? []
+            : await tx.service.findMany({
+                where,
+                select: {
+                  id: true,
+                  name: true,
+                  isActive: true,
+                  categoryId: true,
+                  price: true,
+                  durationMinutes: true,
+                  isBookable: true,
+                  currency: true,
+                },
+              });
+        const staff =
+          sheet === "Hizmetler"
+            ? []
+            : await tx.staff.findMany({
+                where,
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  displayName: true,
+                  isActive: true,
+                  acceptsBookings: true,
+                  locations: { select: { locationId: true } },
+                  services: { select: { serviceId: true, isActive: true } },
+                },
+              });
+        const branches =
+          sheet === "Personel"
+            ? await tx.location.findMany({
+                where,
+                select: { name: true, id: true, isActive: true },
+              })
+            : [];
+        const categories =
+          sheet === "Hizmetler"
+            ? await tx.serviceCategory.findMany({
+                where,
+                select: { name: true, id: true, isActive: true },
+              })
+            : [];
+        const actions: (() => Promise<void>)[] = [];
+        const refs: string[][] = [];
+        const add: boolean[] = [];
+        for (const row of rows) {
+          const { a, b, c, d, enabled } = row;
+          try {
+            if (sheet === "Komisyonlar") {
+              const person = one(
+                staff.filter((s) => same(s.displayName, a)),
+                "Personel",
+              );
+              if (!person?.isActive)
+                throw new RowProblem("Etkin personel kaydını kontrol edin.");
+              const staffId = person.id;
+              if (approved) {
+                // Use the same row lock as StaffPerformanceService.recordRate.
+                const locked = await tx.$queryRaw<
+                  { id: string }[]
+                >`SELECT id FROM "Staff" WHERE "businessId"=${businessId} AND id=${staffId} AND "displayName"=${person.displayName} AND "isActive" FOR UPDATE`;
+                if (!locked.length)
+                  throw new ConflictException("Staff changed");
+              }
+              const latest = await tx.staffCommissionRate.findFirst({
+                where: { businessId, staffId },
+                orderBy: [{ effectiveAt: "desc" }, { id: "desc" }],
+              });
+              const basisPoints = Math.round(Number(b.replace(",", ".")) * 100);
+              if (latest && latest.basisPoints !== basisPoints)
+                throw new RowProblem(
+                  "Mevcut oran farklı. Değişikliği hakediş ekranından yapın.",
+                );
+              refs.push([staffId, latest?.id ?? ""]);
+              add.push(!latest);
+              if (!latest)
+                actions.push(async () => {
+                  await tx.staffCommissionRate.create({
+                    data: {
+                      businessId,
+                      staffId,
+                      actorId: u.id,
+                      basisPoints,
+                      reason: c,
+                      requestId: "initial_" + hash([businessId, staffId]),
+                    },
+                  });
+                });
+            } else if (sheet === "Personel") {
+              const location = one(
+                branches.filter((l) => same(l.name, d)),
+                "Şube",
+              );
+              if (!location?.isActive)
+                throw new RowProblem("Önce etkin bir şube oluşturun.");
+              const existing = one(
+                staff.filter(
+                  (s) =>
+                    same(s.displayName, c) ||
+                    (same(s.firstName, a) && same(s.lastName, b)),
+                ),
+                "Personel",
+              );
+              if (
+                existing &&
+                (!same(existing.displayName, c) ||
+                  !same(existing.firstName, a) ||
+                  !same(existing.lastName, b) ||
+                  existing.acceptsBookings !== enabled ||
+                  !existing.isActive ||
+                  !existing.locations.some((l) => l.locationId === location.id))
+              )
+                throw new RowProblem("Mevcut personel bilgileri farklı.");
+              refs.push([location.id, existing?.id ?? ""]);
+              add.push(!existing);
+              if (!existing)
+                actions.push(async () => {
+                  const person = await tx.staff.create({
+                    data: {
+                      businessId,
+                      firstName: a,
+                      lastName: b,
+                      displayName: c,
+                      acceptsBookings: enabled,
+                    },
+                  });
+                  await tx.staffLocation.create({
+                    data: {
+                      businessId,
+                      staffId: person.id,
+                      locationId: location.id,
+                    },
+                  });
+                });
+            } else if (sheet === "Hizmetler") {
+              const category = one(
+                categories.filter((x) => same(x.name, a)),
+                "Kategori",
+              );
+              if (category && !category.isActive)
+                throw new RowProblem("Kategori kapalı.");
+              const existing = one(
+                services.filter((x) => same(x.name, b)),
+                "Hizmet",
+              );
+              const price = d.replace(",", ".");
+              if (
+                existing &&
+                (!existing.isActive ||
+                  existing.categoryId !== category?.id ||
+                  !existing.price.equals(price) ||
+                  existing.currency !== "TRY" ||
+                  existing.durationMinutes !== Number(c) ||
+                  existing.isBookable !== enabled)
+              )
+                throw new RowProblem("Mevcut hizmet bilgileri farklı.");
+              refs.push([category?.id ?? "", existing?.id ?? ""]);
+              add.push(!existing);
+              if (!existing)
+                actions.push(async () => {
+                  let parent = categories.find((x) => same(x.name, a));
+                  if (!parent) {
+                    parent = await tx.serviceCategory.create({
+                      data: { businessId, name: a, slug: slug(a) },
+                    });
+                    categories.push(parent);
+                  }
+                  await tx.service.create({
+                    data: {
+                      businessId,
+                      categoryId: parent.id,
+                      name: b,
+                      slug: slug(b),
+                      durationMinutes: Number(c),
+                      price,
+                      currency: "TRY",
+                      isBookable: enabled,
+                    },
+                  });
+                });
+            } else {
+              const person = one(
+                staff.filter((s) => same(s.displayName, a)),
+                "Personel",
+              );
+              const service = one(
+                services.filter((s) => same(s.name, b)),
+                "Hizmet",
+              );
+              if (!person?.isActive || !service?.isActive)
+                throw new RowProblem("Önce personel ve hizmeti etkinleştirin.");
+              const existing = person.services.find(
+                (x) => x.serviceId === service.id,
+              );
+              if (existing && !existing.isActive)
+                throw new RowProblem("Mevcut uzmanlık kapalı.");
+              refs.push([person.id, service.id]);
+              add.push(!existing);
+              if (!existing)
+                actions.push(async () => {
+                  await tx.staffProfileService.create({
+                    data: {
+                      businessId,
+                      staffId: person.id,
+                      serviceId: service.id,
+                    },
+                  });
+                });
+            }
+          } catch (error) {
+            if (!(error instanceof RowProblem)) throw error;
+            if (approved) throw new ConflictException("Setup changed");
+            return {
+              businessId,
+              problem: add.length + 1 + ". satır · " + error.message,
+            };
+          }
+        }
+        const digest = hash([businessId, u.id, sheet, input, refs, add]);
+        if (!approved) return { businessId, digest, add };
+        if (digest !== approved || !actions.length)
+          throw new ConflictException("Refresh setup preview");
+        for (const write of actions) await write();
+        await tx.auditLog.create({
+          data: {
+            businessId,
+            actorId: u.id,
+            actorType: "USER",
+            action: "salon.setup_import",
+            resourceType: "Business",
+            resourceId: businessId,
+            result: "SUCCEEDED",
+            metadata: { sheet, count: actions.length },
+          },
+        });
+        return { businessId, digest, count: actions.length };
+      },
+      { isolationLevel: "ReadCommitted", timeout: 15000 },
+    );
+  }
+}

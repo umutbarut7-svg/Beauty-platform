@@ -411,3 +411,36 @@
     margin-block: 0.65rem;
   }
 }
+
+.sidebar {
+  background: var(--oz-card);
+  box-shadow: var(--panel-shadow);
+}
+.areas button svg,
+.quick button svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.areas button[aria-current="true"] {
+  background: var(--raised);
+  color: var(--accent);
+}
+.modes input:checked + span {
+  background: var(--oz-action);
+  color: #fff;
+}
+.workbench .content {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 30rem) {
+  .content :is(form, section) {
+    padding: 12px;
+  }
+  .areas button {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .identity {
+    max-width: 100%;
+  }
+}

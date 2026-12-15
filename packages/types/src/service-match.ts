@@ -195,3 +195,17 @@ export function matchBookingPath(
     })
   );
 }
+
+export type ExpertOrder = "default" | "price" | "duration";
+export function orderExperts<
+  T extends { price: string; durationMinutes: number },
+>(experts: readonly T[], by: ExpertOrder) {
+  const copy = [...experts];
+  const amount = (x: T) => Math.round(Number(x.price) * 100);
+  if (by === "default") return copy;
+  return copy.sort((a, b) =>
+    by === "price"
+      ? amount(a) - amount(b) || a.durationMinutes - b.durationMinutes
+      : a.durationMinutes - b.durationMinutes || amount(a) - amount(b),
+  );
+}

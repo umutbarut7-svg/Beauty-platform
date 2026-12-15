@@ -370,6 +370,40 @@ export function BusinessGrowth({
                     <input value={draft.url} readOnly />
                   </label>
                   <ServiceQr url={draft.url} />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        try {
+                          if (typeof navigator.share === "function") {
+                            await navigator.share({
+                              title: draft.published.business.name,
+                              text: draft.published.service.name,
+                              url: draft.url,
+                            });
+                            setNotice(
+                              "Paylaşım penceresi kapandı. Yayın durumu uygulamadan doğrulanamaz.",
+                            );
+                          } else {
+                            await navigator.clipboard.writeText(draft.url);
+                            setNotice("Hizmet bağlantısı kopyalandı.");
+                          }
+                        } catch (error) {
+                          if (
+                            error instanceof Error &&
+                            error.name === "AbortError"
+                          )
+                            return;
+                          setNotice(
+                            "Bağlantıyı üstteki alandan seçip kopyalayın.",
+                          );
+                        }
+                      })
+                    }
+                  >
+                    Paylaş veya kopyala
+                  </button>
                   <label>
                     Web sitesine eklemek için bağlantı kodu
                     <textarea

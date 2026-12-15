@@ -307,6 +307,23 @@ export class NotificationsService {
       nextCursor: rows.length > pageSize ? (items.at(-1)?.id ?? null) : null,
     };
   }
+  async readVisibleCustomerNotifications(u: AuthenticatedUser, ids: unknown) {
+    const scope = this.customerInboxScope(u);
+    if (
+      !Array.isArray(ids) ||
+      ids.length < 1 ||
+      ids.length > 20 ||
+      new Set(ids).size !== ids.length ||
+      ids.some((x) => typeof x !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(x))
+    )
+      throw new BadRequestException("Invalid notification selection");
+    // Keep every original audience restriction in the write. No existence oracle for foreign identifiers.
+    await this.db.notification.updateMany({
+      where: { ...scope, id: { in: ids }, readAt: null },
+      data: { readAt: new Date() },
+    });
+    return this.customerInbox(u);
+  }
   async readCustomerNotification(u: AuthenticatedUser, id: string) {
     const where = { ...this.customerInboxScope(u), id };
     const updated = await this.db.notification.updateMany({

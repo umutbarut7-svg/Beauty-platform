@@ -177,8 +177,8 @@ input[type="checkbox"] {
   accent-color: var(--accent);
 }
 button {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--oz-action);
+  color: #fff;
   border: 0;
   border-radius: 10px;
   min-height: 2.75rem;
@@ -419,8 +419,8 @@ nav button:has(svg),
   font-weight: 700;
 }
 .oz-question {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--oz-action);
+  color: #fff;
   border-radius: 18px 18px 3px 18px;
   margin-left: auto;
   width: fit-content;
@@ -455,8 +455,8 @@ nav button:has(svg),
   min-height: 46px;
 }
 .oz-guide button:not(:disabled):hover {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--oz-action);
+  color: #fff;
 }
 .oz-directory article {
   display: flex;
@@ -675,5 +675,298 @@ nav button:has(svg),
   .visit-estimate {
     grid-column: 1/-1;
     margin-bottom: 0;
+  }
+}
+/* Shared studio surfaces and readable financial figures. */
+:root {
+  --oz-action: linear-gradient(110deg, #591897, #7521cb 66%, #7121af);
+  --oz-line: color-mix(in srgb, var(--accent) 24%, var(--border));
+  --oz-card: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 4%, var(--surface)),
+    var(--surface) 70%
+  );
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+body {
+  background: radial-gradient(
+    ellipse 68rem 25rem at 84% 0,
+    color-mix(in srgb, var(--accent) 6%, transparent),
+    transparent
+  );
+}
+:where(main) :is(h2, h3, h4) {
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+:where(main) :is(input, textarea, select) {
+  border-radius: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+:where(main) :is(input, select, textarea):focus-visible {
+  outline-width: 2px;
+  border-color: var(--accent);
+}
+main :where(form, section) {
+  background: var(--oz-card);
+}
+main :where(form, section) :where(form, section) {
+  margin-block: 1rem;
+  padding: clamp(12px, 1.4vw, 20px);
+  box-shadow: none;
+}
+:where(main) :is(dd, time, output, td, .oz-sale-line, .visit-estimate) {
+  font-variant-numeric: tabular-nums;
+}
+:where(main) :is(output, small) {
+  overflow-wrap: anywhere;
+}
+.oz-board {
+  container-type: inline-size;
+  gap: 16px;
+}
+.oz-head h2 {
+  line-height: 1.2;
+  font-family: inherit;
+  font-weight: 650;
+  font-size: clamp(1.85rem, 4vw, 2.4rem);
+  letter-spacing: -0.045em;
+}
+.oz-head small {
+  color: var(--accent);
+  letter-spacing: 0.085em;
+  text-transform: none;
+}
+.oz-head button,
+.oz-pair article > button {
+  background: transparent;
+  border: 1px solid var(--oz-line);
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-inline: 0;
+}
+.oz-pair article > button {
+  margin-bottom: 0;
+}
+.oz-head button:hover,
+.oz-pair article > button:hover {
+  border-color: var(--accent);
+}
+.oz-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 12px;
+}
+.oz-board .oz-metrics button,
+.oz-board .oz-actions button,
+.oz-pair article,
+.oz-directory article {
+  background: var(--oz-card);
+  border-radius: 17px;
+}
+.oz-board .oz-metrics button {
+  gap: 10px;
+  color: var(--muted);
+  min-height: 148px;
+  padding: 16px;
+}
+.oz-board .oz-metrics .oz-feature {
+  color: #fdfaff;
+  border-color: #8456ac;
+  background:
+    radial-gradient(ellipse at 95% 0, #63258f77, transparent 65%),
+    linear-gradient(112deg, #180e2a, #241037);
+}
+.oz-board .oz-metrics .oz-feature strong {
+  color: inherit;
+  font-size: clamp(1.55rem, 3vw, 2.15rem);
+}
+.oz-board .oz-metrics .oz-feature svg {
+  color: #e4c5ff;
+}
+.oz-metrics svg,
+.oz-pair h3 svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.oz-metrics strong {
+  color: var(--text);
+}
+.oz-capacity,
+.oz-cash-state {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.oz-metrics .oz-cash-state {
+  display: flex;
+}
+.oz-cash-state::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.oz-cash-state[data-open="true"]::before {
+  background: #37b99f;
+}
+.oz-board .oz-actions button {
+  margin: 0;
+  font-weight: 550;
+  font-size: 0.925rem;
+}
+.oz-board .oz-advice {
+  background:
+    radial-gradient(ellipse at 90% 0, var(--raised), transparent 80%),
+    var(--surface);
+}
+.oz-board .oz-advice > button,
+.visit-booking button[type="submit"],
+.oz-pair .oz-advice > button {
+  background: var(--oz-action);
+  border: 1px solid #9f64cc;
+  color: white;
+}
+.oz-visit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  line-height: 1.5;
+}
+.oz-visit time {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.oz-visit b {
+  font-weight: 550;
+}
+.oz-visit span {
+  font-size: 0.925rem;
+  max-width: 12rem;
+}
+.oz-track i {
+  background: linear-gradient(90deg, #7427c4, #bd87ff);
+}
+.oz-directory .oz-initial {
+  border: 1px solid var(--oz-line);
+}
+.oz-service-margin {
+  --material: #da965a;
+  --commission: #669cbb;
+  --profit: #aa65ef;
+}
+.oz-allocation {
+  display: flex;
+  width: 100%;
+  height: 0.6rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  margin-block: 1rem;
+}
+.oz-allocation span:nth-child(1),
+.oz-material:before {
+  background: var(--material);
+}
+.oz-allocation span:nth-child(2),
+.oz-commission:before {
+  background: var(--commission);
+}
+.oz-allocation span:nth-child(3),
+.oz-profit:before {
+  background: var(--profit);
+}
+.oz-allocation + dl :is(.oz-material, .oz-commission, .oz-profit)::before {
+  content: "";
+  display: inline-block;
+  inline-size: 0.62rem;
+  block-size: 0.62rem;
+  border-radius: 3px;
+  margin-inline-end: 0.42rem;
+}
+.oz-service-margin dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  font-size: 0.925rem;
+}
+.oz-service-margin dt {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 450;
+}
+.oz-service-margin dd {
+  text-align: end;
+  font-weight: 600;
+}
+.oz-service-margin dd:last-child {
+  color: var(--accent);
+  font-size: 1.05rem;
+}
+@container (min-width:34rem) and (max-width:46rem) {
+  .oz-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:34rem) {
+  .oz-board .oz-metrics .oz-feature {
+    grid-column: 1/-1;
+    min-height: 0;
+  }
+  .oz-board .oz-metrics button {
+    padding: 12px;
+    min-height: 0;
+    gap: 8px;
+  }
+  .oz-board .oz-actions button {
+    flex-direction: column;
+    font-size: 0.85rem;
+    gap: 5px;
+  }
+  .oz-board .oz-actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
+  }
+  .oz-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: 8px;
+  }
+  .oz-visit {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 12px;
+  }
+  .oz-visit time {
+    grid-row: span 2;
+  }
+  .oz-visit span {
+    margin: 0;
+  }
+  .oz-capacity svg {
+    width: 34px;
+    height: 34px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oz-board .oz-metrics button:hover,
+  .oz-directory article:hover {
+    transform: none;
+  }
+}
+@container (max-width:26rem) {
+  .oz-board .oz-actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.7rem), 1fr));
+  }
+  .oz-board .oz-actions button {
+    padding-inline: 5px;
+  }
+  .oz-board
+    .oz-metrics
+    button:last-child:nth-child(even):where(.oz-feature ~ button) {
+    grid-column: 1/-1;
   }
 }

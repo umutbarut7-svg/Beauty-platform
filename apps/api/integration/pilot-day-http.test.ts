@@ -1,0 +1,450 @@
+import { randomUUID } from "node:crypto";
+import { ValidationPipe } from "@nestjs/common";
+import {
+  FastifyAdapter,
+  type NestFastifyApplication,
+} from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
+import { DateTime } from "luxon";
+import { PrismaClient, type DayOfWeek } from "@prisma/client";
+import {
+  businessInventory,
+  salonImport,
+  MvpApiClient,
+  recordAppointmentMaterials,
+  type B2BQuote,
+  recordAgreedPurchase,
+  receivePurchase,
+} from "@beauty-platform/types";
+import { hash } from "bcryptjs";
+import { afterAll, expect, it, vi } from "vitest";
+import { AppModule } from "../src/app.module.js";
+
+const databaseUrl = process.env.STAGE32_TEST_DATABASE_URL;
+if (
+  databaseUrl !==
+    "postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public" ||
+  process.env.DATABASE_URL !== databaseUrl
+)
+  throw new Error("Salon day acceptance requires disposable CI PostgreSQL");
+
+const db = new PrismaClient({ datasourceUrl: databaseUrl });
+afterAll(() => db.$disconnect());
+
+it("reconciles one salon day through discovery, booking, consumption, split payment, staff earnings and B2B delivery", async () => {
+  // Keep the disposable tenant within business hours even on midnight CI runs.
+  // No overrides of the database clock or system time.
+  const now = DateTime.utc();
+  const timezone = [
+    "Europe/Istanbul",
+    "Asia/Tokyo",
+    "Pacific/Honolulu",
+    "UTC",
+    "America/New_York",
+  ].find((zone) => {
+    const h = now.setZone(zone).hour;
+    return h >= 5 && h < 16;
+  })!;
+  const day = now.setZone(timezone);
+  const date = day.toISODate()!;
+  const key = randomUUID();
+  const password = randomUUID();
+  const passwordHash = await hash(password, 12);
+  async function tenant(prefix: string) {
+    const owner = await db.user.create({
+      data: {
+        email: `${prefix}-${key}@example.test`,
+        passwordHash,
+        role: "BUSINESS_OWNER",
+      },
+    });
+    const business = await db.business.create({
+      data: {
+        name: prefix,
+        slug: `${prefix}-${key}`,
+        timezone,
+        isPublic: true,
+      },
+    });
+    await db.businessMember.create({
+      data: {
+        businessId: business.id,
+        userId: owner.id,
+        role: "BUSINESS_OWNER",
+      },
+    });
+    return { owner, businessId: business.id };
+  }
+  const [buyer, supplier] = await Promise.all([
+    tenant("day-salon"),
+    tenant("day-supplier"),
+  ]);
+  const { businessId } = buyer;
+  await db.supplierProfile.create({
+    data: {
+      businessId: supplier.businessId,
+      kind: "WHOLESALER",
+      description: "Synthetic",
+      isListed: true,
+    },
+  });
+  const source = await db.catalogProduct.create({
+    data: {
+      businessId: supplier.businessId,
+      sku: "CARE",
+      name: "Day mask",
+      price: "4",
+      currency: "TRY",
+      unit: "G",
+      b2bAvailable: true,
+    },
+  });
+  const category = await db.serviceCategory.create({
+    data: { businessId, name: "Care", slug: "care" },
+  });
+  const service = await db.service.create({
+    data: {
+      businessId,
+      categoryId: category.id,
+      name: "Care",
+      slug: "care",
+      durationMinutes: 30,
+      price: "100",
+      currency: "TRY",
+    },
+  });
+  const staff = await db.staff.create({
+    data: {
+      businessId,
+      firstName: "CI",
+      lastName: "Staff",
+      displayName: "CI Staff",
+    },
+  });
+
+  const customer = await db.user.create({
+    data: {
+      email: `day-customer-${key}@example.test`,
+      passwordHash,
+      role: "CUSTOMER",
+      customer: { create: {} },
+    },
+  });
+  const location = await db.location.create({
+    data: {
+      businessId,
+      name: "CI salon",
+      address: "Synthetic",
+      city: "Test",
+      timezone,
+    },
+  });
+  const staffId = staff.id,
+    serviceId = service.id,
+    locationId = location.id;
+  const dayOfWeek = [
+    "MONDAY",
+    "TUESDAY",
+    "WEDNESDAY",
+    "THURSDAY",
+    "FRIDAY",
+    "SATURDAY",
+    "SUNDAY",
+  ][day.weekday - 1] as DayOfWeek;
+  await db.businessSettings.create({
+    data: { businessId, timezone, appointmentIntervalMinutes: 30 },
+  });
+  await db.staffLocation.create({ data: { businessId, staffId, locationId } });
+  await db.staffProfileService.create({
+    data: { businessId, staffId, serviceId },
+  });
+  await db.workingHour.create({
+    data: {
+      businessId,
+      dayOfWeek,
+      isOpen: true,
+      openTime: "09:00",
+      closeTime: "19:00",
+    },
+  });
+  await db.staffWorkingHour.create({
+    data: {
+      businessId,
+      staffId,
+      dayOfWeek,
+      startTime: "09:00",
+      endTime: "19:00",
+    },
+  });
+  vi.stubEnv("ORZELL_EVERYWHERE_ENABLED", "true");
+  vi.stubEnv(
+    "ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED",
+    businessId + "/" + serviceId,
+  );
+  vi.stubEnv("NODE_ENV", "test");
+  vi.stubEnv("JWT_ACCESS_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_REFRESH_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_ACCESS_TTL", "15m");
+  vi.stubEnv("JWT_REFRESH_TTL", "30d");
+  vi.stubEnv("MVP_REDIS_ENABLED", "false");
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  vi.stubEnv("MVP_B2B_ENABLED", "true");
+  let app: NestFastifyApplication | undefined;
+  try {
+    const module = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = module.createNestApplication<NestFastifyApplication>(
+      new FastifyAdapter(),
+    );
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.listen(0, "127.0.0.1");
+    const client = new MvpApiClient(await app.getUrl());
+    const vendor = new MvpApiClient(await app.getUrl());
+    const visitor = new MvpApiClient(await app.getUrl());
+    await Promise.all([
+      visitor.signIn("login", customer.email, password),
+      client.signIn("login", buyer.owner.email, password),
+      vendor.signIn("login", supplier.owner.email, password),
+    ]);
+
+    // From here on all state changes go through the authenticated application.
+    const base = "/businesses/" + businessId;
+    const financial = base + "/financial";
+    const opening = businessInventory.prepareProductImport(
+      businessId,
+      randomUUID(),
+      "CARE\tDay mask\t\t75\tTRY\tG\t180\t215\t0,20",
+    );
+    const local = (
+      await businessInventory.postProductImport(client, businessId, opening)
+    )[0]!;
+    const commission = "CI Staff\t20\tPilot opening";
+    const plan = await salonImport.preview(
+      client,
+      businessId,
+      "Komisyonlar",
+      commission,
+    );
+    expect(plan.count).toBe(1);
+    await salonImport.apply(client, businessId, plan);
+    expect(
+      (await salonImport.preview(client, businessId, "Komisyonlar", commission))
+        .count,
+    ).toBe(0);
+    await expect(
+      salonImport.preview(
+        client,
+        businessId,
+        "Komisyonlar",
+        "CI Staff\t25\tRate change",
+      ),
+    ).rejects.toThrow();
+    const shift = await client.request<{ id: string }>(
+      financial + "/cash-shift",
+      "POST",
+      { amountMinor: "5000", currency: "TRY", requestId: randomUUID() },
+    );
+    const discovery = "/discovery/shared-service";
+    const publication = await visitor.request<{
+      professionals: { id: string; price: string; durationMinutes: number }[];
+      locations: { id: string }[];
+      service: { currency: string };
+    }>(discovery + "?" + new URLSearchParams({ businessId, serviceId }));
+    const expert = publication.professionals[0]!;
+    const target = {
+      businessId,
+      serviceId,
+      professionalId: expert.id,
+      locationId: publication.locations[0]!.id,
+    };
+    const offer = await visitor.request<{ slots: { startsAt: string }[] }>(
+      discovery + "/availability?" + new URLSearchParams({ ...target, date }),
+    );
+    const booking = await visitor.request<{ id: string; status: string }>(
+      discovery + "/bookings",
+      "POST",
+      {
+        ...target,
+        startsAt: offer.slots.find(
+          (slot) => Date.parse(slot.startsAt) > Date.now() + 10 * 60_000,
+        )!.startsAt,
+        expectedPrice: expert.price,
+        expectedDurationMinutes: expert.durationMinutes,
+        expectedCurrency: publication.service.currency,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(booking).toMatchObject({
+      businessId,
+      serviceId,
+      professionalId: staffId,
+      status: "PENDING",
+    });
+    const stock = async () =>
+      (await businessInventory.readProducts(client, businessId)).items.find(
+        (x) => x.id === local.id,
+      )?.stockQuantity;
+    expect(await stock()).toBe("215");
+    const appointmentId = booking.id;
+
+    for (const status of [
+      "CONFIRMED",
+      "CHECKED_IN",
+      "IN_PROGRESS",
+      "COMPLETED",
+    ]) {
+      const next = await client.request<{ status: string }>(
+        base + "/appointments/" + appointmentId + "/status",
+        "PATCH",
+        { status },
+      );
+      expect(next.status).toBe(status);
+    }
+    await recordAppointmentMaterials(client, businessId, appointmentId, {
+      reason: "Day treatment",
+      items: [{ serviceId, productId: local.id, quantity: "45" }],
+    });
+    const sale = financial + "/appointments/" + appointmentId;
+    expect(await client.request(sale + "/ticket", "POST", {})).toMatchObject({
+      ticket: {
+        appointmentId,
+        lines: [
+          { kind: "SERVICE", referenceId: serviceId, unitAmountMinor: "10000" },
+        ],
+      },
+    });
+    for (const [method, amountMinor] of [
+      ["CASH", "4000"],
+      ["POS", "6000"],
+    ] as const) {
+      expect(
+        await client.request(sale + "/collection", "POST", {
+          method,
+          amountMinor,
+          requestId: randomUUID(),
+        }),
+      ).toMatchObject({ method, amountMinor, appointmentId });
+    }
+    expect(
+      await client.request(
+        financial +
+          "/staff-performance/" +
+          staffId +
+          "/earnings/commission/" +
+          appointmentId,
+        "POST",
+      ),
+    ).toMatchObject({ staffId, appointmentId, amountMinor: "2000" });
+    const contribution = async () =>
+      (await businessInventory.readServiceContribution(client, businessId))
+        .items[0];
+    expect(await contribution()).toMatchObject({
+      serviceId,
+      gross: "10000",
+      collected: "10000",
+      materials: "900",
+      commission: "2000",
+      contribution: "7100",
+      usage: [{ productId: local.id, quantity: "45", unit: "g" }],
+    });
+    expect(await stock()).toBe("170");
+    const buyerScope = `/businesses/${businessId}/b2b`;
+    const vendorScope = `/businesses/${supplier.businessId}/b2b`;
+    const listed = await client.request<{ items: { id: string }[] }>(
+      buyerScope + "/suppliers?productQuery=Day+mask",
+    );
+    expect(listed.items).toContainEqual(
+      expect.objectContaining({ id: supplier.businessId }),
+    );
+    expect(
+      (
+        await businessInventory.readProducts(
+          client,
+          businessId,
+          undefined,
+          true,
+        )
+      ).items.map(({ id }) => id),
+    ).toEqual([local.id]);
+    const quote = await client.request<B2BQuote>(
+      buyerScope + "/quotes",
+      "POST",
+      {
+        supplierBusinessId: supplier.businessId,
+        productId: source.id,
+        quantity: "45",
+        note: "",
+        idempotencyKey: randomUUID(),
+      },
+    );
+    const offered = await vendor.request<B2BQuote>(
+      vendorScope + `/quotes/${quote.id}/reply`,
+      "POST",
+      {
+        expectedRevision: quote.revision,
+        action: "QUOTE",
+        unitPrice: "3",
+        currency: "TRY",
+        note: "",
+      },
+    );
+
+    const ordered = await recordAgreedPurchase(
+      client,
+      businessId,
+      offered,
+      local.id,
+    );
+    expect(await stock()).toBe("170");
+    const delivery = await receivePurchase(
+      client,
+      businessId,
+      ordered,
+      "45",
+      randomUUID(),
+    );
+    expect(delivery.receivedQuantity).toBe("45");
+    expect(await stock()).toBe("215");
+    expect((await contribution())?.contribution).toBe("7100");
+    const closed = await client.request(
+      financial + "/cash-shift/" + shift.id + "/close",
+      "POST",
+      { countedMinor: "9000" },
+    );
+    expect(closed).toMatchObject({
+      id: shift.id,
+      openingMinor: "5000",
+      countedClosingMinor: "9000",
+      expectedClosingMinor: "9000",
+      closingVarianceMinor: "0",
+    });
+    expect(
+      await client.request(financial + "/daily-close?day=" + date),
+    ).toMatchObject({
+      day: date,
+      shifts: [{ id: shift.id, closingVarianceMinor: "0" }],
+      totals: [
+        {
+          currency: "TRY",
+          collectedMinor: "10000",
+          refundedMinor: "0",
+          personnel: { accruedMinor: "2000", unpaidMinor: "2000" },
+          tenders: expect.arrayContaining([
+            expect.objectContaining({ method: "CASH", collectedMinor: "4000" }),
+            expect.objectContaining({ method: "POS", collectedMinor: "6000" }),
+          ]),
+        },
+      ],
+    });
+  } finally {
+    await app?.close();
+    vi.unstubAllEnvs();
+  }
+}, 30_000);

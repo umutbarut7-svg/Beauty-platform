@@ -226,6 +226,36 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       client.signIn("login", buyer.owner.email, password),
       vendor.signIn("login", supplier.owner.email, password),
     ]);
+    const opening = businessInventory.prepareProductImport(
+      businessId,
+      randomUUID(),
+      "OPEN-1\tMask\t\t10\tTRY\tG\t80\t215,5\t0,123456",
+    );
+    const post = () =>
+      businessInventory.postProductImport(client, businessId, opening);
+    const openingItems = await post();
+    expect(await post()).toEqual(openingItems);
+    const openedId = openingItems[0]!.id;
+    const imported = await db.catalogProduct.findUniqueOrThrow({
+      where: { id: openedId },
+    });
+    expect(imported.unitCost?.toString()).toBe("0.123456");
+    expect(imported.stockQuantity.toString()).toBe("215.5");
+    expect(imported.isPublic).toBe(false);
+    const movementsAtOpen = await db.inventoryMovement.findMany({
+      where: { businessId, productId: openedId },
+    });
+    expect(movementsAtOpen).toHaveLength(1);
+    expect(movementsAtOpen[0]!.quantityAfter.toString()).toBe("215.5");
+    await expect(
+      businessInventory.postProductImport(vendor, businessId, opening),
+    ).rejects.toThrow();
+    await expect(
+      businessInventory.postProductImport(client, businessId, {
+        ...opening,
+        products: [{ ...opening.products[0]!, openingQuantity: "216" }],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     const buyerScope = `/businesses/${businessId}/b2b`;
     const vendorScope = `/businesses/${supplier.businessId}/b2b`;
     const listed = await client.request<{ items: { id: string }[] }>(

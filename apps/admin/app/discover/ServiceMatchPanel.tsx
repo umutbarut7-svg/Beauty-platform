@@ -79,6 +79,7 @@ export function ServiceMatchPanel({
     } | null>(null),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
+  const [order, setOrder] = useState<m.ExpertOrder>("default");
   const [category, setCategory] =
     useState<discoveryCategories.DiscoveryCategoryFilter | null>(null);
   const lock = useRef(false);
@@ -488,7 +489,28 @@ export function ServiceMatchPanel({
                 {!publication.locations.length && (
                   <p>Aktif konum bulunamadı.</p>
                 )}
-                {specialists.map((p) => (
+                {specialists.length > 1 && (
+                  <label>
+                    Uzman sıralaması
+                    <select
+                      value={order}
+                      onChange={(e) =>
+                        setOrder(
+                          e.target.value === "price"
+                            ? "price"
+                            : e.target.value === "duration"
+                              ? "duration"
+                              : "default",
+                        )
+                      }
+                    >
+                      <option value="default">Katalog sırası</option>
+                      <option value="price">En düşük fiyat</option>
+                      <option value="duration">En kısa işlem süresi</option>
+                    </select>
+                  </label>
+                )}
+                {m.orderExperts(specialists, order).map((p) => (
                   <p key={p.id}>
                     {p.displayName} · {p.price} {publication.service.currency} ·{" "}
                     {p.durationMinutes} dakika{" "}

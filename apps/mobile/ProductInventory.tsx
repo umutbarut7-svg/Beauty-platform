@@ -578,10 +578,11 @@ export function ProductInventory({
             <>
               <Text style={styles.heading}>Toplu ürün ekle</Text>
               <Text style={styles.body}>
-                Tablodan 7 sütunu bu sırayla kopyala: Ürün kodu, ürün adı,
-                marka, fiyat, para birimi, birim, düşük stok eşiği. En fazla 50
-                satır; birim UNIT (adet), ML veya G. Fiyatta binlik ayırıcı
-                kullanma. İlk stok sıfırdır; giriş hareketiyle eklenir.
+                Başlıksız en fazla 50 satır yapıştır. Sütun sırası ürün kodu,
+                ad, marka, fiyat, para birimi, birim (UNIT / ML / G) ve eşik.
+                Sonuna açılış miktarı ve birim maliyet ekleyebilirsin. Maliyet
+                için finans yetkisi gerekir. Boş stok sıfır, boş maliyet
+                bilinmiyor kabul edilir.
               </Text>
               <TextInput
                 accessibilityLabel="Toplu ürün satırları"
@@ -618,6 +619,11 @@ export function ProductInventory({
                   {preview.map((p) => (
                     <Text key={p.sku} style={styles.body}>
                       {p.sku} · {p.name} · {formatPrice(p.price, p.currency)}
+                      {"\n"}Açılış {p.openingQuantity ?? "0"}{" "}
+                      {unitLabel[p.unit]} · Birim maliyet{" "}
+                      {p.unitCost === undefined
+                        ? "belirtilmedi"
+                        : p.unitCost + " " + p.currency}
                     </Text>
                   ))}
                   <Text style={styles.body}>

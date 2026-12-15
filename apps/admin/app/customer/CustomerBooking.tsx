@@ -10,6 +10,7 @@ import {
   type OrzellShareTarget,
   type PublishedShareService,
 } from "@beauty-platform/types";
+import { Glyph } from "../DailyBoard";
 import { SharedBooking } from "../discover/service/SharedBooking";
 import {
   CustomerAssistant,
@@ -125,8 +126,18 @@ export function CustomerBooking({
         </h2>
         {!target && (
           <p className="customer-booking-options">
-            <a href="#bagli-isletmeler">Bağlı işletmelerden hizmet seç</a>
-            {discoveryEnabled && <a href="/discover">Hizmet keşfet</a>}
+            {discoveryEnabled && (
+              <a href="/discover" className="oz-explore">
+                <span>
+                  <Glyph name="spark" /> Hizmet ve uzman keşfet{" "}
+                  <span aria-hidden="true">›</span>
+                </span>
+              </a>
+            )}
+            <a href="#bagli-isletmeler">
+              <Glyph name="home" />
+              Bağlı işletmelerden hizmet seç
+            </a>
           </p>
         )}
         {target && !enabled && (

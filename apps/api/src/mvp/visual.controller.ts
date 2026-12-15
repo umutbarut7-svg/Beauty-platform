@@ -29,6 +29,11 @@ import {
   VisualSessionDto,
 } from "./visual.dto.js";
 import { MAX_PHOTO_BYTES } from "./providers/private-photo-store.js";
+import { Equals, IsIn } from "class-validator";
+class PassportPhotoConsent {
+  @IsIn(["BEFORE", "AFTER"]) side!: "BEFORE" | "AFTER";
+  @Equals(true) accepted!: boolean;
+}
 @Controller("mvp/v1")
 export class VisualController {
   constructor(
@@ -37,6 +42,42 @@ export class VisualController {
     private readonly verification: VerificationService,
     private readonly visualMatches: VisualMatchesService,
   ) {}
+  @Get("passport/:resultId/photos")
+  @Header("Cache-Control", "private, no-store")
+  passportPhotos(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("resultId", ResourceIdPipe) resultId: string,
+  ) {
+    return this.visual.passportPhotos(user, resultId);
+  }
+  @Get("passport/:resultId/photos/:photoId")
+  @Header("Cache-Control", "private, no-store")
+  passportPreview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("resultId", ResourceIdPipe) resultId: string,
+    @Param("photoId", ResourceIdPipe) photoId: string,
+  ) {
+    return this.visual.passportPreview(user, resultId, photoId);
+  }
+  @Post("passport/:resultId/photos/:photoId/link")
+  @Header("Cache-Control", "private, no-store")
+  linkPhoto(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("resultId", ResourceIdPipe) resultId: string,
+    @Param("photoId", ResourceIdPipe) photoId: string,
+    @Body() input: PassportPhotoConsent,
+  ) {
+    return this.visual.linkPassportPhoto(user, resultId, photoId, input.side);
+  }
+  @Post("passport/:resultId/photos/:photoId/unlink")
+  @Header("Cache-Control", "private, no-store")
+  unlinkPhoto(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("resultId", ResourceIdPipe) resultId: string,
+    @Param("photoId", ResourceIdPipe) photoId: string,
+  ) {
+    return this.visual.linkPassportPhoto(user, resultId, photoId, null);
+  }
   @Get("photos/policy") policy() {
     return this.visual.capability();
   }

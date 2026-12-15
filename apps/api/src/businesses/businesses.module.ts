@@ -1,3 +1,4 @@
+import { SalonImportController } from "./salon-import.controller.js";
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module.js";
 import {
@@ -24,6 +25,7 @@ import { ResourceIdPipe } from "./resource-id.pipe.js";
 @Module({
   imports: [AuthModule],
   controllers: [
+    SalonImportController,
     BusinessesController,
     BusinessConnectionsController,
     LocationsController,

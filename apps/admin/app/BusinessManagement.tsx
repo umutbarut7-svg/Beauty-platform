@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  salonImport as setup,
   portfolio,
   businessManagement as m,
   type MvpApiClient,
@@ -166,6 +167,14 @@ export function BusinessManagement({
   return (
     <section aria-label="İşletme kayıtları">
       <h3>İşletme kayıtları</h3>
+      <SetupImport
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+        reload={refresh}
+      />
       <button type="button" disabled={busy} onClick={() => void run(refresh)}>
         Yönetim kayıtlarını yükle
       </button>
@@ -814,5 +823,109 @@ export function BusinessManagement({
         </>
       )}
     </section>
+  );
+}
+
+function SetupImport({
+  api,
+  businessId,
+  busy,
+  run,
+  reload,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  reload: () => Promise<void>;
+}) {
+  const [sheet, choose] = useState<setup.Sheet>("Hizmetler");
+  const [input, edit] = useState("");
+  const [notice, notify] = useState("");
+  const [plan, set] = useState<Awaited<ReturnType<typeof setup.preview>>>();
+  const reset = (value: string) => {
+    edit(value);
+    set(undefined);
+    notify("");
+  };
+  async function action() {
+    notify("");
+    if (!plan) {
+      try {
+        const next = await setup.preview(api, businessId, sheet, input);
+        set(next);
+        notify(
+          next.count
+            ? next.count + " satır eklenecek."
+            : "Tüm satırlar kayıtlı.",
+        );
+      } catch (error) {
+        notify(error instanceof Error ? error.message : "Önizleme alınamadı.");
+        throw error;
+      }
+      return;
+    }
+    set(undefined);
+    notify("Sonuç kesinleşmedi. Kayıtları yeniden önizleyin.");
+    await setup.apply(api, businessId, plan);
+    edit("");
+    notify(plan.count + " satır aktarıldı.");
+    await reload();
+  }
+  const title = plan ? "Aktarımı onayla" : "Önizle";
+  const hint =
+    setup.instructions +
+    (sheet === "Hizmetler"
+      ? " Eksik hizmet kategorileri eklenir."
+      : sheet === "Vardiyalar"
+        ? " Vardiyalar kişi kişi kaydedilir."
+        : "");
+
+  return (
+    <details>
+      <summary>Toplu salon aktarımı</summary>
+      <p>{hint}</p>
+      <label>
+        Aktarım sayfası
+        <select
+          value={sheet}
+          disabled={busy}
+          onChange={(e) => {
+            choose(e.target.value as setup.Sheet);
+            reset("");
+          }}
+        >
+          {setup.sheets.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {setup.formats[sheet]}
+        <textarea
+          rows={5}
+          disabled={busy}
+          value={input}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => reset(e.target.value)}
+        />
+      </label>
+      {plan && (
+        <ol>
+          {plan.labels.map((x, i) => (
+            <li key={i}>{x}</li>
+          ))}
+        </ol>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      <button
+        type="button"
+        disabled={busy || !input.trim() || plan?.count === 0}
+        onClick={() => void run(action)}
+      >
+        {title}
+      </button>
+    </details>
   );
 }

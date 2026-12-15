@@ -48,6 +48,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     beautyJobSatisfaction: PrismaPackage.PrismaClient["beautyJobSatisfaction"];
     mvpPhotoConsent: PrismaPackage.PrismaClient["mvpPhotoConsent"];
     mvpPhoto: PrismaPackage.PrismaClient["mvpPhoto"];
+    passportPhoto: PrismaPackage.PrismaClient["passportPhoto"];
     mvpPhotoAnalysis: PrismaPackage.PrismaClient["mvpPhotoAnalysis"];
     mvpPrivacyEvent: PrismaPackage.PrismaClient["mvpPrivacyEvent"];
     mvpVerificationRequest: PrismaPackage.PrismaClient["mvpVerificationRequest"];

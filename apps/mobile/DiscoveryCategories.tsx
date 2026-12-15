@@ -14,6 +14,7 @@ type DiscoveryCategoryFilter = discoveryCategories.DiscoveryCategoryFilter;
 
 export function DiscoveryCategories({
   autoOpen = false,
+  initialSector,
   api,
   busy,
   run,
@@ -22,6 +23,7 @@ export function DiscoveryCategories({
   onClear,
 }: {
   autoOpen?: boolean;
+  initialSector?: number;
   api: MvpApiClient;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -51,7 +53,15 @@ export function DiscoveryCategories({
         const data = discoveryCategories.parseDiscoveryCategories(
           await api.request<unknown>("/categories/discovery"),
         );
-        if (current) setCategories(data);
+        if (current) {
+          setCategories(data);
+          if (initialSector !== undefined) {
+            const choices = data.filter(
+              (x) => storefront.sectorPosition(x.name) === initialSector,
+            );
+            if (choices.length === 1) setSelectedId(choices[0]!.id);
+          }
+        }
       } catch {
         if (current) setFailed(true);
       } finally {
@@ -61,7 +71,7 @@ export function DiscoveryCategories({
     return () => {
       current = false;
     };
-  }, [visible, api, categories, failed]);
+  }, [visible, api, categories, failed, initialSector]);
   const action = (label: string, onPress: () => void, selected?: boolean) => (
     <Pressable
       accessibilityRole="button"
@@ -148,7 +158,7 @@ export function DiscoveryCategories({
                     }
                   />
                 )}
-                <Text>{item.name}</Text>
+                <Text style={styles.category}>{item.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -218,11 +228,12 @@ export function DiscoveryCategories({
 const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     group: { gap: 8 },
+    category: { fontSize: 13, fontWeight: "600", textAlign: "center" },
     row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     tile: {
       flexGrow: 1,
       flexBasis: "28%",
-      minWidth: 85,
+      minWidth: 78,
       minHeight: 68,
       padding: 6,
       alignItems: "center",

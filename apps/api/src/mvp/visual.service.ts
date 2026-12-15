@@ -575,6 +575,188 @@ export class VisualService {
       throw error;
     }
   }
+  private async passportVisit(
+    db: PrismaService,
+    ownerId: string,
+    resultId: string,
+  ) {
+    const visit = await db.beautyJobResult.findFirst({
+      where: {
+        id: resultId,
+        passportPublishedAt: { not: null },
+        appointment: { status: "COMPLETED", customer: { userId: ownerId } },
+      },
+      select: { id: true },
+    });
+    if (!visit) throw new NotFoundException("PASSPORT_VISIT_UNAVAILABLE");
+  }
+  async passportPhotos(user: AuthenticatedUser, resultId: string) {
+    assertMvpEnabled();
+    await this.passportVisit(this.db, user.id, resultId);
+    const policy = photoPolicy();
+    if (!policy || !storageConfigured()) return { available: false, items: [] };
+    const now = new Date();
+    const where = {
+      ownerId: user.id,
+      revokedAt: null,
+      deletedAt: null,
+      expiresAt: { gt: now },
+      consent: {
+        ownerId: user.id,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        ...consentPolicy(policy),
+      },
+    };
+    const select = {
+      id: true,
+      createdAt: true,
+      expiresAt: true,
+      passportLink: { select: { side: true } },
+    } as const;
+    const linked = await this.db.mvpPhoto.findMany({
+      where: { ...where, passportLink: { ownerId: user.id, resultId } },
+      select,
+      take: 2,
+    });
+    const available = await this.db.mvpPhoto.findMany({
+      where: { ...where, passportLink: null },
+      select,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 50,
+    });
+    return {
+      available: true,
+      items: [...linked, ...available].map(({ passportLink, ...p }) => ({
+        ...p,
+        side: passportLink?.side ?? null,
+      })),
+    };
+  }
+  async passportPreview(
+    user: AuthenticatedUser,
+    resultId: string,
+    photoId: string,
+  ) {
+    assertMvpEnabled();
+    if (!storageConfigured())
+      throw new ServiceUnavailableException("PRIVATE_STORAGE_REQUIRED");
+    await this.passportVisit(this.db, user.id, resultId);
+    const photo = await this.activePhoto(user.id, photoId);
+    if (!photo) throw new NotFoundException("PHOTO_UNAVAILABLE");
+    if (
+      !(
+        await this.abuse.consume(
+          { scope: "ACTOR", limit: 60, windowMs: 3600000 },
+          "passport-preview:" + user.id,
+        )
+      ).allowed
+    )
+      throw new HttpException("PHOTO_READ_LIMIT_REACHED", 429);
+    const jpeg = await this.storage.sanitizedJpeg(
+      photo.objectKey,
+      photo.bytes,
+      photo.mime,
+    );
+    await this.passportVisit(this.db, user.id, resultId);
+    const fresh = await this.activePhoto(user.id, photoId);
+    if (!fresh || fresh.objectKey !== photo.objectKey)
+      throw new NotFoundException("PHOTO_UNAVAILABLE");
+    return {
+      photoId,
+      expiresAt: fresh.expiresAt,
+      jpeg: jpeg.toString("base64"),
+    };
+  }
+  async linkPassportPhoto(
+    user: AuthenticatedUser,
+    resultId: string,
+    photoId: string,
+    side: "BEFORE" | "AFTER" | null,
+  ) {
+    if (side !== null) {
+      assertMvpEnabled();
+      if (!storageConfigured())
+        throw new ServiceUnavailableException("PRIVATE_STORAGE_REQUIRED");
+    }
+    const ownerId = user.id;
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, ownerId);
+      if (side === null) {
+        const count = await tx.passportPhoto.deleteMany({
+          where: { ownerId, resultId, photoId },
+        });
+        if (count.count) {
+          const photo = await tx.mvpPhoto.findFirst({
+            where: { ownerId, id: photoId },
+            select: { consent: { select: { auditExpiresAt: true } } },
+          });
+          if (photo)
+            await this.event(
+              tx,
+              ownerId,
+              photoId,
+              "photo.passport.removed",
+              photo.consent.auditExpiresAt,
+            );
+        }
+        return { linked: false };
+      }
+      await this.passportVisit(tx, ownerId, resultId);
+      const photo = await this.activePhoto(ownerId, photoId, tx);
+      if (!photo) throw new NotFoundException("PHOTO_UNAVAILABLE");
+      const now = new Date();
+      await tx.passportPhoto.deleteMany({
+        where: {
+          ownerId,
+          resultId,
+          side,
+          photo: {
+            OR: [
+              { expiresAt: { lte: now } },
+              { revokedAt: { not: null } },
+              { deletedAt: { not: null } },
+              { consent: { expiresAt: { lte: now } } },
+              { consent: { revokedAt: { not: null } } },
+              {
+                consent: {
+                  NOT: {
+                    policyVersion: photo.consent.policyVersion,
+                    noticeHash: photo.consent.noticeHash,
+                  },
+                },
+              },
+            ],
+          },
+        },
+      });
+      const links = await tx.passportPhoto.findMany({
+        where: { OR: [{ photoId }, { resultId, side }] },
+      });
+      if (links.length) {
+        if (
+          links.length === 1 &&
+          links[0]?.photoId === photoId &&
+          links[0].resultId === resultId &&
+          links[0].ownerId === ownerId &&
+          links[0].side === side
+        )
+          return { linked: true };
+        throw new ConflictException("PASSPORT_PHOTO_ALREADY_LINKED");
+      }
+      await tx.passportPhoto.create({
+        data: { ownerId, photoId, resultId, side },
+      });
+      await this.event(
+        tx,
+        ownerId,
+        photoId,
+        "photo.passport." + side.toLowerCase(),
+        photo.consent.auditExpiresAt,
+      );
+      return { linked: true };
+    });
+  }
   async withdraw(user: AuthenticatedUser, consentId: string) {
     // Withdrawal remains possible when rollout/provider/policy is disabled.
     return this.db.$transaction(async (tx: PrismaService) => {
@@ -591,6 +773,9 @@ export class VisualService {
         await tx.mvpPhoto.updateMany({
           where: { ownerId: user.id, consentId },
           data: { revokedAt: new Date() },
+        });
+        await tx.passportPhoto.deleteMany({
+          where: { ownerId: user.id, photo: { consentId } },
         });
         await tx.mvpPhotoAnalysis.updateMany({
           where: { ownerId: user.id, photo: { consentId } },

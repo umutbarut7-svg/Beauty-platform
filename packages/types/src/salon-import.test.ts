@@ -1,0 +1,77 @@
+import { expect, it, vi } from "vitest";
+import { apply, preview, parse } from "./salon-import.js";
+const team = "Test\tKişi\tİsim\tMerkez\tEVET";
+it("rejects ambiguous personnel and invalid or duplicate service rows before a request", () => {
+  expect(parse("Personel", team)[0]?.enabled).toBe(true);
+  expect(() =>
+    parse("Personel", team + "\n" + team.replace("İsim", "Başka")),
+  ).toThrow();
+  expect(() => parse("Hizmetler", "Saç\tKesim\t45\t1.200,95\tEVET")).toThrow();
+  expect(() => parse("Uzmanlık", "İsim\tKesim\nisim\tKESİM")).toThrow();
+  expect(() =>
+    parse("Vardiyalar", "İsim\tPazar\t09:00\t11:00\nİsim\tPazar\t10:59\t12:00"),
+  ).toThrow();
+});
+it("confirms exactly the previewed tenant and skips existing rows", async () => {
+  const digest = "a".repeat(64);
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ businessId: "b", digest, add: [true, false] })
+    .mockResolvedValueOnce({ businessId: "b", digest, count: 1 });
+  const input = "Saç\tKesim\t45\t1200,95\tEVET\nSaç\tBakım\t30\t700\tHAYIR";
+  const plan = await preview({ request }, "b", "Hizmetler", input);
+  expect(plan.count).toBe(1);
+  await expect(apply({ request }, "other", plan)).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(1);
+  await apply({ request }, "b", plan);
+  expect(request).toHaveBeenLastCalledWith(
+    "/businesses/b/setup-import/confirm",
+    "POST",
+    { sheet: "Hizmetler", input, digest },
+  );
+});
+it("previews all shifts, protects existing hours and confirms a new weekly plan once", async () => {
+  const zone = "Europe/Istanbul";
+  const revision = "c".repeat(64);
+  const hour = {
+    id: "h",
+    dayOfWeek: "MONDAY",
+    startTime: "09:00",
+    endTime: "18:00",
+    isActive: true,
+    legacy: false,
+  };
+  const snapshot = {
+    businessId: "b",
+    staffId: "staff",
+    timezone: zone,
+    revision,
+    hours: [],
+    legacyHours: false,
+    timeOff: [],
+  };
+  const request = vi.fn();
+  const prepare = (hours: (typeof hour)[]) =>
+    request
+      .mockResolvedValueOnce({ id: "b", timezone: zone })
+      .mockResolvedValueOnce([
+        { id: "staff", displayName: "Test", isActive: true },
+      ])
+      .mockResolvedValueOnce({ ...snapshot, hours });
+  const input = "Test\tPazartesi\t09:00\t18:00";
+  prepare([]);
+  const plan = await preview({ request }, "b", "Vardiyalar", input);
+  request.mockResolvedValueOnce({ ...snapshot, hours: [hour] });
+  await apply({ request }, "b", plan);
+  expect(request).toHaveBeenLastCalledWith(
+    "/businesses/b/staff/staff/schedule/confirmed/hours",
+    "PUT",
+    expect.objectContaining({ expectedRevision: revision }),
+  );
+  prepare([hour]);
+  expect((await preview({ request }, "b", "Vardiyalar", input)).count).toBe(0);
+  prepare([hour]);
+  await expect(
+    preview({ request }, "b", "Vardiyalar", input.replace("18:00", "19:00")),
+  ).rejects.toThrow();
+});

@@ -16,12 +16,21 @@ export function parseProductRows(text: string): ProductImportRow[] {
       currency = "",
       unit = "",
       rawThreshold = "",
+      rawOpening = "",
+      rawCost = "",
     ] = columns;
+    const openingQuantity = rawOpening.replace(",", "."),
+      unitCost = rawCost.replace(",", ".");
     const sku = rawSku.toUpperCase(),
       price = rawPrice.replace(",", "."),
       lowStockThreshold = rawThreshold.replace(",", ".");
     if (
-      columns.length !== 7 ||
+      columns.length < 7 ||
+      columns.length > 9 ||
+      (openingQuantity !== "" &&
+        (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(openingQuantity) ||
+          (unit === "UNIT" && !Number.isInteger(Number(openingQuantity))))) ||
+      (unitCost !== "" && !/^\d{1,10}(?:\.\d{1,6})?$/.test(unitCost)) ||
       !/^[A-Z0-9][A-Z0-9._-]{0,63}$/.test(sku) ||
       !name ||
       name.length > 120 ||
@@ -33,7 +42,7 @@ export function parseProductRows(text: string): ProductImportRow[] {
       (unit === "UNIT" && !/^\d+(?:\.0{1,3})?$/.test(lowStockThreshold))
     )
       throw new Error(
-        `${index + 1}. satırdaki kod, ad, fiyat, para birimi, birim veya eşik bilgisini kontrol et.`,
+        `${index + 1}. satırdaki kod, ad, fiyat, para birimi, birim, açılış miktarı, maliyet veya eşik bilgisini kontrol et.`,
       );
     if (seen.has(sku))
       throw new Error(
@@ -48,6 +57,8 @@ export function parseProductRows(text: string): ProductImportRow[] {
       currency,
       unit: unit as InventoryUnit,
       lowStockThreshold,
+      ...(openingQuantity ? { openingQuantity } : {}),
+      ...(unitCost ? { unitCost } : {}),
     };
   });
 }
