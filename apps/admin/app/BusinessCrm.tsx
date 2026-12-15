@@ -206,6 +206,11 @@ export function BusinessCrm({
   const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Müşteri yönetimi">
+      {initial === "failed" && !page && (
+        <p role="alert">
+          Müşteriler alınamadı. Bağlantıyı kontrol edip tekrar deneyin.
+        </p>
+      )}
       {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
       <div className="oz-kicker">
         <Glyph name="people" />

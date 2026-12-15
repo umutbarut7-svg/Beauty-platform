@@ -235,7 +235,11 @@ export function BusinessB2B({
             accessibilityState={{ selected: section === value }}
             disabled={busy}
             style={[styles.card, section === value && styles.selected]}
-            onPress={() => setSection(value)}
+            onPress={() => {
+              setSection(value);
+              if (value === "quotes" && !quotesLoaded && !quote)
+                void run(() => loadQuotes("BUYER"));
+            }}
           >
             <Text style={styles.body}>{label}</Text>
           </Pressable>
@@ -394,6 +398,23 @@ export function BusinessB2B({
                 : "Gelen talepler"}
               {quotes.length ? "" : " · Henüz kayıt yok"}
             </Text>
+          )}
+          {quotesLoaded && quotes.length > 0 && (
+            <View style={styles.card}>
+              <Text style={styles.heading}>
+                {quotes.filter((x) => x.status === "REQUESTED").length} yanıt
+                bekliyor
+              </Text>
+              <Text style={styles.body}>
+                {
+                  quotes.filter(
+                    (x) => x.status === "QUOTED" && !x.orderRecordedAt,
+                  ).length
+                }{" "}
+                fiyat geldi · {quotes.filter((x) => x.orderRecordedAt).length}{" "}
+                sipariş{quoteCursor ? " · yüklenenler" : ""}
+              </Text>
+            </View>
           )}
           {button("Alımlarım", () => loadQuotes("BUYER"))}
           {button("Gelen talepler", () => loadQuotes("SUPPLIER"))}

@@ -825,7 +825,7 @@ export function BusinessCustomers({
 
   return (
     <>
-      <Text style={{ fontSize: 20, fontWeight: "700" }}>Müşteriler (CRM)</Text>
+      <Text style={{ fontSize: 20, fontWeight: "700" }}>Müşterilerim</Text>
       {button(
         "Geri kazanım adaylarını incele",
         async () => {
@@ -975,15 +975,41 @@ export function BusinessCustomers({
         </View>
       )}
       {result?.items.map((customer) => (
-        <View key={customer.id}>
-          {button(
-            customerLabel(customer),
-            async () =>
-              setDetail(
-                await readBusinessCustomer(api, businessId, customer.id),
-              ),
-            true,
-          )}
+        <View
+          key={customer.id}
+          style={{
+            flexDirection: "row",
+            gap: 12,
+            alignItems: "center",
+            paddingVertical: 6,
+            borderBottomWidth: 1,
+            borderColor: palette.border,
+          }}
+        >
+          <Text
+            style={{
+              color: palette.lavender,
+              backgroundColor: palette.raised,
+              padding: 12,
+              borderRadius: 24,
+              fontWeight: "700",
+            }}
+          >
+            {customerLabel(customer)
+              .trim()
+              .slice(0, 1)
+              .toLocaleUpperCase("tr-TR")}
+          </Text>
+          <View style={{ flex: 1 }}>
+            {button(
+              customerLabel(customer),
+              async () =>
+                setDetail(
+                  await readBusinessCustomer(api, businessId, customer.id),
+                ),
+              true,
+            )}
+          </View>
         </View>
       ))}
       {result &&

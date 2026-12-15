@@ -152,13 +152,19 @@ export function DailyBoard({
         {day.money && (
           <button
             disabled={busy}
-            onClick={() => open("finance", "business-cash")}
+            onClick={() =>
+              open(
+                "finance",
+                b.canWriteFinance ? "business-cash" : "business-close",
+              )
+            }
           >
             <span>
               <Glyph name="wallet" />
               Kasa
             </span>
-            <strong>{day.money.open ? "Açık" : "Kapalı"}</strong>Hareketleri gör
+            <strong>{day.money.open ? "Açık" : "Kapalı"}</strong>
+            {b.canWriteFinance ? "Hareketleri gör" : "Gün sonunu gör"}
           </button>
         )}
         {day.capacity !== undefined && (

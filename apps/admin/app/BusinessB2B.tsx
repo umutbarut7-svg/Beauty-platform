@@ -246,6 +246,11 @@ export function BusinessB2B({
   const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Tedarikçiler ve teklifler">
+      {initial === "failed" && !quotes && (
+        <p role="alert">
+          Alım talepleri alınamadı. Bağlantıyı kontrol edip tekrar deneyin.
+        </p>
+      )}
       {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
       <div className="oz-kicker">
         <Glyph name="bag" />

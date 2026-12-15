@@ -367,6 +367,7 @@ export default function App() {
       setBusy(false);
     }
   }
+  const readBusinessId = screen === "workspace" ? undefined : business?.id;
   // Each screen owns its read request. Cleanup prevents a late response from another account/business restoring stale data.
   useEffect(() => {
     if (!user) return;
@@ -409,16 +410,13 @@ export default function App() {
           const values = await api.request<Business[]>("/businesses");
           if (current) {
             setBusinesses(values);
-            if (business) {
-              const currentBusiness = values.find(
-                (item) => item.id === business.id,
-              );
-              setBusiness(currentBusiness ?? null);
-              setRevenue(null);
-            } else if (values.length === 1 && values[0]) {
-              setBusiness(values[0]);
-              setName(values[0].name);
-            }
+            setBusiness(
+              (current) =>
+                values.find((item) => item.id === current?.id) ??
+                (values.length === 1 ? (values[0] ?? null) : null),
+            );
+            setRevenue(null);
+            if (values.length === 1 && values[0]) setName(values[0].name);
           }
         } else if (screen === "insights" && mode === "business" && business) {
           setRevenue(null);
@@ -444,7 +442,7 @@ export default function App() {
       setLoading(false);
     };
     // Identity and workspace determine ownership; input edits never repeat a read.
-  }, [user?.id, mode, screen, business?.id, refresh]);
+  }, [user?.id, mode, screen, readBusinessId, refresh]);
   async function loadMorePassport() {
     if (!passportReady || !passportCursor || loading || !user) return;
     const cursor = passportCursor;
@@ -1098,18 +1096,27 @@ export default function App() {
                 {!catalog ? (
                   <>
                     <View style={styles.hero}>
-                      {user.role === "CUSTOMER" &&
-                      !matches.length &&
-                      !discoveryQuery.trim() ? (
-                        <CustomerHome
-                          key={user.id}
-                          api={api}
-                          actor={user.id}
-                          busy={busy}
-                          onOpen={navigate}
-                          onBook={openSharedBooking}
-                        />
-                      ) : (
+                      {user.role === "CUSTOMER" && (
+                        <View
+                          style={
+                            matches.length || discoveryQuery.trim()
+                              ? { display: "none" }
+                              : undefined
+                          }
+                        >
+                          <CustomerHome
+                            key={user.id}
+                            api={api}
+                            actor={user.id}
+                            busy={busy}
+                            onOpen={navigate}
+                            onBook={openSharedBooking}
+                          />
+                        </View>
+                      )}
+                      {(user.role !== "CUSTOMER" ||
+                        matches.length > 0 ||
+                        !!discoveryQuery.trim()) && (
                         <Text style={styles.title}>Hizmetleri keşfet</Text>
                       )}
                     </View>
@@ -1251,7 +1258,7 @@ export default function App() {
                     </Text>
                     {!searched && (
                       <View style={styles.empty}>
-                        <Text style={styles.emptyMark}>◇</Text>
+                        <StudioIcon name="discover" size={32} />
                         <Text style={styles.heading}>
                           Yeni bir görünüm, doğru bir başlangıç
                         </Text>
@@ -2594,7 +2601,7 @@ export default function App() {
                   (mode === "customer" || !!business) &&
                   !bookings.length && (
                     <View style={styles.empty}>
-                      <Text style={styles.emptyMark}>▤</Text>
+                      <StudioIcon name="bookings" size={32} />
                       <Text style={styles.heading}>Henüz randevu yok</Text>
                       <Text style={styles.body}>
                         {mode === "customer"

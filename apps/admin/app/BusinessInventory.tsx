@@ -155,6 +155,11 @@ export function BusinessInventory({
   const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Ürün ve stok yönetimi">
+      {initial === "failed" && !page && (
+        <p role="alert">
+          Stoklar alınamadı. Bağlantıyı kontrol edip tekrar deneyin.
+        </p>
+      )}
       {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
       <h3 id="business-stock-heading" tabIndex={-1}>
         Ürünler ve stok
@@ -385,161 +390,172 @@ export function BusinessInventory({
               )}
             />
           )}
-          {page.items.map((p) => (
-            <article key={p.id}>
-              <h4>{p.name}</h4>
-              <p>
-                {p.brand ? p.brand + " · " : ""}
-                {p.sku}
-              </p>
-              <p>
-                {p.price} {p.currency}
-              </p>
-              <p>
-                Stok: {p.stockQuantity} {units[p.unit]} · Uyarı eşiği:{" "}
-                {p.lowStockThreshold} {units[p.unit]}
-              </p>
-              <p>
-                {!p.isActive
-                  ? "Pasif"
-                  : scaled(p.stockQuantity) === 0n
-                    ? "Stok tükendi"
-                    : scaled(p.stockQuantity) <= scaled(p.lowStockThreshold)
-                      ? "Düşük stok"
-                      : "Stok mevcut"}{" "}
-                · {p.isPublic ? "Müşteriye açık" : "İşletmeye özel"}
-              </p>
-              {p.isActive &&
-                scaled(p.stockQuantity) <= scaled(p.lowStockThreshold) && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onRestock(p.name)}
-                  >
-                    Bu ürün için tedarikçi bul
-                  </button>
-                )}
-              {btn("Birim maliyetini aç", async () => {
-                setCost(null);
-                const product = await inventory.readProductCost(
-                  api,
-                  businessId,
-                  p.id,
-                );
-                setCost({
-                  product,
-                  amount: product.unitCost ?? "",
-                  currency: product.costCurrency ?? product.currency,
-                });
-              })}
-              {cost?.product.id === p.id && (
-                <div>
-                  <label>
-                    Birim alış maliyeti ({units[p.unit]})
-                    <input
-                      inputMode="decimal"
-                      value={cost.amount}
-                      maxLength={17}
+          <div className="oz-directory">
+            {page.items.map((p) => (
+              <article key={p.id}>
+                <h4>{p.name}</h4>
+                <p>
+                  {p.brand ? p.brand + " · " : ""}
+                  {p.sku}
+                </p>
+                <p>
+                  {new Intl.NumberFormat("tr-TR", {
+                    style: "currency",
+                    currency: p.currency,
+                    maximumFractionDigits: 4,
+                  }).format(Number(p.price))}
+                </p>
+                <p>
+                  Stok: {p.stockQuantity.replace(".", ",")} {units[p.unit]} ·
+                  Uyarı eşiği: {p.lowStockThreshold.replace(".", ",")}{" "}
+                  {units[p.unit]}
+                </p>
+                <p>
+                  {!p.isActive
+                    ? "Pasif"
+                    : scaled(p.stockQuantity) === 0n
+                      ? "Stok tükendi"
+                      : scaled(p.stockQuantity) <= scaled(p.lowStockThreshold)
+                        ? "Düşük stok"
+                        : "Stok mevcut"}{" "}
+                  · {p.isPublic ? "Müşteriye açık" : "İşletmeye özel"}
+                </p>
+                {p.isActive &&
+                  scaled(p.stockQuantity) <= scaled(p.lowStockThreshold) && (
+                    <button
+                      type="button"
                       disabled={busy}
-                      onChange={(e) =>
-                        setCost({ ...cost, amount: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Maliyet para birimi
-                    <input
-                      value={cost.currency}
-                      maxLength={3}
-                      disabled={busy}
-                      onChange={(e) =>
-                        setCost({
-                          ...cost,
-                          currency: e.target.value.toUpperCase(),
-                        })
-                      }
-                    />
-                  </label>
-                  {btn("Birim maliyetini kaydet", async () => {
-                    const product = await inventory.saveProductCost(
-                      api,
-                      businessId,
-                      cost.product,
-                      cost.amount.trim().replace(",", "."),
-                      cost.currency,
-                    );
-                    setCost({
-                      product,
-                      amount: product.unitCost ?? "",
-                      currency: product.costCurrency ?? product.currency,
-                    });
-                    setSelected((selected) =>
-                      selected?.id === p.id
-                        ? { ...selected, revision: product.revision }
-                        : selected,
-                    );
-                    setPage(
-                      (prior) =>
-                        prior && {
-                          ...prior,
-                          items: prior.items.map((item) =>
-                            item.id === p.id
-                              ? { ...item, revision: product.revision }
-                              : item,
-                          ),
-                        },
-                    );
-                    setNotice("İleriye dönük birim maliyeti kaydedildi.");
-                  })}
-                </div>
-              )}
-              <button
-                type="button"
-                aria-pressed={selected?.id === p.id}
-                disabled={busy}
-                onClick={() => {
-                  setSelected(p);
-                  setHistory(null);
-                  setEdit(null);
-                  setStockDraft(null);
-                }}
-              >
-                Hareket geçmişini seç
-              </button>
-              <button
-                type="button"
-                disabled={busy || !!pending || !!pendingImport}
-                onClick={() => {
-                  setSelected(p);
-                  setHistory(null);
-                  setStockDraft(null);
-                  setNotice("");
-                  setEdit({
-                    name: p.name,
-                    price: p.price,
-                    lowStockThreshold: p.lowStockThreshold,
-                    isPublic: p.isPublic,
-                    isActive: p.isActive,
-                    b2bAvailable: p.b2bAvailable,
+                      onClick={() => onRestock(p.name)}
+                    >
+                      Bu ürün için tedarikçi bul
+                    </button>
+                  )}
+                {btn("Birim maliyetini aç", async () => {
+                  setCost(null);
+                  const product = await inventory.readProductCost(
+                    api,
+                    businessId,
+                    p.id,
+                  );
+                  setCost({
+                    product,
+                    amount: product.unitCost ?? "",
+                    currency: product.costCurrency ?? product.currency,
                   });
-                }}
-              >
-                Ürün bilgilerini düzenle
-              </button>
-              <button
-                type="button"
-                disabled={busy || !!pending || !!pendingImport}
-                onClick={() => {
-                  setSelected(p);
-                  setHistory(null);
-                  setEdit(null);
-                  setStockDraft({ direction: "IN", quantity: "", reason: "" });
-                }}
-              >
-                Stok giriş / çıkış işlemi
-              </button>
-            </article>
-          ))}
+                })}
+                {cost?.product.id === p.id && (
+                  <div>
+                    <label>
+                      Birim alış maliyeti ({units[p.unit]})
+                      <input
+                        inputMode="decimal"
+                        value={cost.amount}
+                        maxLength={17}
+                        disabled={busy}
+                        onChange={(e) =>
+                          setCost({ ...cost, amount: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Maliyet para birimi
+                      <input
+                        value={cost.currency}
+                        maxLength={3}
+                        disabled={busy}
+                        onChange={(e) =>
+                          setCost({
+                            ...cost,
+                            currency: e.target.value.toUpperCase(),
+                          })
+                        }
+                      />
+                    </label>
+                    {btn("Birim maliyetini kaydet", async () => {
+                      const product = await inventory.saveProductCost(
+                        api,
+                        businessId,
+                        cost.product,
+                        cost.amount.trim().replace(",", "."),
+                        cost.currency,
+                      );
+                      setCost({
+                        product,
+                        amount: product.unitCost ?? "",
+                        currency: product.costCurrency ?? product.currency,
+                      });
+                      setSelected((selected) =>
+                        selected?.id === p.id
+                          ? { ...selected, revision: product.revision }
+                          : selected,
+                      );
+                      setPage(
+                        (prior) =>
+                          prior && {
+                            ...prior,
+                            items: prior.items.map((item) =>
+                              item.id === p.id
+                                ? { ...item, revision: product.revision }
+                                : item,
+                            ),
+                          },
+                      );
+                      setNotice("İleriye dönük birim maliyeti kaydedildi.");
+                    })}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={selected?.id === p.id}
+                  disabled={busy}
+                  onClick={() => {
+                    setSelected(p);
+                    setHistory(null);
+                    setEdit(null);
+                    setStockDraft(null);
+                  }}
+                >
+                  Hareket geçmişini seç
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !!pending || !!pendingImport}
+                  onClick={() => {
+                    setSelected(p);
+                    setHistory(null);
+                    setStockDraft(null);
+                    setNotice("");
+                    setEdit({
+                      name: p.name,
+                      price: p.price,
+                      lowStockThreshold: p.lowStockThreshold,
+                      isPublic: p.isPublic,
+                      isActive: p.isActive,
+                      b2bAvailable: p.b2bAvailable,
+                    });
+                  }}
+                >
+                  Ürün bilgilerini düzenle
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !!pending || !!pendingImport}
+                  onClick={() => {
+                    setSelected(p);
+                    setHistory(null);
+                    setEdit(null);
+                    setStockDraft({
+                      direction: "IN",
+                      quantity: "",
+                      reason: "",
+                    });
+                  }}
+                >
+                  Stok giriş / çıkış işlemi
+                </button>
+              </article>
+            ))}
+          </div>
           {page.nextCursor && btn("Diğer ürünleri yükle", () => load(true))}
         </>
       )}

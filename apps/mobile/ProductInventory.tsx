@@ -1,3 +1,4 @@
+import { Comparisons, useOpeningRead } from "./Comparisons";
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -24,7 +25,7 @@ export function ProductInventory({
   onRestock,
   pendingStore,
   pendingImportStore,
-  busy,
+  busy: parentBusy,
   run,
 }: {
   api: MvpApiClient;
@@ -38,6 +39,8 @@ export function ProductInventory({
 }) {
   const styles = useStyles();
   const palette = useOrzellPalette();
+  const first = useOpeningRead(() => load());
+  const busy = parentBusy || first === "loading";
   const [products, setProducts] = useState<businessInventory.ScopedProduct[]>(
     [],
   );
@@ -279,10 +282,17 @@ export function ProductInventory({
           )}
         </>
       )}
-      {button("Ürün ve stok kayıtlarını yükle", async () => {
-        await load(false, false);
-        setMessage("Ürün kayıtları yüklendi.");
-      })}
+      {first === "loading" && <Text>Stoklar hazırlanıyor…</Text>}
+      {!loaded && first === "failed" && (
+        <Text accessibilityRole="alert">Stoklar alınamadı.</Text>
+      )}
+      {button(
+        lowOnly ? "Tüm ürünler" : loaded ? "Stokları yenile" : "Stokları getir",
+        async () => {
+          await load(false, false);
+          setMessage("Ürün kayıtları yüklendi.");
+        },
+      )}
       {button("Eksilen stokları göster", () => load(false, true))}
       {loaded && (
         <>
@@ -292,6 +302,29 @@ export function ProductInventory({
                 ? "Kritik stok seviyesinde ürün yok."
                 : "Henüz ürün eklenmedi."}
             </Text>
+          )}
+          {!!products.length && (
+            <Comparisons
+              title={"Stok dağılımı" + (cursor ? " · yüklenenler" : "")}
+              rows={["Eşiğin üstünde", "Kritik", "Tükendi", "Pasif"].map(
+                (name, i) => ({
+                  name,
+                  value: String(
+                    products.filter(
+                      (p) =>
+                        (!p.isActive
+                          ? 3
+                          : Number(p.stockQuantity) === 0
+                            ? 2
+                            : Number(p.stockQuantity) <=
+                                Number(p.lowStockThreshold)
+                              ? 1
+                              : 0) === i,
+                    ).length,
+                  ),
+                }),
+              )}
+            />
           )}
           {products.map((product) => (
             <Pressable
@@ -330,8 +363,9 @@ export function ProductInventory({
                 {formatPrice(product.price, product.currency)}
               </Text>
               <Text style={styles.body}>
-                Stok: {product.stockQuantity} {unitLabel[product.unit]} · Uyarı
-                eşiği: {product.lowStockThreshold}
+                Stok: {product.stockQuantity.replace(".", ",")}{" "}
+                {unitLabel[product.unit]} · Uyarı eşiği:{" "}
+                {product.lowStockThreshold.replace(".", ",")}
               </Text>
               <Text style={styles.body}>
                 {!product.isActive

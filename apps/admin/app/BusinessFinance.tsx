@@ -159,33 +159,25 @@ export function BusinessFinance({
             )}
             {!summary.totals.length && <p>Finans kaydı yok.</p>}
             {summary.totals.map((t) => (
-              <dl key={t.currency}>
-                <dd>
-                  <Bars
-                    title={"Tahsilat ve kesintiler · " + t.currency}
-                    rows={[
-                      ["Tahsilat", t.grossRevenueMinor],
-                      ["İade", t.refundsMinor],
-                      ["Komisyon", t.commissionMinor],
-                      ["Platform", t.platformFeeMinor],
-                    ].map(([label, value]) => ({
-                      label: label!,
-                      value: value!,
-                      display: money(value!, t.currency),
-                    }))}
-                  />
-                </dd>
-                <dt>Brüt tahsilat</dt>
-                <dd>{money(t.grossRevenueMinor, t.currency)}</dd>
-                <dt>İadeler</dt>
-                <dd>{money(t.refundsMinor, t.currency)}</dd>
-                <dt>Komisyon</dt>
-                <dd>{money(t.commissionMinor, t.currency)}</dd>
-                <dt>Platform ücreti</dt>
-                <dd>{money(t.platformFeeMinor, t.currency)}</dd>
-                <dt>Net kayıtlı gelir</dt>
-                <dd>{money(t.netRevenueMinor, t.currency)}</dd>
-              </dl>
+              <div key={t.currency}>
+                <div className="oz-kicker">Net kayıtlı gelir</div>
+                <strong className="oz-number">
+                  {money(t.netRevenueMinor, t.currency)}
+                </strong>
+                <Bars
+                  title={"Tahsilat ve kesintiler · " + t.currency}
+                  rows={[
+                    ["Tahsilat", t.grossRevenueMinor],
+                    ["İade", t.refundsMinor],
+                    ["Komisyon", t.commissionMinor],
+                    ["Platform", t.platformFeeMinor],
+                  ].map(([label, value]) => ({
+                    label: label!,
+                    value: value!,
+                    display: money(value!, t.currency),
+                  }))}
+                />
+              </div>
             ))}
           </>
         )}
@@ -350,9 +342,7 @@ export function BusinessFinance({
         })}
         {daily && (
           <>
-            <p>
-              {daily.day} · {daily.timezone}
-            </p>
+            <p>{localDay(daily.day)}</p>
             {!daily.totals.length && <p>Bu gün finans kaydı yok.</p>}
             <a href="#business-signed-tender">
               Bu günün ekstre karşılaştırmasını aç

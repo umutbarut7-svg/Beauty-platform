@@ -105,13 +105,15 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
     <View style={styles.panel}>
       <Text style={styles.heading}>{titles[kind]}</Text>
       <Text>
-        Bilgi almak için sorunuzu yazın. Hassas kişisel bilgi paylaşmayın.
+        Bir soru seç veya kendi cümlelerinle anlat. Hassas kişisel bilgi
+        paylaşma.
       </Text>
       {!blocked &&
         !failed &&
         assistantPrompts[kind].map((prompt) => (
           <Pressable
             key={prompt}
+            style={styles.prompt}
             accessibilityRole="button"
             disabled={busy || sending}
             onPress={() => void run(() => send(prompt))}
@@ -225,6 +227,16 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
 const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     panel: { gap: 12, marginVertical: 16 },
+    prompt: {
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.raised,
+      minHeight: 48,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderRadius: 16,
+      justifyContent: "center",
+    },
     heading: { fontSize: 18, fontWeight: "600", color: palette.text },
     input: {
       padding: 12,

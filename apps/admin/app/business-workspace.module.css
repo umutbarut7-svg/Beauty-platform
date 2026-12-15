@@ -393,3 +393,21 @@
     font-size: 0.875rem;
   }
 }
+@media (min-width: 58rem) {
+  .workspace {
+    padding-block: 1rem;
+  }
+  .masthead {
+    padding: 1rem 1.4rem;
+  }
+  .identity h1 {
+    font-size: clamp(1.45rem, 2.25vw, 2.3rem);
+  }
+  .sidebar {
+    position: sticky;
+    top: 1rem;
+  }
+  .businessBar {
+    margin-block: 0.65rem;
+  }
+}

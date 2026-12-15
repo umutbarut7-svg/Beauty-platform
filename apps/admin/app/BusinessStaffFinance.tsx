@@ -104,6 +104,11 @@ export function BusinessStaffFinance({
   const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Personel finans yönetimi">
+      {initial === "failed" && !report && (
+        <p role="alert">
+          Personel raporu alınamadı. Bağlantıyı kontrol edip tekrar deneyin.
+        </p>
+      )}
       {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
       <h3 id="business-earnings" tabIndex={-1}>
         Personel kazançları ve komisyon

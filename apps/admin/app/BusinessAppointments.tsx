@@ -1,4 +1,5 @@
 "use client";
+import { useFirstRead } from "./DailyBoard";
 import { businessToday } from "./business-contract";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { WhatsappReminder } from "./WhatsappReminder";
@@ -43,9 +44,13 @@ export function BusinessAppointments({
   canManageOperations,
   canCollect,
   onOpenSale,
-  busy,
+  busy: parentBusy,
   run,
 }: Props) {
+  const initial = useFirstRead(() =>
+    canManageOperations ? load() : Promise.resolve(),
+  );
+  const busy = parentBusy || initial === "reading";
   const pendingResults = useRef(new Map<string, ResultCommand>());
   const [day, setDay] = useState(() => businessToday(timezone));
   const [page, setPage] = useState<Awaited<
@@ -137,6 +142,11 @@ export function BusinessAppointments({
   return (
     <section aria-label="Randevu yönetimi">
       <h3>Randevu takvimi</h3>
+      {initial === "failed" && !page && (
+        <p role="alert">
+          Takvim alınamadı. Bugünün randevularını yeniden deneyin.
+        </p>
+      )}
       <p>Saatler işletmenin yerel saatine göre gösterilir ({timezone}).</p>
       <label>
         Randevu günü
