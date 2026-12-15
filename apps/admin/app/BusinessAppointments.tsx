@@ -1,4 +1,5 @@
 "use client";
+import { businessToday } from "./business-contract";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useRef, useState } from "react";
@@ -46,7 +47,7 @@ export function BusinessAppointments({
   run,
 }: Props) {
   const pendingResults = useRef(new Map<string, ResultCommand>());
-  const [day, setDay] = useState("");
+  const [day, setDay] = useState(() => businessToday(timezone));
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof appointments.readAppointmentDay>
   > | null>(null);
@@ -81,7 +82,7 @@ export function BusinessAppointments({
       {label}
     </button>
   );
-  async function load(more = false) {
+  async function load(more = false, requestedDay = day) {
     if (more && !page?.nextCursor) return;
     const prior = more ? page : null;
     setPage(null);
@@ -93,7 +94,7 @@ export function BusinessAppointments({
     const next = await appointments.readAppointmentDay(
       api,
       businessId,
-      day,
+      requestedDay,
       timezone,
       prior?.nextCursor ?? undefined,
     );
@@ -135,10 +136,8 @@ export function BusinessAppointments({
   }
   return (
     <section aria-label="Randevu yönetimi">
-      <h3>Randevu ve hizmet operasyonları</h3>
-      <p>
-        İşletme yerel günü · {timezone}. Yalnızca yetkili randevular gösterilir.
-      </p>
+      <h3>Randevu takvimi</h3>
+      <p>Saatler işletmenin yerel saatine göre gösterilir ({timezone}).</p>
       <label>
         Randevu günü
         <input
@@ -156,7 +155,14 @@ export function BusinessAppointments({
           }}
         />
       </label>
-      {btn("Günün randevularını yükle", () => load())}
+      {btn("Bugünün randevuları", async () => {
+        const today = businessToday(timezone);
+        setDay(today);
+        await load(false, today);
+      })}
+      {day &&
+        day !== businessToday(timezone) &&
+        btn("Seçili günü göster", () => load())}
       {message && <p role="status">{message}</p>}
       {canManageOperations && (
         <ManagerBooking
@@ -184,7 +190,7 @@ export function BusinessAppointments({
       )}
       {page && (
         <>
-          {!page.items.length && <p>Bu güne ait randevu bulunamadı.</p>}
+          {!page.items.length && <p>Bu gün için randevu bulunamadı.</p>}
           {page.items.map((item) => (
             <article key={item.id}>
               <h4>

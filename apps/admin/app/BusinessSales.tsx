@@ -1,4 +1,5 @@
 "use client";
+import { businessToday } from "./business-contract";
 import { InvoiceHandoff } from "./InvoiceHandoff";
 import { ApiError } from "@beauty-platform/types";
 import { useEffect, useRef, useState } from "react";
@@ -133,7 +134,7 @@ export function BusinessSales({
       ReturnType<typeof r.readSalesRecovery>
     > | null>(null),
     [notice, setNotice] = useState("");
-  const [day, setDay] = useState(""),
+  const [day, setDay] = useState(() => businessToday(timezone)),
     [appointments, setAppointments] = useState<Awaited<
       ReturnType<typeof a.readAppointmentDay>
     > | null>(null);
@@ -241,7 +242,9 @@ export function BusinessSales({
     setData(null);
     setProducts(null);
     setCounts({});
-    setNotice("Sunucu kurtarma kaydı doğrulanana kadar yazma kapalı.");
+    setNotice(
+      "Bekleyen satışlar kontrol ediliyor. Doğrulama bitene kadar yeni kayıt yapılamaz.",
+    );
     setJournal(await r.readSalesRecovery(api, businessId, actorId));
     setNotice("");
   }
@@ -504,7 +507,9 @@ export function BusinessSales({
         reloadJournal,
       )}
       {notice && <p role="status">{notice}</p>}
-      {!journal && <p>Sunucu kurtarma kaydı doğrulanmadan yazma kapalı.</p>}
+      {!journal && (
+        <p>Yeni tahsilattan önce bekleyen satışları kontrol edin.</p>
+      )}
       {journal?.blockedByOtherDomain && (
         <p>Bekleyen kasa işlemini önce kasa yönetiminden çözün.</p>
       )}

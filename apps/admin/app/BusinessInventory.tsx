@@ -195,15 +195,31 @@ export function BusinessInventory({
           </button>
         </article>
       )}
-      <article>
-        <h4>Toplu ürün ekle</h4>
+      {importNotice && <p role="status">{importNotice}</p>}
+      {pendingImport && (
+        <p role="alert">
+          Bekleyen toplu kayıt var. Sonucu Toplu ürün ekle bölümünde kontrol
+          edin.
+        </p>
+      )}
+      <details open={pendingImport ? true : undefined}>
+        <summary
+          style={{
+            minHeight: 44,
+            paddingBlock: 12,
+            cursor: "pointer",
+            fontWeight: 600,
+          }}
+        >
+          Toplu ürün ekle
+        </summary>
         <p>
           Tablodan 7 sütunu başlık olmadan kopyalayın: ürün kodu, ürün adı,
           marka, fiyat, para birimi, birim (UNIT / ML / G), düşük stok eşiği. En
           fazla 50 satır. Fiyatta binlik ayırıcı kullanmayın. İlk stok sıfır,
           ürünler işletmeye özeldir.
         </p>
-        {importNotice && <p role="status">{importNotice}</p>}
+
         {pendingImport ? (
           <>
             <p>
@@ -322,7 +338,7 @@ export function BusinessInventory({
             )}
           </>
         )}
-      </article>
+      </details>
       {page && (
         <>
           {!page.items.length && (

@@ -99,7 +99,9 @@ export default function HomePage() {
   const focusDestination = useRef<string | null>(null);
   useEffect(() => {
     if (!focusDestination.current) return;
-    document.getElementById(focusDestination.current)?.focus();
+    const destination = document.getElementById(focusDestination.current);
+    destination?.focus({ preventScroll: true });
+    destination?.scrollIntoView?.({ block: "start", behavior: "instant" });
     focusDestination.current = null;
   }, [workspace]);
 
@@ -275,33 +277,37 @@ export default function HomePage() {
       {api && user && (
         <>
           <div className={styles.businessBar}>
-            <label>
-              İşletme
-              <select
-                value={selected?.id ?? ""}
-                disabled={busy || !businesses.length}
-                onChange={(event) =>
-                  selectBusiness(
-                    businesses.find(({ id }) => id === event.target.value) ??
-                      null,
-                  )
-                }
-              >
-                <option value="">İşletme seçin</option>
-                {businesses.map((business) => (
-                  <option key={business.id} value={business.id}>
-                    {business.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {businesses.length === 1 && selected ? null : (
+              <label>
+                İşletme
+                <select
+                  value={selected?.id ?? ""}
+                  disabled={busy || !businesses.length}
+                  onChange={(event) =>
+                    selectBusiness(
+                      businesses.find(({ id }) => id === event.target.value) ??
+                        null,
+                    )
+                  }
+                >
+                  <option value="">İşletme seçin</option>
+                  {businesses.map((business) => (
+                    <option key={business.id} value={business.id}>
+                      {business.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               type="button"
               className={styles.secondaryButton}
               disabled={busy}
               onClick={() => void run(() => loadBusinesses(api))}
             >
-              İşletmeleri yenile
+              {businesses.length === 1 && selected
+                ? "İşletmeyi yenile"
+                : "İşletmeleri yenile"}
             </button>
           </div>
           {selected && (
@@ -316,7 +322,12 @@ export default function HomePage() {
                 selected.canManageAppointments,
               ])}
             >
-              <aside className={styles.sidebar} aria-label="İşletme araçları">
+              <aside
+                id="business-menu"
+                tabIndex={-1}
+                className={styles.sidebar}
+                aria-label="İşletme araçları"
+              >
                 <fieldset className={styles.modes} disabled={busy}>
                   <legend>Panel görünümü</legend>
                   <label>
@@ -443,6 +454,9 @@ export default function HomePage() {
                 </nav>
               </aside>
               <div className={styles.content}>
+                <a className={styles.menuLink} href="#business-menu">
+                  <span aria-hidden="true">↑</span> İşletme menüsü
+                </a>
                 <WorkspacePanel
                   id="appointments"
                   area={area}
