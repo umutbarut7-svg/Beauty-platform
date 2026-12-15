@@ -261,6 +261,17 @@ export function AppointmentMaterials({
                           }
                         />
                       </label>
+                      <output>
+                        {businessInventory.stockPreview(
+                          businessId,
+                          product,
+                          {
+                            direction: "OUT",
+                            quantity: amounts[product.id] ?? "",
+                          },
+                          unit[product.unit],
+                        )}
+                      </output>
                     </p>
                   ))}
                 {notice && (

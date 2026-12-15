@@ -1,3 +1,4 @@
+import { ExpertDay } from "./ExpertDay";
 import { DiscoveryMap } from "./DiscoveryMap";
 import { StudioDock } from "./StudioDock";
 import { CustomerHome, BusinessHome, PassportIntro } from "./StudioHome";
@@ -2128,6 +2129,12 @@ export default function App() {
                           })}
                         </Text>
                         <Text style={styles.heading}>{item.summary}</Text>
+                        {item.appointment?.products?.length ? (
+                          <Text style={styles.body}>
+                            Kullanılan ürünler ·{" "}
+                            {item.appointment.products.join(" · ")}
+                          </Text>
+                        ) : null}
                         <Text style={styles.badge}>
                           Memnuniyet:{" "}
                           {item.satisfaction
@@ -2836,28 +2843,46 @@ export default function App() {
                         })}
                     </View>
                   )}
-                {bookings.map((item) => (
-                  <Pressable
-                    key={item.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.service.name} · ${dateLabel(item.startsAt)} · ${statusLabels[item.status] ?? "Durum bilgisi alınamadı"}`}
-                    disabled={busy}
-                    style={[
-                      styles.card,
-                      selected?.id === item.id && styles.choiceSelected,
-                    ]}
-                    onPress={() => void run(() => loadResult(item))}
-                  >
-                    <Text style={styles.badge}>
-                      {statusLabels[item.status] ?? "Durum bilgisi alınamadı"}
-                    </Text>
-                    <Text style={styles.heading}>{item.service.name}</Text>
-                    <Text style={styles.body}>{dateLabel(item.startsAt)}</Text>
-                    <Text style={styles.price}>
-                      {formatPrice(item.price, item.currency)}
-                    </Text>
-                  </Pressable>
-                ))}
+                {mode === "business" &&
+                  business?.timezone &&
+                  !selected &&
+                  !loading &&
+                  readFailure !== screen && (
+                    <ExpertDay
+                      key={business.id}
+                      api={api}
+                      businessId={business.id}
+                      timezone={business.timezone}
+                      busy={busy}
+                      run={run}
+                      open={(item) => loadResult(item)}
+                    />
+                  )}
+                {(!selected || mode === "customer") &&
+                  bookings.map((item) => (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.service.name} · ${dateLabel(item.startsAt)} · ${statusLabels[item.status] ?? "Durum bilgisi alınamadı"}`}
+                      disabled={busy}
+                      style={[
+                        styles.card,
+                        selected?.id === item.id && styles.choiceSelected,
+                      ]}
+                      onPress={() => void run(() => loadResult(item))}
+                    >
+                      <Text style={styles.badge}>
+                        {statusLabels[item.status] ?? "Durum bilgisi alınamadı"}
+                      </Text>
+                      <Text style={styles.heading}>{item.service.name}</Text>
+                      <Text style={styles.body}>
+                        {dateLabel(item.startsAt)}
+                      </Text>
+                      <Text style={styles.price}>
+                        {formatPrice(item.price, item.currency)}
+                      </Text>
+                    </Pressable>
+                  ))}
                 {mode === "customer" &&
                   bookingCursor &&
                   button(
@@ -2867,6 +2892,17 @@ export default function App() {
                   )}
                 {selected && (
                   <View style={styles.card}>
+                    {mode === "business" &&
+                      button(
+                        "Takvime dön",
+                        async () => {
+                          setSelected(null);
+                          setResult(null);
+                          setResultRead("idle");
+                          setSummary("");
+                        },
+                        true,
+                      )}
                     <Text style={styles.step}>RANDEVU DETAYI</Text>
                     <Text style={styles.heading}>{selected.service.name}</Text>
                     <Text style={styles.body}>

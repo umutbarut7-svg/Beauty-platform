@@ -656,31 +656,54 @@ export function CustomerPanel({
                   </a>
                 </p>
               )}
-              {passport?.items.map((v) => (
-                <article key={v.id}>
-                  {v.appointment && (
-                    <h3>
-                      {v.appointment.service.name} ·{" "}
-                      {v.appointment.business.name}
-                    </h3>
-                  )}
-                  <p>
-                    {new Date(
-                      v.appointment?.completedAt ??
-                        v.appointment?.startsAt ??
-                        v.createdAt,
-                    ).toLocaleDateString("tr-TR")}{" "}
-                    · {v.summary}
-                  </p>
-                  {v.satisfaction && (
-                    <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
-                  )}
-                  {rebook(historicalBookingTarget(v.businessId, v.appointment))}
-                  {btn("Bu işletmenin bakım asistanını aç", () =>
-                    openPassportAssistant(v.businessId),
-                  )}
-                </article>
-              ))}
+              {passport?.items
+                .slice()
+                .sort(
+                  (a, b) =>
+                    Date.parse(
+                      b.appointment?.completedAt ??
+                        b.appointment?.startsAt ??
+                        b.createdAt,
+                    ) -
+                    Date.parse(
+                      a.appointment?.completedAt ??
+                        a.appointment?.startsAt ??
+                        a.createdAt,
+                    ),
+                )
+                .map((v) => (
+                  <article key={v.id}>
+                    {v.appointment && (
+                      <h3>
+                        {v.appointment.service.name} ·{" "}
+                        {v.appointment.business.name}
+                      </h3>
+                    )}
+                    <p>
+                      {new Date(
+                        v.appointment?.completedAt ??
+                          v.appointment?.startsAt ??
+                          v.createdAt,
+                      ).toLocaleDateString("tr-TR")}{" "}
+                      · {v.summary}
+                    </p>
+                    {v.appointment?.products?.length ? (
+                      <p>
+                        Kullanılan ürünler ·{" "}
+                        {v.appointment.products.join(" · ")}
+                      </p>
+                    ) : null}
+                    {v.satisfaction && (
+                      <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
+                    )}
+                    {rebook(
+                      historicalBookingTarget(v.businessId, v.appointment),
+                    )}
+                    {btn("Bu işletmenin bakım asistanını aç", () =>
+                      openPassportAssistant(v.businessId),
+                    )}
+                  </article>
+                ))}
               {passport?.nextCursor &&
                 btn("Daha eski sonuçlar", () => loadPassport(true))}
             </section>

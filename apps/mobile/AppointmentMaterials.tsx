@@ -7,12 +7,12 @@ import {
   recordAppointmentMaterials,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
-  type CatalogProduct,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { unitLabel } from "./ProductInventory";
 
+type CatalogProduct = businessInventory.ScopedProduct;
 type DraftLine = { product: CatalogProduct; quantity: string };
 export function AppointmentMaterials({
   api,
@@ -331,6 +331,13 @@ export function AppointmentMaterials({
                   <Text style={styles.body}>
                     {line.product.name} · {line.quantity}{" "}
                     {unitLabel[line.product.unit]}
+                    {" · "}
+                    {businessInventory.stockPreview(
+                      businessId,
+                      line.product,
+                      { direction: "OUT", quantity: line.quantity },
+                      unitLabel[line.product.unit],
+                    )}
                   </Text>
                   {!review &&
                     button(

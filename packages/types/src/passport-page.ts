@@ -7,6 +7,7 @@ const id = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 export type PassportEntry = MvpResult & {
   appointment?: HistoricalService & {
+    products?: string[];
     startsAt: string;
     completedAt: string | null;
     service: { name: string };
@@ -27,7 +28,18 @@ function context(input: unknown): NonNullable<PassportEntry["appointment"]> {
     typeof business.name !== "string"
   )
     throw new Error("Invalid passport appointment");
+  const products = row.products;
+  if (
+    products !== undefined &&
+    (!Array.isArray(products) ||
+      products.length > 50 ||
+      products.some(
+        (name) => typeof name !== "string" || !name.trim() || name.length > 200,
+      ))
+  )
+    throw new Error("Invalid passport products");
   return {
+    ...(products?.length ? { products: products as string[] } : {}),
     ...readHistoricalService(row),
     startsAt: row.startsAt,
     completedAt: row.completedAt,

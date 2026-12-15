@@ -52,6 +52,7 @@ export function BusinessAppointments({
   );
   const busy = parentBusy || initial === "reading";
   const pendingResults = useRef(new Map<string, ResultCommand>());
+  const [columns, setColumns] = useState(true);
   const [day, setDay] = useState(() => businessToday(timezone));
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof appointments.readAppointmentDay>
@@ -201,123 +202,171 @@ export function BusinessAppointments({
       {page && (
         <>
           {!page.items.length && <p>Bu gün için randevu bulunamadı.</p>}
-          {page.items.map((item) => (
-            <article key={item.id}>
-              <h4>
-                {item.serviceName} · {labels[item.status]}
-              </h4>
-              <p>
-                {local(item.startsAt, timezone)} –{" "}
-                {local(item.endsAt, timezone)}
-              </p>
-              <p>
-                {item.customerName || "Müşteri profili"} ·{" "}
-                {item.staffName ?? "Uzman belirtilmedi"} ·{" "}
-                {item.locationName ?? "Konum belirtilmedi"}
-              </p>
-              <p>
-                Randevu bedeli: {item.price} {item.currency}
-              </p>
-              {canManageOperations &&
-                item.status === "CONFIRMED" &&
-                Date.parse(item.startsAt) > Date.now() &&
-                Date.parse(item.startsAt) <= Date.now() + 86_400_000 && (
-                  <WhatsappReminder
-                    key={item.id}
-                    api={api}
-                    businessId={businessId}
-                    appointmentId={item.id}
-                    busy={busy}
-                    run={run}
-                  />
+          {page.items.length > 0 && (
+            <button
+              type="button"
+              disabled={busy || !!draft || !!moving}
+              aria-pressed={columns}
+              onClick={() => setColumns(!columns)}
+            >
+              {columns ? "Zaman sırasına geç" : "Uzman sütunlarına geç"}
+            </button>
+          )}
+          <div
+            style={{
+              display: "flex",
+              gap: 12,
+              overflowX: "auto",
+              paddingBlock: 12,
+              alignItems: "start",
+            }}
+          >
+            {(columns
+              ? appointments.expertColumns(page.items)
+              : [{ id: "all", name: "", items: page.items }]
+            ).map((column) => (
+              <div
+                key={column.id}
+                style={{
+                  flex: columns ? "1 0 min(88%, 18rem)" : "1 0 100%",
+                  minWidth: 0,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {columns && (
+                  <h3
+                    style={{
+                      background: "#231738",
+                      color: "#eddfff",
+                      borderRadius: 14,
+                      padding: 14,
+                    }}
+                  >
+                    {column.name} · {column.items.length}
+                  </h3>
                 )}
-              {canManageOperations && item.status === "COMPLETED" && (
-                <AppointmentResult
-                  api={api}
-                  businessId={businessId}
-                  appointmentId={item.id}
-                  pending={pendingResults.current}
-                  busy={busy}
-                  run={run}
-                />
-              )}
-              {canManageOperations && item.status === "COMPLETED" && (
-                <>
-                  {canCollect && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onOpenSale(item)}
-                    >
-                      Adisyon ve tahsilatı aç
-                    </button>
-                  )}
-                  <AppointmentMaterials
-                    api={api}
-                    businessId={businessId}
-                    appointmentId={item.id}
-                    busy={busy}
-                    run={run}
-                  />
-                </>
-              )}
-              {btn("Durum geçmişi", async () => {
-                setHistory(null);
-                setHistory({
-                  id: item.id,
-                  items: await appointments.readAppointmentHistory(
-                    api,
-                    businessId,
-                    item.id,
-                  ),
-                });
-              })}
-              {history?.id === item.id && (
-                <>
-                  {!history.items.length && <p>Geçmiş kaydı yok.</p>}
-                  {history.items.map((h) => (
-                    <p key={h.id}>
-                      {h.fromStatus ? labels[h.fromStatus] + " → " : ""}
-                      {labels[h.toStatus]} · {local(h.changedAt, timezone)}
-                      {h.reason ? " · " + h.reason : ""}
+                {column.items.map((item) => (
+                  <article key={item.id}>
+                    <h4>
+                      {item.serviceName} · {labels[item.status]}
+                    </h4>
+                    <p>
+                      {local(item.startsAt, timezone)} –{" "}
+                      {local(item.endsAt, timezone)}
                     </p>
-                  ))}
-                </>
-              )}
-              {canManageOperations &&
-                !draft &&
-                !moving &&
-                (item.status === "PENDING" || item.status === "CONFIRMED") && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      clearMove();
-                      setMoving(item);
-                      setMoveDay(day);
-                    }}
-                  >
-                    Randevuyu yeniden planla
-                  </button>
-                )}
-              {canManageOperations &&
-                !draft &&
-                !moving &&
-                nextAppointmentStatuses(item.status).map((target) => (
-                  <button
-                    key={target}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setDraft({ item, target });
-                      setReason("");
-                    }}
-                  >
-                    {labels[target]} olarak işaretle
-                  </button>
+                    <p>
+                      {item.customerName || "Müşteri profili"} ·{" "}
+                      {item.staffName ?? "Uzman belirtilmedi"} ·{" "}
+                      {item.locationName ?? "Konum belirtilmedi"}
+                    </p>
+                    <p>
+                      Randevu bedeli: {item.price} {item.currency}
+                    </p>
+                    {canManageOperations &&
+                      item.status === "CONFIRMED" &&
+                      Date.parse(item.startsAt) > Date.now() &&
+                      Date.parse(item.startsAt) <= Date.now() + 86_400_000 && (
+                        <WhatsappReminder
+                          key={item.id}
+                          api={api}
+                          businessId={businessId}
+                          appointmentId={item.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
+                    {canManageOperations && item.status === "COMPLETED" && (
+                      <AppointmentResult
+                        api={api}
+                        businessId={businessId}
+                        appointmentId={item.id}
+                        pending={pendingResults.current}
+                        busy={busy}
+                        run={run}
+                      />
+                    )}
+                    {canManageOperations && item.status === "COMPLETED" && (
+                      <>
+                        {canCollect && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => onOpenSale(item)}
+                          >
+                            Adisyon ve tahsilatı aç
+                          </button>
+                        )}
+                        <AppointmentMaterials
+                          api={api}
+                          businessId={businessId}
+                          appointmentId={item.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </>
+                    )}
+                    {btn("Durum geçmişi", async () => {
+                      setHistory(null);
+                      setHistory({
+                        id: item.id,
+                        items: await appointments.readAppointmentHistory(
+                          api,
+                          businessId,
+                          item.id,
+                        ),
+                      });
+                    })}
+                    {history?.id === item.id && (
+                      <>
+                        {!history.items.length && <p>Geçmiş kaydı yok.</p>}
+                        {history.items.map((h) => (
+                          <p key={h.id}>
+                            {h.fromStatus ? labels[h.fromStatus] + " → " : ""}
+                            {labels[h.toStatus]} ·{" "}
+                            {local(h.changedAt, timezone)}
+                            {h.reason ? " · " + h.reason : ""}
+                          </p>
+                        ))}
+                      </>
+                    )}
+                    {canManageOperations &&
+                      !draft &&
+                      !moving &&
+                      (item.status === "PENDING" ||
+                        item.status === "CONFIRMED") && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            clearMove();
+                            setMoving(item);
+                            setMoveDay(day);
+                          }}
+                        >
+                          Randevuyu yeniden planla
+                        </button>
+                      )}
+                    {canManageOperations &&
+                      !draft &&
+                      !moving &&
+                      nextAppointmentStatuses(item.status).map((target) => (
+                        <button
+                          key={target}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setDraft({ item, target });
+                            setReason("");
+                          }}
+                        >
+                          {labels[target]} olarak işaretle
+                        </button>
+                      ))}
+                  </article>
                 ))}
-            </article>
-          ))}
+              </div>
+            ))}
+          </div>
           {page.nextCursor &&
             !draft &&
             !moving &&

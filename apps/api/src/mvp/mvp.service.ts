@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { googleRatingFor } from "../discovery/google-rating.js";
+import { passportProducts } from "./passport-products.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import { randomUUID } from "node:crypto";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -609,6 +610,24 @@ export class MvpService {
           select: {
             startsAt: true,
             completedAt: true,
+            materialMovements: {
+              where: {
+                direction: "OUT",
+                product: { isPublic: true, isActive: true },
+                operation: {
+                  response: { path: ["kind"], equals: "APPOINTMENT_MATERIAL" },
+                },
+              },
+              orderBy: { id: "asc" },
+              take: 50,
+              select: {
+                productId: true,
+                product: {
+                  select: { name: true, isActive: true, isPublic: true },
+                },
+                operation: { select: { response: true } },
+              },
+            },
             serviceId: true,
             staffId: true,
             service: { select: { name: true } },
@@ -619,7 +638,16 @@ export class MvpService {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 51,
     });
-    const items = rows.slice(0, 50);
+    const items = rows.slice(0, 50).map(({ appointment, ...row }) => {
+      const { materialMovements, ...visit } = appointment ?? {};
+      const products = inventoryEnabled()
+        ? passportProducts(row.appointmentId, materialMovements ?? [])
+        : [];
+      return {
+        ...row,
+        appointment: { ...visit, ...(products.length ? { products } : {}) },
+      };
+    });
     return {
       version: "v1",
       status: items.length ? "AVAILABLE" : "NO_RECORDED_RESULTS",

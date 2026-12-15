@@ -144,8 +144,8 @@ export class AppointmentsService {
         price: true,
         currency: true,
         service: { select: { name: true } },
-        location: { select: { name: true } },
-        staff: { select: { displayName: true } },
+        location: { select: { id: true, name: true } },
+        staff: { select: { id: true, displayName: true } },
         businessCustomer: { select: { firstName: true, lastName: true } },
       },
     });

@@ -42,7 +42,15 @@ export function parseDayAppointment(input: unknown, businessId: string) {
     r.businessCustomer === null ? null : object(r.businessCustomer);
   if ((customer === null) !== (r.businessCustomerId === null))
     throw new Error("Invalid customer linkage");
+  const expertId = r.staff === null ? undefined : object(r.staff).id;
+  const locationId = r.location === null ? undefined : object(r.location).id;
+  if (locationId !== undefined && !resourceId(locationId))
+    throw new Error("Invalid appointment location");
+  if (expertId !== undefined && !resourceId(expertId))
+    throw new Error("Invalid appointment professional");
   return {
+    ...(expertId !== undefined ? { expertId } : {}),
+    ...(locationId !== undefined ? { locationId } : {}),
     id: r.id,
     businessId,
     status: r.status,
@@ -62,6 +70,7 @@ export function parseDayAppointment(input: unknown, businessId: string) {
   };
 }
 export type DayAppointment = ReturnType<typeof parseDayAppointment>;
+export { expertColumns } from "./expert-columns.js";
 export function parseAppointmentDay(
   input: unknown,
   businessId: string,
