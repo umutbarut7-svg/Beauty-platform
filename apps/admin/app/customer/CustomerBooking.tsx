@@ -38,6 +38,7 @@ export function CustomerBooking({
   passport,
   publication,
   onPublication,
+  onSaveDemand,
 }: {
   api: MvpApiClient;
   busy: boolean;
@@ -52,6 +53,7 @@ export function CustomerBooking({
   passport: readonly PassportEntry[];
   publication: (CustomerBookingOffer & { revision: number }) | null;
   onPublication: (offer: CustomerBookingOffer) => void;
+  onSaveDemand: (selection: { service: string; city: string }) => void;
 }) {
   const [linkTarget, setLinkTarget] = useState<OrzellShareTarget | null>(null);
   const target = publication?.target ?? linkTarget;
@@ -148,7 +150,12 @@ export function CustomerBooking({
             <SharedBooking
               key={publication.revision}
               apiBase={api.baseUrl}
-              existingSession={{ api, onExpired, onBookingsChanged }}
+              existingSession={{
+                api,
+                onExpired,
+                onBookingsChanged,
+                onSaveDemand,
+              }}
               target={target}
               published={publication.service}
             />

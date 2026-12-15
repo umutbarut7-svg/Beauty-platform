@@ -298,6 +298,23 @@ it("accepts campaign booking consent, withdrawal and referral redemption through
       where: { businessId, id: { in: [accepted.id, plain.id] } },
       data: { status: "COMPLETED" },
     });
+    const booked = await db.appointment.findUniqueOrThrow({
+      where: { id: accepted.id },
+    });
+    const previous = new Date(booked.createdAt.getTime() - 86_400_000);
+    await db.appointment.create({
+      data: {
+        businessId,
+        customerId: booked.customerId,
+        serviceId: service.id,
+        status: "COMPLETED",
+        startsAt: new Date(previous.getTime() - 1_800_000),
+        endsAt: previous,
+        completedAt: previous,
+        price: "100",
+        currency: "TRY",
+      },
+    });
     const charge = await db.financialLedgerEntry.create({
       data: {
         businessId,
@@ -364,6 +381,7 @@ it("accepts campaign booking consent, withdrawal and referral redemption through
     ).toMatchObject({
       linked: 1,
       completed: 1,
+      returning: 1,
       revenue: {
         truncated: false,
         items: [
@@ -424,6 +442,7 @@ it("accepts campaign booking consent, withdrawal and referral redemption through
     ).toMatchObject({
       linked: 0,
       completed: 0,
+      returning: 0,
       revenue: { items: [] },
     });
     expect(

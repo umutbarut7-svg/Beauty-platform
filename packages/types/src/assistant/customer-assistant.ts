@@ -129,11 +129,16 @@ export async function readSuggestedService(
 export async function readBookableSuggestion(
   api: Pick<MvpApiClient, "request">,
   businessId: string,
-  suggestion: Extract<CareSuggestion, { kind: "service" }>,
+  suggestion: Pick<CareSuggestion, "serviceId" | "expiresAt">,
   now = Date.now,
 ) {
   const expiresAt = Date.parse(suggestion.expiresAt);
-  if (!Number.isFinite(expiresAt) || expiresAt <= now()) return null;
+  if (
+    !suggestion.serviceId ||
+    !Number.isFinite(expiresAt) ||
+    expiresAt <= now()
+  )
+    return null;
   const publication = await readSuggestedService(
     api,
     businessId,

@@ -10,6 +10,7 @@ const token = Buffer.alloc(32, 1).toString("base64url");
 function setup() {
   const db = {
     growthCampaignBooking: { count: vi.fn().mockResolvedValue(0) },
+    $queryRaw: vi.fn().mockResolvedValue([{ returning: 0n }]),
     $queryRawUnsafe: vi.fn(),
     growthCampaign: {
       findFirst: vi
@@ -49,6 +50,7 @@ describe("opaque campaign references", () => {
       await expect(service.summary(user as never, "b")).resolves.toMatchObject({
         linked: 0,
         completed: 0,
+        returning: 0,
         revenue: null,
       });
       expect(db.$queryRawUnsafe).not.toHaveBeenCalled();

@@ -1,8 +1,12 @@
 import type { MvpResult } from "./mvp-client.js";
+import {
+  readHistoricalService,
+  type HistoricalService,
+} from "./published-share-service.js";
 const id = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 export type PassportEntry = MvpResult & {
-  appointment?: {
+  appointment?: HistoricalService & {
     startsAt: string;
     completedAt: string | null;
     service: { name: string };
@@ -24,6 +28,7 @@ function context(input: unknown): NonNullable<PassportEntry["appointment"]> {
   )
     throw new Error("Invalid passport appointment");
   return {
+    ...readHistoricalService(row),
     startsAt: row.startsAt,
     completedAt: row.completedAt,
     service: { name: service.name },

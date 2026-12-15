@@ -30,6 +30,7 @@ export function SharedBooking({
     api: MvpApiClient;
     onExpired: () => void;
     onBookingsChanged: () => Promise<void>;
+    onSaveDemand?: (selection: { service: string; city: string }) => void;
   };
 }) {
   const [api] = useState(
@@ -280,6 +281,27 @@ export function SharedBooking({
               Uygun saatleri göster
             </button>
           </form>
+          {quote &&
+            quote.slots.length === 0 &&
+            (existingSession?.onSaveDemand ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  existingSession.onSaveDemand?.({
+                    service: quote.published.service.name.slice(0, 120),
+                    city:
+                      quote.published.locations
+                        .find(({ id }) => id === locationId)
+                        ?.city?.slice(0, 100) ?? "",
+                  })
+                }
+              >
+                Müsait saatler için hizmet talebi oluştur
+              </button>
+            ) : (
+              <a href="/customer#hizmet-taleplerim">Hizmet taleplerimi aç</a>
+            ))}
           {quote && quote.slots.length > 0 && (
             <>
               <label>

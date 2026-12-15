@@ -739,6 +739,9 @@ export function BusinessCustomers({
     ReturnType<typeof listBusinessCustomers>
   > | null>(null);
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
+  const [recovery, setRecovery] = useState<Awaited<
+    ReturnType<typeof crm.readRecoveryCandidates>
+  > | null>(null);
   type LegacyCustomers = Awaited<ReturnType<typeof readAppointmentCustomers>>;
   const [legacy, setLegacy] = useState<LegacyCustomers | null>(null);
   const [legacyCustomer, setLegacyCustomer] = useState<
@@ -823,6 +826,34 @@ export function BusinessCustomers({
   return (
     <>
       <Text style={{ fontSize: 20, fontWeight: "700" }}>Müşteriler (CRM)</Text>
+      {button(
+        "Geri kazanım adaylarını incele",
+        async () => {
+          setRecovery(null);
+          setRecovery(await crm.readRecoveryCandidates(api, businessId));
+        },
+        true,
+      )}
+      {recovery && !recovery.items.length && (
+        <Text>Geri kazanım için uygun kayıt bulunamadı.</Text>
+      )}
+      {recovery?.items.map((item) => (
+        <View key={item.id}>
+          <Text>
+            {item.serviceName} ·{" "}
+            {new Date(item.lastVisitAt).toLocaleDateString("tr-TR")}
+          </Text>
+          {button(
+            item.name,
+            async () =>
+              setDetail(await readBusinessCustomer(api, businessId, item.id)),
+            true,
+          )}
+        </View>
+      ))}
+      {recovery?.hasMore && (
+        <Text>En son ziyarete göre ilk 20 aday gösteriliyor.</Text>
+      )}
       {!!createMessage && (
         <Text accessibilityLiveRegion="polite">{createMessage}</Text>
       )}

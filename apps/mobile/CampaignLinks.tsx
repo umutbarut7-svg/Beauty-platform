@@ -72,6 +72,8 @@ export function CampaignLinks({
         <Text>
           Son 30 gün · {summary.linked} izinli kayıt · {summary.completed}{" "}
           tamamlanan randevu
+          {summary.returning !== null &&
+            ` · ${summary.returning} geri dönen müşteri randevusu`}
         </Text>
       )}
       {summary?.revenue && (

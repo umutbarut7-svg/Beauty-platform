@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Injectable } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import { DateTime } from "luxon";
 import type { DiscoverySearchQuery } from "@beauty-platform/types";
 import { AvailabilityService } from "../appointments/availability.service.js";
+import { normalizeSearchText } from "./search-normalization.js";
 import type { SearchCandidate } from "./search-provider.js";
 
 export const MAX_DISCOVERY_AVAILABILITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -10,6 +11,63 @@ export const MAX_DISCOVERY_AVAILABILITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 @Injectable()
 export class DiscoveryAvailabilityService {
   constructor(private readonly availability: AvailabilityService) {}
+  async demandOpening(candidate: SearchCandidate, city: string) {
+    const now = DateTime.utc();
+    const local = now.setZone(candidate.timezone ?? "UTC");
+    if (!local.isValid) return null;
+    const matching = [];
+    const locations = candidate.locations
+      .filter((location) => normalizeSearchText(location.city) === city)
+      .slice(0, 2);
+    // Bound the search per candidate. The existing worker rechecks on later days.
+    for (const service of candidate.services.slice(0, 2)) {
+      const staff = candidate.staff
+        .filter(({ serviceIds }) => serviceIds.includes(service.id))
+        .slice(0, 2);
+      const selection = locations.flatMap(({ id: locationId }) =>
+        staff.map(({ id: staffMemberId }) => ({ locationId, staffMemberId })),
+      );
+      let next: { startsAt: string; staffId?: string | null } | undefined;
+      for (let offset = 0; offset < 2 && !next; offset++) {
+        const date = local.plus({ days: offset }).toISODate();
+        if (!date) break;
+        for (const scope of selection) {
+          try {
+            const slots = await this.availability.calculate(
+              {
+                ...scope,
+                businessId: candidate.id,
+                serviceId: service.id,
+                date,
+              },
+              undefined,
+              now,
+            );
+            const opening = slots.find(
+              (slot) => slot.staffId === scope.staffMemberId,
+            );
+            if (opening && (!next || opening.startsAt < next.startsAt))
+              next = opening;
+          } catch (error) {
+            if (!(error instanceof NotFoundException)) throw error;
+          }
+        }
+      }
+      if (next?.staffId)
+        matching.push({
+          service,
+          startsAt: next.startsAt,
+          staffId: next.staffId,
+        });
+    }
+    if (!matching.length) return null;
+    return {
+      ...candidate,
+      services: matching.map(({ service }) => service),
+      availableStaffIds: [...new Set(matching.map(({ staffId }) => staffId))],
+      nextAvailabilityAt: matching.map(({ startsAt }) => startsAt).sort()[0]!,
+    };
+  }
   async resolve(
     candidates: SearchCandidate[],
     query: DiscoverySearchQuery,

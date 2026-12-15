@@ -181,13 +181,14 @@ export class CampaignReferenceService {
       consentVersion: CAMPAIGN_CONSENT_VERSION,
       createdAt: { gte: since, lt: until },
     };
-    const [linked, completed, revenue] = await this.db.$transaction(
+    const [linked, completed, returning, revenue] = await this.db.$transaction(
       async (tx: PrismaService) =>
         Promise.all([
           tx.growthCampaignBooking.count({ where }),
           tx.growthCampaignBooking.count({
             where: { ...where, appointment: { status: "COMPLETED" } },
           }),
+          this.campaignReturns(tx, businessId, since, until),
           canReadRevenue
             ? this.campaignRevenue(tx, businessId, since, until)
             : null,
@@ -197,6 +198,9 @@ export class CampaignReferenceService {
     if (
       !Number.isSafeInteger(linked) ||
       !Number.isSafeInteger(completed) ||
+      !Number.isSafeInteger(returning) ||
+      returning < 0 ||
+      returning > completed ||
       completed > linked
     )
       throw new BadRequestException("Campaign counts changed; reload");
@@ -206,10 +210,38 @@ export class CampaignReferenceService {
       until,
       linked,
       completed,
+      returning,
       revenue,
       metric: "CONSENTED_BOOKING_LINKS",
       attributionStatus: "NOT_VERIFIED",
     };
+  }
+
+  private async campaignReturns(
+    tx: PrismaService,
+    businessId: string,
+    since: Date,
+    until: Date,
+  ) {
+    const [row] = await tx.$queryRaw<Array<{ returning: bigint }>>`
+      SELECT COUNT(*) AS "returning"
+      FROM "GrowthCampaignBooking" link
+      JOIN "Appointment" a ON a."businessId" = link."businessId" AND a.id = link."appointmentId"
+      WHERE link."businessId" = ${businessId}
+        AND link."consentVersion" = ${CAMPAIGN_CONSENT_VERSION}
+        AND link."createdAt" >= ${since} AND link."createdAt" < ${until}
+        AND a."status" = 'COMPLETED'
+        AND EXISTS (
+          SELECT 1 FROM "Appointment" history
+          WHERE history."businessId" = a."businessId"
+            AND (history."customerId" = a."customerId"
+              OR history."businessCustomerId" = a."businessCustomerId")
+            AND (history."customerId" IS NULL OR a."customerId" IS NULL OR history."customerId" = a."customerId")
+            AND history."status" = 'COMPLETED' AND history.id <> a.id
+            AND history."completedAt" < a."createdAt"
+        )
+    `;
+    return Number(row?.returning);
   }
 
   private async campaignRevenue(

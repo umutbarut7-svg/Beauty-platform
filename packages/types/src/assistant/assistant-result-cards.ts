@@ -72,7 +72,7 @@ const businessGuidance = {
     },
     REPEAT_CUSTOMER_OPPORTUNITY: {
       title: "Tekrar randevu fırsatı",
-      destination: "customers",
+      destination: "recovery",
       guidance:
         "Tamamlanan hizmetlerin ardından müşterilerin tekrar randevu almasını kolaylaştırın.",
     },
@@ -92,7 +92,7 @@ const businessGuidance = {
     },
     IMPROVE_REPEAT_BOOKINGS: {
       title: "Tekrar rezervasyonu kolaylaştırın",
-      destination: "customers",
+      destination: "recovery",
       guidance:
         "Yeniden rezervasyon adımlarını ve geri dönen müşteri oranını inceleyin.",
     },

@@ -150,6 +150,11 @@ export async function readCampaignSummary(api: Api, b: string) {
     !Number.isSafeInteger(r.completed) ||
     r.completed < 0 ||
     r.completed > r.linked ||
+    (r.returning !== undefined &&
+      (typeof r.returning !== "number" ||
+        !Number.isSafeInteger(r.returning) ||
+        r.returning < 0 ||
+        r.returning > r.completed)) ||
     typeof r.since !== "string" ||
     typeof r.until !== "string" ||
     Date.parse(r.until) - Date.parse(r.since) !== 30 * 86400000
@@ -158,6 +163,7 @@ export async function readCampaignSummary(api: Api, b: string) {
   return {
     linked: r.linked,
     completed: r.completed,
+    returning: r.returning ?? null,
     since: r.since,
     until: r.until,
     revenue: parseCampaignRevenue(r.revenue),

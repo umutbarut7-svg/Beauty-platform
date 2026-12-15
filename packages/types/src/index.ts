@@ -265,6 +265,8 @@ export {
 export type { OrzellShareTarget } from "./everywhere-link.js";
 export {
   parsePublishedShareService,
+  historicalBookingTarget,
+  readPublishedBooking,
   sharedBookingEnabled,
 } from "./published-share-service.js";
 export type { PublishedShareService } from "./published-share-service.js";

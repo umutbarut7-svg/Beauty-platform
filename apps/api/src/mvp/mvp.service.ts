@@ -9,6 +9,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import { randomUUID } from "node:crypto";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -106,7 +107,7 @@ export class MvpService {
         },
         locations: {
           where: { isActive: true },
-          select: { id: true, name: true },
+          select: { id: true, name: true, city: true },
           take: 50,
         },
         staff: {
@@ -182,6 +183,21 @@ export class MvpService {
       : null;
     if (after && !anchor)
       throw new NotFoundException("Booking cursor not found");
+    const select = {
+      id: true,
+      businessId: true,
+      status: true,
+      startsAt: true,
+      endsAt: true,
+      updatedAt: true,
+      price: true,
+      currency: true,
+      business: { select: { name: true, timezone: true } },
+      serviceId: true,
+      staffId: true,
+      service: { select: { name: true } },
+      location: { select: { name: true } },
+    } as const;
     const rows = await this.db.appointment.findMany({
       where: {
         ...scope,
@@ -194,26 +210,19 @@ export class MvpService {
             }
           : {}),
       },
-      select: {
-        id: true,
-        businessId: true,
-        status: true,
-        startsAt: true,
-        endsAt: true,
-        updatedAt: true,
-        price: true,
-        currency: true,
-        business: { select: { name: true, timezone: true } },
-        service: { select: { name: true } },
-        location: { select: { name: true } },
-      },
+      select,
       orderBy: [{ startsAt: "desc" }, { id: "desc" }],
       take: 51,
     });
-    const items = rows.slice(0, 50);
+    const items: Array<
+      Prisma.AppointmentGetPayload<{ select: typeof select }>
+    > = rows.slice(0, 50);
     return {
       actorId: user.id,
-      items,
+      items: items.map(({ serviceId, staffId, ...row }) => ({
+        ...row,
+        ...(row.status === "COMPLETED" ? { serviceId, staffId } : {}),
+      })),
       nextCursor: rows.length > 50 ? items.at(-1)!.id : null,
     };
   }
@@ -512,6 +521,8 @@ export class MvpService {
           select: {
             startsAt: true,
             completedAt: true,
+            serviceId: true,
+            staffId: true,
             service: { select: { name: true } },
             business: { select: { name: true } },
           },

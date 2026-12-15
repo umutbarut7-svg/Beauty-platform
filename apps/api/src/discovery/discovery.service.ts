@@ -31,7 +31,7 @@ export class DiscoveryService {
     private readonly probability: UnavailableResultProbabilityProvider,
     private readonly metrics: MetricsService,
   ) {}
-  match(intent: DiscoveryIntent) {
+  match(intent: DiscoveryIntent, requireOpening = false) {
     if (
       intent.attributes &&
       (Object.keys(intent.attributes).length > 20 ||
@@ -40,9 +40,15 @@ export class DiscoveryService {
         ))
     )
       throw new BadRequestException("Invalid discovery intent attributes");
-    return this.search(intentToSearchQuery(intent) as DiscoverySearchQueryDto);
+    return this.search(
+      intentToSearchQuery(intent) as DiscoverySearchQueryDto,
+      requireOpening,
+    );
   }
-  async search(q: DiscoverySearchQueryDto): Promise<DiscoverySearchResponse> {
+  async search(
+    q: DiscoverySearchQueryDto,
+    requireOpening = false,
+  ): Promise<DiscoverySearchResponse> {
     this.validate(q);
     const started = Date.now();
     const normalized = {
@@ -80,8 +86,23 @@ export class DiscoveryService {
       if (index < 0) throw new BadRequestException("Cursor is no longer valid");
       start = index + 1;
     }
-    const page = ranked.slice(start, start + normalized.limit),
-      hasMore = start + normalized.limit < ranked.length;
+    let page = ranked.slice(start, start + normalized.limit);
+    const hasMore = !requireOpening && start + normalized.limit < ranked.length;
+    if (requireOpening) {
+      const city = normalized.city;
+      const evaluated = city
+        ? await Promise.all(
+            page.slice(0, 5).map(async (row) => {
+              const candidate = await this.availability.demandOpening(
+                row.candidate,
+                city,
+              );
+              return candidate ? { ...row, candidate } : null;
+            }),
+          )
+        : [];
+      page = evaluated.filter((row) => row !== null);
+    }
     const items: DiscoverySearchResult[] = await Promise.all(
       page.map(async (x) => ({
         businessId: x.candidate.id,
@@ -96,7 +117,7 @@ export class DiscoveryService {
         professionals: x.candidate.staff
           .filter(
             (staff) =>
-              !q.availableFrom ||
+              (!q.availableFrom && !requireOpening) ||
               x.candidate.availableStaffIds.includes(staff.id),
           )
           .map((staff) => ({
@@ -163,7 +184,7 @@ export class DiscoveryService {
         noMatch: items.length === 0,
         totalCandidates: candidates.length,
         filteredCount,
-        availabilityEvaluated: q.availableFrom !== undefined,
+        availabilityEvaluated: q.availableFrom !== undefined || requireOpening,
       },
     };
   }

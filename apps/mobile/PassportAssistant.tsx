@@ -235,22 +235,24 @@ function Questions({
         <View style={styles.section}>
           <Text style={styles.heading}>Bakım önerisi</Text>
           {!result.items.length && <Text>Güncel öneri bulunamadı.</Text>}
-          {result.items.map((item) =>
-            item.kind === "maintenance" ? (
-              <Text key="maintenance">
-                {date(item.windowStart)} – {date(item.windowEnd)}
-              </Text>
-            ) : (
-              <Action
-                key="service"
-                label="Önerilen hizmetin randevu seçeneklerini gör"
-                busy={busy}
-                onPress={() =>
-                  void run(() => onBook(selected.businessId, item))
-                }
-              />
-            ),
-          )}
+          {result.items.map((item) => (
+            <View key={item.kind} style={styles.section}>
+              {item.kind === "maintenance" && (
+                <Text>
+                  {date(item.windowStart)} – {date(item.windowEnd)}
+                </Text>
+              )}
+              {item.serviceId && (
+                <Action
+                  label="Önerilen hizmetin randevu seçeneklerini gör"
+                  busy={busy}
+                  onPress={() =>
+                    void run(() => onBook(selected.businessId, item))
+                  }
+                />
+              )}
+            </View>
+          ))}
         </View>
       )}
       {blocked && !response?.value.pendingAction && (

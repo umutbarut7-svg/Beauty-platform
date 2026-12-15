@@ -73,6 +73,21 @@ describe("PredictionsService", () => {
       status: "ACTIVE",
       predictedValue: { serviceId: "svc" },
     });
+    await expect(
+      service.readOwnCareSuggestion(
+        user,
+        "tenant",
+        "profile",
+        "MAINTENANCE_REFRESH_NEED",
+        now,
+      ),
+    ).resolves.toMatchObject({
+      predictedValue: {
+        serviceId: "svc",
+        windowStart: expect.any(String),
+        windowEnd: expect.any(String),
+      },
+    });
     expect(db.appointment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

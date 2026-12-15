@@ -478,12 +478,16 @@ export default function HomePage() {
                       visitArea(
                         destination === "inventory"
                           ? "management"
-                          : destination,
+                          : destination === "recovery"
+                            ? "customers"
+                            : destination,
                         destination === "inventory"
                           ? "business-stock-heading"
                           : destination === "finance"
                             ? "business-forecast-heading"
-                            : undefined,
+                            : destination === "recovery"
+                              ? "business-recovery-heading"
+                              : undefined,
                       )
                     }
                     api={api}

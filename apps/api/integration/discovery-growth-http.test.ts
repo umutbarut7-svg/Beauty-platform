@@ -8,6 +8,7 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient, type DayOfWeek } from "@prisma/client";
 import {
   businessGrowth,
+  businessCustomers,
   customerDemand,
   discoveryCategories,
   type DiscoverySearchResponse,
@@ -381,53 +382,51 @@ it("connects published service discovery, consented demand and observed growth m
     expect(() =>
       serviceMatch.matchBookingPath(publication, other.id),
     ).toThrow();
-    expect(await customerDemand.checkDemand(customer, demand)).toEqual([
-      expect.objectContaining({ businessId: business.id }),
-    ]);
-    expect(await customerDemand.checkDemand(customer, demand)).toHaveLength(1);
-    const signals = await db.marketplaceDemandSignal.findMany({
-      where: {
-        sourceEntityType: "CUSTOMER_RESULT_DEMAND",
-        sourceEntityId: demand,
+    const recovery = await db.businessCustomer.create({
+      data: {
+        businessId: business.id,
+        firstName: "Eligible",
+        marketingConsent: true,
+        emailConsent: true,
       },
     });
-    expect(signals).toHaveLength(1);
-    expect(signals[0]).toMatchObject({
-      businessId: business.id,
-      evidence: {},
-      signalType: "UNFULFILLED_DEMAND",
+    await db.appointment.create({
+      data: {
+        businessId: business.id,
+        businessCustomerId: recovery.id,
+        serviceId: service.id,
+        status: "COMPLETED",
+        startsAt: ago(75.1),
+        endsAt: ago(75),
+        createdAt: ago(76),
+        completedAt: ago(75),
+        price: "100",
+        currency: "TRY",
+      },
     });
-    expect(await customerDemand.readDemands(customer)).toEqual([
-      expect.objectContaining({ id: demand, status: "OPTIONS_FOUND" }),
-    ]);
-    await customerDemand.stopDemand(customer, demand);
     expect(
-      await customerDemand.createDemand(
-        customer,
-        serviceName,
-        city,
-        true,
-        true,
-      ),
-    ).toBe(demand);
-    expect(
-      await db.customerResultDemand.findUniqueOrThrow({
-        where: { id: demand },
-      }),
-    ).toMatchObject({ ownerId: account.id, autoCheckAt: null });
-    await expect(
-      customerDemand.stopDemand(stranger, demand, true),
-    ).rejects.toMatchObject({ status: 404 });
-    await customerDemand.stopDemand(customer, demand, true);
-    expect(await customerDemand.readDemands(customer)).toEqual([]);
-    expect(
-      await db.marketplaceDemandSignal.count({
-        where: {
-          sourceEntityType: "CUSTOMER_RESULT_DEMAND",
-          sourceEntityId: demand,
+      await businessCustomers.readRecoveryCandidates(manager, business.id),
+    ).toEqual({
+      items: [
+        {
+          id: recovery.id,
+          name: "Eligible",
+          serviceName,
+          lastVisitAt: ago(75).toISOString(),
         },
-      }),
-    ).toBe(0);
+      ],
+      hasMore: false,
+    });
+    await expect(
+      businessCustomers.readRecoveryCandidates(foreign, business.id),
+    ).rejects.toMatchObject({ status: 403 });
+    await db.businessCustomer.update({
+      where: { id: recovery.id },
+      data: { marketingConsent: false },
+    });
+    expect(
+      await businessCustomers.readRecoveryCandidates(manager, business.id),
+    ).toEqual({ items: [], hasMore: false });
 
     const dashboard = await businessGrowth.readGrowthDashboard(
       manager,
@@ -536,6 +535,104 @@ it("connects published service discovery, consented demand and observed growth m
         endTime: "18:00",
       },
     });
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    tomorrow.setUTCHours(9, 0, 0, 0);
+    const openingDay = days[tomorrow.getUTCDay()]!;
+    await db.workingHour.create({
+      data: {
+        businessId: business.id,
+        dayOfWeek: openingDay,
+        isOpen: true,
+        openTime: "09:00",
+        closeTime: "09:30",
+      },
+    });
+    await db.staffWorkingHour.create({
+      data: {
+        businessId: business.id,
+        staffId: staff.id,
+        dayOfWeek: openingDay,
+        startTime: "09:00",
+        endTime: "09:30",
+      },
+    });
+    const blocking = await db.appointment.create({
+      data: {
+        businessId: business.id,
+        serviceId: service.id,
+        staffId: staff.id,
+        locationId: location.id,
+        status: "CONFIRMED",
+        startsAt: tomorrow,
+        endsAt: new Date(tomorrow.getTime() + 1_800_000),
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    // Disable today's schedule as the test must see only tomorrow's opening.
+    const todayStart = new Date();
+    todayStart.setUTCHours(0, 0, 0, 0);
+    await db.staffTimeOff.create({
+      data: {
+        businessId: business.id,
+        staffId: staff.id,
+        startsAt: todayStart,
+        endsAt: new Date(todayStart.getTime() + 86_400_000),
+      },
+    });
+    expect(await customerDemand.checkDemand(customer, demand)).toEqual([]);
+    await db.appointment.update({
+      where: { id: blocking.id },
+      data: { status: "CANCELLED" },
+    });
+    expect(await customerDemand.checkDemand(customer, demand)).toEqual([
+      expect.objectContaining({ businessId: business.id }),
+    ]);
+    expect(await customerDemand.checkDemand(customer, demand)).toHaveLength(1);
+    const signals = await db.marketplaceDemandSignal.findMany({
+      where: {
+        sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+        sourceEntityId: demand,
+      },
+    });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({
+      businessId: business.id,
+      evidence: {},
+      signalType: "UNFULFILLED_DEMAND",
+    });
+    expect(await customerDemand.readDemands(customer)).toEqual([
+      expect.objectContaining({ id: demand, status: "OPTIONS_FOUND" }),
+    ]);
+    await customerDemand.stopDemand(customer, demand);
+    expect(
+      await customerDemand.createDemand(
+        customer,
+        serviceName,
+        city,
+        true,
+        true,
+      ),
+    ).toBe(demand);
+    expect(
+      await db.customerResultDemand.findUniqueOrThrow({
+        where: { id: demand },
+      }),
+    ).toMatchObject({ ownerId: account.id, autoCheckAt: null });
+    await expect(
+      customerDemand.stopDemand(stranger, demand, true),
+    ).rejects.toMatchObject({ status: 404 });
+    await customerDemand.stopDemand(customer, demand, true);
+    expect(await customerDemand.readDemands(customer)).toEqual([]);
+    expect(
+      await db.marketplaceDemandSignal.count({
+        where: {
+          sourceEntityType: "CUSTOMER_RESULT_DEMAND",
+          sourceEntityId: demand,
+        },
+      }),
+    ).toBe(0);
+
     const availability =
       "/discovery/shared-service/availability?" +
       new URLSearchParams({

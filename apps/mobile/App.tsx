@@ -17,6 +17,8 @@ import {
   USER_ROLES,
   type DiscoverySearchResponse,
   customerAssistant,
+  historicalBookingTarget,
+  readPublishedBooking,
   assistantServiceMatches,
   customerDemand,
   customerPanel,
@@ -233,6 +235,8 @@ export default function App() {
   const [staffId, setStaffId] = useState("");
   const [date, setDate] = useState(todayIso());
   const [availabilityNotice, setAvailabilityNotice] = useState("");
+  const [emptyQuote, setEmptyQuote] = useState("");
+  const [demandDraft, setDemandDraft] = useState("");
   const [slots, setSlots] = useState<CustomerBookingSlot[]>([]);
   const [pendingSlot, setPendingSlot] = useState<CustomerBookingSlot | null>(
     null,
@@ -601,6 +605,8 @@ export default function App() {
     },
   ) {
     setAvailabilityNotice("");
+    setEmptyQuote("");
+    setDemandDraft("");
     setSlots([]);
     setPendingSlot(null);
     const dateError = bookingDateError(
@@ -630,10 +636,20 @@ export default function App() {
       );
       const available = readQuotedBookingSlots(value, eligibleStaffIds);
       setSlots(available);
-      if (!available.length)
+      if (!available.length) {
+        setEmptyQuote(
+          JSON.stringify([
+            currentCatalog.id,
+            selection.serviceId,
+            selection.locationId,
+            selection.staffId,
+            selection.date,
+          ]),
+        );
         setAvailabilityNotice(
           "Bu tarih için müsait saat bulunamadı. Başka bir gün veya şube seçebilirsin.",
         );
+      }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;
       setAvailabilityNotice(
@@ -656,6 +672,8 @@ export default function App() {
     if (value.id !== b.id) throw new Error("Catalog scope mismatch");
     setCatalog(null);
     setAvailabilityNotice("");
+    setEmptyQuote("");
+    setDemandDraft("");
     setSlots([]);
     setPendingSlot(null);
     setServiceId("");
@@ -738,6 +756,36 @@ export default function App() {
       target.professionalId,
       catalog,
       true,
+    );
+  }
+  function rebook(target: OrzellShareTarget | null) {
+    if (!target) return null;
+    return (
+      <>
+        {button(
+          target.professionalId
+            ? "Aynı uzmanla tekrar randevu"
+            : "Tekrar randevu al",
+          () =>
+            openPublishedService(target, () =>
+              readPublishedBooking(api, target),
+            ),
+        )}
+        {target.professionalId &&
+          button(
+            "Diğer uzmanları gör",
+            async () => {
+              const alternative = {
+                businessId: target.businessId,
+                serviceId: target.serviceId,
+              };
+              await openPublishedService(alternative, () =>
+                readPublishedBooking(api, alternative),
+              );
+            },
+            true,
+          )}
+      </>
     );
   }
   async function openSharedBooking(target: OrzellShareTarget) {
@@ -840,6 +888,13 @@ export default function App() {
   const selectedService = catalog?.services.find(
     (service) => service.id === serviceId,
   );
+  const quotedSelection = JSON.stringify([
+    catalog?.id,
+    serviceId,
+    locationId,
+    staffId,
+    date,
+  ]);
   const resultPath = selected
     ? `/mvp/v1/businesses/${selected.businessId}/appointments/${selected.id}`
     : "";
@@ -1564,6 +1619,32 @@ export default function App() {
                               {availabilityNotice}
                             </Text>
                           ) : null}
+                          {user.role === "CUSTOMER" &&
+                            availabilityNotice &&
+                            emptyQuote === quotedSelection &&
+                            selectedService &&
+                            (demandDraft === emptyQuote ? (
+                              <CustomerDemandRequests
+                                key={demandDraft}
+                                api={api}
+                                busy={busy}
+                                run={run}
+                                onCheck={checkSavedDemand}
+                                initialService={selectedService.name.slice(
+                                  0,
+                                  120,
+                                )}
+                                initialCity={catalog.locations
+                                  .find(({ id }) => id === locationId)
+                                  ?.city?.slice(0, 100)}
+                              />
+                            ) : (
+                              button(
+                                "Müsait saatler için hizmet talebi oluştur",
+                                async () => setDemandDraft(emptyQuote),
+                                true,
+                              )
+                            ))}
                           <View style={styles.row}>
                             {slots.map((slot) => (
                               <Pressable
@@ -1767,6 +1848,13 @@ export default function App() {
                           "Bildirildi")
                         : "Henüz bildirilmedi"}
                     </Text>
+                    {user.role === "CUSTOMER" &&
+                      rebook(
+                        historicalBookingTarget(
+                          item.businessId,
+                          item.appointment,
+                        ),
+                      )}
                   </View>
                 ))}
                 {passportReady &&
@@ -1781,8 +1869,9 @@ export default function App() {
                       entries={passport}
                       busy={busy}
                       run={run}
-                      onBook={(businessId, suggestion) =>
-                        openPublishedService(
+                      onBook={async (businessId, suggestion) => {
+                        if (!suggestion.serviceId) return;
+                        await openPublishedService(
                           { businessId, serviceId: suggestion.serviceId },
                           () =>
                             customerAssistant.readBookableSuggestion(
@@ -1791,8 +1880,8 @@ export default function App() {
                               suggestion,
                             ),
                           suggestion.expiresAt,
-                        )
-                      }
+                        );
+                      }}
                     />
                   </View>
                 )}
@@ -2265,7 +2354,9 @@ export default function App() {
                                   navigate(
                                     destination === "appointments"
                                       ? "bookings"
-                                      : destination,
+                                      : destination === "recovery"
+                                        ? "customers"
+                                        : destination,
                                   );
                                 }}
                               />
@@ -2447,6 +2538,14 @@ export default function App() {
                           true,
                         )
                       ))}
+                    {mode === "customer" &&
+                      selected.own?.status === "COMPLETED" &&
+                      rebook(
+                        historicalBookingTarget(
+                          selected.businessId,
+                          selected.own,
+                        ),
+                      )}
                     {mode === "business" && (
                       <>
                         {business?.id === selected.businessId &&

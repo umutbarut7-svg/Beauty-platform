@@ -226,9 +226,7 @@ export class CustomerResultDemandService {
          "autoCheckAttempts" = "autoCheckAttempts" + 1
        WHERE id = (SELECT d.id FROM "CustomerResultDemand" d
          WHERE d."autoCheckAt" <= NOW() AND d."autoCheckAttempts" < 7
-         AND NOT EXISTS (SELECT 1 FROM "MarketplaceDemandSignal" s
-           WHERE s."sourceEntityType" = 'CUSTOMER_RESULT_DEMAND'
-           AND s."sourceEntityId" = d.id)
+         AND d."matchNoticeAt" IS NULL
          ORDER BY d."autoCheckAt", d.id FOR UPDATE SKIP LOCKED LIMIT 1)
        RETURNING id, "ownerId", service, city, "resultSkill", "autoCheckAttempts"`,
     )) as {
@@ -252,17 +250,24 @@ export class CustomerResultDemandService {
     claim?: { ownerId: string; attempt: number },
     manualOwner?: string,
   ) {
-    const result = await this.discovery.match({
-      source: "TEXT",
-      service: request.service,
-      city: request.city,
-      ...(request.resultSkill === SERVICE_ONLY
-        ? { entityType: "SERVICE" as const }
-        : { verifiedResultSkill: request.resultSkill }),
-      limit: 10,
-    });
+    const waitingForOpening = request.resultSkill === SERVICE_ONLY;
+    const result = await this.discovery.match(
+      {
+        source: "TEXT",
+        service: request.service,
+        city: request.city,
+        ...(waitingForOpening
+          ? { entityType: "SERVICE" as const }
+          : { verifiedResultSkill: request.resultSkill }),
+        limit: 10,
+      },
+      waitingForOpening,
+    );
     const eligible = result.items.filter(
-      (item) => item.professionals.length && item.services.length,
+      (item) =>
+        item.professionals.length &&
+        item.services.length &&
+        (!waitingForOpening || Boolean(item.nextAvailabilityAt)),
     );
     if (result.meta.noMatch || !eligible.length)
       return { id, status: "PENDING" as const, items: [] };

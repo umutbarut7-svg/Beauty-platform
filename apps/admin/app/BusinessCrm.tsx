@@ -92,6 +92,9 @@ export function BusinessCrm({ api, businessId, timezone, busy, run }: Props) {
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof crm.listBusinessCustomers>
   > | null>(null);
+  const [recovery, setRecovery] = useState<Awaited<
+    ReturnType<typeof crm.readRecoveryCandidates>
+  > | null>(null);
   const [detail, setDetail] = useState<crm.CustomerDetail | null>(null);
   const [activity, setActivity] = useState<{
     section: crm.CustomerActivitySection;
@@ -195,6 +198,34 @@ export function BusinessCrm({ api, businessId, timezone, busy, run }: Props) {
   return (
     <section aria-label="Müşteri yönetimi">
       <h3>Müşteriler ve 360° müşteri kartı</h3>
+      <article aria-labelledby="business-recovery-heading">
+        <h4 id="business-recovery-heading" tabIndex={-1}>
+          Müşteri geri kazanımı
+        </h4>
+        {btn("Adayları incele", async () => {
+          setRecovery(null);
+          setRecovery(await crm.readRecoveryCandidates(api, businessId));
+        })}
+        {recovery && (
+          <>
+            {!recovery.items.length && (
+              <p>Geri kazanım için uygun kayıt bulunamadı.</p>
+            )}
+            {recovery.items.map((item) => (
+              <div key={item.id}>
+                <p>
+                  {item.name} · {item.serviceName} ·{" "}
+                  {time(item.lastVisitAt, timezone)}
+                </p>
+                {btn("Müşteri kartını aç", () => open(item.id))}
+              </div>
+            ))}
+            {recovery.hasMore && (
+              <p>En son ziyarete göre ilk 20 aday gösteriliyor.</p>
+            )}
+          </>
+        )}
+      </article>
       <p>
         Yalnızca seçilen işletmeye ait kayıtlar. Finans ve işlem geçmişi
         sunucudaki ek yetkilere tabidir.

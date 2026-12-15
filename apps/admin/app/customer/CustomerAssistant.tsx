@@ -287,40 +287,45 @@ export function CustomerAssistant({
                     <>
                       <h3>Geçmiş hizmetlere dayalı öneri</h3>
                       {!result.items.length && <p>Güncel öneri bulunamadı.</p>}
-                      {result.items.map((x) =>
-                        x.kind === "maintenance" ? (
-                          <p key="maintenance">
-                            {date(x.windowStart)} – {date(x.windowEnd)}
-                          </p>
-                        ) : (
-                          <p key={x.serviceId}>
-                            {sharedBookingEnabled(bookingSetting, {
-                              businessId: selected.businessId,
-                              serviceId: x.serviceId,
-                            }) ? (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void run(() =>
-                                    onBook(
-                                      {
-                                        businessId: selected.businessId,
-                                        serviceId: x.serviceId,
-                                      },
-                                      x.expiresAt,
-                                    ),
-                                  )
-                                }
-                              >
-                                Önerilen hizmetin randevu seçenekleri
-                              </button>
-                            ) : (
-                              "Önerilen hizmet için web randevusu şu anda kullanılamıyor."
-                            )}
-                          </p>
-                        ),
-                      )}
+                      {result.items.map((x) => (
+                        <div key={x.kind}>
+                          {x.kind === "maintenance" && (
+                            <p>
+                              {date(x.windowStart)} – {date(x.windowEnd)}
+                            </p>
+                          )}
+                          {x.serviceId && (
+                            <p>
+                              {sharedBookingEnabled(bookingSetting, {
+                                businessId: selected.businessId,
+                                serviceId: x.serviceId,
+                              }) ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    const serviceId = x.serviceId;
+                                    if (!serviceId) return;
+                                    void run(() =>
+                                      onBook(
+                                        {
+                                          businessId: selected.businessId,
+                                          serviceId: serviceId,
+                                        },
+                                        x.expiresAt,
+                                      ),
+                                    );
+                                  }}
+                                >
+                                  Önerilen hizmetin randevu seçenekleri
+                                </button>
+                              ) : (
+                                "Önerilen hizmet için web randevusu şu anda kullanılamıyor."
+                              )}
+                            </p>
+                          )}
+                        </div>
+                      ))}
                       <p>
                         Öneriler zorunlu bakım, tıbbi tavsiye veya kesin sonuç
                         değildir.

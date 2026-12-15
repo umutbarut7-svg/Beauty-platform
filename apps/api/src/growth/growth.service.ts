@@ -19,6 +19,7 @@ import {
   sameCampaignMetadata,
   type AttributionTouchInput,
 } from "./attribution-touch-input.js";
+import { CRM_INSIGHT_THRESHOLDS } from "../customers/segments/segments.service.js";
 import { GrowthEngine } from "./growth-engine.service.js";
 import type { ReferralState } from "./growth.types.js";
 
@@ -918,6 +919,50 @@ export class GrowthService {
       returned: row.returned.toString(),
       notReturnedInWindow: (row.cohort - row.returned).toString(),
     };
+  }
+  async recoveryCandidates(user: AuthenticatedUser, businessId: string) {
+    await Promise.all([
+      this.permissions.assertBusinessAccess(user, businessId, "growth:read"),
+      this.permissions.assertBusinessAccess(user, businessId, "customer:read"),
+    ]);
+    const now = new Date();
+    const { atRiskDays, lostDays } = CRM_INSIGHT_THRESHOLDS;
+    const boundary = new Date(now.getTime() - atRiskDays * 86_400_000);
+    const since = new Date(now.getTime() - lostDays * 86_400_000);
+    const rows = await this.db.$queryRaw<
+      Array<{
+        id: string;
+        firstName: string | null;
+        lastName: string | null;
+        serviceName: string;
+        lastVisitAt: Date;
+      }>
+    >`
+      WITH last_visits AS (
+        SELECT DISTINCT ON (a."businessCustomerId") a."businessCustomerId", a."serviceId", a."completedAt"
+        FROM "Appointment" a
+        WHERE a."businessId" = ${businessId}
+          AND a."businessCustomerId" IS NOT NULL AND a."status" = 'COMPLETED'
+          AND a."completedAt" > ${since} AND a."completedAt" <= ${boundary}
+        ORDER BY a."businessCustomerId", a."completedAt" DESC, a.id DESC
+      )
+      SELECT c.id, c."firstName", c."lastName", s.name AS "serviceName", v."completedAt" AS "lastVisitAt"
+      FROM last_visits v
+      JOIN "BusinessCustomer" c ON c."businessId" = ${businessId} AND c.id = v."businessCustomerId"
+      JOIN "Service" s ON s."businessId" = c."businessId" AND s.id = v."serviceId"
+      WHERE c."archivedAt" IS NULL AND c."mergedIntoId" IS NULL
+        AND c."marketingConsent" AND (c."emailConsent" OR c."smsConsent")
+        AND NOT EXISTS (
+          SELECT 1 FROM "Appointment" a
+          WHERE a."businessId" = c."businessId"
+            AND (a."businessCustomerId" = c.id OR a."customerId" = c."userCustomerId")
+            AND ((a."status" = 'COMPLETED' AND a."completedAt" > ${boundary})
+              OR (a."status" IN ('PENDING', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS') AND a."endsAt" > ${now}))
+        )
+      ORDER BY v."completedAt" DESC, c.id
+      LIMIT 21
+    `;
+    return { businessId, items: rows.slice(0, 20), hasMore: rows.length > 20 };
   }
   async referralLifecycleSummary(user: AuthenticatedUser, businessId: string) {
     await this.permissions.assertBusinessAccess(

@@ -155,6 +155,13 @@ export class GrowthController {
   ) {
     return this.service.retentionSummary(user, businessId);
   }
+  @Get("businesses/:businessId/growth/retention/candidates")
+  recoveryCandidates(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.service.recoveryCandidates(user, businessId);
+  }
   @Get("businesses/:businessId/growth/bookings/summary")
   completedBookingSummary(
     @CurrentUser() user: AuthenticatedUser,

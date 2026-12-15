@@ -15,6 +15,8 @@ type Props = {
   run: (fn: () => Promise<void>) => Promise<void>;
   bookingSetting?: string;
   onBook: (offer: CustomerBookingOffer) => void;
+  initialService?: string;
+  initialCity?: string;
 };
 export function CustomerDemands({
   api,
@@ -22,9 +24,11 @@ export function CustomerDemands({
   run,
   bookingSetting,
   onBook,
+  initialService = "",
+  initialCity = "",
 }: Props) {
-  const [service, setService] = useState(""),
-    [city, setCity] = useState(""),
+  const [service, setService] = useState(initialService),
+    [city, setCity] = useState(initialCity),
     [consent, setConsent] = useState(false),
     [notify, setNotify] = useState(false);
   const [requests, setRequests] = useState<Awaited<

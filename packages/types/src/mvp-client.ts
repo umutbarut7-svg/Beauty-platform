@@ -125,7 +125,7 @@ export interface MvpCatalog {
     currency: string;
     durationMinutes: number;
   }>;
-  locations: Array<{ id: string; name: string }>;
+  locations: Array<{ id: string; name: string; city?: string }>;
   staff: Array<{
     id: string;
     displayName: string;

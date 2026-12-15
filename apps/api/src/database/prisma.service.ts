@@ -219,6 +219,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     governanceEvent: any;
     $executeRaw: PrismaPackage.PrismaClient["$executeRaw"];
     $executeRawUnsafe: PrismaPackage.PrismaClient["$executeRawUnsafe"];
+    $queryRaw: PrismaPackage.PrismaClient["$queryRaw"];
     $queryRawUnsafe: any;
     $transaction: any;
   };

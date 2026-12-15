@@ -49,7 +49,10 @@ export function CampaignLinksPanel({ api, businessId, busy, run }: Props) {
       {summary && (
         <p>
           Son 30 gün: {summary.linked} izinli bağlantı kaydı ·{" "}
-          {summary.completed} tamamlanmış randevu.
+          {summary.completed} tamamlanmış randevu
+          {summary.returning !== null &&
+            ` · ${summary.returning} geri dönen müşteri randevusu`}
+          .
         </p>
       )}
       {summary?.revenue && (

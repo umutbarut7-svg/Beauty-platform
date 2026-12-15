@@ -1,5 +1,5 @@
 export type BusinessAssistantDestination =
-  "appointments" | "customers" | "inventory" | "finance";
+  "appointments" | "customers" | "recovery" | "inventory" | "finance";
 
 export const businessAssistantDestinationLabels: Record<
   BusinessAssistantDestination,
@@ -7,6 +7,7 @@ export const businessAssistantDestinationLabels: Record<
 > = {
   appointments: "Randevuları aç",
   customers: "Müşterileri aç",
+  recovery: "Geri kazanım adaylarına git",
   inventory: "Ürün ve stok kayıtlarını aç",
   finance: "Finansal tahmini aç",
 };

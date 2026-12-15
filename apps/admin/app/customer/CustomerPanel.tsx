@@ -14,6 +14,10 @@ import {
   customerAssistant,
   parsePassportPage,
   appendPassportPage,
+  historicalBookingTarget,
+  readPublishedBooking,
+  sharedBookingEnabled,
+  type OrzellShareTarget,
   type MvpResult,
 } from "@beauty-platform/types";
 const labels = {
@@ -83,11 +87,47 @@ export function CustomerPanel({
   const [bookingOffer, setBookingOffer] = useState<
     (CustomerBookingOffer & { revision: number }) | null
   >(null);
+  const [demandSeed, setDemandSeed] = useState<{
+    service: string;
+    city: string;
+    revision: number;
+  } | null>(null);
+  useEffect(() => {
+    if (demandSeed) document.getElementById("hizmet-taleplerim")?.focus();
+  }, [demandSeed]);
   function openBookingOffer(offer: CustomerBookingOffer) {
     setBookingOffer((prior) => ({
       ...offer,
       revision: (prior?.revision ?? 0) + 1,
     }));
+  }
+  function rebook(target: OrzellShareTarget | null) {
+    if (!target || !sharedBookingEnabled(bookingSetting, target)) return null;
+    return (
+      <>
+        {btn(
+          target.professionalId
+            ? "Aynı uzmanla tekrar randevu"
+            : "Tekrar randevu al",
+          () => openHistoricalBooking(target),
+        )}
+        {target.professionalId &&
+          btn("Diğer uzmanları gör", () =>
+            openHistoricalBooking({
+              businessId: target.businessId,
+              serviceId: target.serviceId,
+            }),
+          )}
+      </>
+    );
+  }
+  async function openHistoricalBooking(target: OrzellShareTarget) {
+    const service = await readPublishedBooking(api, target);
+    if (!service) {
+      setNotice("Bu hizmet veya uzman şu anda rezervasyona açık değil.");
+      return;
+    }
+    openBookingOffer({ target, service });
   }
   useEffect(() => {
     if (assistantEntry) document.getElementById("bakim-asistani")?.focus();
@@ -115,6 +155,7 @@ export function CustomerPanel({
     setPassport(null);
     setAssistantEntry(undefined);
     setBookingOffer(null);
+    setDemandSeed(null);
     clearDetail();
     setPassword("");
   }
@@ -316,6 +357,12 @@ export function CustomerPanel({
               passport={passport?.items ?? []}
               publication={bookingOffer}
               onPublication={openBookingOffer}
+              onSaveDemand={(selection) =>
+                setDemandSeed((previous) => ({
+                  ...selection,
+                  revision: (previous?.revision ?? 0) + 1,
+                }))
+              }
             />
             <section
               id="randevularim"
@@ -393,6 +440,8 @@ export function CustomerPanel({
                       "Kampanya ölçüm bağlantısı kaldırıldı veya mevcut değildi.",
                     );
                   })}
+                  {b.status === "COMPLETED" &&
+                    rebook(historicalBookingTarget(b.businessId, b))}
                   {b.status === "COMPLETED" &&
                     btn("Hizmet sonucunu incele", async () => {
                       clearDetail();
@@ -512,6 +561,7 @@ export function CustomerPanel({
                   {v.satisfaction && (
                     <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
                   )}
+                  {rebook(historicalBookingTarget(v.businessId, v.appointment))}
                   {btn("Bu işletmenin bakım asistanını aç", () =>
                     openPassportAssistant(v.businessId),
                   )}
@@ -536,7 +586,9 @@ export function CustomerPanel({
               run={run}
             />
             <CustomerDemands
-              key={actor}
+              key={actor + ":demand:" + (demandSeed?.revision ?? 0)}
+              initialService={demandSeed?.service}
+              initialCity={demandSeed?.city}
               api={api}
               busy={busy}
               run={run}

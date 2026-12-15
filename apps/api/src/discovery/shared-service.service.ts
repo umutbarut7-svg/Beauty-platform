@@ -80,7 +80,7 @@ export class SharedServiceService {
                     }
                   : {}),
               },
-              select: { id: true, name: true },
+              select: { id: true, name: true, city: true },
               orderBy: { id: "asc" },
             },
           },
