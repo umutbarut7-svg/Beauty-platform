@@ -23,6 +23,7 @@ const leaveTypes: Record<s.TimeOffDraft["type"], string> = {
 };
 
 type Props = {
+  canManage: boolean;
   api: MvpApiClient;
   businessId: string;
   staffId: string;
@@ -31,6 +32,7 @@ type Props = {
 };
 
 export function PersonnelSchedule({
+  canManage,
   api,
   businessId,
   staffId,
@@ -145,7 +147,9 @@ export function PersonnelSchedule({
               {entry.legacy ? " · Eski üyelik" : ""}
             </Text>
           ))}
-          {snapshot.legacyHours ? (
+          {!canManage ? (
+            <Text>Yalnızca görüntüleme yetkisi.</Text>
+          ) : snapshot.legacyHours ? (
             <Text>
               Eski üyelik saatleri taşınana kadar haftalık plan düzenlenemez.
             </Text>
@@ -158,7 +162,7 @@ export function PersonnelSchedule({
               ))}
             </View>
           )}
-          {hours && (
+          {canManage && hours && (
             <View style={styles.section}>
               <Text style={styles.heading}>{weekdays[day]} aralıkları</Text>
               {hours.map((entry, index) => (
@@ -242,60 +246,63 @@ export function PersonnelSchedule({
                   .replace("T", " ")}
                 {entry.reason ? " · " + entry.reason : ""}
               </Text>
-              {!entry.legacy && Date.parse(entry.startsAt) > Date.now() && (
-                <>
-                  {button("Molayı veya izni düzenle", () => {
-                    clearEditor();
-                    setLeave({
-                      id: entry.id,
-                      type: entry.type,
-                      startsAt: s.displayLocal(
-                        entry.startsAt,
-                        snapshot.timezone,
-                      ),
-                      endsAt: s.displayLocal(entry.endsAt, snapshot.timezone),
-                      reason: entry.reason ?? "",
-                    });
-                  })}
-                  {removeId === entry.id ? (
-                    <>
-                      <Text>Bu aralık yeniden randevuya açılabilir.</Text>
-                      {button(
-                        "Kaldırmayı onayla",
-                        () =>
-                          void run(() =>
-                            mutate(() =>
-                              s.removeTimeOff(
-                                api,
-                                businessId,
-                                snapshot,
-                                entry.id,
+              {canManage &&
+                !entry.legacy &&
+                Date.parse(entry.startsAt) > Date.now() && (
+                  <>
+                    {button("Molayı veya izni düzenle", () => {
+                      clearEditor();
+                      setLeave({
+                        id: entry.id,
+                        type: entry.type,
+                        startsAt: s.displayLocal(
+                          entry.startsAt,
+                          snapshot.timezone,
+                        ),
+                        endsAt: s.displayLocal(entry.endsAt, snapshot.timezone),
+                        reason: entry.reason ?? "",
+                      });
+                    })}
+                    {removeId === entry.id ? (
+                      <>
+                        <Text>Bu aralık yeniden randevuya açılabilir.</Text>
+                        {button(
+                          "Kaldırmayı onayla",
+                          () =>
+                            void run(() =>
+                              mutate(() =>
+                                s.removeTimeOff(
+                                  api,
+                                  businessId,
+                                  snapshot,
+                                  entry.id,
+                                ),
                               ),
                             ),
-                          ),
-                      )}
-                      {button("Vazgeç", clearEditor)}
-                    </>
-                  ) : (
-                    button("Molayı veya izni kaldır", () => {
-                      clearEditor();
-                      setRemoveId(entry.id);
-                    })
-                  )}
-                </>
-              )}
+                        )}
+                        {button("Vazgeç", clearEditor)}
+                      </>
+                    ) : (
+                      button("Molayı veya izni kaldır", () => {
+                        clearEditor();
+                        setRemoveId(entry.id);
+                      })
+                    )}
+                  </>
+                )}
             </View>
           ))}
-          {button("Mola veya izin ekle", () => {
-            clearEditor();
-            setLeave({
-              startsAt: "",
-              endsAt: "",
-              reason: "",
-              type: "TIME_OFF",
-            });
-          })}
-          {leave && (
+          {canManage &&
+            button("Mola veya izin ekle", () => {
+              clearEditor();
+              setLeave({
+                startsAt: "",
+                endsAt: "",
+                reason: "",
+                type: "TIME_OFF",
+              });
+            })}
+          {canManage && leave && (
             <View style={styles.section}>
               <View style={styles.row}>
                 {s.offTypes.map((type) => (

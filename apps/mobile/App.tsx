@@ -125,6 +125,10 @@ const api = new MvpApiClient(
   process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3001",
 );
 type Business = {
+  canReadFinance?: boolean;
+  canWriteFinance?: boolean;
+  canManageSchedule?: boolean;
+  canManageAppointments?: boolean;
   id: string;
   name: string;
   isVerified: boolean;
@@ -394,13 +398,20 @@ export default function App() {
           const values = await api.request<Business[]>("/businesses");
           if (current) {
             setBusinesses(values);
-            if (!business && values.length === 1 && values[0]) {
+            if (business) {
+              const currentBusiness = values.find(
+                (item) => item.id === business.id,
+              );
+              setBusiness(currentBusiness ?? null);
+              setRevenue(null);
+            } else if (values.length === 1 && values[0]) {
               setBusiness(values[0]);
               setName(values[0].name);
             }
           }
         } else if (screen === "insights" && mode === "business" && business) {
           setRevenue(null);
+          if (!business.canReadFinance) return;
           const value = await api.request<typeof revenue>(
             `/businesses/${business.id}/financial/summary`,
           );
@@ -1944,6 +1955,7 @@ export default function App() {
                           : "Doğrulama bekleniyor"}
                       </Text>
                       <WorkspaceNavigation
+                        canReadFinance={business.canReadFinance === true}
                         view={businessView}
                         onView={setBusinessView}
                         onOpen={openWorkspaceDestination}
@@ -1998,6 +2010,7 @@ export default function App() {
                         { name },
                       );
                       setBusiness(value);
+                      setRefresh((v) => v + 1);
                       setBusinesses((values) => [...values, value]);
                       setName(value.name);
                       setCreatingBusiness(false);
@@ -2073,31 +2086,33 @@ export default function App() {
                   true,
                 )}
                 <Text style={styles.title}>{business.name}</Text>
-                <View style={styles.card}>
-                  <SalesTicket
-                    api={api}
-                    authScopeKey={user.id}
-                    businessId={business.id}
-                    appointmentId={null}
-                    pendingStore={pendingTickets.current}
-                    busy={busy}
-                    run={run}
-                    renderCollection={(ticketId) => (
-                      <AppointmentCollection
-                        api={api}
-                        authScopeKey={user.id}
-                        businessId={business.id}
-                        appointmentId={ticketId}
-                        retail
-                        pendingStore={pendingCollections.current}
-                        ticketStore={pendingTickets.current}
-                        returnStore={pendingReturns.current}
-                        busy={busy}
-                        run={run}
-                      />
-                    )}
-                  />
-                </View>
+                {business.canWriteFinance && (
+                  <View style={styles.card}>
+                    <SalesTicket
+                      api={api}
+                      authScopeKey={user.id}
+                      businessId={business.id}
+                      appointmentId={null}
+                      pendingStore={pendingTickets.current}
+                      busy={busy}
+                      run={run}
+                      renderCollection={(ticketId) => (
+                        <AppointmentCollection
+                          api={api}
+                          authScopeKey={user.id}
+                          businessId={business.id}
+                          appointmentId={ticketId}
+                          retail
+                          pendingStore={pendingCollections.current}
+                          ticketStore={pendingTickets.current}
+                          returnStore={pendingReturns.current}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
+                    />
+                  </View>
+                )}
                 <View style={styles.card}>
                   <ProductInventory
                     onRestock={(query) => {
@@ -2135,10 +2150,10 @@ export default function App() {
                       "PATCH",
                       { name },
                     );
-                    setBusiness(value);
+                    setBusiness({ ...business, ...value });
                     setBusinesses((values) =>
                       values.map((item) =>
-                        item.id === value.id ? value : item,
+                        item.id === value.id ? { ...item, ...value } : item,
                       ),
                     );
                     setNotice("Profil kaydedildi.");
@@ -2146,13 +2161,14 @@ export default function App() {
                   {button(
                     "Profili katalogda yayınla",
                     async () => {
-                      setBusiness(
-                        await api.request<Business>(
+                      setBusiness({
+                        ...business,
+                        ...(await api.request<Business>(
                           `/businesses/${business.id}`,
                           "PATCH",
                           { isPublic: true },
-                        ),
-                      );
+                        )),
+                      });
                       setNotice(
                         "Profilin katalogda görünür oldu. İşletme doğrulaması ayrı olarak değerlendirilir.",
                       );
@@ -2162,6 +2178,7 @@ export default function App() {
                 </View>
                 <View style={styles.card}>
                   <BusinessSetup
+                    canManageSchedule={business.canManageSchedule === true}
                     key={business.id}
                     api={api}
                     businessId={business.id}
@@ -2189,7 +2206,10 @@ export default function App() {
                       "Önce İşletmem ekranından bir işletme seç."}
                   </Text>
                 </View>
-                {business && (
+                {business && !business.canReadFinance && (
+                  <Text>Bu işletmede finans görüntüleme yetkiniz yok.</Text>
+                )}
+                {business?.canReadFinance && (
                   <>
                     <InsightNavigation
                       section={insightSection}
@@ -2235,15 +2255,17 @@ export default function App() {
                           true,
                         )}
                       </View>
-                      <View style={styles.card}>
-                        <CashDesk
-                          authScopeKey={user.id}
-                          api={api}
-                          businessId={business.id}
-                          busy={busy}
-                          run={run}
-                        />
-                      </View>
+                      {business.canWriteFinance && (
+                        <View style={styles.card}>
+                          <CashDesk
+                            authScopeKey={user.id}
+                            api={api}
+                            businessId={business.id}
+                            busy={busy}
+                            run={run}
+                          />
+                        </View>
+                      )}
                       <View style={styles.card}>
                         <DailyClose
                           authScopeKey={user.id}
@@ -2273,15 +2295,19 @@ export default function App() {
                           run={run}
                         />
                       </View>
-                      <View style={styles.card}>
-                        <RecoveryReview
-                          authScopeKey={user.id}
-                          api={api}
-                          businessId={business.id}
-                          busy={busy}
-                          run={run}
-                        />
-                      </View>
+                      {business.canWriteFinance && (
+                        <View style={styles.card}>
+                          <RecoveryReview
+                            authScopeKey={user.id}
+                            api={api}
+                            businessId={business.id}
+                            busy={busy}
+                            run={run}
+                          />
+                        </View>
+                      )}
+                    </NavigationPane>
+                    <NavigationPane visible={insightSection === "earnings"}>
                       <View style={styles.card}>
                         <StaffFinance
                           authScopeKey={user.id}
@@ -2291,6 +2317,8 @@ export default function App() {
                           run={run}
                         />
                       </View>
+                    </NavigationPane>
+                    <NavigationPane visible={insightSection === "accounting"}>
                       <View style={styles.card}>
                         <AICostOverview
                           key={user.id + ":" + business.id}
@@ -2311,6 +2339,7 @@ export default function App() {
                       </View>
                       <View style={styles.card}>
                         <OperatingExpenses
+                          writable={business.canWriteFinance === true}
                           key={user.id + ":" + business.id}
                           api={api}
                           businessId={business.id}
@@ -2582,132 +2611,140 @@ export default function App() {
                           selected.own,
                         ),
                       )}
-                    {mode === "business" && (
-                      <>
-                        {business?.id === selected.businessId &&
-                          business.timezone &&
-                          selected.staffId &&
-                          selected.locationId &&
-                          selected.endsAt &&
-                          selected.updatedAt &&
-                          (selected.status === "PENDING" ||
-                            selected.status === "CONFIRMED") &&
-                          Date.parse(selected.startsAt) > Date.now() && (
-                            <AppointmentReschedule
-                              key={`${selected.businessId}:${selected.id}:${selected.updatedAt}`}
-                              api={api}
-                              item={{
-                                id: selected.id,
-                                businessId: selected.businessId,
-                                status: selected.status,
-                                startsAt: selected.startsAt,
-                                endsAt: selected.endsAt,
-                                updatedAt: selected.updatedAt,
-                              }}
-                              timezone={business.timezone}
-                              busy={busy}
-                              run={run}
-                              onChangeAttempt={async (action) => {
-                                setSelected(null);
-                                setResult(null);
-                                setCancelTarget(null);
-                                setBookings([]);
-                                try {
-                                  await action();
-                                } finally {
-                                  await loadBookings();
-                                }
-                                setNotice("Randevunun yeni saati kaydedildi.");
-                              }}
-                            />
-                          )}
-                        {business?.id === selected.businessId &&
-                          selected.status === "CONFIRMED" &&
-                          Date.parse(selected.startsAt) > Date.now() &&
-                          Date.parse(selected.startsAt) <=
-                            Date.now() + 86_400_000 && (
-                            <WhatsappReminder
-                              key={selected.id}
-                              api={api}
-                              businessId={selected.businessId}
-                              appointmentId={selected.id}
-                              busy={busy}
-                              run={run}
-                            />
-                          )}
-                        {(transitions[selected.status] ?? []).map((status) =>
-                          status === "CANCELLED" ? (
-                            cancelTarget === selected.id ? (
-                              <View key={status}>
-                                <Text style={styles.body}>
-                                  Randevu iptal edilecek.
-                                </Text>
-                                {button("İptali onayla", () =>
-                                  changeStatus("CANCELLED"),
-                                )}
-                                {button(
-                                  "Vazgeç",
+                    {mode === "business" &&
+                      business?.canManageAppointments &&
+                      business.id === selected.businessId && (
+                        <>
+                          {business.id === selected.businessId &&
+                            business.timezone &&
+                            selected.staffId &&
+                            selected.locationId &&
+                            selected.endsAt &&
+                            selected.updatedAt &&
+                            (selected.status === "PENDING" ||
+                              selected.status === "CONFIRMED") &&
+                            Date.parse(selected.startsAt) > Date.now() && (
+                              <AppointmentReschedule
+                                key={`${selected.businessId}:${selected.id}:${selected.updatedAt}`}
+                                api={api}
+                                item={{
+                                  id: selected.id,
+                                  businessId: selected.businessId,
+                                  status: selected.status,
+                                  startsAt: selected.startsAt,
+                                  endsAt: selected.endsAt,
+                                  updatedAt: selected.updatedAt,
+                                }}
+                                timezone={business.timezone}
+                                busy={busy}
+                                run={run}
+                                onChangeAttempt={async (action) => {
+                                  setSelected(null);
+                                  setResult(null);
+                                  setCancelTarget(null);
+                                  setBookings([]);
+                                  try {
+                                    await action();
+                                  } finally {
+                                    await loadBookings();
+                                  }
+                                  setNotice(
+                                    "Randevunun yeni saati kaydedildi.",
+                                  );
+                                }}
+                              />
+                            )}
+                          {business?.id === selected.businessId &&
+                            selected.status === "CONFIRMED" &&
+                            Date.parse(selected.startsAt) > Date.now() &&
+                            Date.parse(selected.startsAt) <=
+                              Date.now() + 86_400_000 && (
+                              <WhatsappReminder
+                                key={selected.id}
+                                api={api}
+                                businessId={selected.businessId}
+                                appointmentId={selected.id}
+                                busy={busy}
+                                run={run}
+                              />
+                            )}
+                          {(transitions[selected.status] ?? []).map((status) =>
+                            status === "CANCELLED" ? (
+                              cancelTarget === selected.id ? (
+                                <View key={status}>
+                                  <Text style={styles.body}>
+                                    Randevu iptal edilecek.
+                                  </Text>
+                                  {button("İptali onayla", () =>
+                                    changeStatus("CANCELLED"),
+                                  )}
+                                  {button(
+                                    "Vazgeç",
+                                    async () => {
+                                      setCancelTarget(null);
+                                    },
+                                    true,
+                                  )}
+                                </View>
+                              ) : (
+                                button(
+                                  actionLabels[status] ?? "Durumu güncelle",
                                   async () => {
-                                    setCancelTarget(null);
+                                    setCancelTarget(selected.id);
                                   },
                                   true,
-                                )}
-                              </View>
+                                )
+                              )
                             ) : (
                               button(
                                 actionLabels[status] ?? "Durumu güncelle",
-                                async () => {
-                                  setCancelTarget(selected.id);
-                                },
+                                () => changeStatus(status),
                                 true,
                               )
-                            )
-                          ) : (
-                            button(
-                              actionLabels[status] ?? "Durumu güncelle",
-                              () => changeStatus(status),
-                              true,
-                            )
-                          ),
-                        )}
-                        {selected.status === "COMPLETED" &&
-                          resultRead === "ready" &&
-                          !result && (
-                            <>
-                              {input(
-                                "Yapılan işlemin sonucu",
-                                summary,
-                                setSummary,
-                              )}
-                              {button("Sonucu kaydet", async () => {
-                                if (resultRead !== "ready" || result) return;
-                                if (!summary.trim() || summary.length > 2000) {
-                                  setNotice(
-                                    "Sonucu 1–2000 karakter arasında yazın.",
-                                  );
-                                  return;
-                                }
-                                setResult(
-                                  await api.request<MvpResult>(
-                                    `${resultPath}/result`,
-                                    "POST",
-                                    {
-                                      summary,
-                                      idempotencyKey: key(
-                                        `${resultPath}:${summary}`,
-                                      ),
-                                    },
-                                  ),
-                                );
-                                setSummary("");
-                                setNotice("Sonuç kaydedildi.");
-                              })}
-                            </>
+                            ),
                           )}
-                      </>
-                    )}
+                          {selected.status === "COMPLETED" &&
+                            resultRead === "ready" &&
+                            !result && (
+                              <>
+                                {input(
+                                  "Yapılan işlemin sonucu",
+                                  summary,
+                                  setSummary,
+                                )}
+                                {button("Sonucu kaydet", async () => {
+                                  if (resultRead !== "ready" || result) return;
+                                  if (
+                                    !summary.trim() ||
+                                    summary.length > 2000
+                                  ) {
+                                    setNotice(
+                                      "Sonucu 1–2000 karakter arasında yazın.",
+                                    );
+                                    return;
+                                  }
+                                  setResult(
+                                    await api.request<MvpResult>(
+                                      `${resultPath}/result`,
+                                      "POST",
+                                      {
+                                        summary,
+                                        idempotencyKey: key(
+                                          `${resultPath}:${summary}`,
+                                        ),
+                                      },
+                                    ),
+                                  );
+                                  setSummary("");
+                                  setNotice("Sonuç kaydedildi.");
+                                })}
+                              </>
+                            )}
+                        </>
+                      )}
                     {mode === "business" &&
-                      business?.id === selected.businessId &&
+                      business?.canWriteFinance &&
+                      business.id === selected.businessId &&
                       selected.status === "COMPLETED" && (
                         <AppointmentCollection
                           api={api}
@@ -2721,16 +2758,19 @@ export default function App() {
                           run={run}
                         />
                       )}
-                    {mode === "business" && selected.status === "COMPLETED" && (
-                      <AppointmentMaterials
-                        key={`${selected.businessId}:${selected.id}`}
-                        api={api}
-                        businessId={selected.businessId}
-                        appointmentId={selected.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    )}
+                    {mode === "business" &&
+                      business?.canManageAppointments &&
+                      business.id === selected.businessId &&
+                      selected.status === "COMPLETED" && (
+                        <AppointmentMaterials
+                          key={`${selected.businessId}:${selected.id}`}
+                          api={api}
+                          businessId={selected.businessId}
+                          appointmentId={selected.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                     {result && (
                       <>
                         <Text style={styles.step}>BAKIM SONUCUN</Text>

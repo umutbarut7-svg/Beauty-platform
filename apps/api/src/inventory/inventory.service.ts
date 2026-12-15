@@ -89,16 +89,38 @@ export class InventoryService {
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
-  async serviceContribution(user: AuthenticatedUser, businessId: string) {
+  async serviceContribution(
+    user: AuthenticatedUser,
+    businessId: string,
+    after?: string,
+  ) {
     this.enabled();
     await this.permissions.assertBusinessAccess(
       user,
       businessId,
       "financial:read",
     );
-    const until = new Date();
-    const since = new Date(until.getTime() - 30 * 86_400_000);
-    return readServiceContribution(this.db, businessId, since, until);
+    const now = Date.now();
+    const [scope, stamp, service, currency] = after?.split(".") ?? [];
+    const end = after ? Number(stamp) : now;
+    if (
+      after &&
+      (scope !== businessId ||
+        !service ||
+        !currency ||
+        !Number.isSafeInteger(end) ||
+        end > now ||
+        now - end > 86400000)
+    )
+      throw new BadRequestException("Invalid or expired contribution cursor");
+    return readServiceContribution(
+      this.db,
+      businessId,
+      new Date(end - 30 * 86400000),
+      new Date(end),
+      service,
+      currency,
+    );
   }
 
   async productCost(

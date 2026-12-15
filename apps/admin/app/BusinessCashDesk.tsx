@@ -167,7 +167,9 @@ export function BusinessCashDesk({
   }
   return (
     <section aria-label="Kasa yönetimi">
-      <h3>Kasa yönetimi</h3>
+      <h3 id="business-cash" tabIndex={-1}>
+        Kasa yönetimi
+      </h3>
       <p>
         Fiziksel nakit sayımı ve satış dışı hareket kaydı. POS, banka veya yeni
         ödeme işlemi başlatılmaz.

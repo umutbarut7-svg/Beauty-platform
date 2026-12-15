@@ -264,14 +264,15 @@ function Details({
       );
       if (current === epoch.current) {
         const seen = new Set(history?.items.map((e) => e.id) ?? []);
+        if (
+          more &&
+          (page.currency !== history?.currency ||
+            page.items.some((e) => seen.has(e.id)))
+        )
+          throw new Error("Hakediş listesi değişti. Yenileyin.");
         setHistory({
           ...page,
-          items: more
-            ? [
-                ...(history?.items ?? []),
-                ...page.items.filter((e) => !seen.has(e.id)),
-              ]
-            : page.items,
+          items: more ? [...(history?.items ?? []), ...page.items] : page.items,
           candidates: more ? history!.candidates : page.candidates,
         });
       }
@@ -284,6 +285,7 @@ function Details({
     try {
       if (kind === "payment") {
         if (
+          history?.currency !== "TRY" ||
           !payment ||
           payment.currency !== "TRY" ||
           payment.payment ||
@@ -450,6 +452,7 @@ function Details({
               {writable &&
                 !draft &&
                 !uncertain &&
+                history.currency === "TRY" &&
                 !e.payment &&
                 e.currency === "TRY" &&
                 link("Ödeme kaydı hazırla", () => {

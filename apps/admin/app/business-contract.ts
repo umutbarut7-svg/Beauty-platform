@@ -1,5 +1,9 @@
 import { financialCash, type MvpApiClient } from "@beauty-platform/types";
 export type Business = {
+  canReadFinance?: boolean;
+  canWriteFinance?: boolean;
+  canManageSchedule?: boolean;
+  canManageAppointments?: boolean;
   id: string;
   name: string;
   currency: string;
@@ -26,6 +30,18 @@ export function parseBusinesses(value: unknown): Business[] {
     seen.add(b.id);
     return {
       id: b.id,
+      ...(typeof b.canReadFinance === "boolean"
+        ? { canReadFinance: b.canReadFinance }
+        : {}),
+      ...(typeof b.canWriteFinance === "boolean"
+        ? { canWriteFinance: b.canWriteFinance }
+        : {}),
+      ...(typeof b.canManageSchedule === "boolean"
+        ? { canManageSchedule: b.canManageSchedule }
+        : {}),
+      ...(typeof b.canManageAppointments === "boolean"
+        ? { canManageAppointments: b.canManageAppointments }
+        : {}),
       name: b.name,
       currency: financialCash.currencyCode(b.currency),
       timezone: b.timezone,

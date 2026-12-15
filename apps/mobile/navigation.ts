@@ -13,7 +13,8 @@ export type Screen =
 
 export type Mode = "customer" | "business";
 export type BusinessView = "daily" | "professional";
-export type InsightSection = "cash" | "accounting" | "growth" | "contribution";
+export type InsightSection =
+  "cash" | "accounting" | "growth" | "contribution" | "earnings";
 type Tab = { screen: Screen; label: string; mark: string };
 
 export const tabs: Record<Mode, readonly Tab[]> = {
@@ -53,6 +54,11 @@ export type WorkspaceDestination = {
 };
 
 export const dailyDestinations: readonly WorkspaceDestination[] = [
+  {
+    label: "Ekip ve izinler",
+    detail: "Profil, hizmetler ve çalışma saatleri",
+    screen: "setup",
+  },
   { label: "Randevular", detail: "Takvim ve işlem durumu", screen: "bookings" },
   {
     label: "Müşteriler",
@@ -64,6 +70,18 @@ export const dailyDestinations: readonly WorkspaceDestination[] = [
     detail: "Tahsilatlar ve gün sonu",
     screen: "insights",
     section: "cash",
+  },
+  {
+    label: "Hizmet katkısı",
+    detail: "Tahsilat, sarf ve komisyon",
+    screen: "insights",
+    section: "contribution",
+  },
+  {
+    label: "Hakedişler",
+    detail: "Personel performansı ve ödemeler",
+    screen: "insights",
+    section: "earnings",
   },
   {
     label: "Ürünler ve stok",
@@ -85,11 +103,7 @@ export const professionalDestinations: readonly WorkspaceDestination[] = [
     screen: "insights",
     section: "growth",
   },
-  {
-    label: "İşletme ayarları",
-    detail: "Profil, ekip ve hizmetler",
-    screen: "setup",
-  },
+
   { label: "Tedarikçiler", detail: "İşletmeler arası tedarik", screen: "b2b" },
 ];
 
@@ -98,6 +112,7 @@ export const insightLabels: Record<InsightSection, string> = {
   accounting: "Muhasebe",
   growth: "Büyüme",
   contribution: "Hizmet katkısı",
+  earnings: "Hakedişler",
 };
 
 export function connectionDestination(

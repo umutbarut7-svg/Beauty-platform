@@ -11,11 +11,13 @@ import {
 import { AppText as Text, createThemedStyles } from "./ui";
 
 export function WorkspaceNavigation({
+  canReadFinance,
   view,
   onView,
   onOpen,
   busy,
 }: {
+  canReadFinance: boolean;
   view: BusinessView;
   onView: (view: BusinessView) => void;
   onOpen: (route: WorkspaceDestination) => void;
@@ -42,21 +44,23 @@ export function WorkspaceNavigation({
         {(view === "daily"
           ? dailyDestinations
           : [...dailyDestinations, ...professionalDestinations]
-        ).map((route) => (
-          <Pressable
-            key={route.label}
-            accessibilityRole="button"
-            accessibilityLabel={route.label}
-            accessibilityHint={route.detail}
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
-            onPress={() => onOpen(route)}
-            style={({ pressed }) => [styles.tile, pressed && styles.selected]}
-          >
-            <Text style={styles.tileTitle}>{route.label}</Text>
-            <Text style={styles.detail}>{route.detail}</Text>
-          </Pressable>
-        ))}
+        )
+          .filter((route) => canReadFinance || route.screen !== "insights")
+          .map((route) => (
+            <Pressable
+              key={route.label}
+              accessibilityRole="button"
+              accessibilityLabel={route.label}
+              accessibilityHint={route.detail}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={() => onOpen(route)}
+              style={({ pressed }) => [styles.tile, pressed && styles.selected]}
+            >
+              <Text style={styles.tileTitle}>{route.label}</Text>
+              <Text style={styles.detail}>{route.detail}</Text>
+            </Pressable>
+          ))}
       </View>
       {view === "daily" && (
         <Pressable

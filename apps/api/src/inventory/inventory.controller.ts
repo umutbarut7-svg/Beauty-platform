@@ -15,6 +15,7 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { InventoryService } from "./inventory.service.js";
 import {
   AppointmentConsumptionDto,
+  ContributionPageDto,
   ImportProductsDto,
   ProductPageDto,
   ProductCostDto,
@@ -55,8 +56,9 @@ export class InventoryController {
   serviceContribution(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: ContributionPageDto,
   ) {
-    return this.inventory.serviceContribution(user, businessId);
+    return this.inventory.serviceContribution(user, businessId, query.after);
   }
   @Get(":productId/cost")
   @Header("Cache-Control", "private, no-store")

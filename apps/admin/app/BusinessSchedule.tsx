@@ -5,6 +5,7 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 type Props = {
+  canManage: boolean;
   api: MvpApiClient;
   businessId: string;
   timezone: string;
@@ -27,6 +28,7 @@ const typeLabels = {
   OTHER: "Diğer",
 };
 export function BusinessSchedule({
+  canManage,
   api,
   businessId,
   timezone,
@@ -67,7 +69,9 @@ export function BusinessSchedule({
   }
   return (
     <section aria-label="Personel çalışma planı">
-      <h3>Personel çalışma saatleri ve izinler</h3>
+      <h3 id="business-hours" tabIndex={-1}>
+        Personel çalışma saatleri ve izinler
+      </h3>
       <p>
         İşletme yerel saat dilimi: {timezone}. Mevcut randevularla çakışan
         değişiklikler engellenir.
@@ -122,7 +126,7 @@ export function BusinessSchedule({
               {h.legacy ? " · Eski üyelik" : ""}
             </p>
           ))}
-          {!hours && !snapshot.legacyHours && (
+          {canManage && !hours && !snapshot.legacyHours && (
             <button
               type="button"
               disabled={busy}
@@ -143,7 +147,7 @@ export function BusinessSchedule({
               Haftalık saatleri düzenle
             </button>
           )}
-          {hours && (
+          {canManage && hours && (
             <article>
               {hours.map((h, i) => (
                 <div key={i}>
@@ -252,39 +256,41 @@ export function BusinessSchedule({
                 {s.displayLocal(o.endsAt, timezone).replace("T", " ")}
                 {o.reason ? " · " + o.reason : ""}
               </p>
-              {!o.legacy && Date.parse(o.startsAt) > Date.now() && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setHours(null);
-                      setOffId(o.id);
-                      setOff({
-                        startsAt: s.displayLocal(o.startsAt, timezone),
-                        endsAt: s.displayLocal(o.endsAt, timezone),
-                        type: o.type,
-                        reason: o.reason ?? "",
-                      });
-                    }}
-                  >
-                    Düzenle
-                  </button>
-                  {btn("İzni kaldır", async () => {
-                    if (
-                      window.confirm(
-                        "Bu izin veya mola kaldırılarak saatler yeniden rezervasyona açılabilir. Onaylıyor musunuz?",
+              {canManage &&
+                !o.legacy &&
+                Date.parse(o.startsAt) > Date.now() && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setHours(null);
+                        setOffId(o.id);
+                        setOff({
+                          startsAt: s.displayLocal(o.startsAt, timezone),
+                          endsAt: s.displayLocal(o.endsAt, timezone),
+                          type: o.type,
+                          reason: o.reason ?? "",
+                        });
+                      }}
+                    >
+                      Düzenle
+                    </button>
+                    {btn("İzni kaldır", async () => {
+                      if (
+                        window.confirm(
+                          "Bu izin veya mola kaldırılarak saatler yeniden rezervasyona açılabilir. Onaylıyor musunuz?",
+                        )
                       )
-                    )
-                      await mutate(() =>
-                        s.removeTimeOff(api, businessId, snapshot, o.id),
-                      );
-                  })}
-                </>
-              )}
+                        await mutate(() =>
+                          s.removeTimeOff(api, businessId, snapshot, o.id),
+                        );
+                    })}
+                  </>
+                )}
             </article>
           ))}
-          {!off && (
+          {canManage && !off && (
             <button
               type="button"
               disabled={busy}
@@ -302,7 +308,7 @@ export function BusinessSchedule({
               Mola veya izin ekle
             </button>
           )}
-          {off && (
+          {canManage && off && (
             <article>
               <label>
                 Tür

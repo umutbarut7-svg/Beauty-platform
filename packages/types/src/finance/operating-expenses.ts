@@ -83,3 +83,27 @@ export async function readExpenses(
 }
 export type Page = Awaited<ReturnType<typeof readExpenses>>;
 export type Expense = Page["records"][number];
+
+export function appendExpenses(
+  prior: Page | null,
+  next: Page,
+  after: string,
+): Page {
+  if (!prior || prior.day !== next.day || prior.nextCursor !== after)
+    throw new Error("Gider dönemi değişti.");
+  const seen = new Set(prior.records.map((row) => row.id));
+  if (next.records.some((row) => seen.has(row.id)))
+    throw new Error("Gider listesi değişti. Yenileyin.");
+  return { ...next, records: [...prior.records, ...next.records] };
+}
+// Reversals are booked on their own business day, even for earlier expenses.
+export function netExpenses(page: Page) {
+  if (page.nextCursor) return null;
+  return page.records
+    .reduce(
+      (sum, row) =>
+        sum + (row.reversalOfId ? -1n : 1n) * BigInt(row.amountMinor),
+      0n,
+    )
+    .toString();
+}

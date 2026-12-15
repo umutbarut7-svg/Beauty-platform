@@ -149,3 +149,38 @@ describe("business tenant authorization", () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
+
+it("derives dashboard controls from each membership without returning membership rows", async () => {
+  const roles = ["BUSINESS_OWNER", "MANAGER", "STAFF"];
+  const db = {
+    business: {
+      findMany: async () =>
+        roles.map((role, i) => ({ id: String(i), memberships: [{ role }] })),
+    },
+  } as never;
+  const service = new BusinessesService(db, new PermissionsService(db));
+  const rows = await service.listBusinesses(users.owner);
+  expect(rows).toEqual([
+    {
+      id: "0",
+      canReadFinance: true,
+      canWriteFinance: true,
+      canManageSchedule: true,
+      canManageAppointments: true,
+    },
+    {
+      id: "1",
+      canReadFinance: true,
+      canWriteFinance: false,
+      canManageSchedule: true,
+      canManageAppointments: true,
+    },
+    {
+      id: "2",
+      canReadFinance: false,
+      canWriteFinance: false,
+      canManageSchedule: false,
+      canManageAppointments: false,
+    },
+  ]);
+});

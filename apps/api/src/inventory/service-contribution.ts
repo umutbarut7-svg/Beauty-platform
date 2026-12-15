@@ -33,9 +33,18 @@ export async function readServiceContribution(
   businessId: string,
   since: Date,
   until: Date,
+  afterService = "",
+  afterCurrency = "",
 ) {
   const rows = await db.$queryRaw<ContributionRow[]>`
-    WITH per_appointment AS (
+    WITH page_keys AS MATERIALIZED (
+      SELECT a."serviceId" COLLATE "C" AS service, a.currency::text COLLATE "C" AS code
+      FROM "Appointment" a
+      WHERE a."businessId" = ${businessId} AND a.status = 'COMPLETED'
+        AND (a."serviceId" COLLATE "C", a.currency::text COLLATE "C") > (${afterService}::text, ${afterCurrency}::text)
+        AND a."completedAt" >= ${since} AND a."completedAt" < ${until}
+      GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 101
+    ), per_appointment AS (
       SELECT a."serviceId", a.currency, scale."minorUnit",
              CASE WHEN billed.products = 0 THEN charges.collected
                   WHEN attribution.verified THEN billed.service - adjustments.service
@@ -55,6 +64,7 @@ export async function readServiceContribution(
              CASE WHEN earning.currency = a.currency THEN earning."amountMinor"::numeric
                   WHEN earning.id IS NULL AND rate."basisPoints" = 0 THEN 0::numeric END AS commission
       FROM "Appointment" a
+      JOIN page_keys k ON k.service = a."serviceId" AND k.code = a.currency::text
       LEFT JOIN "CurrencyDefinition" c ON c.code = a.currency
       LEFT JOIN "AppointmentTicket" ticket
         ON ticket."businessId" = a."businessId" AND ticket."appointmentId" = a.id AND ticket."createdAt" < ${until}
@@ -137,10 +147,15 @@ export async function readServiceContribution(
     FROM per_appointment p
     JOIN "Service" s ON s."businessId" = ${businessId} AND s.id = p."serviceId"
     GROUP BY p."serviceId", s.name, p.currency, p."minorUnit"
-    ORDER BY s.name, p."serviceId", p.currency
+    ORDER BY p."serviceId" COLLATE "C", p.currency::text COLLATE "C"
     LIMIT 101
   `;
+  const last = rows[99];
   return {
+    nextCursor:
+      rows.length > 100 && last
+        ? [businessId, until.getTime(), last.serviceId, last.currency].join(".")
+        : null,
     businessId,
     since,
     until,

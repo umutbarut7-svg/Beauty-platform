@@ -301,7 +301,14 @@ export default function HomePage() {
           {selected && (
             <div
               className={styles.workbench}
-              key={JSON.stringify([user.id, selected.id])}
+              key={JSON.stringify([
+                user.id,
+                selected.id,
+                selected.canReadFinance,
+                selected.canWriteFinance,
+                selected.canManageSchedule,
+                selected.canManageAppointments,
+              ])}
             >
               <aside className={styles.sidebar} aria-label="İşletme araçları">
                 <fieldset className={styles.modes} disabled={busy}>
@@ -327,7 +334,11 @@ export default function HomePage() {
                 </fieldset>
                 <nav className={styles.areas} aria-label="İşletme bölümleri">
                   {workspaceAreas
-                    .filter((item) => mode === "professional" || item.simple)
+                    .filter(
+                      (item) =>
+                        (mode === "professional" || item.simple) &&
+                        (item.id !== "finance" || selected.canReadFinance),
+                    )
                     .map((item) => (
                       <button
                         key={item.id}
@@ -340,6 +351,60 @@ export default function HomePage() {
                         {item.label}
                       </button>
                     ))}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => visitArea("appointments", "business-hours")}
+                  >
+                    Saatler ve izinler
+                  </button>
+                  {selected.canReadFinance && (
+                    <>
+                      {selected.canWriteFinance && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => visitArea("finance", "business-cash")}
+                        >
+                          Kasa aç / kapat
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => visitArea("finance", "business-close")}
+                      >
+                        Gün sonu
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          visitArea("finance", "business-earnings")
+                        }
+                      >
+                        Hakedişler
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          visitArea("finance", "business-service-contribution")
+                        }
+                      >
+                        Hizmet katkısı
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          visitArea("finance", "business-expenses")
+                        }
+                      >
+                        Giderler
+                      </button>
+                    </>
+                  )}
                 </nav>
               </aside>
               <div className={styles.content}>
@@ -361,11 +426,10 @@ export default function HomePage() {
                       }));
                       visitArea("finance", "business-sales-heading");
                     }}
-                    canManageOperations={[
-                      "BUSINESS_OWNER",
-                      "BUSINESS_ADMIN",
-                      "SUPER_ADMIN",
-                    ].includes(user.role)}
+                    canManageOperations={
+                      selected.canManageAppointments === true
+                    }
+                    canCollect={selected.canWriteFinance === true}
                     api={api}
                     businessId={selected.id}
                     timezone={selected.timezone}
@@ -373,6 +437,7 @@ export default function HomePage() {
                     run={run}
                   />
                   <BusinessSchedule
+                    canManage={selected.canManageSchedule === true}
                     api={api}
                     businessId={selected.id}
                     timezone={selected.timezone}
@@ -398,19 +463,22 @@ export default function HomePage() {
                   area={area}
                   visitedAreas={visitedAreas}
                 >
-                  <BusinessFinance
-                    appointmentEntry={
-                      saleEntry?.appointment.businessId === selected.id
-                        ? saleEntry
-                        : undefined
-                    }
-                    api={api}
-                    businessId={selected.id}
-                    actorId={user.id}
-                    timezone={selected.timezone}
-                    busy={busy}
-                    run={run}
-                  />
+                  {selected.canReadFinance && (
+                    <BusinessFinance
+                      writable={selected.canWriteFinance === true}
+                      appointmentEntry={
+                        saleEntry?.appointment.businessId === selected.id
+                          ? saleEntry
+                          : undefined
+                      }
+                      api={api}
+                      businessId={selected.id}
+                      actorId={user.id}
+                      timezone={selected.timezone}
+                      busy={busy}
+                      run={run}
+                    />
+                  )}
                 </WorkspacePanel>
                 <WorkspacePanel
                   id="management"
@@ -448,7 +516,14 @@ export default function HomePage() {
                     />
                   )}
                   <BusinessConversations
-                    key={JSON.stringify([user.id, selected.id])}
+                    key={JSON.stringify([
+                      user.id,
+                      selected.id,
+                      selected.canReadFinance,
+                      selected.canWriteFinance,
+                      selected.canManageSchedule,
+                      selected.canManageAppointments,
+                    ])}
                     api={api}
                     businessId={selected.id}
                     actorId={user.id}

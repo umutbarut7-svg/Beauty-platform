@@ -272,7 +272,14 @@ export function ManagerBooking({
               <p>
                 Randevu bedeli: {quote.price} {quote.currency}
               </p>
-              {!quote.slots.length && <p>Uygun saat yok.</p>}
+              {quote.slots.length ? (
+                <p role="status">
+                  {quote.slots.length} uygun başlangıç saati · İlk seçenek{" "}
+                  {time(quote.slots[0]!.startsAt, timezone)}
+                </p>
+              ) : (
+                <p>Uygun saat yok.</p>
+              )}
               {quote.slots.map((s) => (
                 <button
                   type="button"

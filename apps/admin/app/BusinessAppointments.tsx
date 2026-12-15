@@ -15,6 +15,7 @@ type Props = {
   businessId: string;
   timezone: string;
   canManageOperations: boolean;
+  canCollect: boolean;
   onOpenSale: (appointment: appointments.DayAppointment) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -39,6 +40,7 @@ export function BusinessAppointments({
   businessId,
   timezone,
   canManageOperations,
+  canCollect,
   onOpenSale,
   busy,
   run,
@@ -156,28 +158,30 @@ export function BusinessAppointments({
       </label>
       {btn("Günün randevularını yükle", () => load())}
       {message && <p role="status">{message}</p>}
-      <ManagerBooking
-        api={api}
-        businessId={businessId}
-        timezone={timezone}
-        busy={busy}
-        run={run}
-        onCreated={async (newDay) => {
-          clearMove();
-          setDraft(null);
-          setHistory(null);
-          setDay(newDay);
-          setPage(null);
-          setPage(
-            await appointments.readAppointmentDay(
-              api,
-              businessId,
-              newDay,
-              timezone,
-            ),
-          );
-        }}
-      />
+      {canManageOperations && (
+        <ManagerBooking
+          api={api}
+          businessId={businessId}
+          timezone={timezone}
+          busy={busy}
+          run={run}
+          onCreated={async (newDay) => {
+            clearMove();
+            setDraft(null);
+            setHistory(null);
+            setDay(newDay);
+            setPage(null);
+            setPage(
+              await appointments.readAppointmentDay(
+                api,
+                businessId,
+                newDay,
+                timezone,
+              ),
+            );
+          }}
+        />
+      )}
       {page && (
         <>
           {!page.items.length && <p>Bu güne ait randevu bulunamadı.</p>}
@@ -198,7 +202,8 @@ export function BusinessAppointments({
               <p>
                 Randevu bedeli: {item.price} {item.currency}
               </p>
-              {item.status === "CONFIRMED" &&
+              {canManageOperations &&
+                item.status === "CONFIRMED" &&
                 Date.parse(item.startsAt) > Date.now() &&
                 Date.parse(item.startsAt) <= Date.now() + 86_400_000 && (
                   <WhatsappReminder
@@ -210,7 +215,7 @@ export function BusinessAppointments({
                     run={run}
                   />
                 )}
-              {item.status === "COMPLETED" && (
+              {canManageOperations && item.status === "COMPLETED" && (
                 <AppointmentResult
                   api={api}
                   businessId={businessId}
@@ -222,13 +227,15 @@ export function BusinessAppointments({
               )}
               {canManageOperations && item.status === "COMPLETED" && (
                 <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => onOpenSale(item)}
-                  >
-                    Adisyon ve tahsilatı aç
-                  </button>
+                  {canCollect && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onOpenSale(item)}
+                    >
+                      Adisyon ve tahsilatı aç
+                    </button>
+                  )}
                   <AppointmentMaterials
                     api={api}
                     businessId={businessId}
@@ -261,7 +268,8 @@ export function BusinessAppointments({
                   ))}
                 </>
               )}
-              {!draft &&
+              {canManageOperations &&
+                !draft &&
                 !moving &&
                 (item.status === "PENDING" || item.status === "CONFIRMED") && (
                   <button
@@ -276,7 +284,8 @@ export function BusinessAppointments({
                     Randevuyu yeniden planla
                   </button>
                 )}
-              {!draft &&
+              {canManageOperations &&
+                !draft &&
                 !moving &&
                 nextAppointmentStatuses(item.status).map((target) => (
                   <button

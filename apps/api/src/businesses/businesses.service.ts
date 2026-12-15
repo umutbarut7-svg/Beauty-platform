@@ -81,13 +81,29 @@ export class BusinessesService {
     throw new ConflictException("Business slug already exists");
   }
 
-  listBusinesses(user: AuthenticatedUser) {
-    return this.prisma.business.findMany({
+  async listBusinesses(user: AuthenticatedUser) {
+    const rows = await this.prisma.business.findMany({
+      include: {
+        memberships: { where: { userId: user.id }, select: { role: true } },
+      },
       where:
         user.role === "SUPER_ADMIN"
           ? {}
           : { memberships: { some: { userId: user.id } } },
       orderBy: { createdAt: "desc" },
+    });
+    return rows.map(({ memberships, ...business }) => {
+      const role =
+        user.role === "SUPER_ADMIN" ? user.role : memberships[0]?.role;
+      const allowed = (permission: Permission) =>
+        !!role && this.permissions.has(role, permission);
+      return {
+        ...business,
+        canReadFinance: allowed("financial:read"),
+        canWriteFinance: allowed("financial:manage"),
+        canManageSchedule: allowed("staff_schedule:manage"),
+        canManageAppointments: allowed("appointment:manage"),
+      };
     });
   }
 

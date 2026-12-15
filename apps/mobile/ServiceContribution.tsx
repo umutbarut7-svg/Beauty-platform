@@ -72,7 +72,21 @@ export function ServiceContribution({
         );
       })}
       {report?.hasMore && (
-        <Text>İlk 100 hizmet ve para birimi gösteriliyor.</Text>
+        <Button
+          title="Daha fazla hizmet göster"
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              setReport(
+                await businessInventory.moreServiceContribution(
+                  api,
+                  businessId,
+                  report,
+                ),
+              );
+            })
+          }
+        />
       )}
     </View>
   );

@@ -429,9 +429,17 @@ export async function saveProductCost(
   return saved;
 }
 
-export async function readServiceContribution(api: Api, businessId: string) {
+export async function readServiceContribution(
+  api: Api,
+  businessId: string,
+  after?: string,
+) {
   const r = object(
-    await api.request(base(businessId) + "/service-contribution"),
+    await api.request(
+      base(businessId) +
+        "/service-contribution" +
+        (after ? "?after=" + encodeURIComponent(after) : ""),
+    ),
   );
   if (
     r.businessId !== businessId ||
@@ -515,5 +523,54 @@ export async function readServiceContribution(api: Api, businessId: string) {
       contribution,
     };
   });
-  return { items, since: r.since, until: r.until, hasMore: r.hasMore };
+  const [scope, stamp, service, currency] = after?.split(".") ?? [];
+  const time = Date.parse(r.until);
+  if (
+    after &&
+    (scope !== businessId || String(time) !== stamp || !service || !currency)
+  )
+    throw new Error("Hizmet dönemi değişti.");
+  let previous = service ?? "",
+    code = currency ?? "";
+  for (const row of items) {
+    if (
+      row.serviceId < previous ||
+      (row.serviceId === previous && row.currency <= code)
+    )
+      throw new Error("Hizmet sırası doğrulanamadı.");
+    previous = row.serviceId;
+    code = row.currency;
+  }
+  const nextCursor = r.hasMore
+    ? [businessId, time, previous, code].join(".")
+    : null;
+  if (
+    (r.hasMore && items.length !== 100) ||
+    (r.nextCursor ?? null) !== nextCursor
+  )
+    throw new Error("Hizmet sayfası doğrulanamadı.");
+  return {
+    items,
+    since: r.since,
+    until: r.until,
+    hasMore: r.hasMore,
+    nextCursor,
+  };
+}
+
+export async function moreServiceContribution(
+  api: Api,
+  businessId: string,
+  report: Awaited<ReturnType<typeof readServiceContribution>>,
+) {
+  if (!report.nextCursor || report.nextCursor.split(".")[0] !== businessId)
+    throw new Error("Hizmet sayfası geçersiz.");
+  const next = await readServiceContribution(
+    api,
+    businessId,
+    report.nextCursor,
+  );
+  if (next.until !== report.until || next.since !== report.since)
+    throw new Error("Hizmet dönemi değişti.");
+  return { ...next, items: [...report.items, ...next.items] };
 }

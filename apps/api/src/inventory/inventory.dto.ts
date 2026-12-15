@@ -18,6 +18,12 @@ import {
 } from "class-validator";
 
 const MONEY = /^\d{1,10}(?:\.\d{1,2})?$/;
+export class ContributionPageDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{1,64}\.\d{13}\.[A-Za-z0-9_-]{1,64}\.[A-Z]{3}$/)
+  after?: string;
+}
 export class ProductPageDto {
   @IsOptional() @IsIn(["true"]) lowStock?: "true";
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) after?: string;

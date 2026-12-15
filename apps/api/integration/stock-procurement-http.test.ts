@@ -507,6 +507,65 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       missingCommission: "1",
       contribution: null,
     });
+
+    const ids = Array.from({ length: 100 }, () => randomUUID());
+    await db.service.createMany({
+      data: ids.map((id) => ({
+        id,
+        businessId,
+        categoryId: category.id,
+        name: "Care",
+        slug: "care-" + id,
+        durationMinutes: 30,
+        price: "100",
+        currency: "TRY",
+      })),
+    });
+    await db.appointment.createMany({
+      data: ids.map((serviceId) => ({
+        businessId,
+        businessCustomerId: customer.id,
+        serviceId,
+        status: "COMPLETED" as const,
+        startsAt: appointment.startsAt,
+        endsAt: completedAt,
+        completedAt,
+        price: "100",
+        currency: "TRY",
+      })),
+    });
+    const first = await businessInventory.readServiceContribution(
+      client,
+      businessId,
+    );
+    expect(first.items).toHaveLength(100);
+    const all = await businessInventory.moreServiceContribution(
+      client,
+      businessId,
+      first,
+    );
+    expect(all.until).toBe(first.until);
+    expect(all.nextCursor).toBeNull();
+    expect(all.items.map((row) => row.serviceId)).toEqual(
+      [...ids, service.id, mixedService.id].sort(),
+    );
+    await expect(
+      businessInventory.readServiceContribution(
+        vendor,
+        businessId,
+        first.nextCursor!,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      businessInventory.readServiceContribution(
+        vendor,
+        supplier.businessId,
+        first.nextCursor!,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      businessInventory.readServiceContribution(client, businessId, "invalid"),
+    ).rejects.toMatchObject({ status: 400 });
   } finally {
     await app?.close();
     vi.unstubAllEnvs();
