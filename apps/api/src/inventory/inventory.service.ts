@@ -440,7 +440,7 @@ export class InventoryService {
                 quantity: opening,
                 quantityAfter: opening,
                 reason: "Açılış sayımı",
-                ...cost,
+                // Cost is frozen only on treatment consumption. Opening movements record quantity alone.
               },
             });
           }

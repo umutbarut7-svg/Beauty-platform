@@ -246,6 +246,11 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       where: { businessId, productId: openedId },
     });
     expect(movementsAtOpen).toHaveLength(1);
+    expect(movementsAtOpen[0]).toMatchObject({
+      direction: "IN",
+      unitCost: null,
+      costCurrency: null,
+    });
     expect(movementsAtOpen[0]!.quantityAfter.toString()).toBe("215.5");
     await expect(
       businessInventory.postProductImport(vendor, businessId, opening),
