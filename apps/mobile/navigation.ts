@@ -55,7 +55,7 @@ export type WorkspaceDestination = {
 
 export const dailyDestinations: readonly WorkspaceDestination[] = [
   {
-    label: "Ekip ve izinler",
+    label: "İşletme ayarları",
     detail: "Profil, hizmetler ve çalışma saatleri",
     screen: "setup",
   },

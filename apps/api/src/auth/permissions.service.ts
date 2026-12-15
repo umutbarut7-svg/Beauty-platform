@@ -327,10 +327,19 @@ export class PermissionsService {
     permission: Permission,
     client: Pick<PrismaService, "businessMember"> = this.prisma,
   ): Promise<void> {
+    await this.businessRoleFor(user, businessId, permission, client);
+  }
+
+  async businessRoleFor(
+    user: AuthenticatedUser,
+    businessId: string,
+    permission: Permission,
+    client: Pick<PrismaService, "businessMember"> = this.prisma,
+  ): Promise<PermissionRole> {
     if (user.role === "SUPER_ADMIN") {
       if (!this.has(user.role, permission))
         throw new ForbiddenException("Insufficient permission");
-      return;
+      return user.role;
     }
     const membership = await client.businessMember.findUnique({
       where: { userId_businessId: { userId: user.id, businessId } },
@@ -339,5 +348,6 @@ export class PermissionsService {
     if (!membership) throw new ForbiddenException("Business access denied");
     if (!this.has(membership.role as BusinessRole, permission))
       throw new ForbiddenException("Insufficient permission");
+    return membership.role as BusinessRole;
   }
 }

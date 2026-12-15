@@ -23,6 +23,7 @@ const leaveTypes: Record<s.TimeOffDraft["type"], string> = {
 };
 
 type Props = {
+  initial?: s.Schedule;
   canManage: boolean;
   api: MvpApiClient;
   businessId: string;
@@ -32,6 +33,7 @@ type Props = {
 };
 
 export function PersonnelSchedule({
+  initial,
   canManage,
   api,
   businessId,
@@ -41,7 +43,7 @@ export function PersonnelSchedule({
 }: Props) {
   const styles = useStyles();
   const palette = useOrzellPalette();
-  const [snapshot, setSnapshot] = useState<s.Schedule | null>(null);
+  const [snapshot, setSnapshot] = useState<s.Schedule | null>(initial ?? null);
   const [day, setDay] = useState<s.Hour["dayOfWeek"]>("MONDAY");
   const [hours, setHours] = useState<s.Hour[] | null>(null);
   const [leave, setLeave] = useState<(s.TimeOffDraft & { id?: string }) | null>(
@@ -381,3 +383,70 @@ const useStyles = createThemedStyles((palette) =>
     },
   }),
 );
+
+export function TeamSchedule({
+  api,
+  businessId,
+  timezone,
+  canManage,
+  busy,
+  run,
+}: Omit<Props, "staffId" | "initial"> & { timezone: string }) {
+  const [people, setPeople] = useState<Awaited<
+    ReturnType<typeof s.listScheduleStaff>
+  > | null>(null);
+  const [plan, setPlan] = useState<s.Schedule | null>(null);
+  const styles = useStyles();
+  async function open(id: string) {
+    setPlan(null);
+    setPlan(await s.readSchedule(api, businessId, id, timezone));
+  }
+  return (
+    <View style={styles.section}>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        style={styles.button}
+        onPress={() =>
+          void run(async () => {
+            setPeople(null);
+            setPlan(null);
+            const list = await s.listScheduleStaff(api, businessId);
+            setPeople(list);
+            if (list.length === 1 && list[0]) await open(list[0].id);
+          })
+        }
+      >
+        <Text>Çalışma saatleri ve izinler</Text>
+      </Pressable>
+      {people?.length === 0 && <Text>Görüntülenebilen personel yok.</Text>}
+      {people?.map((person) => (
+        <Pressable
+          accessibilityRole="button"
+          key={person.id}
+          disabled={busy}
+          style={styles.button}
+          accessibilityState={{ selected: plan?.staffId === person.id }}
+          onPress={() => void run(() => open(person.id))}
+        >
+          <Text>
+            {person.name}
+            {plan?.staffId === person.id ? " ✓" : ""}
+          </Text>
+        </Pressable>
+      ))}
+      {plan && (
+        <PersonnelSchedule
+          key={plan.staffId + plan.revision}
+          initial={plan}
+          canManage={canManage}
+          api={api}
+          businessId={businessId}
+          staffId={plan.staffId}
+          busy={busy}
+          run={run}
+        />
+      )}
+    </View>
+  );
+}

@@ -63,6 +63,7 @@ import {
   type CustomerCreate,
   type NoteCreate,
 } from "./BusinessCustomers";
+import { TeamSchedule } from "./PersonnelSchedule";
 import { BusinessSetup } from "./BusinessSetup";
 import { ServiceChoice } from "./ServiceChoice";
 import { ProductInventory } from "./ProductInventory";
@@ -1954,7 +1955,23 @@ export default function App() {
                           ? "Doğrulanmış işletme"
                           : "Doğrulama bekleniyor"}
                       </Text>
+                      {business.timezone && (
+                        <TeamSchedule
+                          key={JSON.stringify([
+                            user.id,
+                            business.id,
+                            business.canManageSchedule,
+                          ])}
+                          api={api}
+                          businessId={business.id}
+                          timezone={business.timezone}
+                          canManage={business.canManageSchedule === true}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                       <WorkspaceNavigation
+                        canManageSchedule={business.canManageSchedule === true}
                         canReadFinance={business.canReadFinance === true}
                         view={businessView}
                         onView={setBusinessView}
@@ -2131,72 +2148,74 @@ export default function App() {
                 </View>
               </>
             )}
-            {mode === "business" && screen === "setup" && business && (
-              <>
-                {button(
-                  "İşletmeme dön",
-                  async () => {
-                    setScreen("workspace");
-                  },
-                  true,
-                )}
-                <Text style={styles.title}>{business.name}</Text>
-                <View style={styles.card}>
-                  <Text style={styles.heading}>Profil</Text>
-                  {input("İşletme / profil adı", name, setName)}
-                  {button("Profil adını kaydet", async () => {
-                    const value = await api.request<Business>(
-                      `/businesses/${business.id}`,
-                      "PATCH",
-                      { name },
-                    );
-                    setBusiness({ ...business, ...value });
-                    setBusinesses((values) =>
-                      values.map((item) =>
-                        item.id === value.id ? { ...item, ...value } : item,
-                      ),
-                    );
-                    setNotice("Profil kaydedildi.");
-                  })}
+            {mode === "business" &&
+              screen === "setup" &&
+              business?.canManageSchedule && (
+                <>
                   {button(
-                    "Profili katalogda yayınla",
+                    "İşletmeme dön",
                     async () => {
-                      setBusiness({
-                        ...business,
-                        ...(await api.request<Business>(
-                          `/businesses/${business.id}`,
-                          "PATCH",
-                          { isPublic: true },
-                        )),
-                      });
-                      setNotice(
-                        "Profilin katalogda görünür oldu. İşletme doğrulaması ayrı olarak değerlendirilir.",
-                      );
+                      setScreen("workspace");
                     },
                     true,
                   )}
-                </View>
-                <View style={styles.card}>
-                  <BusinessSetup
-                    canManageSchedule={business.canManageSchedule === true}
-                    key={business.id}
-                    api={api}
-                    businessId={business.id}
-                    busy={busy}
-                    run={run}
-                  />
-                </View>
-                <View style={styles.card}>
-                  <BusinessIntelligenceSetup
-                    key={business.id}
-                    api={api}
-                    businessId={business.id}
-                    busy={busy}
-                    run={run}
-                  />
-                </View>
-              </>
-            )}
+                  <Text style={styles.title}>{business.name}</Text>
+                  <View style={styles.card}>
+                    <Text style={styles.heading}>Profil</Text>
+                    {input("İşletme / profil adı", name, setName)}
+                    {button("Profil adını kaydet", async () => {
+                      const value = await api.request<Business>(
+                        `/businesses/${business.id}`,
+                        "PATCH",
+                        { name },
+                      );
+                      setBusiness({ ...business, ...value });
+                      setBusinesses((values) =>
+                        values.map((item) =>
+                          item.id === value.id ? { ...item, ...value } : item,
+                        ),
+                      );
+                      setNotice("Profil kaydedildi.");
+                    })}
+                    {button(
+                      "Profili katalogda yayınla",
+                      async () => {
+                        setBusiness({
+                          ...business,
+                          ...(await api.request<Business>(
+                            `/businesses/${business.id}`,
+                            "PATCH",
+                            { isPublic: true },
+                          )),
+                        });
+                        setNotice(
+                          "Profilin katalogda görünür oldu. İşletme doğrulaması ayrı olarak değerlendirilir.",
+                        );
+                      },
+                      true,
+                    )}
+                  </View>
+                  <View style={styles.card}>
+                    <BusinessSetup
+                      canManageSchedule={business.canManageSchedule === true}
+                      key={business.id}
+                      api={api}
+                      businessId={business.id}
+                      busy={busy}
+                      run={run}
+                    />
+                  </View>
+                  <View style={styles.card}>
+                    <BusinessIntelligenceSetup
+                      key={business.id}
+                      api={api}
+                      businessId={business.id}
+                      busy={busy}
+                      run={run}
+                    />
+                  </View>
+                </>
+              )}
             {mode === "business" && screen === "insights" && (
               <>
                 <View style={styles.hero}>

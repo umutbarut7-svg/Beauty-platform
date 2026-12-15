@@ -11,12 +11,14 @@ import {
 import { AppText as Text, createThemedStyles } from "./ui";
 
 export function WorkspaceNavigation({
+  canManageSchedule,
   canReadFinance,
   view,
   onView,
   onOpen,
   busy,
 }: {
+  canManageSchedule: boolean;
   canReadFinance: boolean;
   view: BusinessView;
   onView: (view: BusinessView) => void;
@@ -45,7 +47,12 @@ export function WorkspaceNavigation({
           ? dailyDestinations
           : [...dailyDestinations, ...professionalDestinations]
         )
-          .filter((route) => canReadFinance || route.screen !== "insights")
+          .filter(
+            (route) =>
+              (canReadFinance || route.screen !== "insights") &&
+              (canManageSchedule ||
+                !["setup", "inventory", "b2b"].includes(route.screen)),
+          )
           .map((route) => (
             <Pressable
               key={route.label}

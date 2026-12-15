@@ -81,7 +81,17 @@ export function BusinessSchedule({
         clear();
         setSelected("");
         setStaff([]);
-        setStaff(await s.listScheduleStaff(api, businessId));
+        const options = await s.listScheduleStaff(api, businessId);
+        setStaff(options);
+        setNotice(
+          options.length ? "" : "Çalışma planı görüntülenebilen personel yok.",
+        );
+        if (options.length === 1 && options[0]) {
+          setSelected(options[0].id);
+          setSnapshot(
+            await s.readSchedule(api, businessId, options[0].id, timezone),
+          );
+        }
       })}
       {!!staff.length && (
         <label>
@@ -91,7 +101,14 @@ export function BusinessSchedule({
             disabled={busy}
             onChange={(e) => {
               clear();
-              setSelected(e.target.value);
+              const id = e.target.value;
+              setSelected(id);
+              if (id)
+                void run(async () =>
+                  setSnapshot(
+                    await s.readSchedule(api, businessId, id, timezone),
+                  ),
+                );
             }}
           >
             <option value="">Seçin</option>
@@ -104,7 +121,7 @@ export function BusinessSchedule({
         </label>
       )}
       {selected &&
-        btn("Çalışma planını yükle", async () => {
+        btn("Çalışma planını yenile", async () => {
           clear();
           setSnapshot(
             await s.readSchedule(api, businessId, selected, timezone),

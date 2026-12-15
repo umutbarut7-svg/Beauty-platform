@@ -95,6 +95,28 @@ function fixture() {
 }
 
 describe("business tenant authorization", () => {
+  it("scopes staff profiles by membership even when the account owns another salon", async () => {
+    const db = {
+      businessMember: { findUnique: async () => ({ id: "m", role: "STAFF" }) },
+      staff: {
+        findMany: async ({ where }: any) => {
+          expect(where).toEqual({ businessId: "b", userId: users.owner.id });
+          return [];
+        },
+        findFirst: async () => ({
+          id: "other",
+          businessId: "b",
+          userId: "other-user",
+        }),
+      },
+    } as never;
+    const service = new BusinessesService(db, new PermissionsService(db));
+    await expect(service.listStaff(users.owner, "b")).resolves.toEqual([]);
+    await expect(
+      service.getStaff(users.owner, "b", "other"),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it("lets owners and admins manage their business", async () => {
     const { service } = fixture();
     await expect(

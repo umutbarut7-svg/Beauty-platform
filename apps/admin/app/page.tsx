@@ -485,28 +485,32 @@ export default function HomePage() {
                   area={area}
                   visitedAreas={visitedAreas}
                 >
-                  <BusinessManagement
-                    api={api}
-                    businessId={selected.id}
-                    currency={selected.currency}
-                    busy={busy}
-                    run={run}
-                  />
-                  <BusinessInventory
-                    onRestock={(query) => {
-                      setRestock((prior) => ({
-                        businessId: selected.id,
-                        query,
-                        revision: (prior?.revision ?? 0) + 1,
-                      }));
-                      visitArea("suppliers", "business-suppliers-heading");
-                    }}
-                    api={api}
-                    businessId={selected.id}
-                    timezone={selected.timezone}
-                    busy={busy}
-                    run={run}
-                  />
+                  {selected.canManageSchedule && (
+                    <>
+                      <BusinessManagement
+                        api={api}
+                        businessId={selected.id}
+                        currency={selected.currency}
+                        busy={busy}
+                        run={run}
+                      />
+                      <BusinessInventory
+                        onRestock={(query) => {
+                          setRestock((prior) => ({
+                            businessId: selected.id,
+                            query,
+                            revision: (prior?.revision ?? 0) + 1,
+                          }));
+                          visitArea("suppliers", "business-suppliers-heading");
+                        }}
+                        api={api}
+                        businessId={selected.id}
+                        timezone={selected.timezone}
+                        busy={busy}
+                        run={run}
+                      />
+                    </>
+                  )}
                   {user.role === "SUPER_ADMIN" && (
                     <MessageModeration
                       api={api}
