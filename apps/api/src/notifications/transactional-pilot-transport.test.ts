@@ -188,14 +188,12 @@ it("pins Expo to the selected operator device and suppresses customer content", 
   );
 });
 it("rejects contradictory email and SMS receipts", async () => {
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(
-      Response.json({
-        id: "12345678-1234-1234-1234-123456789012",
-        error: "failed",
-      }),
-    );
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({
+      id: "12345678-1234-1234-1234-123456789012",
+      error: "failed",
+    }),
+  );
   const transport = createTransactionalPilotTransport(env, request);
   await expect(transport.send(emailMessage)).rejects.toThrow(
     "Provider acceptance unavailable",

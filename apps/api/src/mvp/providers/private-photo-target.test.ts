@@ -15,16 +15,14 @@ it("does not transfer a cached privacy decision to a different S3 bucket", async
   vi.stubEnv("MVP_S3_BUCKET", "private-a");
   vi.stubEnv("AWS_REGION", "eu-north-1");
   try {
-    send
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        PublicAccessBlockConfiguration: {
-          BlockPublicAcls: true,
-          BlockPublicPolicy: true,
-          IgnorePublicAcls: true,
-          RestrictPublicBuckets: true,
-        },
-      });
+    send.mockResolvedValueOnce({}).mockResolvedValueOnce({
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+    });
     const store = new PrivatePhotoStore();
     await store.assertPrivateBucket();
     vi.stubEnv("MVP_S3_BUCKET", "private-b");
