@@ -32,19 +32,26 @@ export class PushDevicesController {
   ) {
     return this.s.list(u, b);
   }
-  @Post() register(
+  @Post() async register(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Body() d: RegisterPushDeviceDto,
   ) {
-    return this.s.register(u, b, d);
+    const { id, platform, isActive } = await this.s.register(u, b, d);
+    return { id, platform, isActive };
   }
-  @Delete(":id") revoke(
+  @Delete(":id") async revoke(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("id", ResourceIdPipe) id: string,
   ) {
-    return this.s.revoke(u, b, id);
+    const device = await this.s.revoke(u, b, id);
+    return {
+      id: device.id,
+      platform: device.platform,
+      isActive: device.isActive,
+      invalidatedAt: device.invalidatedAt,
+    };
   }
 }
 @Controller("businesses/:businessId/conversations")

@@ -23,6 +23,20 @@ export class PrivatePhotoStore {
   }
   private clientValue?: S3Client;
   private secureUntil = 0;
+  private target?: string;
+  private checkTarget() {
+    const target = JSON.stringify([
+      process.env.MVP_S3_BUCKET,
+      process.env.AWS_REGION,
+      process.env.MVP_S3_TEST_ENDPOINT,
+      process.env.NODE_ENV,
+    ]);
+    if (this.target !== undefined && this.target !== target)
+      throw new ServiceUnavailableException(
+        "PRIVATE_STORAGE_CONFIGURATION_INVALID",
+      );
+    this.target = target;
+  }
   private client() {
     if (!storageConfigured())
       throw new ServiceUnavailableException("PRIVATE_STORAGE_UNAVAILABLE");
@@ -37,6 +51,7 @@ export class PrivatePhotoStore {
       throw new ServiceUnavailableException(
         "PRIVATE_STORAGE_CONFIGURATION_INVALID",
       );
+    this.checkTarget();
     return (this.clientValue ??= new S3Client({
       region: process.env.AWS_REGION,
       maxAttempts: 1,
@@ -45,6 +60,7 @@ export class PrivatePhotoStore {
     }));
   }
   private bucket() {
+    this.checkTarget();
     return process.env.MVP_S3_BUCKET!;
   }
   private key(key: string) {
@@ -61,6 +77,7 @@ export class PrivatePhotoStore {
       );
       // Versioned or suspended buckets require a version-aware erasure policy; do not silently retain old images.
       if (versioning.Status) throw new Error("VersionedBucketNotSupported");
+      this.checkTarget();
       if (!process.env.MVP_S3_TEST_ENDPOINT) {
         const block = (
           await client.send(

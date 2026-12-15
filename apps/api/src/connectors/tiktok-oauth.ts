@@ -3,7 +3,7 @@ import { oauthUnavailable, type OAuthConfig } from "./google-oauth.js";
 const AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/";
 const TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/";
 const SECRET = /^[\x21-\x7e]{1,8192}$/;
-const MAX_RESPONSE_BYTES = 64 * 1024;
+import { tokenResponse } from "./oauth-response.js";
 
 export function tiktokAuthorizationUrl(config: OAuthConfig, state: string) {
   const url = new URL(AUTHORIZE_URL);
@@ -16,28 +16,6 @@ export function tiktokAuthorizationUrl(config: OAuthConfig, state: string) {
     state,
   }).toString();
   return url.href;
-}
-
-async function tokenResponse(response: Response) {
-  const reader = response.body?.getReader();
-  if (!reader) throw oauthUnavailable();
-  const decoder = new TextDecoder();
-  let result = "";
-  let size = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_RESPONSE_BYTES) {
-      await reader.cancel();
-      throw oauthUnavailable();
-    }
-    result += decoder.decode(value, { stream: true });
-  }
-  const raw: unknown = JSON.parse(result + decoder.decode());
-  if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    throw oauthUnavailable();
-  return raw as Record<string, unknown>;
 }
 
 export async function requestTiktokToken(

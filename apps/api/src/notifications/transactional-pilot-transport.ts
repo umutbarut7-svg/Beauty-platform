@@ -1,3 +1,4 @@
+import type { PushDevicesService } from "./push-devices.service.js";
 import { hasAsciiControlCharacters } from "@beauty-platform/types";
 import type {
   TransactionalChannel,
@@ -90,7 +91,7 @@ async function jsonReceipt(
     await reader.cancel();
     throw unavailable();
   }
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let size = 0;
   let body = "";
   for (;;) {
@@ -112,10 +113,31 @@ async function jsonReceipt(
 export function createTransactionalPilotTransport(
   env: NodeJS.ProcessEnv = process.env,
   request: typeof fetch = globalThis.fetch,
+  devices?: Pick<PushDevicesService, "pilotToken">,
 ): TransactionalDeliveryTransport {
   const email = configuredEmail(env);
   const sms = configuredSms(env);
+  const pushScope = binding(
+    env.ORZELL_EXPO_PUSH_PILOT_ENABLED,
+    env.ORZELL_EXPO_PUSH_PILOT_BUSINESS_ID,
+    env.ORZELL_EXPO_PUSH_SECRET_REF,
+  );
+  const userId = env.ORZELL_EXPO_PUSH_PILOT_USER_ID,
+    deviceHash = env.ORZELL_EXPO_PUSH_PILOT_TOKEN_HASH,
+    key = env.ORZELL_EXPO_PUSH_ACCESS_TOKEN;
+  const push =
+    pushScope &&
+    devices &&
+    userId &&
+    id.test(userId) &&
+    deviceHash &&
+    /^[0-9a-f]{64}$/.test(deviceHash) &&
+    key &&
+    /^[!-~]{20,4096}$/.test(key)
+      ? { ...pushScope, userId, deviceHash, key, devices }
+      : undefined;
   const providers = {
+    ...(push ? { PUSH: "expo-push" } : {}),
     EMAIL: email ? "resend" : "unconfigured",
     SMS: sms ? "twilio-sms" : "unconfigured",
   };
@@ -124,7 +146,14 @@ export function createTransactionalPilotTransport(
     businessId: string,
     secretReference: string,
   ) {
-    const config = channel === "EMAIL" ? email : sms;
+    const config =
+      channel === "EMAIL"
+        ? email
+        : channel === "SMS"
+          ? sms
+          : channel === "PUSH"
+            ? push
+            : undefined;
     return (
       config?.businessId === businessId &&
       config.secretReference === secretReference
@@ -159,6 +188,7 @@ export function createTransactionalPilotTransport(
       }),
     );
     if (
+      receipt.error != null ||
       typeof receipt.id !== "string" ||
       !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(receipt.id)
     )
@@ -196,8 +226,11 @@ export function createTransactionalPilotTransport(
       !/^SM[0-9a-f]{32}$/i.test(receipt.sid) ||
       receipt.account_sid !== config.account ||
       receipt.to !== message.recipient ||
+      typeof receipt.status !== "string" ||
+      (receipt.from !== undefined && receipt.from !== config.from) ||
+      receipt.error_code != null ||
       !["accepted", "queued", "sending", "sent", "delivered"].includes(
-        String(receipt.status),
+        receipt.status,
       )
     )
       throw unavailable();
@@ -219,6 +252,56 @@ export function createTransactionalPilotTransport(
       )
         throw new Error("Provider message invalid");
       try {
+        if (message.channel === "PUSH" && push) {
+          if (message.userId !== push.userId || !id.test(message.recipient))
+            throw unavailable();
+          const token = await push.devices.pilotToken(
+            push.businessId,
+            push.userId,
+            message.recipient,
+            push.deviceHash,
+          );
+          if (
+            !token ||
+            !/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,256}\]$/.test(token)
+          )
+            throw unavailable();
+          // Never put client content, identifiers or customer details on a lock screen.
+          const receipt = await jsonReceipt(
+            await request("https://exp.host/--/api/v2/push/send", {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + push.key,
+                "content-type": "application/json",
+                accept: "application/json",
+              },
+              body: JSON.stringify([
+                {
+                  to: token,
+                  title: "ORZELL",
+                  body: "Yeni bir bildiriminiz var.",
+                  ttl: 300,
+                },
+              ]),
+              redirect: "error",
+              signal: AbortSignal.timeout(8000),
+            }),
+          );
+          if (
+            receipt.errors != null ||
+            !Array.isArray(receipt.data) ||
+            receipt.data.length !== 1
+          )
+            throw unavailable();
+          const ticket = receipt.data[0] as Record<string, unknown> | null;
+          if (
+            ticket?.status !== "ok" ||
+            typeof ticket.id !== "string" ||
+            !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ticket.id)
+          )
+            throw unavailable();
+          return { providerMessageId: ticket.id };
+        }
         if (message.channel === "EMAIL" && email)
           return await sendEmail(message, email);
         if (message.channel === "SMS" && sms)

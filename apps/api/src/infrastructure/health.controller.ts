@@ -26,7 +26,16 @@ export class HealthController {
   @Get("ready")
   async ready() {
     try {
-      await this.db.$queryRawUnsafe("SELECT 1");
+      if (process.env.NODE_ENV === "production") {
+        // Check the writer and resolve core relations without reading customer rows.
+        const rows: Array<{ writable: boolean }> = await this.db
+          .$queryRawUnsafe(`
+SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off' AS writable,
+(SELECT "amountMinor" FROM "FinancialLedgerEntry" LIMIT 0) AS ledger,
+(SELECT "appointmentId" FROM "GrowthCampaignBooking" LIMIT 0) AS attribution
+`);
+        if (rows[0]?.writable !== true) throw new Error("Database unavailable");
+      } else await this.db.$queryRawUnsafe("SELECT 1");
       this.metrics.database();
       return { status: "ready" as const };
     } catch {

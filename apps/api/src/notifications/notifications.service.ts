@@ -132,6 +132,16 @@ export class NotificationsService {
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.recipient)
     )
       throw new BadRequestException("Invalid email recipient");
+    if (
+      d.channel === "PUSH" &&
+      (!d.userId ||
+        d.customerId ||
+        d.kind !== "TRANSACTIONAL" ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(d.recipient))
+    )
+      throw new BadRequestException(
+        "Push notifications require a registered device ID",
+      );
     if (JSON.stringify(d.metadata ?? {}).length > 16_384)
       throw new BadRequestException("Notification metadata is too large");
     await this.validateRelations(b, d);
@@ -416,7 +426,9 @@ export class NotificationsService {
     if (["SENT", "DELIVERED", "CANCELLED", "SKIPPED"].includes(n.status))
       return n;
     const externalChannel: TransactionalChannel | undefined =
-      n.channel === "EMAIL" || n.channel === "SMS" ? n.channel : undefined;
+      n.channel === "EMAIL" || n.channel === "SMS" || n.channel === "PUSH"
+        ? n.channel
+        : undefined;
     const external =
       externalChannel && this.transactionalTransport
         ? await this.transactionalProvider(b, externalChannel)
@@ -724,6 +736,32 @@ export class NotificationsService {
     n: any,
     channel: TransactionalChannel,
   ) {
+    if (channel === "PUSH") {
+      if (
+        n.kind !== "TRANSACTIONAL" ||
+        n.customerId ||
+        !n.userId ||
+        n.category === "MARKETING"
+      )
+        return false;
+      const member = await this.db.businessMember.findUnique({
+        where: { userId_businessId: { businessId: b, userId: n.userId } },
+        select: { id: true },
+      });
+      if (!member) return false;
+      const preference = await this.db.notificationPreference.findUnique({
+        where: {
+          businessId_scopeKey_channel_category: {
+            businessId: b,
+            scopeKey: "user:" + n.userId,
+            channel,
+            category: n.category,
+          },
+        },
+        select: { transactionalEnabled: true },
+      });
+      return preference?.transactionalEnabled === true;
+    }
     if (n.kind !== "TRANSACTIONAL" || !n.customerId) return false;
     const customer = await this.db.businessCustomer.findFirst({
       where: {
@@ -788,6 +826,7 @@ export class NotificationsService {
       throw new Error("Provider changed before dispatch");
     const { providerMessageId } = await external.transport.send({
       ...message,
+      ...(external.channel === "PUSH" ? { userId: n.userId } : {}),
       businessId,
       channel: external.channel,
       secretReference: external.secretReference,

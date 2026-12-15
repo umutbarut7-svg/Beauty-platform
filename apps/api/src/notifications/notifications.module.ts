@@ -35,7 +35,13 @@ import { TemplateRendererService } from "./template-renderer.service.js";
     NotificationsService,
     {
       provide: TRANSACTIONAL_DELIVERY_TRANSPORT,
-      useFactory: () => createTransactionalPilotTransport(),
+      inject: [PushDevicesService],
+      useFactory: (devices: PushDevicesService) =>
+        createTransactionalPilotTransport(
+          process.env,
+          globalThis.fetch,
+          devices,
+        ),
     },
     CommunicationOutboxService,
     TemplateRendererService,

@@ -73,6 +73,28 @@ export class PushDevicesService {
     if (!device) throw new NotFoundException("Push device not found");
     return device;
   }
+  async pilotToken(
+    businessId: string,
+    userId: string,
+    deviceId: string,
+    expectedHash: string,
+  ) {
+    const device = await this.db.pushDevice.findFirst({
+      where: {
+        id: deviceId,
+        businessId,
+        userId,
+        isActive: true,
+        invalidatedAt: null,
+        platform: "IOS",
+        tokenHash: expectedHash,
+      },
+      select: { encryptedToken: true },
+    });
+    if (!device) return null;
+    const token = this.decrypt(device.encryptedToken);
+    return this.hash(token) === expectedHash ? token : null;
+  }
   async invalidate(b: string, token: string) {
     return this.db.pushDevice.updateMany({
       where: { businessId: b, tokenHash: this.hash(token) },

@@ -565,6 +565,29 @@ describe("MonetizationService", () => {
       "sig",
     );
     expect(second).toEqual(first);
+    expect(first.payloadHash).toMatch(/^[a-f0-9]{64}$/);
+    const events = db.paymentWebhookEvent as {
+      findFirst: ReturnType<typeof vi.fn>;
+    };
+    events.findFirst.mockResolvedValueOnce(first);
+    await expect(
+      service.processPaymentWebhook(
+        provider as never,
+        Buffer.from("changed amount"),
+        "sig",
+      ),
+    ).rejects.toThrow("Payment webhook replay payload mismatch");
+    events.findFirst.mockResolvedValueOnce({
+      ...first,
+      payloadHash: "verified-by-provider",
+    });
+    await expect(
+      service.processPaymentWebhook(
+        provider as never,
+        Buffer.from("signed"),
+        "sig",
+      ),
+    ).resolves.toMatchObject({ eventId: "evt" });
     expect(
       (db.paymentWebhookEvent as { create: ReturnType<typeof vi.fn> }).create,
     ).toHaveBeenCalledTimes(1);

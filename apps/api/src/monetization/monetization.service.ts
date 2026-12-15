@@ -3350,12 +3350,37 @@ export class MonetizationService {
     signature: string,
   ) {
     const event = await provider.verifyAndParseWebhook(rawBody, signature);
-    return this.recordVerifiedPaymentWebhook(event);
+    return this.recordVerifiedPaymentWebhook(event, rawBody);
   }
 
-  async recordVerifiedPaymentWebhook(event: VerifiedPaymentWebhook) {
-    if (!event.eventId || !event.tenantReference || !event.resourceReference)
+  async recordVerifiedPaymentWebhook(
+    event: VerifiedPaymentWebhook,
+    verifiedBody?: Buffer,
+  ) {
+    if (
+      ![
+        event?.eventId,
+        event?.type,
+        event?.tenantReference,
+        event?.resourceReference,
+      ].every(
+        (value) => typeof value === "string" && value.trim().length > 0,
+      ) ||
+      verifiedBody?.length === 0
+    )
       throw new BadRequestException("Invalid payment webhook event");
+    // The normalized terminal contract intentionally excludes unrelated customer details.
+    const payloadHash = createHash("sha256")
+      .update(
+        verifiedBody ??
+          JSON.stringify([
+            event.eventId,
+            event.type,
+            event.tenantReference,
+            event.resourceReference,
+          ]),
+      )
+      .digest("hex");
     return this.db.$transaction(async (tx: PrismaService) => {
       await tx.$queryRawUnsafe(
         "SELECT pg_advisory_xact_lock(hashtext($1))::text",
@@ -3368,7 +3393,9 @@ export class MonetizationService {
         if (
           existing.businessId !== event.tenantReference ||
           existing.eventType !== event.type ||
-          existing.resourceReference !== event.resourceReference
+          existing.resourceReference !== event.resourceReference ||
+          (existing.payloadHash !== "verified-by-provider" &&
+            existing.payloadHash !== payloadHash)
         )
           throw new ConflictException(
             "Payment webhook replay payload mismatch",
@@ -3386,7 +3413,7 @@ export class MonetizationService {
           eventId: event.eventId,
           eventType: event.type,
           resourceReference: event.resourceReference,
-          payloadHash: "verified-by-provider",
+          payloadHash,
         },
       });
     });

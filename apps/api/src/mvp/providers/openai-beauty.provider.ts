@@ -220,7 +220,10 @@ export class OpenAiBeautyProvider {
           body: JSON.stringify(body),
         },
       );
-      if (!response.ok) throw new Error("UpstreamUnavailable");
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error("UpstreamUnavailable");
+      }
       // Bound upstream bodies before parsing; do not expose upstream errors or content to logs.
       const reader = response.body?.getReader();
       if (!reader) throw new Error("EmptyUpstreamBody");
@@ -237,10 +240,12 @@ export class OpenAiBeautyProvider {
       } finally {
         await reader.cancel().catch(() => undefined);
       }
-      return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
-        string,
-        unknown
-      >;
+      const payload: unknown = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)),
+      );
+      if (!payload || typeof payload !== "object" || Array.isArray(payload))
+        throw new Error("InvalidUpstreamBody");
+      return payload as Record<string, unknown>;
     } catch {
       this.metrics.dependencyFailure();
       throw new ServiceUnavailableException("AI_PROVIDER_UNAVAILABLE");
