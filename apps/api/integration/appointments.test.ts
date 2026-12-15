@@ -22,10 +22,11 @@ const db = new PrismaClient({
   datasourceUrl: process.env.STAGE32_TEST_DATABASE_URL,
 });
 const prisma = db as unknown as PrismaService;
+const availability = new AvailabilityService(prisma);
 const appointments = new AppointmentsService(
   prisma,
   new PermissionsService(prisma),
-  new AvailabilityService(prisma),
+  availability,
 );
 
 afterAll(() => db.$disconnect());
@@ -122,14 +123,33 @@ it("creates, reschedules and cancels appointments under PostgreSQL transaction l
     startsAt: startsAt.toISOString(),
   });
   expect(created).toMatchObject({ businessId, startsAt, status: "PENDING" });
-  const rescheduled = await appointments.update(owner, businessId, created.id, {
-    staffMemberId: staff.id,
-    startsAt: rescheduledAt.toISOString(),
-  });
-  expect(rescheduled).toMatchObject({
-    startsAt: rescheduledAt,
-    status: "PENDING",
-  });
+  const reschedule = () =>
+    appointments.update(owner, businessId, created.id, {
+      staffMemberId: staff.id,
+      startsAt: rescheduledAt.toISOString(),
+    });
+  const calculate = vi.spyOn(availability, "calculate");
+  try {
+    const abort = Object.assign(new Error("serialization rollback"), {
+      code: "P2034",
+    });
+    calculate.mockRejectedValueOnce(abort);
+    const rescheduled = await reschedule();
+    expect(calculate.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(rescheduled).toMatchObject({
+      startsAt: rescheduledAt,
+      status: "PENDING",
+    });
+    calculate
+      .mockClear()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("timeout"), { code: "P2028" }),
+      );
+    await expect(reschedule()).rejects.toMatchObject({ code: "P2028" });
+    expect(calculate).toHaveBeenCalledTimes(1);
+  } finally {
+    calculate.mockRestore();
+  }
   const cancelled = await appointments.cancel(
     customer,
     businessId,
