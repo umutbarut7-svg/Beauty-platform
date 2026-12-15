@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
-import { Button, TextInput, View } from "react-native";
+import { TextInput, View } from "react-native";
 import {
   googleAdsValidation as controls,
   type MvpApiClient,
@@ -63,7 +64,7 @@ export function GoogleAdsValidation({
   return (
     <View style={{ gap: 8 }}>
       {enabled === undefined && (
-        <Button
+        <ActionButton
           title="Google Ads pilot doğrulama durumunu kontrol et"
           disabled={busy}
           onPress={() =>
@@ -98,7 +99,7 @@ export function GoogleAdsValidation({
             />
           ))}
           <Text>AB siyasi reklam beyanı</Text>
-          <Button
+          <ActionButton
             title={
               "AB siyasi reklamı içerir" +
               (form.declaration === "YES" ? " ✓" : "")
@@ -106,7 +107,7 @@ export function GoogleAdsValidation({
             disabled={busy}
             onPress={() => update({ ...form, declaration: "YES" })}
           />
-          <Button
+          <ActionButton
             title={
               "AB siyasi reklamı içermez" +
               (form.declaration === "NO" ? " ✓" : "")
@@ -115,7 +116,7 @@ export function GoogleAdsValidation({
             onPress={() => update({ ...form, declaration: "NO" })}
           />
           {!confirmed ? (
-            <Button
+            <ActionButton
               title="Yalnızca doğrulama için onayla"
               disabled={busy || !controls.complete(form)}
               onPress={() => setConfirmed(true)}
@@ -125,7 +126,7 @@ export function GoogleAdsValidation({
               <Text>
                 Girdiğiniz alanlar doğrulama için Google Ads’e gönderilecek.
               </Text>
-              <Button
+              <ActionButton
                 title="Google Ads’te doğrula"
                 disabled={busy}
                 onPress={() =>
@@ -146,7 +147,7 @@ export function GoogleAdsValidation({
                   })
                 }
               />
-              <Button
+              <ActionButton
                 title="Vazgeç"
                 disabled={busy}
                 onPress={() => setConfirmed(false)}
@@ -161,7 +162,7 @@ export function GoogleAdsValidation({
           )}
           {fingerprint && (
             <>
-              <Button
+              <ActionButton
                 title={
                   createConfirmed
                     ? "Oluşturma onayını kaldır"
@@ -170,14 +171,14 @@ export function GoogleAdsValidation({
                 disabled={busy}
                 onPress={() => setCreateConfirmed(!createConfirmed)}
               />
-              <Button
+              <ActionButton
                 title="Google Ads’te duraklatılmış kampanya oluştur"
                 disabled={busy || !createConfirmed}
                 onPress={createPaused}
               />
             </>
           )}
-          <Button
+          <ActionButton
             title="Google Ads kampanya durumunu kontrol et"
             disabled={busy}
             onPress={checkCampaign}

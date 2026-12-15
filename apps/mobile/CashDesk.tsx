@@ -258,7 +258,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       accessibilityRole="button"
       disabled={busy}
       onPress={action}
-      style={{ paddingVertical: 8 }}
+      style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
     >
       <Text style={{ color: palette.lavender }}>{label}</Text>
     </Pressable>
@@ -306,7 +306,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
       {!checked && (
         <Text>
-          Güvenli yazma için önce sunucudaki kurtarma durumunu doğrulayın.
+          Yeni kayıt için önce bekleyen kasa işlemlerini kontrol edin.
         </Text>
       )}
       {data && (

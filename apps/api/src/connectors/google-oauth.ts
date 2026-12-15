@@ -1,3 +1,4 @@
+import { tokenResponse } from "./oauth-response.js";
 import {
   createCipheriv,
   createDecipheriv,
@@ -336,7 +337,7 @@ export async function requestGoogleToken(
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
-    const token = (await response.json()) as {
+    const token = (await tokenResponse(response)) as {
       error?: unknown;
       token_type?: unknown;
       access_token?: unknown;

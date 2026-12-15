@@ -12,11 +12,18 @@
 		max_size 6MB
 	}
 
-	@servicePages {
+	@customerPages {
 		method GET HEAD
-		path /discover/service /book/service /_next/static/* /orzell-original-reference.jpg
+		path /discover /customer /waitlist /robots.txt /discover/service /book/service /_next/static/* /orzell-original-reference.jpg /privacy /terms /data-deletion
 	}
-	handle @servicePages {
+	handle @customerPages {
+		reverse_proxy 127.0.0.1:3000
+	}
+	@referral {
+		method GET HEAD
+		path_regexp referral ^/r/[A-Z0-9]{6,32}$
+	}
+	handle @referral {
 		reverse_proxy 127.0.0.1:3000
 	}
 	handle_path /api/* {
@@ -57,6 +64,16 @@
 		header Cache-Control "no-store"
 		respond `{"applinks":{"details":[{"appIDs":["CDL78S6U9A.com.orzell.app"],"components":[{"/":"/discover/service"}]}]}}` 200
 	}
+	@customerDestination {
+		method GET HEAD
+		path /discover /customer /waitlist
+	}
+	redir @customerDestination https://{$ORZELL_WEB_HOST}{uri} 302
+	@referralDestination {
+		method GET HEAD
+		path_regexp referralDestination ^/r/[A-Z0-9]{6,32}$
+	}
+	redir @referralDestination https://{$ORZELL_WEB_HOST}{uri} 302
 	@publicPages {
 		method GET HEAD
 		path /discover/service /book/service /_next/static/* /orzell-original-reference.jpg

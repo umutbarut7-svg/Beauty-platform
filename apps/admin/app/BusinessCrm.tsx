@@ -1,4 +1,5 @@
 "use client";
+import { useFirstRead, Glyph } from "./DailyBoard";
 import { useState } from "react";
 import {
   businessCustomers as crm,
@@ -86,11 +87,20 @@ function describe(item: crm.CustomerActivityItem, zone: string) {
     time(item.startsAt, zone)
   );
 }
-export function BusinessCrm({ api, businessId, timezone, busy, run }: Props) {
+export function BusinessCrm({
+  api,
+  businessId,
+  timezone,
+  busy: parentBusy,
+  run,
+}: Props) {
   const [search, setSearch] = useState(""),
     [applied, setApplied] = useState("");
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof crm.listBusinessCustomers>
+  > | null>(null);
+  const [recovery, setRecovery] = useState<Awaited<
+    ReturnType<typeof crm.readRecoveryCandidates>
   > | null>(null);
   const [detail, setDetail] = useState<crm.CustomerDetail | null>(null);
   const [activity, setActivity] = useState<{
@@ -192,9 +202,49 @@ export function BusinessCrm({ api, businessId, timezone, busy, run }: Props) {
       );
     }
   }
+  const initial = useFirstRead(() => load(""));
+  const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Müşteri yönetimi">
-      <h3>Müşteriler ve 360° müşteri kartı</h3>
+      {initial === "failed" && !page && (
+        <p role="alert">
+          Müşteriler alınamadı. Bağlantıyı kontrol edip tekrar deneyin.
+        </p>
+      )}
+      {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
+      <div className="oz-kicker">
+        <Glyph name="people" />
+        Müşteri ilişkileri
+      </div>
+      <h3>Müşterilerim</h3>
+      <article aria-labelledby="business-recovery-heading">
+        <h4 id="business-recovery-heading" tabIndex={-1}>
+          Müşteri geri kazanımı
+        </h4>
+        {btn("Adayları incele", async () => {
+          setRecovery(null);
+          setRecovery(await crm.readRecoveryCandidates(api, businessId));
+        })}
+        {recovery && (
+          <>
+            {!recovery.items.length && (
+              <p>Geri kazanım için uygun kayıt bulunamadı.</p>
+            )}
+            {recovery.items.map((item) => (
+              <div key={item.id}>
+                <p>
+                  {item.name} · {item.serviceName} ·{" "}
+                  {time(item.lastVisitAt, timezone)}
+                </p>
+                {btn("Müşteri kartını aç", () => open(item.id))}
+              </div>
+            ))}
+            {recovery.hasMore && (
+              <p>En son ziyarete göre ilk 20 aday gösteriliyor.</p>
+            )}
+          </>
+        )}
+      </article>
       <p>
         Yalnızca seçilen işletmeye ait kayıtlar. Finans ve işlem geçmişi
         sunucudaki ek yetkilere tabidir.
@@ -203,6 +253,14 @@ export function BusinessCrm({ api, businessId, timezone, busy, run }: Props) {
         Ad, soyad, telefon veya e-posta
         <input
           maxLength={100}
+          type="search"
+          enterKeyHint="search"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && !busy) {
+              e.preventDefault();
+              void run(() => load(search.trim()));
+            }
+          }}
           value={search}
           disabled={busy}
           onChange={(e) => {
@@ -333,17 +391,39 @@ export function BusinessCrm({ api, businessId, timezone, busy, run }: Props) {
           })}
         </article>
       )}
-      {btn("Müşterileri listele", () => load(search.trim()))}
+      {btn(
+        search.trim()
+          ? "Müşteri ara"
+          : page
+            ? "Listeyi yenile"
+            : "Listeyi tekrar al",
+        () => load(search.trim()),
+      )}
       {page && !detail && (
         <>
-          {!page.items.length && <p>Müşteri bulunamadı.</p>}
-          {page.items.map((c) => (
-            <article key={c.id}>
-              <h4>{label(c)}</h4>
-              {c.phone && <p>{c.phone}</p>}
-              {btn("Müşteri kartını aç", () => open(c.id))}
-            </article>
-          ))}
+          {!page.items.length && (
+            <div role="status">
+              Müşteri bulunamadı.{" "}
+              {search.trim() &&
+                btn("Tüm müşterileri göster", async () => {
+                  setSearch("");
+                  clearDetail();
+                  await load("");
+                })}
+            </div>
+          )}
+          <div className="oz-directory">
+            {page.items.map((c) => (
+              <article key={c.id}>
+                <span className="oz-initial">
+                  {label(c).trim().slice(0, 1).toLocaleUpperCase("tr-TR")}
+                </span>
+                <h4>{label(c)}</h4>
+                {c.phone && <p>{c.phone}</p>}
+                {btn("Müşteri kartını aç", () => open(c.id))}
+              </article>
+            ))}
+          </div>
           <p>
             Sayfa {page.page} / {Math.max(page.pages, 1)}
           </p>

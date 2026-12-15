@@ -3,6 +3,7 @@ import {
   bookingDateError,
   formatMinorUnits,
   formatPrice,
+  todayIso,
 } from "../presentation";
 
 describe("customer and ledger prices", () => {
@@ -30,6 +31,14 @@ describe("customer and ledger prices", () => {
 });
 
 describe("booking calendar validation", () => {
+  it("uses the business calendar across midnight and daylight saving changes", () => {
+    const instant = new Date("2026-12-14T22:30:00Z");
+    expect(todayIso(0, "Europe/Istanbul", instant)).toBe("2026-12-15");
+    expect(todayIso(0, "Europe/Stockholm", instant)).toBe("2026-12-14");
+    expect(
+      todayIso(1, "America/New_York", new Date("2026-03-08T04:30:00Z")),
+    ).toBe("2026-03-08");
+  });
   it("rejects impossible calendar days and accepts leap days", () => {
     for (const value of [
       "2026-02-31",

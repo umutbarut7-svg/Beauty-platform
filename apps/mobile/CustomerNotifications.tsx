@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
-import { Button, View } from "react-native";
+import { View } from "react-native";
 import {
   markCustomerNotificationRead,
   readCustomerNotifications,
@@ -31,7 +32,7 @@ export function CustomerNotifications({
   return (
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header">Bildirimler</Text>
-      <Button
+      <ActionButton
         title={page ? "Bildirimleri yenile" : "Bildirimleri göster"}
         disabled={busy}
         onPress={() => void run(() => load())}
@@ -51,7 +52,7 @@ export function CustomerNotifications({
                 {new Date(item.createdAt).toLocaleString("tr-TR")}
               </Text>
               {!item.readAt && (
-                <Button
+                <ActionButton
                   title="Okundu işaretle"
                   accessibilityLabel={`${item.subject || item.business.name} bildirimini okundu işaretle`}
                   disabled={busy}
@@ -81,7 +82,7 @@ export function CustomerNotifications({
             </View>
           ))}
           {page.nextCursor && (
-            <Button
+            <ActionButton
               title="Daha eski bildirimler"
               disabled={busy}
               onPress={() => void run(() => load(page.nextCursor ?? undefined))}

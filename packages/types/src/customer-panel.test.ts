@@ -4,6 +4,11 @@ import {
   cancelOwnBooking,
   readOwnResult,
 } from "./customer-panel.js";
+import { parsePassportPage } from "./passport-page.js";
+import {
+  historicalBookingTarget,
+  readPublishedBooking,
+} from "./published-share-service.js";
 const row = {
   id: "a",
   businessId: "b",
@@ -26,6 +31,72 @@ describe("own customer records", () => {
       parseOwnBookings({ ...raw, items: [row, row] }, "u"),
     ).toThrow();
     expect(() => parseOwnBookings({ ...raw, nextCursor: "a" }, "u")).toThrow();
+  });
+  it("reuses exact completed service and specialist IDs from owned history and Passport", async () => {
+    const historical = { serviceId: "care", staffId: "expert" };
+    const items = parseOwnBookings(
+      { ...raw, items: [{ ...row, status: "COMPLETED", ...historical }] },
+      "u",
+    ).items;
+    const target = {
+      businessId: "b",
+      serviceId: "care",
+      professionalId: "expert",
+    };
+    expect(historicalBookingTarget("b", items[0])).toEqual(target);
+    expect(
+      historicalBookingTarget(
+        "b",
+        parseOwnBookings({ ...raw, items: [{ ...row, ...historical }] }, "u")
+          .items[0],
+      ),
+    ).toBeNull();
+    const passport = parsePassportPage({
+      nextCursor: null,
+      items: [
+        {
+          id: "p",
+          businessId: "b",
+          appointmentId: "a",
+          summary: "Care",
+          createdAt: row.updatedAt,
+          satisfaction: null,
+          appointment: {
+            ...historical,
+            startsAt: row.startsAt,
+            completedAt: null,
+            service: row.service,
+            business: row.business,
+          },
+        },
+      ],
+    });
+    expect(
+      historicalBookingTarget("b", passport.items[0]?.appointment),
+    ).toEqual(target);
+    const request = vi.fn().mockResolvedValue({
+      business: { ...row.business, id: "b" },
+      service: {
+        id: "care",
+        name: "Care",
+        price: "100",
+        currency: "TRY",
+        durationMinutes: 30,
+      },
+      locations: [{ id: "branch", name: "Branch" }],
+      professionals: [
+        {
+          id: "other",
+          displayName: "Other",
+          price: "100",
+          durationMinutes: 30,
+        },
+      ],
+    });
+    await expect(readPublishedBooking({ request }, target)).resolves.toBeNull();
+    expect(request).toHaveBeenCalledWith(
+      "/discovery/shared-service?businessId=b&serviceId=care&professionalId=expert",
+    );
   });
   it("sends revision-bound cancellation and verifies exact receipt", async () => {
     const b = parseOwnBookings(raw, "u").items[0]!;

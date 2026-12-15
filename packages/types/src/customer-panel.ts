@@ -1,5 +1,9 @@
 import type { MvpApiClient } from "./mvp-client.js";
 import { object, resourceId } from "./finance/financial-cash.js";
+import {
+  readHistoricalService,
+  type HistoricalService,
+} from "./published-share-service.js";
 import { parsePassportPage } from "./passport-page.js";
 import { APPOINTMENT_STATUSES, type AppointmentStatus } from "./index.js";
 type Api = Pick<MvpApiClient, "request">;
@@ -11,7 +15,7 @@ const revision = (v: unknown): v is string =>
   date(v) && new Date(v).toISOString() === v;
 const status = (v: unknown): v is AppointmentStatus =>
   APPOINTMENT_STATUSES.some((s) => s === v);
-export type OwnBooking = {
+export type OwnBooking = HistoricalService & {
   id: string;
   businessId: string;
   status: AppointmentStatus;
@@ -63,6 +67,7 @@ export function parseOwnBookings(raw: unknown, actorId: string) {
     new Intl.DateTimeFormat("tr-TR", { timeZone: b.timezone });
     seen.add(x.id);
     return {
+      ...(x.status === "COMPLETED" ? readHistoricalService(x) : {}),
       id: x.id,
       businessId: x.businessId,
       status: x.status,

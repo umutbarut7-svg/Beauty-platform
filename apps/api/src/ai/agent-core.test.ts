@@ -34,6 +34,25 @@ const tool = (overrides: Partial<AgentTool> = {}): AgentTool => ({
 });
 describe("agent core", () => {
   it.each([
+    ["Gelir ve gider tahmini", "financial.forecast_summary"],
+    ["Düşük stoktaki ürünler", "inventory.low_stock"],
+  ])(
+    "routes the business operations prompt %s to its read tool",
+    (content, expected) => {
+      const planner = new AgentPlanner();
+      expect(
+        planner.plan({ source: "TEXT", content }, "BUSINESS_GROWTH"),
+      ).toMatchObject({
+        intent: "BUSINESS_INSIGHT",
+        toolName: expected,
+        arguments: {},
+      });
+      expect(
+        planner.plan({ source: "TEXT", content }, "CUSTOMER_BEAUTY").toolName,
+      ).not.toBe(expected);
+    },
+  );
+  it.each([
     ["İşletmemin performansı nasıl?", "business_intelligence.insights"],
     ["How can I increase revenue?", "business_intelligence.recommendations"],
     [
@@ -62,13 +81,39 @@ describe("agent core", () => {
     expect(plan.intent).toBe("UNKNOWN");
     expect(plan.toolName).toBeUndefined();
   });
-  it("preserves booking routing outside the business agent", () => {
+  it("routes a question about empty appointment slots to a read tool", () => {
     expect(
       new AgentPlanner().plan(
         { source: "TEXT", content: "boş randevu" },
         "BOOKING",
       ).toolName,
-    ).toBe("booking.create");
+    ).toBe("availability.check");
+  });
+  it("binds the entered service to a bounded read-only customer discovery call", () => {
+    const planner = new AgentPlanner();
+    expect(
+      planner.plan(
+        { source: "TEXT", content: "Hizmet bul: SAÇ KESİMİ" },
+        "CUSTOMER_BEAUTY",
+      ),
+    ).toMatchObject({
+      intent: "DISCOVER_SERVICE",
+      toolName: "discovery.search",
+      arguments: { service: "saç kesimi", entityType: "SERVICE", limit: 20 },
+      missingInformation: [],
+    });
+  });
+  it("requests a missing service without searching the general catalog", () => {
+    expect(
+      new AgentPlanner().plan(
+        { source: "TEXT", content: "Hizmet bul:" },
+        "CUSTOMER_BEAUTY",
+      ),
+    ).toMatchObject({
+      arguments: {},
+      missingInformation: ["service"],
+      question: { field: "service" },
+    });
   });
   it("produces UNKNOWN and asks for the highest-information missing field", () => {
     const planner = new AgentPlanner();

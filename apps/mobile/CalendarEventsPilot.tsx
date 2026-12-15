@@ -1,4 +1,5 @@
-import { Button, Linking, View } from "react-native";
+import { ActionButton } from "./ActionButton";
+import { Linking, View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
 import {
@@ -46,7 +47,7 @@ export function CalendarEventsPilot({
 
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const action = (label: string, handler: () => void) => (
-    <Button title={label} disabled={busy} onPress={handler} />
+    <ActionButton title={label} disabled={busy} onPress={handler} />
   );
   async function refresh() {
     const value = await provider.readProviderConnection(api, businessId, kind);
@@ -147,7 +148,7 @@ export function CalendarEventsPilot({
             <Text>Bu işlem için randevu bulunamadı.</Text>
           )}
           {items?.map((item) => (
-            <Button
+            <ActionButton
               key={item.appointmentId}
               title={
                 range(item) +

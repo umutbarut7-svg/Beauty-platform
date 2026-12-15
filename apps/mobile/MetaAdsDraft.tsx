@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
-import { Button, Linking, View } from "react-native";
+import { Linking, View } from "react-native";
 import {
   metaAdsDraft as shell,
   providerConnections as provider,
@@ -43,14 +44,14 @@ export function MetaAdsDraft({
   }
   return (
     <View style={{ gap: 8 }}>
-      <Button
+      <ActionButton
         title="Meta Ads pilot durumunu yenile"
         disabled={busy}
         onPress={() => void run(refresh)}
       />
       {connected &&
         (!removeGrant ? (
-          <Button
+          <ActionButton
             title="ORZELL yetkisini kaldır"
             disabled={busy}
             onPress={() => setRemoveGrant(true)}
@@ -60,7 +61,7 @@ export function MetaAdsDraft({
             <Text>
               ORZELL’deki yetki kaydı kaldırılır. Meta’daki kampanya etkilenmez.
             </Text>
-            <Button
+            <ActionButton
               title="Yetkiyi kaldırmayı onayla"
               disabled={busy}
               onPress={() =>
@@ -75,7 +76,7 @@ export function MetaAdsDraft({
                 })
               }
             />
-            <Button
+            <ActionButton
               title="Vazgeç"
               disabled={busy}
               onPress={() => setRemoveGrant(false)}
@@ -101,7 +102,7 @@ export function MetaAdsDraft({
         <>
           <Text>Pilot reklam hesabı · {draft.accountId}</Text>
           {!connected ? (
-            <Button
+            <ActionButton
               title="Meta Ads yazma iznini aç"
               disabled={busy}
               onPress={() =>
@@ -123,7 +124,7 @@ export function MetaAdsDraft({
                 grubu, reklam ve bütçe eklenmez.
               </Text>
               {!confirm && (
-                <Button
+                <ActionButton
                   title={
                     declared
                       ? "Özel kategori beyanı onaylandı ✓"
@@ -134,7 +135,7 @@ export function MetaAdsDraft({
                 />
               )}
               {declared && !confirm && (
-                <Button
+                <ActionButton
                   title="Duraklatılmış kampanyayı incele"
                   disabled={busy}
                   onPress={() => setConfirm(true)}
@@ -146,7 +147,7 @@ export function MetaAdsDraft({
                     Taslak adı Meta Ads’e gönderilecek ve duraklatılmış kampanya
                     oluşturulacak.
                   </Text>
-                  <Button
+                  <ActionButton
                     title="Onayla ve oluştur"
                     disabled={busy}
                     onPress={() =>
@@ -170,7 +171,7 @@ export function MetaAdsDraft({
                       })
                     }
                   />
-                  <Button
+                  <ActionButton
                     title="Vazgeç"
                     disabled={busy}
                     onPress={() => setConfirm(false)}

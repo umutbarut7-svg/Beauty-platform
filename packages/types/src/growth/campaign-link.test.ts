@@ -6,6 +6,7 @@ import {
   parseCampaignLink,
   campaignBookingFields,
   withdrawCampaignMeasurement,
+  readCampaignSummary,
 } from "./campaign-link.js";
 const origin = "https://links.orzell.app",
   target = { businessId: "b", serviceId: "s" },
@@ -55,4 +56,68 @@ describe("campaign sharing and explicit measurement", () => {
       withdrawCampaignMeasurement({ request }, "b", "a", "u"),
     ).rejects.toThrow("receipt");
   });
+  it("preserves integer campaign amounts by currency and rejects inconsistent or duplicated rows", async () => {
+    const row = {
+      campaignId: "campaign",
+      campaignName: "CI campaign",
+      currency: "TRY",
+      collectedMinor: "9007199254740998",
+      refundedMinor: "2",
+      netMinor: "9007199254740996",
+    };
+    const summary = {
+      businessId: "b",
+      metric: "CONSENTED_BOOKING_LINKS",
+      attributionStatus: "NOT_VERIFIED",
+      linked: 1,
+      completed: 1,
+      since: "2026-11-15T00:00:00Z",
+      until: "2026-12-15T00:00:00Z",
+    };
+    const read = (items: unknown[]) =>
+      readCampaignSummary(
+        {
+          request: vi.fn().mockResolvedValue({
+            ...summary,
+            revenue: { items, truncated: false },
+          }),
+        },
+        "b",
+      );
+    await expect(
+      read([row, { ...row, currency: "EUR" }]),
+    ).resolves.toMatchObject({
+      revenue: { items: [row, { ...row, currency: "EUR" }] },
+    });
+    await expect(
+      read([{ ...row, netMinor: "9007199254740997" }]),
+    ).rejects.toThrow("revenue row");
+    await expect(read([row, row])).rejects.toThrow("Duplicate");
+  });
+});
+
+it.each([
+  "fbclid",
+  "igsh",
+  "gclid",
+  "gbraid",
+  "wbraid",
+  "ttclid",
+  "si",
+  "utm_source",
+])("discards %s without changing booking scope or granting consent", (key) => {
+  const base = campaignShareLink(origin, target, token);
+  const decorated = base + "&" + key + "=sample_123";
+  const parsed = parseCampaignLink(decorated, origin);
+  expect(parsed).toEqual({ target, token });
+  expect(campaignBookingFields(parsed?.token ?? null, false)).toEqual({});
+  for (const suffix of [
+    "&serviceId=elsewhere",
+    "&redirect=other",
+    "&" + key + "=again",
+  ])
+    expect(parseCampaignLink(decorated + suffix, origin)).toBeNull();
+  expect(
+    parseCampaignLink(base + "&" + key + "=https%3A%2F%2Fexample.test", origin),
+  ).toBeNull();
 });

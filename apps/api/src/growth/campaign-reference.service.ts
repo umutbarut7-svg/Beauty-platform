@@ -169,16 +169,38 @@ export class CampaignReferenceService {
     );
     const until = new Date(),
       since = new Date(until.getTime() - 30 * 86400000);
-    const where = { businessId, createdAt: { gte: since, lt: until } };
-    const [linked, completed] = await Promise.all([
-      this.db.growthCampaignBooking.count({ where }),
-      this.db.growthCampaignBooking.count({
-        where: { ...where, appointment: { status: "COMPLETED" } },
-      }),
-    ]);
+    const canReadRevenue = await this.permissions
+      .assertBusinessAccess(user, businessId, "financial:read")
+      .then(() => true)
+      .catch((error: unknown) => {
+        if (error instanceof ForbiddenException) return false;
+        throw error;
+      });
+    const where = {
+      businessId,
+      consentVersion: CAMPAIGN_CONSENT_VERSION,
+      createdAt: { gte: since, lt: until },
+    };
+    const [linked, completed, returning, revenue] = await this.db.$transaction(
+      async (tx: PrismaService) =>
+        Promise.all([
+          tx.growthCampaignBooking.count({ where }),
+          tx.growthCampaignBooking.count({
+            where: { ...where, appointment: { status: "COMPLETED" } },
+          }),
+          this.campaignReturns(tx, businessId, since, until),
+          canReadRevenue
+            ? this.campaignRevenue(tx, businessId, since, until)
+            : null,
+        ] as const),
+      { isolationLevel: "RepeatableRead" },
+    );
     if (
       !Number.isSafeInteger(linked) ||
       !Number.isSafeInteger(completed) ||
+      !Number.isSafeInteger(returning) ||
+      returning < 0 ||
+      returning > completed ||
       completed > linked
     )
       throw new BadRequestException("Campaign counts changed; reload");
@@ -188,9 +210,93 @@ export class CampaignReferenceService {
       until,
       linked,
       completed,
+      returning,
+      revenue,
       metric: "CONSENTED_BOOKING_LINKS",
       attributionStatus: "NOT_VERIFIED",
     };
+  }
+
+  private async campaignReturns(
+    tx: PrismaService,
+    businessId: string,
+    since: Date,
+    until: Date,
+  ) {
+    const [row] = await tx.$queryRaw<Array<{ returning: bigint }>>`
+      SELECT COUNT(*) AS "returning"
+      FROM "GrowthCampaignBooking" link
+      JOIN "Appointment" a ON a."businessId" = link."businessId" AND a.id = link."appointmentId"
+      WHERE link."businessId" = ${businessId}
+        AND link."consentVersion" = ${CAMPAIGN_CONSENT_VERSION}
+        AND link."createdAt" >= ${since} AND link."createdAt" < ${until}
+        AND a."status" = 'COMPLETED'
+        AND EXISTS (
+          SELECT 1 FROM "Appointment" history
+          WHERE history."businessId" = a."businessId"
+            AND (history."customerId" = a."customerId"
+              OR history."businessCustomerId" = a."businessCustomerId")
+            AND (history."customerId" IS NULL OR a."customerId" IS NULL OR history."customerId" = a."customerId")
+            AND history."status" = 'COMPLETED' AND history.id <> a.id
+            AND history."completedAt" < a."createdAt"
+        )
+    `;
+    return Number(row?.returning);
+  }
+
+  private async campaignRevenue(
+    tx: PrismaService,
+    businessId: string,
+    since: Date,
+    until: Date,
+  ) {
+    const items: Array<{
+      campaignId: string;
+      campaignName: string;
+      currency: string;
+      collectedMinor: string;
+      refundedMinor: string;
+      netMinor: string;
+    }> = await tx.$queryRawUnsafe(
+      `
+      SELECT campaign.id AS "campaignId", campaign.name AS "campaignName",
+             charge.currency,
+             SUM(charge."amountMinor")::text AS "collectedMinor",
+             SUM(refunds.refunded)::text AS "refundedMinor",
+             SUM(charge."amountMinor" - refunds.refunded)::text AS "netMinor"
+      FROM "GrowthCampaignBooking" link
+      JOIN "Appointment" appointment
+        ON appointment."businessId" = link."businessId"
+       AND appointment.id = link."appointmentId"
+       AND appointment.status = 'COMPLETED'
+      JOIN "GrowthCampaign" campaign
+        ON campaign."businessId" = link."businessId" AND campaign.id = link."campaignId"
+      JOIN "FinancialLedgerEntry" charge
+        ON charge."businessId" = link."businessId"
+       AND charge."sourceId" = link."appointmentId"
+       AND charge.currency = appointment.currency
+       AND charge."sourceType" IN ('APPOINTMENT', 'BOOKING')
+       AND charge.type = 'CHARGE' AND charge."createdAt" < $3
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(SUM(refund."amountMinor"), 0) AS refunded
+        FROM "RefundRecord" refund
+        WHERE refund."businessId" = charge."businessId"
+          AND refund."originalEntryId" = charge.id
+          AND refund.currency = charge.currency AND refund."createdAt" < $3
+      ) refunds
+      WHERE link."businessId" = $1
+        AND link."consentVersion" = $4
+        AND link."createdAt" >= $2 AND link."createdAt" < $3
+      GROUP BY campaign.id, campaign.name, charge.currency
+      ORDER BY campaign.id, charge.currency
+      LIMIT 101
+    `,
+      businessId,
+      since,
+      until,
+      CAMPAIGN_CONSENT_VERSION,
+    );
+    return { items: items.slice(0, 100), truncated: items.length > 100 };
   }
   async withdraw(
     user: AuthenticatedUser,

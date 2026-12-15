@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { InventoryModule } from "../inventory/inventory.module.js";
+import { MonetizationModule } from "../monetization/monetization.module.js";
 import { AppointmentsModule } from "../appointments/appointments.module.js";
 import { DiscoveryModule } from "../discovery/discovery.module.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -46,6 +48,8 @@ import { MarketplaceLiquidityModule } from "../marketplace-liquidity/marketplace
     ProfessionalIntelligenceModule,
     BusinessIntelligenceModule,
     MarketplaceLiquidityModule,
+    InventoryModule,
+    MonetizationModule,
   ],
   controllers: [AgentController],
   providers: [

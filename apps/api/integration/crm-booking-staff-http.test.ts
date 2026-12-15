@@ -11,6 +11,8 @@ import { PrismaClient } from "@prisma/client";
 import {
   MvpApiClient,
   appointmentCollection,
+  readAppointmentMaterials,
+  recordAppointmentMaterials,
   cashRecovery,
   financialCash,
   salesRecovery,
@@ -33,7 +35,10 @@ import { ResourceIdPipe } from "../src/businesses/resource-id.pipe.js";
 import type { PrismaService } from "../src/database/prisma.service.js";
 import { GlobalizationEngine } from "../src/globalization/globalization-engine.service.js";
 import { AuditService } from "../src/infrastructure/audit.service.js";
-import { InventoryController } from "../src/inventory/inventory.controller.js";
+import {
+  AppointmentMaterialsController,
+  InventoryController,
+} from "../src/inventory/inventory.controller.js";
 import { InventoryService } from "../src/inventory/inventory.service.js";
 import { AppointmentsController } from "../src/appointments/appointments.controller.js";
 import { AppointmentsService } from "../src/appointments/appointments.service.js";
@@ -187,6 +192,7 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
       CustomersController,
       StaffController,
       InventoryController,
+      AppointmentMaterialsController,
       StaffEarningsController,
       StaffPerformanceController,
       MonetizationController,
@@ -496,6 +502,53 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
       "IN_PROGRESS",
       "COMPLETED",
     ]);
+    const material = await db.catalogProduct.create({
+      data: {
+        businessId,
+        sku: "PILOT-MATERIAL",
+        name: "Synthetic pilot material",
+        price: "10",
+        currency: "TRY",
+        unit: "ML",
+        stockQuantity: "5",
+      },
+    });
+    const routine = {
+      reason: "Pilot service material",
+      items: [{ productId: material.id, quantity: "1.125" }],
+    };
+    expect(
+      await readAppointmentMaterials(api, businessId, appointment.id),
+    ).toBeNull();
+    const recordedMaterial = await recordAppointmentMaterials(
+      api,
+      businessId,
+      appointment.id,
+      routine,
+    );
+    expect(
+      await recordAppointmentMaterials(
+        api,
+        businessId,
+        appointment.id,
+        routine,
+      ),
+    ).toEqual(recordedMaterial);
+    expect(
+      await readAppointmentMaterials(api, businessId, appointment.id),
+    ).toEqual(recordedMaterial);
+    await expect(
+      readAppointmentMaterials(foreign, businessId, appointment.id),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(recordedMaterial.items).toMatchObject([
+      { productId: material.id, quantityAfter: "3.875" },
+    ]);
+    expect(
+      await db.inventoryMovement.count({
+        where: { businessId, productId: material.id },
+      }),
+    ).toBe(1);
+
     const appointmentDetail = await businessCustomers.readCustomerAppointment(
       api,
       businessId,
@@ -858,7 +911,7 @@ it("reconciles the synthetic Restart Hair Design pilot through authenticated HTT
       ),
     ).toBe(100000n);
     expect(await db.refundRecord.count({ where: { businessId } })).toBe(1);
-    expect(await db.inventoryMovement.count({ where: { businessId } })).toBe(2);
+    expect(await db.inventoryMovement.count({ where: { businessId } })).toBe(3);
     await api.logout();
     await foreign.logout();
   } finally {

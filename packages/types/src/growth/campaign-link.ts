@@ -150,6 +150,11 @@ export async function readCampaignSummary(api: Api, b: string) {
     !Number.isSafeInteger(r.completed) ||
     r.completed < 0 ||
     r.completed > r.linked ||
+    (r.returning !== undefined &&
+      (typeof r.returning !== "number" ||
+        !Number.isSafeInteger(r.returning) ||
+        r.returning < 0 ||
+        r.returning > r.completed)) ||
     typeof r.since !== "string" ||
     typeof r.until !== "string" ||
     Date.parse(r.until) - Date.parse(r.since) !== 30 * 86400000
@@ -158,7 +163,60 @@ export async function readCampaignSummary(api: Api, b: string) {
   return {
     linked: r.linked,
     completed: r.completed,
+    returning: r.returning ?? null,
     since: r.since,
     until: r.until,
+    revenue: parseCampaignRevenue(r.revenue),
   };
+}
+
+function parseCampaignRevenue(value: unknown) {
+  if (value == null) return null;
+  const r = object(value);
+  if (
+    typeof r.truncated !== "boolean" ||
+    !Array.isArray(r.items) ||
+    r.items.length > 100 ||
+    (r.truncated && r.items.length !== 100)
+  )
+    throw new Error("Invalid campaign revenue");
+  const seen = new Set<string>();
+  const minor = (value: unknown): value is string =>
+    typeof value === "string" && /^(?:0|[1-9]\d{0,29})$/.test(value);
+  const items = r.items.map((value) => {
+    const row = object(value);
+    const {
+      campaignId,
+      campaignName,
+      currency,
+      collectedMinor,
+      refundedMinor,
+      netMinor,
+    } = row;
+    if (
+      !resourceId(campaignId) ||
+      typeof campaignName !== "string" ||
+      !campaignName.trim() ||
+      campaignName.length > 500 ||
+      typeof currency !== "string" ||
+      !/^[A-Z]{3}$/.test(currency) ||
+      !minor(collectedMinor) ||
+      !minor(refundedMinor) ||
+      !minor(netMinor) ||
+      BigInt(collectedMinor) - BigInt(refundedMinor) !== BigInt(netMinor)
+    )
+      throw new Error("Invalid campaign revenue row");
+    const key = `${campaignId}:${currency}`;
+    if (seen.has(key)) throw new Error("Duplicate campaign revenue row");
+    seen.add(key);
+    return {
+      campaignId,
+      campaignName,
+      currency,
+      collectedMinor,
+      refundedMinor,
+      netMinor,
+    };
+  });
+  return { items, truncated: r.truncated };
 }

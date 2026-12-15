@@ -167,16 +167,16 @@ export function BusinessCashDesk({
   }
   return (
     <section aria-label="Kasa yönetimi">
-      <h3>Kasa yönetimi</h3>
+      <h3 id="business-cash" tabIndex={-1}>
+        Kasa yönetimi
+      </h3>
       <p>
         Fiziksel nakit sayımı ve satış dışı hareket kaydı. POS, banka veya yeni
         ödeme işlemi başlatılmaz.
       </p>
-      {btn("Kasa ve bekleyen işlem durumunu yenile", load)}
+      {btn("Kasayı ve bekleyen işlemleri kontrol et", load)}
       {notice && <p role="status">{notice}</p>}
-      {!journal && (
-        <p>Sunucudaki kurtarma durumu doğrulanmadan kayıt yapılamaz.</p>
-      )}
+      {!journal && <p>Yeni kayıt için önce bekleyen işlemleri kontrol edin.</p>}
       {data && (
         <>
           <p>{data.current ? "Kasa açık" : "Açık kasa yok"}</p>

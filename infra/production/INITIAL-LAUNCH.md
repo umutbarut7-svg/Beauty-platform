@@ -85,6 +85,29 @@ AL2023 Docker paketini yalnız eksikse kurar, farklı var olan eklentiyi korur v
 5. Alarm şablonunu ve zamanlayıcıyı yalnız alarm maliyeti/dağıtımı onaylandığında etkinleştir. En az bir alarm teslimini ve normale dönüşü kontrollü biçimde doğrula. Mevcut test kanıtlarını tekrar kullan; canlı provider kapıları ayrı.
 6. Onaylı DNS kayıtları hazır olduğunda, ayrı ingress/yayın kararıyla `initial-launch.py open --manifest MANIFEST --expected-sha SHA --account ACCOUNT --database DB --approved` çalışır. Yalnız aynı staged manifest açılır. Başlangıç veya HTTPS readiness başarısız olursa yeni gateway durdurulur. Başarılı readiness sonrasında yayınlanmış hizmet, kampanya, rezervasyon ve izinli sentetik tahsilat/mutabakat zinciri bütünleşik adayda doğrulanır. Build 1242 imzalama ve mevcut iç gruba dağıtım ayrıca onaylanır. Android en son.
 
+## Üretim RDS geri yükleme tatbikatı
+
+- DB-first değişiklik setinde `ProvisionApplicationHost=false` iken RDS durumunu ve geri yüklenebilir zaman aralığını AWS üzerinden okuyun. TLS, SQL rolleri ve veri doğrulaması için sonraki onaylı aşamada üretim VPC’sindeki yetkili operatör bağlantısını kullanın. Gateway kapalı kalır.
+- Ayrı geri yükleme onayında kaynak DB kimliğini, Stockholm hesabını, snapshot kimliğini veya UTC geri dönme zamanını ve ayrı test DB kimliğini kaydedin. Hedef için onaylı özel DB subnet grubu, operatöre sınırlı güvenlik grubu ve `rds.force_ssl` parametre grubunu açıkça seçin. Hedefi şifreli ve kamuya kapalı doğrulayın. Üretim API, worker, DNS ve sır dosyalarını test hedefine yönlendirmeyin. [RDS PITR](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html) · [Snapshot geri yükleme](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_RestoreFromSnapshot.html)
+- Doğrulanmış RDS CA ile hedefe bağlanıp beklenen migration listesini, `btree_gist` ve `vector` uzantılarını, tablo sahipliğini ve ayrı uygulama rolünün erişimlerini karşılaştırın. Pilot verisi varsa aynı geri yükleme noktasını temsil eden yetkili tutanakla işletme bazında kayıt adetlerini ve para birimi başına finans toplamlarını uzlaştırın. Kanıta müşteri satırları veya sırlar koymayın.
+- Kaynak ve hedef kimliği, kaynak geri yükleme noktası, aday SHA, gözlenen erişim ve veri kontrolleri, tatbikat sonucu ve hedefin kapatılma kaydını #24’e bağlayın. `LatestRestorableTime` yedek uygunluğu kanıtıdır. Üretim RDS geri yükleme kabulü, ayrı hedefteki gözlenen sonuçla tamamlanır.
+
+## İlk yayın kapsamı ve pilot sonrası iş sırası
+
+İlk pilotun B2B kapsamı mevcut tedarikçi kataloğu, teklif isteği, alıcı notu, fiyat veya ret yanıtı ve iptal akışıdır. 15 Aralık 2026 tarihinde teklif başına özel, yazılı işletme–tedarikçi sohbeti pilot sonrası geliştirme kapsamına onaylandı. Tasarım, teklifin alıcı ve tedarikçi taraflarının güncel yetkisini ayrı doğrular. Bildirim, spam sınırı, engelleme, şikâyet ve denetim B2C randevu konuşmalarından ayrı uygulanır. İlk yayın takvimi mevcut pilot kapsamıyla ilerler. Pilot sonrası uygulama, bağımsız inceleme, harcama ve yayın için mevcut onaylar geçerlidir.
+
+## Kalıcı ürün ve teknoloji direktifi
+
+ORZELL, karşılaştırılabilir işlerde hız, işlem kolaylığı, güvenilirlik ve işletmeye sağladığı değerle rakiplerinin önüne geçmeyi hedefler. Üstünlük, eşdeğer görevlerde ölçülen sonuçlarla değerlendirilir. Sade ve premium ORZELL deneyimi, orijinal marka kimliğiyle mobil, web ve masaüstünde aynı işi aynı kurallarla tamamlatır.
+
+- Temel işlemlerde, kullanıcının ilgili ekrana ulaştığı noktadan hedefe 1–3 dokunuş veya tıklama amaçlanır. Gereksiz menüler, ara ekranlar, tekrar veri girişi ve eğitim ihtiyacı kaldırılır. İkonların anlamı, butonların eylemi ve hata sonrası izlenecek adım arayüzden anlaşılır. Zorunlu izin, güvenlik, ödeme ve finansal onay adımları korunur.
+- AI asistanları, akıllı eşleştirme, otomasyon, müşteri kazanımı, rezervasyon, CRM, stok, finansal tahmin ve B2B aynı yetkili ve güncel ürün verileriyle bütünleşir. Öneriler kullanıcıyı doğrudan kaynak kayda, ilgili işleme veya çözüm ekranına götürür. Canlı finansal işlem ve veri değişikliği mevcut yetki ve onaylarla yürütülür.
+- Mevcut teknolojiler yeniden geliştirilmez. Kural tabanlı ve yetkili kaynak verisi yeterliyse ücretli AI çağrısı yapılmaz. Gereksiz ağ çağrıları, yüklemeler, tekrarlar ve bekleme kaldırılır. Performans, güvenilirlik ve işlem maliyeti birlikte değerlendirilir.
+- Pilot, müşteri memnuniyeti, işlem kolaylığı, rezervasyon dönüşümü, müşteri sadakati, işletme kazancı ve gönüllü organik tavsiye ile değerlendirilir. Müşteri ve çalışan bilgileri yalnız gerek duyulan kapsamda işlenir. Kullanıcıların her gün dönmesini sağlayan değer, tamamlanabilen iş ve ölçülen sonuç üzerinden geliştirilir.
+- İlk yayın için doğrulanmış kritik işlev ve deneyim eksikleri önceliklidir. Bağımsız işler eşzamanlı ilerler. Build 1242 ve kabul kanıtları korunur. Android kabulü en sondadır. Güvenlik, finansal bütünlük, gizlilik, bağımsız inceleme ve ayrı harcama, kaynak açılışı, imzalama, birleştirme ve dağıtım onayları geçerlidir.
+
+Uygulama ve ölçüm için [bütünleşik final yayın kabul ölçütlerini](../../docs/stage-33/orzell-final-candidate-20261213.md#ürün-ve-deneyim-kabul-ölçütleri) kullanın. Güncel öncelikler ve kanıtlar [GitHub #24](https://github.com/umutbarut7-svg/Beauty-platform/issues/24) üzerinden devredilir.
+
 ## Geri dönüş
 
 Başarılı migration kaydedildiyse core başlangıcı tekrar denenebilir ve migration yeniden çalışmaz. Migration sonucu belirsizse faz kaydını silme; schema geçmişini, snapshot'ı ve veri bütünlüğünü yetkili operatörle uzlaştır. Gateway geri çekilmesi veritabanını geri almaz. Önceki imaja dönüş yalnız şema geriye uyumluysa; DB geri yükleme ayrı onay ve veri uzlaştırması gerektirir. GitHub ve uygulama üzerinden müşteri trafiği açma, bu kontrollerden ayrı onaylıdır.

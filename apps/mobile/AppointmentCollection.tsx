@@ -1,6 +1,11 @@
+import { ApiError } from "@beauty-platform/types";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  appointmentCollection as col,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitSalesRecovery } from "./sales-recovery";
@@ -12,6 +17,7 @@ import type { TicketDraft } from "./sales-ticket";
 import {
   METHODS,
   readAppointmentCollection,
+  readAppointmentCheckout,
   type CollectionSnapshot,
   type CollectionCommand,
   type Method,
@@ -36,16 +42,50 @@ const names: Record<Method, string> = {
 export function AppointmentCollection(props: Props) {
   if (!props.authScopeKey.trim()) return null;
   return (
-    <SalesRecoveryGate {...props}>
-      <Panel
-        key={JSON.stringify([
-          props.authScopeKey,
-          props.businessId,
-          props.retail ? "retail" : "appointment",
-          props.appointmentId,
-        ])}
-        {...props}
-      />
+    <Checkout
+      key={JSON.stringify([
+        props.authScopeKey,
+        props.businessId,
+        props.retail,
+        props.appointmentId,
+      ])}
+      {...props}
+    />
+  );
+}
+
+function Checkout(props: Props) {
+  const palette = useOrzellPalette();
+  const [entry, setEntry] = useState<Awaited<
+    ReturnType<typeof readAppointmentCheckout>
+  > | null>(null);
+  if (!props.retail && !entry)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        disabled={props.busy}
+        onPress={() =>
+          void props.run(async () => {
+            setEntry(
+              await readAppointmentCheckout(
+                props.api,
+                {
+                  businessId: props.businessId,
+                  appointmentId: props.appointmentId,
+                },
+                props.authScopeKey,
+              ),
+            );
+          })
+        }
+        style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
+      >
+        <Text style={{ color: palette.lavender }}>Adisyon ve tahsilatı aç</Text>
+      </Pressable>
+    );
+  return (
+    <SalesRecoveryGate {...props} initialJournal={entry?.journal}>
+      <Panel {...props} initialCollection={entry?.collection} />
     </SalesRecoveryGate>
   );
 }
@@ -60,7 +100,8 @@ function Panel({
   returnStore,
   busy,
   run,
-}: Props) {
+  initialCollection,
+}: Props & { initialCollection?: CollectionSnapshot }) {
   const palette = useOrzellPalette();
   const recoveryAccess = useSalesRecoveryAccess();
   const writable = recoveryAccess?.writable === true;
@@ -74,14 +115,16 @@ function Panel({
       : [authScopeKey, businessId, appointmentId],
   );
   const ticketPending = () => !retail && ticketStore.has(scopeKey);
-  const [data, setData] = useState<CollectionSnapshot | null>(null);
+  const initialData =
+    recoveryAccess?.revision === 0 ? (initialCollection ?? null) : null;
+  const [data, setData] = useState<CollectionSnapshot | null>(initialData);
   const [returnRevision, setReturnRevision] = useState(0);
   // Revision updates visibility; write guards always read the current map.
   void returnRevision;
   const returnPending = () =>
     !!data?.ticket &&
     returnStore.has(JSON.stringify([authScopeKey, businessId, data.ticket.id]));
-  const [method, setMethod] = useState<Method>("CASH");
+  const [method, setMethod] = useState<Method | null>(null);
   const [amount, setAmount] = useState("");
   const [draft, setDraft] = useState<CollectionCommand | null>(null);
   const [uncertain, setUncertain] = useState<CollectionCommand | null>(
@@ -91,30 +134,37 @@ function Panel({
   const epoch = useRef(0),
     locked = useRef(false);
   useEffect(() => {
-    setData(null);
+    setData(initialData);
     setDraft(null);
     setAmount("");
+    setMethod(null);
     setMessage("");
     setUncertain(pendingStore.get(scopeKey) ?? null);
     return () => {
       epoch.current++;
       locked.current = false;
     };
-  }, [api, pendingStore, scopeKey]);
+  }, [api, initialData, pendingStore, scopeKey]);
   async function refresh() {
     if (locked.current) return;
     locked.current = true;
     const current = ++epoch.current;
     setData(null);
     setDraft(null);
+    setMethod(null);
+    setAmount("");
     try {
       const next = await readAppointmentCollection(api, scope);
-      if (current === epoch.current) setData(next);
+      if (current === epoch.current) {
+        setData(next);
+        setMessage("");
+      }
     } finally {
       if (current === epoch.current) locked.current = false;
     }
   }
-  function prepare() {
+  function prepare(full = false) {
+    if (!method) return;
     if (
       !writable ||
       !data ||
@@ -126,13 +176,15 @@ function Panel({
     )
       return;
     try {
-      const amountMinor = tryMinor(amount, true);
+      const amountMinor = full ? data.remainingMinor : tryMinor(amount, true);
+      if (BigInt(amountMinor) <= 0n) return;
       if (BigInt(amountMinor) > BigInt(data.remainingMinor))
         throw new Error("Tutar kalan tahsilatı aşamaz.");
       // A fresh key is created for each explicitly prepared, distinct payment.
       const requestId =
         "collection-" + Date.now() + "-" + Math.random().toString(36).slice(2);
       setDraft({ method, amountMinor, requestId });
+      setMethod(null);
       setMessage("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Tutar geçersiz.");
@@ -151,6 +203,7 @@ function Panel({
     setDraft(null);
     setData(null);
     setMessage("");
+    let receiptVerified = false;
     try {
       await submitSalesRecovery(
         api,
@@ -166,6 +219,7 @@ function Panel({
         },
       );
       // Only a verified receipt clears the exact pending request.
+      receiptVerified = true;
       pendingStore.delete(scopeKey);
       if (current === epoch.current) {
         setUncertain(null);
@@ -176,6 +230,12 @@ function Panel({
       }
     } catch (error) {
       if (current === epoch.current) {
+        if (receiptVerified) {
+          setMessage(
+            "Tahsilat kaydı doğrulandı. Güncel bakiye yüklenemedi. Ödemeyi tekrarlamayın. Adisyon ve tahsilatı yenileyin.",
+          );
+          throw error;
+        }
         invalidateRecovery?.();
         setMessage(
           "Kurtarma kayıtlarını kontrol edin; yeni tahsilat yapmayın.",
@@ -191,7 +251,7 @@ function Panel({
       accessibilityRole="button"
       disabled={busy}
       onPress={press}
-      style={{ paddingVertical: 8 }}
+      style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
     >
       <Text style={{ color: palette.lavender }}>{label}</Text>
     </Pressable>
@@ -236,6 +296,12 @@ function Panel({
                 onSaved={refresh}
               />
             )}
+          {data.ticket?.discountPercent && (
+            <Text>
+              Adisyon indirimi %{data.ticket.discountPercent} ·{" "}
+              {formatMinorUnits(data.ticket.discountMinor, "TRY")}
+            </Text>
+          )}
           {data.ticket?.lines.map((line) => (
             <Text key={line.position}>
               {line.label} · {line.quantity} ×{" "}
@@ -281,10 +347,29 @@ function Panel({
           )}
           <Text>Son tahsilat kayıtları (iade hariç)</Text>
           {data.items.map((row) => (
-            <Text key={row.id}>
-              {row.method ? names[row.method] : "Yöntem bilinmiyor"} ·{" "}
-              {money(row.amountMinor, data.currency)}
-            </Text>
+            <View key={row.id + ":" + (row.revision ?? 0)}>
+              <Text>
+                {row.method ? names[row.method] : "Yöntem bilinmiyor"} ·{" "}
+                {money(row.amountMinor, data.currency)}
+              </Text>
+              {scope && row.method && data.currency === "TRY" && (
+                <Correction
+                  api={api}
+                  scope={scope}
+                  row={row}
+                  busy={busy}
+                  run={run}
+                  writable={
+                    writable &&
+                    !draft &&
+                    !uncertain &&
+                    !ticketPending() &&
+                    !returnPending()
+                  }
+                  refresh={refresh}
+                />
+              )}
+            </View>
           ))}
           {data.currency !== "TRY" ? (
             <Text>Bu para biriminde manuel tahsilat henüz etkin değil.</Text>
@@ -296,6 +381,7 @@ function Panel({
             !returnPending() &&
             BigInt(data.remainingMinor) > 0n && (
               <>
+                <Text>Ödeme yöntemi seçin</Text>
                 <View
                   style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
                 >
@@ -331,7 +417,14 @@ function Panel({
                     borderColor: palette.border,
                   }}
                 />
-                {link("Tahsilatı hazırla", prepare)}
+                {method && (
+                  <>
+                    {link("Tahsilatı hazırla", () => prepare())}
+                    {link("Kalan tutarın tamamını hazırla", () =>
+                      prepare(true),
+                    )}
+                  </>
+                )}
               </>
             )
           )}
@@ -366,6 +459,121 @@ function Panel({
           )}
         </>
       )}
+    </View>
+  );
+}
+
+function Correction({
+  api,
+  scope,
+  row,
+  busy,
+  run,
+  writable,
+  refresh,
+}: {
+  api: MvpApiClient;
+  scope: col.CollectionScope;
+  row: col.PaymentRow;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  writable: boolean;
+  refresh: () => Promise<void>;
+}) {
+  const palette = useOrzellPalette();
+  const [reason, setReason] = useState("");
+  const [history, setHistory] = useState<col.CorrectionHistory | null>(null);
+  const [editing, setEditing] = useState(false);
+  const locked = useRef(false);
+  const button = (label: string, action: () => void, disabled = false) => (
+    <Pressable
+      accessibilityRole="button"
+      disabled={busy || disabled}
+      onPress={action}
+      style={{ paddingVertical: 12, opacity: busy || disabled ? 0.5 : 1 }}
+    >
+      <Text>{label}</Text>
+    </Pressable>
+  );
+  function load() {
+    void run(async () => {
+      const page = await col.readCorrections(
+        api,
+        scope,
+        row,
+        history?.items.at(-1)?.revision,
+      );
+      setHistory({
+        ...page,
+        items: [...(history?.items ?? []), ...page.items],
+      });
+    });
+  }
+  function save(method: col.Method) {
+    if (locked.current || !writable || busy) return;
+    locked.current = true;
+    void run(async () => {
+      try {
+        await col.correctTender(api, scope, row, method, reason);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401))
+          await refresh();
+        throw error;
+      }
+      await refresh();
+    }).finally(() => {
+      locked.current = false;
+    });
+  }
+  return (
+    <View>
+      {row.revision && (!history || history.hasMore)
+        ? button(history ? "Daha eski düzeltmeler" : "Düzeltme geçmişi", load)
+        : null}
+      {history?.items.map((item) => (
+        <Text key={item.revision}>
+          {new Date(item.createdAt).toLocaleString("tr-TR")} · {item.actorId} ·{" "}
+          {names[item.priorMethod]} → {names[item.method]} · {item.reason}
+        </Text>
+      ))}
+      {writable &&
+        (!editing ? (
+          button("Yöntemi düzelt", () => setEditing(true))
+        ) : (
+          <View>
+            <Text>
+              Yalnızca kayıt yöntemi değişir. Yeni tahsilat veya iade yapılmaz.
+              Nakit için ilk işlemin kasası açık olmalı.
+            </Text>
+            <TextInput
+              accessibilityLabel="Düzeltme nedeni"
+              placeholder="Düzeltme nedeni"
+              value={reason}
+              maxLength={300}
+              editable={!busy}
+              onChangeText={setReason}
+              style={{
+                color: palette.text,
+                borderColor: palette.border,
+                borderWidth: 1,
+                padding: 10,
+              }}
+            />
+            {col.METHODS.filter((m) => m !== row.method).map((m) => (
+              <View key={m}>
+                {button(
+                  names[m] + " olarak kaydet",
+                  () => save(m),
+                  reason.trim().length < 3,
+                )}
+              </View>
+            ))}
+            {button("Vazgeç", () => {
+              setReason("");
+              setEditing(false);
+            })}
+          </View>
+        ))}
     </View>
   );
 }

@@ -739,6 +739,9 @@ export function BusinessCustomers({
     ReturnType<typeof listBusinessCustomers>
   > | null>(null);
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
+  const [recovery, setRecovery] = useState<Awaited<
+    ReturnType<typeof crm.readRecoveryCandidates>
+  > | null>(null);
   type LegacyCustomers = Awaited<ReturnType<typeof readAppointmentCustomers>>;
   const [legacy, setLegacy] = useState<LegacyCustomers | null>(null);
   const [legacyCustomer, setLegacyCustomer] = useState<
@@ -822,7 +825,35 @@ export function BusinessCustomers({
 
   return (
     <>
-      <Text style={{ fontSize: 20, fontWeight: "700" }}>Müşteriler (CRM)</Text>
+      <Text style={{ fontSize: 20, fontWeight: "700" }}>Müşterilerim</Text>
+      {button(
+        "Geri kazanım adaylarını incele",
+        async () => {
+          setRecovery(null);
+          setRecovery(await crm.readRecoveryCandidates(api, businessId));
+        },
+        true,
+      )}
+      {recovery && !recovery.items.length && (
+        <Text>Geri kazanım için uygun kayıt bulunamadı.</Text>
+      )}
+      {recovery?.items.map((item) => (
+        <View key={item.id}>
+          <Text>
+            {item.serviceName} ·{" "}
+            {new Date(item.lastVisitAt).toLocaleDateString("tr-TR")}
+          </Text>
+          {button(
+            item.name,
+            async () =>
+              setDetail(await readBusinessCustomer(api, businessId, item.id)),
+            true,
+          )}
+        </View>
+      ))}
+      {recovery?.hasMore && (
+        <Text>En son ziyarete göre ilk 20 aday gösteriliyor.</Text>
+      )}
       {!!createMessage && (
         <Text accessibilityLiveRegion="polite">{createMessage}</Text>
       )}
@@ -944,15 +975,41 @@ export function BusinessCustomers({
         </View>
       )}
       {result?.items.map((customer) => (
-        <View key={customer.id}>
-          {button(
-            customerLabel(customer),
-            async () =>
-              setDetail(
-                await readBusinessCustomer(api, businessId, customer.id),
-              ),
-            true,
-          )}
+        <View
+          key={customer.id}
+          style={{
+            flexDirection: "row",
+            gap: 12,
+            alignItems: "center",
+            paddingVertical: 6,
+            borderBottomWidth: 1,
+            borderColor: palette.border,
+          }}
+        >
+          <Text
+            style={{
+              color: palette.lavender,
+              backgroundColor: palette.raised,
+              padding: 12,
+              borderRadius: 24,
+              fontWeight: "700",
+            }}
+          >
+            {customerLabel(customer)
+              .trim()
+              .slice(0, 1)
+              .toLocaleUpperCase("tr-TR")}
+          </Text>
+          <View style={{ flex: 1 }}>
+            {button(
+              customerLabel(customer),
+              async () =>
+                setDetail(
+                  await readBusinessCustomer(api, businessId, customer.id),
+                ),
+              true,
+            )}
+          </View>
         </View>
       ))}
       {result &&

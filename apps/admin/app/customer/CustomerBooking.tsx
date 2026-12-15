@@ -19,6 +19,11 @@ import { CustomerBusinesses } from "./CustomerBusinesses";
 
 const resourceId = /^[A-Za-z0-9_-]{1,64}$/;
 
+export type CustomerBookingOffer = {
+  target: OrzellShareTarget;
+  service: PublishedShareService;
+};
+
 export function CustomerBooking({
   api,
   busy,
@@ -31,6 +36,9 @@ export function CustomerBooking({
   bookings,
   assistantEntry,
   passport,
+  publication,
+  onPublication,
+  onSaveDemand,
 }: {
   api: MvpApiClient;
   busy: boolean;
@@ -43,12 +51,11 @@ export function CustomerBooking({
   bookings: readonly customerPanel.OwnBooking[];
   assistantEntry?: CustomerAssistantEntry;
   passport: readonly PassportEntry[];
+  publication: (CustomerBookingOffer & { revision: number }) | null;
+  onPublication: (offer: CustomerBookingOffer) => void;
+  onSaveDemand: (selection: { service: string; city: string }) => void;
 }) {
   const [linkTarget, setLinkTarget] = useState<OrzellShareTarget | null>(null);
-  const [publication, setPublication] = useState<{
-    target: OrzellShareTarget;
-    service: PublishedShareService;
-  } | null>(null);
   const target = publication?.target ?? linkTarget;
   const bookingHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -73,9 +80,13 @@ export function CustomerBooking({
     }
   }, []);
 
-  async function load(choice: OrzellShareTarget) {
+  async function load(choice: OrzellShareTarget, expiresAt?: string) {
+    const current = () =>
+      expiresAt === undefined || Date.parse(expiresAt) > Date.now();
+    if (!current()) throw new Error("Bu önerinin süresi doldu.");
     if (!sharedBookingEnabled(bookingSetting, choice)) return;
     if (
+      expiresAt === undefined &&
       publication?.target.businessId === choice.businessId &&
       publication.target.serviceId === choice.serviceId &&
       publication.target.professionalId === choice.professionalId
@@ -93,9 +104,11 @@ export function CustomerBooking({
     const raw = await api.request<unknown>(
       "/discovery/shared-service?" + query,
     );
+    if (!current()) throw new Error("Bu önerinin süresi doldu.");
     const service = parsePublishedShareService(raw, choice);
-    if (!service) throw new Error("Hizmet bilgisi doğrulanamadı.");
-    setPublication({ target: choice, service });
+    if (!service || !service.locations.length || !service.professionals.length)
+      throw new Error("Bu hizmetin randevu seçenekleri şu anda açık değil.");
+    onPublication({ target: choice, service });
   }
 
   const enabled = target && sharedBookingEnabled(bookingSetting, target);
@@ -135,9 +148,14 @@ export function CustomerBooking({
               {publication.service.service.name}
             </p>
             <SharedBooking
-              key={JSON.stringify(target)}
+              key={publication.revision}
               apiBase={api.baseUrl}
-              existingSession={{ api, onExpired, onBookingsChanged }}
+              existingSession={{
+                api,
+                onExpired,
+                onBookingsChanged,
+                onSaveDemand,
+              }}
               target={target}
               published={publication.service}
             />
@@ -162,6 +180,7 @@ export function CustomerBooking({
         busy={busy}
         run={run}
         bookingSetting={bookingSetting}
+        discoveryEnabled={discoveryEnabled}
         onBook={load}
       />
     </>

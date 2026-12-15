@@ -1,3 +1,4 @@
+import { Comparisons, useOpeningRead } from "./Comparisons";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
@@ -18,10 +19,7 @@ type Props = {
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
-const money = (v: string, currency = "TRY") =>
-  currency === "TRY"
-    ? formatMinorUnits(v, currency)
-    : v + " " + currency + " (alt birim)";
+const money = (v: string, currency = "TRY") => formatMinorUnits(v, currency);
 export function FinancialReconciliation(props: Props) {
   if (!props.authScopeKey.trim()) return null;
   return (
@@ -34,8 +32,10 @@ export function FinancialReconciliation(props: Props) {
     </View>
   );
 }
-function Panel({ api, businessId, busy, run }: Props) {
+function Panel({ api, businessId, busy: parentBusy, run }: Props) {
   const palette = useOrzellPalette();
+  const first = useOpeningRead(() => load());
+  const busy = parentBusy || first === "loading";
   const [summary, setSummary] = useState<RevenueSummary | null>(null);
   const [result, setResult] = useState<Comparison | null>(null);
   const [day, setDay] = useState("");
@@ -174,12 +174,24 @@ function Panel({ api, businessId, busy, run }: Props) {
         Bugün hariç son 30 tamamlanmış gün. Kayıtlı gelirler, işletme kârı veya
         doğrulanmış banka bakiyesi değildir.
       </Text>
-      {link("Gelir özetini yükle", () => void run(load))}
+      {first === "failed" && !summary && (
+        <Text accessibilityRole="alert">Gelir özeti alınamadı.</Text>
+      )}
+      {link(
+        first === "loading" ? "Özet hazırlanıyor…" : "Gelir özetini yenile",
+        () => void run(load),
+      )}
       {summary && (
         <>
           <Text>
-            {summary.start} – {summary.endExclusive} (bitiş hariç) ·{" "}
-            {summary.timezone}
+            {[
+              Date.parse(summary.start),
+              Date.parse(summary.endExclusive) - 86400000,
+            ]
+              .map((v) =>
+                new Date(v).toLocaleDateString("tr-TR", { timeZone: "UTC" }),
+              )
+              .join(" – ")}
           </Text>
           {!summary.fullHistoryPossible && (
             <Text>İşletme kayıt geçmişi 30 günü kapsamıyor.</Text>
@@ -189,15 +201,19 @@ function Panel({ api, businessId, busy, run }: Props) {
           )}
           {summary.totals.map((t) => (
             <View key={t.currency} style={{ gap: 4 }}>
-              <Text style={{ fontWeight: "600" }}>{t.currency}</Text>
-              <Text>
-                Brüt tahsilat: {money(t.grossRevenueMinor, t.currency)}
-              </Text>
-              <Text>İadeler: {money(t.refundsMinor, t.currency)}</Text>
-              <Text>Komisyon: {money(t.commissionMinor, t.currency)}</Text>
-              <Text>
-                Platform ücretleri: {money(t.platformFeeMinor, t.currency)}
-              </Text>
+              <Comparisons
+                title={"Tahsilat ve kesintiler · " + t.currency}
+                rows={[
+                  ["Tahsilat", t.grossRevenueMinor],
+                  ["İade", t.refundsMinor],
+                  ["Komisyon", t.commissionMinor],
+                  ["Platform", t.platformFeeMinor],
+                ].map(([name, value]) => ({
+                  name: name!,
+                  value: value!,
+                  display: money(value!, t.currency),
+                }))}
+              />
               <Text>
                 Net kayıtlı gelir: {money(t.netRevenueMinor, t.currency)}
               </Text>

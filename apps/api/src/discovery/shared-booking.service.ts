@@ -134,7 +134,7 @@ export class SharedBookingService {
       locationId: query.locationId,
       date: query.date,
     });
-    return { published, slots };
+    return { published, slots, locationId: query.locationId, date: query.date };
   }
   async book(user: AuthenticatedUser, input: SharedCreateBookingDto) {
     this.enabled(input);

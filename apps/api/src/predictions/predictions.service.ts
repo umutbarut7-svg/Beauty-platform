@@ -434,6 +434,9 @@ export class PredictionsService {
         ? {
             windowStart: next.toISOString(),
             windowEnd: new Date(next.getTime() + 14 * 86_400_000).toISOString(),
+            ...(type === "MAINTENANCE_REFRESH_NEED" && f.serviceAffinity
+              ? { serviceId: f.serviceAffinity.id }
+              : {}),
           }
         : null;
     if (type === "REBOOKING_LIKELIHOOD")

@@ -24,8 +24,16 @@ export default function CustomerPage() {
       {process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true" && base ? (
         <CustomerPanel
           apiBase={base}
+          referralOrigin={
+            process.env.ORZELL_REFERRAL_SHARE_ENABLED === "true"
+              ? publicApiBase(process.env.ORZELL_PUBLIC_WEB_ORIGIN)
+              : null
+          }
           discoveryEnabled={process.env.ORZELL_WEB_DISCOVERY_ENABLED === "true"}
           bookingSetting={process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED}
+          appointmentMessagingEnabled={
+            process.env.ORZELL_APPOINTMENT_MESSAGING_ENABLED === "true"
+          }
         />
       ) : (
         <p>Web müşteri paneli şu anda kullanılamıyor.</p>

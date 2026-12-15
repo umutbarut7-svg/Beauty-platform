@@ -4,9 +4,13 @@ import { SemanticPilotPanel } from "./SemanticPilotPanel";
 import {
   assistantPrompts,
   assistantCanAsk,
+  assistantCanSubmitQuestion,
   createAssistantClient,
   allowedResultTool,
   businessGuidanceCards,
+  businessOperationsResult,
+  businessAssistantDestinationLabels,
+  type BusinessAssistantDestination,
   marketplaceObservationView,
   professionalResultView,
   professionalTimelineView,
@@ -19,6 +23,7 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   role: string;
+  onOpen: (destination: BusinessAssistantDestination) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -26,13 +31,47 @@ const date = (v: string) => new Date(v).toLocaleDateString("tr-TR");
 function Result({
   kind,
   response,
+  onOpen,
+  busy,
 }: {
   kind: AssistantKind;
   response: AssistantResponse;
+  onOpen: Props["onOpen"];
+  busy: boolean;
 }) {
   const tool = allowedResultTool(kind, response);
   if (!tool)
     return <p>Bu ekranda doğrulanabilir ayrıntılı sonuç bulunmuyor.</p>;
+  if (tool === "inventory.low_stock" || tool === "financial.forecast_summary") {
+    const result = businessOperationsResult(tool, response.result);
+    if (!result) return <p>İşletme kayıtları doğrulanamadı.</p>;
+    return (
+      <>
+        <h5>{result.title}</h5>
+        {!result.rows.length && <p>{result.empty}</p>}
+        {result.rows.map((row, index) => (
+          <p key={index}>{row}</p>
+        ))}
+        {result.detail && <p>{result.detail}</p>}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onOpen(result.destination)}
+        >
+          {businessAssistantDestinationLabels[result.destination]}
+        </button>
+        {tool === "financial.forecast_summary" && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onOpen("contribution")}
+          >
+            {businessAssistantDestinationLabels.contribution}
+          </button>
+        )}
+      </>
+    );
+  }
   if (tool === "marketplace.demand" || tool === "marketplace.capacity") {
     const rows = marketplaceObservationView(response.result, tool);
     return (
@@ -54,6 +93,16 @@ function Result({
         <p>
           Geçmiş gözlemlerdir; güncel uygunluk veya doğrulanmış talep değildir.
         </p>
+        {tool === "marketplace.capacity" &&
+          rows.some((row) => (row.slots ?? 0) > 0) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onOpen("appointments")}
+            >
+              Güncel randevuları aç
+            </button>
+          )}
       </>
     );
   }
@@ -119,6 +168,13 @@ function Result({
             <h6>{x.title}</h6>
             <p>{x.guidance}</p>
             <p>{date(x.observedAt)}</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onOpen(x.destination)}
+            >
+              {businessAssistantDestinationLabels[x.destination]}
+            </button>
           </div>
         ))}
         <p>
@@ -130,42 +186,58 @@ function Result({
   }
   return <p>Sonuç bu ekranda desteklenmiyor.</p>;
 }
+const questions = new Map([
+  ["Gelirimi artır", "Gelirimi nasıl artırabilirim?"],
+  ["Müşteri kazanımı", "Yeni müşterilere nasıl ulaşabilirim?"],
+  ["Gelir ve gider tahmini", "Gelir ve giderlerim nasıl görünüyor?"],
+  ["Düşük stoktaki ürünler", "Hangi ürünleri sipariş etmeliyim?"],
+  ["Boş saat kapasite", "Hangi saatlerim boş?"],
+  ["İşletme analizi", "İşletmem nasıl gidiyor?"],
+  ["Hizmet talebi", "En çok hangi hizmetler talep ediliyor?"],
+]);
 function Panel({
   api,
   businessId,
   busy,
   run,
+  onOpen,
   kind,
 }: Props & { kind: AssistantKind }) {
   const [response, setResponse] = useState<AssistantResponse | null>(null),
     [failed, setFailed] = useState(false),
     [notice, setNotice] = useState("");
-  const blocked = !assistantCanAsk(response);
+  const [last, setLast] = useState("");
+  const blocked = !assistantCanSubmitQuestion(response);
   async function ask(prompt: string) {
     if (failed || blocked || !assistantPrompts[kind].includes(prompt)) return;
     try {
+      setLast(questions.get(prompt) ?? prompt);
       const client = createAssistantClient(api, businessId);
-      const session = response ?? (await client.start(kind));
+      const active = assistantCanAsk(response) ? response : null;
+      const session = active ?? (await client.start(kind));
       setResponse(session);
       if (!assistantCanAsk(session)) return;
-      setResponse(await client.ask(session.sessionId, prompt));
+      const answer = await client.ask(session.sessionId, prompt);
+      if (answer.sessionId !== session.sessionId)
+        throw new Error("Yanıt bu görüşmeye ait değil.");
+      setResponse(answer);
       setNotice("");
     } catch (error) {
       setFailed(true);
-      setNotice("İstek doğrulanamadı; otomatik tekrar yapılmadı.");
+      setNotice("Yanıt alınamadı. Sorunuz yeniden gönderilmedi.");
       throw error;
     }
   }
   return (
-    <article>
+    <article className="oz-guide">
       <h4>
         {kind === "BUSINESS_GROWTH"
           ? "İşletme AI asistanı"
           : "Profesyonel AI asistanı"}
       </h4>
       <p>
-        Mevcut kayıtlara dayalı bilgi. Bu ekran işlem onaylamaz, rezervasyon
-        veya kampanya başlatmaz.
+        Bugün neyi inceleyelim? Bir soru seç. Yanıtı kayıtlarına göre
+        hazırlayacağım. İşlem başlatmam.
       </p>
       {!blocked &&
         !failed &&
@@ -176,9 +248,10 @@ function Panel({
             disabled={busy}
             onClick={() => void run(() => ask(prompt))}
           >
-            {prompt}
+            {questions.get(prompt) ?? prompt}
           </button>
         ))}
+      {last && <p className="oz-question">{last}</p>}
       {notice && <p role="alert">{notice}</p>}
       {response && !failed && (
         <div role="status">
@@ -200,7 +273,12 @@ function Panel({
                 : "Ek bilgi gerekiyor; bu ekranda desteklenen seçeneklerden birini seçin."}
             </p>
           ) : response.status === "COMPLETED" ? (
-            <Result kind={kind} response={response} />
+            <Result
+              kind={kind}
+              response={response}
+              onOpen={onOpen}
+              busy={busy}
+            />
           ) : (
             <p>
               Oturum durumu:{" "}
@@ -234,7 +312,9 @@ export function BusinessAssistants(props: Props) {
   if (!manager && props.role !== "STAFF") return null;
   return (
     <section aria-label="ORZELL AI asistanları">
-      <h3>ORZELL AI asistanları</h3>
+      <h3 id="business-assistants" tabIndex={-1}>
+        ORZELL AI asistanları
+      </h3>
       {manager && (
         <Panel
           key={props.businessId + ":business"}

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
+import type { Prisma } from "@prisma/client";
 import {
   ConflictException,
   ForbiddenException,
@@ -81,13 +82,31 @@ export class BusinessesService {
     throw new ConflictException("Business slug already exists");
   }
 
-  listBusinesses(user: AuthenticatedUser) {
-    return this.prisma.business.findMany({
+  async listBusinesses(user: AuthenticatedUser) {
+    const rows: Prisma.BusinessGetPayload<{
+      include: { memberships: { select: { role: true } } };
+    }>[] = await this.prisma.business.findMany({
+      include: {
+        memberships: { where: { userId: user.id }, select: { role: true } },
+      },
       where:
         user.role === "SUPER_ADMIN"
           ? {}
           : { memberships: { some: { userId: user.id } } },
       orderBy: { createdAt: "desc" },
+    });
+    return rows.map(({ memberships, ...business }) => {
+      const role =
+        user.role === "SUPER_ADMIN" ? user.role : memberships[0]?.role;
+      const allowed = (permission: Permission) =>
+        !!role && this.permissions.has(role, permission);
+      return {
+        ...business,
+        canReadFinance: allowed("financial:read"),
+        canWriteFinance: allowed("financial:manage"),
+        canManageSchedule: allowed("staff_schedule:manage"),
+        canManageAppointments: allowed("appointment:manage"),
+      };
     });
   }
 
@@ -183,23 +202,33 @@ export class BusinessesService {
     });
   }
   async listStaff(user: AuthenticatedUser, businessId: string) {
-    await this.authorize(user, businessId, "staff:read");
+    const role = await this.permissions.businessRoleFor(
+      user,
+      businessId,
+      "staff:read",
+    );
     return this.prisma.staff.findMany({
       where: {
         businessId,
-        ...(user.role === "STAFF" ? { userId: user.id } : {}),
+        ...(role === "STAFF" || user.role === "STAFF"
+          ? { userId: user.id }
+          : {}),
       },
       include: { locations: true, services: true },
       orderBy: { createdAt: "asc" },
     });
   }
   async getStaff(user: AuthenticatedUser, businessId: string, id: string) {
-    await this.authorize(user, businessId, "staff:read");
+    const role = await this.permissions.businessRoleFor(
+      user,
+      businessId,
+      "staff:read",
+    );
     const staff = await this.getScoped("staff", businessId, id, {
       locations: true,
       services: true,
     });
-    if (user.role === "STAFF" && staff.userId !== user.id)
+    if ((role === "STAFF" || user.role === "STAFF") && staff.userId !== user.id)
       throw new ForbiddenException("Staff can only access their own profile");
     return staff;
   }

@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  salesTicket,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { createRecoveredTicket } from "./sales-recovery";
 import { SalesRecoveryGate, useSalesRecoveryAccess } from "./SalesRecoveryGate";
@@ -60,6 +64,7 @@ function Panel({
   const [products, setProducts] = useState<ProductQuote[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [discount, setDiscount] = useState("");
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [customerSearch, setCustomerSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -82,6 +87,7 @@ function Panel({
   useEffect(() => {
     setProducts([]);
     setCounts({});
+    setDiscount("");
     setLoaded(false);
     setCursor(null);
     setDraft(null);
@@ -123,6 +129,7 @@ function Panel({
         setLoaded(true);
         if (!more) {
           setCounts({});
+          setDiscount("");
           setDraft(null);
         }
       }
@@ -213,6 +220,7 @@ function Panel({
       validateSelections(selections, !appointmentId);
       setDraft({
         products: selections,
+        ...salesTicket.ticketDiscount(discount),
         requestId:
           "ticket-" + Date.now() + "-" + Math.random().toString(36).slice(2),
         ...(!appointmentId && customer
@@ -250,6 +258,7 @@ function Panel({
         setSaved(result);
         setHistory(null);
         setCounts({});
+        setDiscount("");
         if (!appointmentId) setSelectedTicketId(result.id);
         setMessage("Adisyon kaydı doğrulandı. Tahsilat ayrıca kaydedilir.");
         await onSaved?.();
@@ -269,7 +278,7 @@ function Panel({
       accessibilityRole="button"
       disabled={busy}
       onPress={action}
-      style={{ paddingVertical: 8 }}
+      style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
     >
       <Text style={{ color: palette.lavender }}>{label}</Text>
     </Pressable>
@@ -278,7 +287,14 @@ function Panel({
     ticket.products
       .reduce(
         (sum, p) =>
-          sum + BigInt(p.expectedUnitAmountMinor) * BigInt(p.quantity),
+          sum +
+          BigInt(
+            salesTicket.discountedUnit(
+              p.expectedUnitAmountMinor,
+              ticket.discountPercent,
+            ),
+          ) *
+            BigInt(p.quantity),
         0n,
       )
       .toString();
@@ -389,6 +405,23 @@ function Panel({
           ))}
           {cursor &&
             link("Diğer ürünleri yükle", () => void run(() => load(true)))}
+          {loaded && (
+            <TextInput
+              accessibilityLabel="Adisyon indirimi yüzde"
+              value={discount}
+              onChangeText={setDiscount}
+              placeholder="Adisyon indirimi % (isteğe bağlı)"
+              keyboardType="number-pad"
+              maxLength={2}
+              editable={!busy}
+              style={{
+                color: palette.text,
+                padding: 10,
+                borderWidth: 1,
+                borderColor: palette.border,
+              }}
+            />
+          )}
           {loaded && link("Adisyonu hazırla", prepare)}
         </>
       )}
@@ -402,12 +435,21 @@ function Panel({
                 : "Anonim satış"}
             </Text>
           )}
+          {draft.discountPercent && (
+            <Text>Adisyon indirimi %{draft.discountPercent}</Text>
+          )}
           {draft.products.map((p) => (
             <Text key={p.productId}>
               {products.find((row) => row.productId === p.productId)?.label ??
                 "Ürün"}{" "}
               · {p.quantity} ×{" "}
-              {formatMinorUnits(p.expectedUnitAmountMinor, "TRY")}
+              {formatMinorUnits(
+                salesTicket.discountedUnit(
+                  p.expectedUnitAmountMinor,
+                  draft.discountPercent,
+                ),
+                "TRY",
+              )}
             </Text>
           ))}
           <Text>
@@ -431,6 +473,12 @@ function Panel({
       )}
       {saved && (
         <>
+          {saved.discountPercent && (
+            <Text>
+              İndirim %{saved.discountPercent} ·{" "}
+              {formatMinorUnits(saved.discountMinor, "TRY")}
+            </Text>
+          )}
           {lines(saved)}
           {writable &&
             !appointmentId &&
@@ -440,6 +488,7 @@ function Panel({
               setProducts([]);
               setCursor(null);
               setCounts({});
+              setDiscount("");
               setCustomer(null);
               setCustomerSearch("");
               setCustomers(null);

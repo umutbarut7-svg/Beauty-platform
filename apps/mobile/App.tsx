@@ -1,3 +1,5 @@
+import { CustomerHome, BusinessHome, PassportIntro } from "./StudioHome";
+import { StudioIcon } from "./StudioIcon";
 import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState } from "react";
@@ -17,6 +19,9 @@ import {
   USER_ROLES,
   type DiscoverySearchResponse,
   customerAssistant,
+  historicalBookingTarget,
+  readPublishedBooking,
+  assistantServiceMatches,
   customerDemand,
   customerPanel,
   discoveryCategories,
@@ -29,9 +34,12 @@ import {
 import {
   canBookSharedSelection,
   hasUnknownStaffLocations,
+  initialBookingSelection,
   locationLabel,
   preferredStaffForBooking,
+  readQuotedBookingSlots,
   staffForBooking,
+  type CustomerBookingSlot,
 } from "./booking-options";
 import {
   connectionDestination,
@@ -57,6 +65,7 @@ import {
   type CustomerCreate,
   type NoteCreate,
 } from "./BusinessCustomers";
+import { TeamSchedule } from "./PersonnelSchedule";
 import { BusinessSetup } from "./BusinessSetup";
 import { ServiceChoice } from "./ServiceChoice";
 import { ProductInventory } from "./ProductInventory";
@@ -66,6 +75,8 @@ import { PublicProducts } from "./PublicProducts";
 import { BusinessConnections } from "./BusinessConnections";
 import { BusinessDemand } from "./BusinessDemand";
 import { CustomerNotifications } from "./CustomerNotifications";
+import { ConversationSafety } from "./ConversationSafety";
+import { PublicContentReport } from "./PublicContentReport";
 import { CustomerDemandRequests } from "./CustomerDemandRequests";
 import { DemandNotices } from "./DemandNotices";
 import { CustomerBusinesses } from "./CustomerBusinesses";
@@ -80,6 +91,7 @@ import { FinanceIntegrity } from "./FinanceIntegrity";
 import { AICostOverview } from "./AICostOverview";
 import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
+import { ServiceContribution } from "./ServiceContribution";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
 import { DailyClose } from "./DailyClose";
@@ -109,17 +121,23 @@ import {
   formatMinorUnits,
 } from "./ui";
 
+const showAppointmentMessaging =
+  process.env.EXPO_PUBLIC_ORZELL_APPOINTMENT_MESSAGING === "true";
+
 const api = new MvpApiClient(
   process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3001",
 );
 type Business = {
+  canReadFinance?: boolean;
+  canWriteFinance?: boolean;
+  canManageSchedule?: boolean;
+  canManageAppointments?: boolean;
   id: string;
   name: string;
   isVerified: boolean;
   description?: string;
   timezone?: string;
 };
-type Slot = { startsAt: string; staffId: string };
 const discoveryModes = {
   service: { path: "services", label: "Hizmet" },
   business: { path: "businesses", label: "İşletme" },
@@ -130,7 +148,8 @@ type DiscoveryMode = keyof typeof discoveryModes;
 type MobileDiscoveryMatch = Pick<
   DiscoverySearchResponse["items"][number],
   "businessId" | "name" | "verified" | "city" | "services" | "professionals"
->;
+> &
+  Partial<Pick<DiscoverySearchResponse["items"][number], "rating">>;
 const transitions: Record<string, string[]> = {
   PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
   CONFIRMED: ["CHECKED_IN", "CANCELLED", "NO_SHOW"],
@@ -179,8 +198,9 @@ function businessLabel(b: Business, values: Business[], selectedId?: string) {
   }
   return `${b.name}${suffix}${selectedId === b.id ? " · Seçili ✓" : ""}`;
 }
-const dateLabel = (value: string) =>
+const dateLabel = (value: string, timeZone?: string) =>
   new Date(value).toLocaleString("tr-TR", {
+    timeZone,
     day: "numeric",
     month: "long",
     hour: "2-digit",
@@ -199,8 +219,10 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("discover");
   const [businessView, setBusinessView] = useState<BusinessView>("daily");
   const [insightSection, setInsightSection] = useState<InsightSection>("cash");
+  const workspaceScroll = useRef<ScrollView>(null);
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
+  const [readFailure, setReadFailure] = useState<Screen | null>(null);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -222,8 +244,12 @@ export default function App() {
   const [staffId, setStaffId] = useState("");
   const [date, setDate] = useState(todayIso());
   const [availabilityNotice, setAvailabilityNotice] = useState("");
-  const [slots, setSlots] = useState<Slot[]>([]);
-  const [pendingSlot, setPendingSlot] = useState<Slot | null>(null);
+  const [emptyQuote, setEmptyQuote] = useState("");
+  const [demandDraft, setDemandDraft] = useState("");
+  const [slots, setSlots] = useState<CustomerBookingSlot[]>([]);
+  const [pendingSlot, setPendingSlot] = useState<CustomerBookingSlot | null>(
+    null,
+  );
   const [bookings, setBookings] = useState<MobileBooking[]>([]);
   const [bookingCursor, setBookingCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<MobileBooking | null>(null);
@@ -240,6 +266,10 @@ export default function App() {
   const passportEpoch = useRef(0);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [business, setBusiness] = useState<Business | null>(null);
+  const [restock, setRestock] = useState<{
+    businessId: string;
+    query: string;
+  }>();
   const [creatingBusiness, setCreatingBusiness] = useState(false);
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
@@ -297,6 +327,7 @@ export default function App() {
     setPassportReady(false);
     setBusinesses([]);
     setBusiness(null);
+    setRestock(undefined);
     setRevenue(null);
     setIntent("");
     setTarget("");
@@ -311,7 +342,13 @@ export default function App() {
     }
     setNotice(
       error instanceof ApiError
-        ? error.message
+        ? error.status === 401
+          ? "Oturumun sona erdi. Yeniden giriş yap."
+          : error.status === 403
+            ? "Bu işlem için yetkin yok."
+            : error.status >= 500
+              ? "Sunucuya ulaşılamadı. Ödeme veya stok işlemini tekrarlamadan önce kaydı kontrol et."
+              : error.message
         : "Bağlantı kurulamadı. Yeniden deneyin.",
     );
   }
@@ -330,6 +367,7 @@ export default function App() {
       setBusy(false);
     }
   }
+  const readBusinessId = screen === "workspace" ? undefined : business?.id;
   // Each screen owns its read request. Cleanup prevents a late response from another account/business restoring stale data.
   useEffect(() => {
     if (!user) return;
@@ -337,6 +375,7 @@ export default function App() {
     const load = async () => {
       if (!["bookings", "passport", "workspace", "insights"].includes(screen))
         return;
+      setReadFailure(null);
       setLoading(true);
       try {
         if (screen === "bookings") {
@@ -371,20 +410,27 @@ export default function App() {
           const values = await api.request<Business[]>("/businesses");
           if (current) {
             setBusinesses(values);
-            if (!business && values.length === 1 && values[0]) {
-              setBusiness(values[0]);
-              setName(values[0].name);
-            }
+            setBusiness(
+              (current) =>
+                values.find((item) => item.id === current?.id) ??
+                (values.length === 1 ? (values[0] ?? null) : null),
+            );
+            setRevenue(null);
+            if (values.length === 1 && values[0]) setName(values[0].name);
           }
         } else if (screen === "insights" && mode === "business" && business) {
           setRevenue(null);
+          if (!business.canReadFinance) return;
           const value = await api.request<typeof revenue>(
             `/businesses/${business.id}/financial/summary`,
           );
           if (current) setRevenue(value);
         }
       } catch (error) {
-        if (current) report(error);
+        if (current) {
+          setReadFailure(screen);
+          report(error);
+        }
       } finally {
         if (current) setLoading(false);
       }
@@ -396,7 +442,7 @@ export default function App() {
       setLoading(false);
     };
     // Identity and workspace determine ownership; input edits never repeat a read.
-  }, [user?.id, mode, screen, business?.id, refresh]);
+  }, [user?.id, mode, screen, readBusinessId, refresh]);
   async function loadMorePassport() {
     if (!passportReady || !passportCursor || loading || !user) return;
     const cursor = passportCursor;
@@ -578,11 +624,76 @@ export default function App() {
     setSearched(true);
     setScreen("discover");
   }
+  async function loadQuotedSlots(
+    currentCatalog: MvpCatalog,
+    selection: {
+      serviceId: string;
+      locationId: string;
+      staffId: string;
+      date: string;
+    },
+  ) {
+    setAvailabilityNotice("");
+    setEmptyQuote("");
+    setDemandDraft("");
+    setSlots([]);
+    setPendingSlot(null);
+    const dateError = bookingDateError(
+      selection.date,
+      todayIso(0, currentCatalog.timezone),
+    );
+    if (dateError) {
+      setAvailabilityNotice(dateError);
+      return;
+    }
+    const eligibleStaffIds = staffForBooking(
+      currentCatalog,
+      selection.serviceId,
+      selection.locationId,
+    )
+      .filter(({ id }) => !selection.staffId || id === selection.staffId)
+      .map(({ id }) => id);
+    const query = new URLSearchParams({
+      locationId: selection.locationId,
+      serviceId: selection.serviceId,
+      date: selection.date,
+      ...(selection.staffId ? { staffMemberId: selection.staffId } : {}),
+    });
+    try {
+      const value = await api.request<unknown>(
+        `/businesses/${currentCatalog.id}/availability?${query}`,
+      );
+      const available = readQuotedBookingSlots(value, eligibleStaffIds);
+      setSlots(available);
+      if (!available.length) {
+        setEmptyQuote(
+          JSON.stringify([
+            currentCatalog.id,
+            selection.serviceId,
+            selection.locationId,
+            selection.staffId,
+            selection.date,
+          ]),
+        );
+        setAvailabilityNotice(
+          "Bu tarih için müsait saat bulunamadı. Başka bir gün veya şube seçebilirsin.",
+        );
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      setAvailabilityNotice(
+        error instanceof ApiError && error.status === 404
+          ? "Seçilen şube, hizmet ve profesyonel birlikte rezervasyona açık değil."
+          : "Güncel saat ve fiyat bilgisi alınamadı. Yeniden deneyebilirsin.",
+      );
+    }
+  }
   async function choose(
     b: Pick<Business, "id">,
     recommendedServiceId?: string,
     recommendedStaffId?: string,
     verifiedCatalog?: MvpCatalog,
+    showAvailability = false,
   ) {
     const value =
       verifiedCatalog ??
@@ -590,6 +701,8 @@ export default function App() {
     if (value.id !== b.id) throw new Error("Catalog scope mismatch");
     setCatalog(null);
     setAvailabilityNotice("");
+    setEmptyQuote("");
+    setDemandDraft("");
     setSlots([]);
     setPendingSlot(null);
     setServiceId("");
@@ -606,23 +719,103 @@ export default function App() {
       : expertServices.length === 1
         ? expertServices[0]
         : undefined;
-    const branch =
-      value.locations.length === 1 ? value.locations[0] : undefined;
-    setPreferredStaffId(expertServices.length ? (expert?.id ?? "") : "");
+    const preferred = expertServices.length ? (expert?.id ?? "") : "";
+    const selection = service
+      ? initialBookingSelection(value, service.id, recommendedStaffId)
+      : {
+          locationId:
+            value.locations.length === 1 ? value.locations[0]!.id : "",
+          staffId: "",
+        };
+    setPreferredStaffId(preferred || selection.staffId);
     if (recommendedServiceId && !service)
       setNotice("Bu hizmet artık rezervasyona açık değil.");
     if (recommendedStaffId && !expertServices.length)
       setNotice("Bu uzmanın şu anda rezervasyona açık bir hizmeti yok.");
     if (service) setServiceId(service.id);
-    if (branch) {
-      setLocationId(branch.id);
-      if (service && expert)
-        setStaffId(
-          preferredStaffForBooking(value, service.id, branch.id, expert.id),
-        );
-    }
+    setLocationId(selection.locationId);
+    setStaffId(selection.staffId);
     setCatalog(value);
     setScreen("discover");
+    const today = todayIso(0, value.timezone);
+    setDate(today);
+    if (showAvailability && service && selection.staffId) {
+      await loadQuotedSlots(value, {
+        ...selection,
+        serviceId: service.id,
+        date: today,
+      });
+    }
+  }
+  async function openPublishedService(
+    target: OrzellShareTarget,
+    verify: () => Promise<{
+      locations: readonly unknown[];
+      professionals: readonly unknown[];
+    } | null>,
+    expiresAt?: string,
+  ) {
+    const current = () =>
+      expiresAt === undefined || Date.parse(expiresAt) > Date.now();
+    if (!current()) {
+      setNotice("Bu önerinin süresi doldu.");
+      return;
+    }
+    const [publication, catalog] = await Promise.all([
+      verify(),
+      api.request<MvpCatalog>(
+        `/mvp/v1/catalog/${encodeURIComponent(target.businessId)}`,
+      ),
+    ]);
+    if (!current()) {
+      setNotice("Bu önerinin süresi doldu.");
+      return;
+    }
+    if (
+      !publication?.locations.length ||
+      !publication.professionals.length ||
+      !canBookSharedSelection(catalog, target)
+    ) {
+      setNotice("Bu hizmetin randevu seçenekleri şu anda açık değil.");
+      return;
+    }
+    await choose(
+      { id: target.businessId },
+      target.serviceId,
+      target.professionalId,
+      catalog,
+      true,
+    );
+  }
+  function rebook(target: OrzellShareTarget | null) {
+    if (!target) return null;
+    return (
+      <>
+        {button(
+          target.professionalId
+            ? "Aynı uzmanla tekrar randevu"
+            : "Tekrar randevu al",
+          () =>
+            openPublishedService(target, () =>
+              readPublishedBooking(api, target),
+            ),
+        )}
+        {target.professionalId &&
+          button(
+            "Diğer uzmanları gör",
+            async () => {
+              const alternative = {
+                businessId: target.businessId,
+                serviceId: target.serviceId,
+              };
+              await openPublishedService(alternative, () =>
+                readPublishedBooking(api, alternative),
+              );
+            },
+            true,
+          )}
+      </>
+    );
   }
   async function openSharedBooking(target: OrzellShareTarget) {
     if (user?.role !== "CUSTOMER" || mode !== "customer") return false;
@@ -724,9 +917,18 @@ export default function App() {
   const selectedService = catalog?.services.find(
     (service) => service.id === serviceId,
   );
+  const quotedSelection = JSON.stringify([
+    catalog?.id,
+    serviceId,
+    locationId,
+    staffId,
+    date,
+  ]);
   const resultPath = selected
     ? `/mvp/v1/businesses/${selected.businessId}/appointments/${selected.id}`
     : "";
+  const singleBusiness =
+    !!business && businesses.length === 1 && businesses[0]?.id === business.id;
   const activeTab = tabForScreen(screen);
   function openWorkspaceDestination(route: {
     screen: Screen;
@@ -757,6 +959,7 @@ export default function App() {
         onOpenNative={openSharedBooking}
       />
       <ScrollView
+        ref={workspaceScroll}
         key={user ? JSON.stringify([user.id, mode, screen]) : "auth"}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -871,18 +1074,58 @@ export default function App() {
                 {notice}
               </Text>
             ) : null}
+            {readFailure === screen && !loading && (
+              <View style={styles.card}>
+                <Text style={styles.heading}>Bilgiler güncellenemedi</Text>
+                <Text style={styles.body}>
+                  Bağlantını kontrol et. Yalnızca bu ekranın bilgileri yeniden
+                  alınacak.
+                </Text>
+                {button(
+                  "Tekrar yükle",
+                  async () => {
+                    setNotice("");
+                    setRefresh((v) => v + 1);
+                  },
+                  true,
+                )}
+              </View>
+            )}
             {mode === "customer" && screen === "discover" && (
               <>
                 {!catalog ? (
                   <>
                     <View style={styles.hero}>
-                      <Text style={styles.eyebrow}>KENDİNE ZAMAN AYIR</Text>
-                      <Text style={styles.title}>Sana iyi geleni keşfet.</Text>
-                      <Text style={styles.body}>
-                        İşletmeleri incele, hizmetini seç ve sana uygun saati
-                        bul.
-                      </Text>
+                      {user.role === "CUSTOMER" && (
+                        <View
+                          style={
+                            matches.length || discoveryQuery.trim()
+                              ? { display: "none" }
+                              : undefined
+                          }
+                        >
+                          <CustomerHome
+                            key={user.id}
+                            api={api}
+                            actor={user.id}
+                            busy={busy}
+                            onOpen={navigate}
+                            onBook={openSharedBooking}
+                          />
+                        </View>
+                      )}
+                      {(user.role !== "CUSTOMER" ||
+                        matches.length > 0 ||
+                        !!discoveryQuery.trim()) && (
+                        <Text style={styles.title}>Hizmetleri keşfet</Text>
+                      )}
                     </View>
+                    {discoveryMode === "smart" && (
+                      <Text style={styles.body}>
+                        Aradığın hizmeti yaz. Şehir ve doğrulanmış işletme
+                        filtreleriyle sonuçları daraltabilirsin.
+                      </Text>
+                    )}
                     <View style={styles.searchCard}>
                       <View style={styles.row}>
                         {(Object.keys(discoveryModes) as DiscoveryMode[]).map(
@@ -1015,7 +1258,7 @@ export default function App() {
                     </Text>
                     {!searched && (
                       <View style={styles.empty}>
-                        <Text style={styles.emptyMark}>◇</Text>
+                        <StudioIcon name="discover" size={32} />
                         <Text style={styles.heading}>
                           Yeni bir görünüm, doğru bir başlangıç
                         </Text>
@@ -1081,26 +1324,22 @@ export default function App() {
                               {button(
                                 `${service.name} · ${formatPrice(service.price, service.currency)}`,
                                 async () => {
-                                  if (discoveryMode === "smart") {
-                                    const publication =
-                                      await serviceMatch.readMatchPublication(
-                                        api,
-                                        {
-                                          ...item,
-                                          services: [...item.services],
-                                        },
-                                        service.id,
-                                      );
-                                    if (
-                                      !publication.locations.length ||
-                                      !publication.professionals.length
-                                    ) {
-                                      setNotice(
-                                        "Bu hizmet için güncel rezervasyon seçeneği bulunamadı.",
-                                      );
-                                      return;
-                                    }
-                                  }
+                                  if (discoveryMode === "smart")
+                                    return openPublishedService(
+                                      {
+                                        businessId: item.businessId,
+                                        serviceId: service.id,
+                                      },
+                                      () =>
+                                        serviceMatch.readMatchPublication(
+                                          api,
+                                          {
+                                            ...item,
+                                            services: [...item.services],
+                                          },
+                                          service.id,
+                                        ),
+                                    );
                                   await choose(
                                     { id: item.businessId },
                                     service.id,
@@ -1128,6 +1367,19 @@ export default function App() {
                         {button(`${item.name} hizmetlerini gör`, () =>
                           choose({ id: item.businessId }),
                         )}
+                        {item.rating && (
+                          <Text style={styles.small}>
+                            Puan: {item.rating.average.toFixed(1)} ·{" "}
+                            {item.rating.count} değerlendirme
+                          </Text>
+                        )}
+                        <PublicContentReport
+                          api={api}
+                          businessId={item.businessId}
+                          hasRatings={Boolean(item.rating)}
+                          busy={busy}
+                          run={run}
+                        />
                       </View>
                     ))}
                     {discoveryCursor &&
@@ -1205,7 +1457,49 @@ export default function App() {
                           kind="CUSTOMER_BEAUTY"
                           busy={busy}
                           run={run}
-                          renderResult={(kind, value) => {
+                          renderResult={(kind, value, request) => {
+                            if (kind === "discovery.search") {
+                              const matches = assistantServiceMatches(
+                                value,
+                                request,
+                              );
+                              if (!matches)
+                                return (
+                                  <Text>Hizmet sonuçları doğrulanamadı.</Text>
+                                );
+                              return matches.items.map((match) => (
+                                <View
+                                  key={match.businessId}
+                                  style={styles.card}
+                                >
+                                  <Text style={styles.heading}>
+                                    {match.name}
+                                  </Text>
+                                  {match.services.map((service) => (
+                                    <View key={service.id}>
+                                      {button(
+                                        `${service.name} · ${formatPrice(service.price, service.currency)}`,
+                                        async () => {
+                                          await openPublishedService(
+                                            {
+                                              businessId: match.businessId,
+                                              serviceId: service.id,
+                                            },
+                                            () =>
+                                              serviceMatch.readMatchPublication(
+                                                api,
+                                                match,
+                                                service.id,
+                                              ),
+                                          );
+                                        },
+                                        true,
+                                      )}
+                                    </View>
+                                  ))}
+                                </View>
+                              ));
+                            }
                             if (
                               kind !== "beauty_dna.context" &&
                               kind !== "prediction.next_service" &&
@@ -1221,21 +1515,18 @@ export default function App() {
                                 busy={busy}
                                 onChooseService={(suggestion) =>
                                   void run(async () => {
-                                    const publication =
-                                      await customerAssistant.readBookableSuggestion(
-                                        api,
-                                        catalog.id,
-                                        suggestion,
-                                      );
-                                    if (!publication) {
-                                      setNotice(
-                                        "Bu öneri artık rezervasyona açık değil.",
-                                      );
-                                      return;
-                                    }
-                                    await choose(
-                                      { id: publication.business.id },
-                                      publication.service.id,
+                                    await openPublishedService(
+                                      {
+                                        businessId: catalog.id,
+                                        serviceId: suggestion.serviceId,
+                                      },
+                                      () =>
+                                        customerAssistant.readBookableSuggestion(
+                                          api,
+                                          catalog.id,
+                                          suggestion,
+                                        ),
+                                      suggestion.expiresAt,
                                     );
                                   })
                                 }
@@ -1338,7 +1629,7 @@ export default function App() {
                             contentContainerStyle={styles.dateRow}
                           >
                             {Array.from({ length: 7 }, (_, index) =>
-                              todayIso(index),
+                              todayIso(index, catalog.timezone),
                             ).map((value) => (
                               <Pressable
                                 key={value}
@@ -1383,43 +1674,14 @@ export default function App() {
                             setSlots([]);
                             setPendingSlot(null);
                           })}
-                          {button("Müsait saatleri bul", async () => {
-                            setAvailabilityNotice("");
-                            setSlots([]);
-                            setPendingSlot(null);
-                            const dateError = bookingDateError(date);
-                            if (dateError) {
-                              setAvailabilityNotice(dateError);
-                              setNotice(dateError);
-                              return;
-                            }
-                            const query = new URLSearchParams({
-                              locationId,
+                          {button("Müsait saatleri bul", () =>
+                            loadQuotedSlots(catalog, {
                               serviceId,
+                              locationId,
+                              staffId,
                               date,
-                              ...(staffId ? { staffMemberId: staffId } : {}),
-                            });
-                            try {
-                              const value = await api.request<Slot[]>(
-                                `/businesses/${catalog.id}/availability?${query}`,
-                              );
-                              setSlots(value);
-                              if (!value.length)
-                                setAvailabilityNotice(
-                                  "Bu tarih için müsait saat bulunamadı. Başka bir gün veya şube seçebilirsin.",
-                                );
-                            } catch (error) {
-                              setAvailabilityNotice(
-                                error instanceof ApiError &&
-                                  error.status === 404
-                                  ? "Seçilen şube, hizmet ve profesyonel birlikte rezervasyona açık değil. Başka bir şube veya profesyonel seçebilirsin."
-                                  : error instanceof ApiError
-                                    ? error.message
-                                    : "Müsait saatler yüklenemedi. Yeniden deneyebilirsin.",
-                              );
-                              throw error;
-                            }
-                          })}
+                            }),
+                          )}
                           {availabilityNotice ? (
                             <Text
                               accessibilityLiveRegion="polite"
@@ -1428,12 +1690,38 @@ export default function App() {
                               {availabilityNotice}
                             </Text>
                           ) : null}
+                          {user.role === "CUSTOMER" &&
+                            availabilityNotice &&
+                            emptyQuote === quotedSelection &&
+                            selectedService &&
+                            (demandDraft === emptyQuote ? (
+                              <CustomerDemandRequests
+                                key={demandDraft}
+                                api={api}
+                                busy={busy}
+                                run={run}
+                                onCheck={checkSavedDemand}
+                                initialService={selectedService.name.slice(
+                                  0,
+                                  120,
+                                )}
+                                initialCity={catalog.locations
+                                  .find(({ id }) => id === locationId)
+                                  ?.city?.slice(0, 100)}
+                              />
+                            ) : (
+                              button(
+                                "Müsait saatler için hizmet talebi oluştur",
+                                async () => setDemandDraft(emptyQuote),
+                                true,
+                              )
+                            ))}
                           <View style={styles.row}>
                             {slots.map((slot) => (
                               <Pressable
                                 key={`${slot.startsAt}-${slot.staffId}`}
                                 accessibilityRole="button"
-                                accessibilityLabel={`Saat seç: ${new Date(slot.startsAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}`}
+                                accessibilityLabel={`Saat seç: ${dateLabel(slot.startsAt, catalog.timezone)}, ${formatPrice(slot.quote.price, slot.quote.currency)}`}
                                 accessibilityState={{
                                   selected: pendingSlot === slot,
                                 }}
@@ -1447,7 +1735,11 @@ export default function App() {
                                 <Text style={styles.fieldLabel}>
                                   {new Date(slot.startsAt).toLocaleTimeString(
                                     "tr-TR",
-                                    { hour: "2-digit", minute: "2-digit" },
+                                    {
+                                      timeZone: catalog.timezone,
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    },
                                   )}
                                 </Text>
                               </Pressable>
@@ -1469,12 +1761,16 @@ export default function App() {
                             "Profesyonel bilgisi işletme tarafından doğrulanır"}
                         </Text>
                         <Text style={styles.fieldLabel}>
-                          {dateLabel(pendingSlot.startsAt)}
+                          {dateLabel(pendingSlot.startsAt, catalog.timezone)} ·{" "}
+                          {(Date.parse(pendingSlot.endsAt) -
+                            Date.parse(pendingSlot.startsAt)) /
+                            60000}{" "}
+                          dakika
                         </Text>
                         <Text style={styles.price}>
                           {formatPrice(
-                            selectedService.price,
-                            selectedService.currency,
+                            pendingSlot.quote.price,
+                            pendingSlot.quote.currency,
                           )}
                         </Text>
                         <Text style={styles.small}>
@@ -1482,17 +1778,36 @@ export default function App() {
                           adımda ödeme alınmaz.
                         </Text>
                         {button("Randevuyu onayla", async () => {
-                          const created = await api.request<MvpBooking>(
-                            `/businesses/${catalog.id}/appointments`,
-                            "POST",
-                            {
-                              locationId,
-                              serviceId,
-                              staffMemberId: pendingSlot.staffId,
-                              bookForSelf: true,
-                              startsAt: pendingSlot.startsAt,
-                            },
-                          );
+                          let created: MvpBooking;
+                          try {
+                            created = await api.request<MvpBooking>(
+                              `/businesses/${catalog.id}/appointments`,
+                              "POST",
+                              {
+                                locationId,
+                                serviceId,
+                                staffMemberId: pendingSlot.staffId,
+                                bookForSelf: true,
+                                startsAt: pendingSlot.startsAt,
+                                confirmedQuote: {
+                                  ...pendingSlot.quote,
+                                  endsAt: pendingSlot.endsAt,
+                                },
+                              },
+                            );
+                          } catch (error) {
+                            if (
+                              !(error instanceof ApiError) ||
+                              error.status !== 409
+                            )
+                              throw error;
+                            setPendingSlot(null);
+                            setSlots([]);
+                            setAvailabilityNotice(
+                              "Saat, fiyat veya süre değişti. Güncel seçenekleri yeniden açıp onayla.",
+                            );
+                            return;
+                          }
                           setAvailabilityNotice("");
                           setSlots([]);
                           setPendingSlot(null);
@@ -1550,28 +1865,23 @@ export default function App() {
             )}
             {mode === "customer" && screen === "passport" && (
               <>
-                <View style={styles.hero}>
-                  <Text style={styles.eyebrow}>SENİN BAKIM GEÇMİŞİN</Text>
-                  <Text style={styles.title}>Bakımım</Text>
-                  <Text style={styles.body}>
-                    Tamamlanan deneyimlerin ve kaydedilmiş sonuçların burada.
-                  </Text>
-                </View>
-                {button(
-                  "Bakım geçmişimi yenile",
-                  async () => {
-                    setRefresh((value) => value + 1);
-                  },
-                  true,
-                )}
+                <PassportIntro
+                  count={passport.length}
+                  more={!!passportCursor}
+                />
                 {passportReady && !loading && !passport.length && (
                   <View style={styles.empty}>
-                    <Text style={styles.emptyMark}>✧</Text>
+                    <StudioIcon name="passport" size={34} />
                     <Text style={styles.heading}>Hikâyen burada birikecek</Text>
                     <Text style={styles.body}>
                       İşletmenin kaydettiği sonuç ve senin memnuniyet bildirimin
                       tamamlandığında bakım geçmişin güncellenir.
                     </Text>
+                    {button(
+                      "Randevularıma git",
+                      async () => navigate("bookings"),
+                      true,
+                    )}
                   </View>
                 )}
                 {passport.map((item) => (
@@ -1604,6 +1914,13 @@ export default function App() {
                           "Bildirildi")
                         : "Henüz bildirilmedi"}
                     </Text>
+                    {user.role === "CUSTOMER" &&
+                      rebook(
+                        historicalBookingTarget(
+                          item.businessId,
+                          item.appointment,
+                        ),
+                      )}
                   </View>
                 ))}
                 {passportReady &&
@@ -1618,9 +1935,19 @@ export default function App() {
                       entries={passport}
                       busy={busy}
                       run={run}
-                      onBook={(businessId, serviceId) =>
-                        choose({ id: businessId }, serviceId)
-                      }
+                      onBook={async (businessId, suggestion) => {
+                        if (!suggestion.serviceId) return;
+                        await openPublishedService(
+                          { businessId, serviceId: suggestion.serviceId },
+                          () =>
+                            customerAssistant.readBookableSuggestion(
+                              api,
+                              businessId,
+                              suggestion,
+                            ),
+                          suggestion.expiresAt,
+                        );
+                      }}
                     />
                   </View>
                 )}
@@ -1628,61 +1955,118 @@ export default function App() {
             )}
             {mode === "business" && screen === "workspace" && (
               <>
-                <View style={styles.hero}>
-                  <Text style={styles.eyebrow}>ORZELL İŞLETME</Text>
-                  <Text style={styles.title}>İşletmene hoş geldin.</Text>
-                  <Text style={styles.body}>
-                    Ekibini, hizmetlerini ve randevularını tek yerden yönet.
-                  </Text>
-                </View>
-                <View style={styles.card}>
-                  <Text style={styles.heading}>İşletmeni seç</Text>
-                  {businesses.map((item) =>
-                    button(
-                      businessLabel(item, businesses, business?.id),
+                {business?.timezone ? (
+                  <>
+                    <Text style={styles.title}>{business.name}</Text>
+                    <BusinessHome
+                      key={JSON.stringify([
+                        user.id,
+                        business.id,
+                        business.canReadFinance,
+                        business.canManageSchedule,
+                        business.canManageAppointments,
+                      ])}
+                      api={api}
+                      b={business}
+                      role={user.role}
+                      busy={busy}
+                      open={openWorkspaceDestination}
+                    />
+                  </>
+                ) : (
+                  <Text style={styles.title}>İşletmem</Text>
+                )}
+                {!singleBusiness && (
+                  <View style={styles.card}>
+                    <Text style={styles.heading}>İşletmeni seç</Text>
+                    {businesses.map((item) =>
+                      button(
+                        businessLabel(item, businesses, business?.id),
+                        async () => {
+                          setBusiness(item);
+                          setName(item.name);
+                          setBookings([]);
+                          setSelected(null);
+                          setResult(null);
+                          setResultRead("idle");
+                          setSummary("");
+                          setRevenue(null);
+                        },
+                        item.id !== business?.id,
+                      ),
+                    )}
+                    {!loading &&
+                      readFailure !== screen &&
+                      !businesses.length && (
+                        <Text style={styles.body}>
+                          Henüz bir işletmen yok. İlk işletmeni ekleyerek
+                          başlayabilirsin.
+                        </Text>
+                      )}
+                    {button(
+                      "İşletmelerimi yenile",
                       async () => {
-                        setBusiness(item);
-                        setName(item.name);
-                        setBookings([]);
-                        setSelected(null);
-                        setResult(null);
-                        setResultRead("idle");
-                        setSummary("");
-                        setRevenue(null);
+                        setRefresh((value) => value + 1);
                       },
-                      item.id !== business?.id,
-                    ),
-                  )}
-                  {!loading && !businesses.length && (
-                    <Text style={styles.body}>
-                      Henüz bir işletmen yok. İlk işletmeni ekleyerek
-                      başlayabilirsin.
-                    </Text>
-                  )}
-                  {button(
-                    "İşletmelerimi yenile",
-                    async () => {
-                      setRefresh((value) => value + 1);
-                    },
-                    true,
-                  )}
-                </View>
+                      true,
+                    )}
+                  </View>
+                )}
                 {business && (
                   <>
                     <View style={styles.card}>
-                      <Text style={styles.heading}>{business.name}</Text>
+                      {!business.timezone && (
+                        <Text style={styles.heading}>{business.name}</Text>
+                      )}
                       <Text style={styles.small}>
                         {business.isVerified
                           ? "Doğrulanmış işletme"
                           : "Doğrulama bekleniyor"}
                       </Text>
+                      {business.timezone && (
+                        <TeamSchedule
+                          key={JSON.stringify([
+                            user.id,
+                            business.id,
+                            business.canManageSchedule,
+                          ])}
+                          api={api}
+                          businessId={business.id}
+                          timezone={business.timezone}
+                          canManage={business.canManageSchedule === true}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                       <WorkspaceNavigation
+                        canManageSchedule={business.canManageSchedule === true}
+                        canReadFinance={business.canReadFinance === true}
                         view={businessView}
                         onView={setBusinessView}
                         onOpen={openWorkspaceDestination}
                         busy={busy}
                       />
+                      {singleBusiness &&
+                        button(
+                          "İşletmelerimi yenile",
+                          async () => {
+                            setRefresh((v) => v + 1);
+                          },
+                          true,
+                        )}
                     </View>
+                    {showAppointmentMessaging && (
+                      <View style={styles.card}>
+                        <ConversationSafety
+                          key={JSON.stringify([user.id, business.id])}
+                          api={api}
+                          actorId={user.id}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                    )}
                     <NavigationPane visible={businessView === "professional"}>
                       <View style={styles.card}>
                         <BusinessConnections
@@ -1719,6 +2103,7 @@ export default function App() {
                         { name },
                       );
                       setBusiness(value);
+                      setRefresh((v) => v + 1);
                       setBusinesses((values) => [...values, value]);
                       setName(value.name);
                       setCreatingBusiness(false);
@@ -1739,6 +2124,18 @@ export default function App() {
                 )}
                 <Text style={styles.title}>{business.name}</Text>
                 <BusinessB2B
+                  restockQuery={
+                    restock?.businessId === business.id
+                      ? restock.query
+                      : undefined
+                  }
+                  onOpenInventory={() => {
+                    setRestock(undefined);
+                    navigate("inventory");
+                  }}
+                  onShowQuote={() =>
+                    workspaceScroll.current?.scrollTo({ y: 0 })
+                  }
                   key={business.id}
                   api={api}
                   businessId={business.id}
@@ -1776,34 +2173,45 @@ export default function App() {
                   async () => setScreen("workspace"),
                   true,
                 )}
+                {button(
+                  "Tedarikçiler ve teklifler",
+                  async () => setScreen("b2b"),
+                  true,
+                )}
                 <Text style={styles.title}>{business.name}</Text>
-                <View style={styles.card}>
-                  <SalesTicket
-                    api={api}
-                    authScopeKey={user.id}
-                    businessId={business.id}
-                    appointmentId={null}
-                    pendingStore={pendingTickets.current}
-                    busy={busy}
-                    run={run}
-                    renderCollection={(ticketId) => (
-                      <AppointmentCollection
-                        api={api}
-                        authScopeKey={user.id}
-                        businessId={business.id}
-                        appointmentId={ticketId}
-                        retail
-                        pendingStore={pendingCollections.current}
-                        ticketStore={pendingTickets.current}
-                        returnStore={pendingReturns.current}
-                        busy={busy}
-                        run={run}
-                      />
-                    )}
-                  />
-                </View>
+                {business.canWriteFinance && (
+                  <View style={styles.card}>
+                    <SalesTicket
+                      api={api}
+                      authScopeKey={user.id}
+                      businessId={business.id}
+                      appointmentId={null}
+                      pendingStore={pendingTickets.current}
+                      busy={busy}
+                      run={run}
+                      renderCollection={(ticketId) => (
+                        <AppointmentCollection
+                          api={api}
+                          authScopeKey={user.id}
+                          businessId={business.id}
+                          appointmentId={ticketId}
+                          retail
+                          pendingStore={pendingCollections.current}
+                          ticketStore={pendingTickets.current}
+                          returnStore={pendingReturns.current}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
+                    />
+                  </View>
+                )}
                 <View style={styles.card}>
                   <ProductInventory
+                    onRestock={(query) => {
+                      setRestock({ businessId: business.id, query });
+                      setScreen("b2b");
+                    }}
                     key={JSON.stringify([user.id, business.id])}
                     api={api}
                     businessId={business.id}
@@ -1816,70 +2224,74 @@ export default function App() {
                 </View>
               </>
             )}
-            {mode === "business" && screen === "setup" && business && (
-              <>
-                {button(
-                  "İşletmeme dön",
-                  async () => {
-                    setScreen("workspace");
-                  },
-                  true,
-                )}
-                <Text style={styles.title}>{business.name}</Text>
-                <View style={styles.card}>
-                  <Text style={styles.heading}>Profil</Text>
-                  {input("İşletme / profil adı", name, setName)}
-                  {button("Profil adını kaydet", async () => {
-                    const value = await api.request<Business>(
-                      `/businesses/${business.id}`,
-                      "PATCH",
-                      { name },
-                    );
-                    setBusiness(value);
-                    setBusinesses((values) =>
-                      values.map((item) =>
-                        item.id === value.id ? value : item,
-                      ),
-                    );
-                    setNotice("Profil kaydedildi.");
-                  })}
+            {mode === "business" &&
+              screen === "setup" &&
+              business?.canManageSchedule && (
+                <>
                   {button(
-                    "Profili katalogda yayınla",
+                    "İşletmeme dön",
                     async () => {
-                      setBusiness(
-                        await api.request<Business>(
-                          `/businesses/${business.id}`,
-                          "PATCH",
-                          { isPublic: true },
-                        ),
-                      );
-                      setNotice(
-                        "Profilin katalogda görünür oldu. İşletme doğrulaması ayrı olarak değerlendirilir.",
-                      );
+                      setScreen("workspace");
                     },
                     true,
                   )}
-                </View>
-                <View style={styles.card}>
-                  <BusinessSetup
-                    key={business.id}
-                    api={api}
-                    businessId={business.id}
-                    busy={busy}
-                    run={run}
-                  />
-                </View>
-                <View style={styles.card}>
-                  <BusinessIntelligenceSetup
-                    key={business.id}
-                    api={api}
-                    businessId={business.id}
-                    busy={busy}
-                    run={run}
-                  />
-                </View>
-              </>
-            )}
+                  <Text style={styles.title}>{business.name}</Text>
+                  <View style={styles.card}>
+                    <Text style={styles.heading}>Profil</Text>
+                    {input("İşletme / profil adı", name, setName)}
+                    {button("Profil adını kaydet", async () => {
+                      const value = await api.request<Business>(
+                        `/businesses/${business.id}`,
+                        "PATCH",
+                        { name },
+                      );
+                      setBusiness({ ...business, ...value });
+                      setBusinesses((values) =>
+                        values.map((item) =>
+                          item.id === value.id ? { ...item, ...value } : item,
+                        ),
+                      );
+                      setNotice("Profil kaydedildi.");
+                    })}
+                    {button(
+                      "Profili katalogda yayınla",
+                      async () => {
+                        setBusiness({
+                          ...business,
+                          ...(await api.request<Business>(
+                            `/businesses/${business.id}`,
+                            "PATCH",
+                            { isPublic: true },
+                          )),
+                        });
+                        setNotice(
+                          "Profilin katalogda görünür oldu. İşletme doğrulaması ayrı olarak değerlendirilir.",
+                        );
+                      },
+                      true,
+                    )}
+                  </View>
+                  <View style={styles.card}>
+                    <BusinessSetup
+                      canManageSchedule={business.canManageSchedule === true}
+                      key={business.id}
+                      api={api}
+                      businessId={business.id}
+                      busy={busy}
+                      run={run}
+                    />
+                  </View>
+                  <View style={styles.card}>
+                    <BusinessIntelligenceSetup
+                      key={business.id}
+                      api={api}
+                      businessId={business.id}
+                      busy={busy}
+                      run={run}
+                    />
+                  </View>
+                </>
+              )}
             {mode === "business" && screen === "insights" && (
               <>
                 <View style={styles.hero}>
@@ -1889,8 +2301,18 @@ export default function App() {
                       "Önce İşletmem ekranından bir işletme seç."}
                   </Text>
                 </View>
-                {business && (
-                  <>
+                {business && !business.canReadFinance && (
+                  <Text>Bu işletmede finans görüntüleme yetkiniz yok.</Text>
+                )}
+                {business?.canReadFinance && (
+                  <View
+                    key={JSON.stringify([
+                      user.id,
+                      business.id,
+                      business.canWriteFinance,
+                    ])}
+                    style={styles.card}
+                  >
                     <InsightNavigation
                       section={insightSection}
                       onSelect={setInsightSection}
@@ -1935,15 +2357,17 @@ export default function App() {
                           true,
                         )}
                       </View>
-                      <View style={styles.card}>
-                        <CashDesk
-                          authScopeKey={user.id}
-                          api={api}
-                          businessId={business.id}
-                          busy={busy}
-                          run={run}
-                        />
-                      </View>
+                      {business.canWriteFinance && (
+                        <View style={styles.card}>
+                          <CashDesk
+                            authScopeKey={user.id}
+                            api={api}
+                            businessId={business.id}
+                            busy={busy}
+                            run={run}
+                          />
+                        </View>
+                      )}
                       <View style={styles.card}>
                         <DailyClose
                           authScopeKey={user.id}
@@ -1973,15 +2397,19 @@ export default function App() {
                           run={run}
                         />
                       </View>
-                      <View style={styles.card}>
-                        <RecoveryReview
-                          authScopeKey={user.id}
-                          api={api}
-                          businessId={business.id}
-                          busy={busy}
-                          run={run}
-                        />
-                      </View>
+                      {business.canWriteFinance && (
+                        <View style={styles.card}>
+                          <RecoveryReview
+                            authScopeKey={user.id}
+                            api={api}
+                            businessId={business.id}
+                            busy={busy}
+                            run={run}
+                          />
+                        </View>
+                      )}
+                    </NavigationPane>
+                    <NavigationPane visible={insightSection === "earnings"}>
                       <View style={styles.card}>
                         <StaffFinance
                           authScopeKey={user.id}
@@ -1991,6 +2419,8 @@ export default function App() {
                           run={run}
                         />
                       </View>
+                    </NavigationPane>
+                    <NavigationPane visible={insightSection === "accounting"}>
                       <View style={styles.card}>
                         <AICostOverview
                           key={user.id + ":" + business.id}
@@ -2011,7 +2441,19 @@ export default function App() {
                       </View>
                       <View style={styles.card}>
                         <OperatingExpenses
+                          writable={business.canWriteFinance === true}
                           key={user.id + ":" + business.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                    </NavigationPane>
+                    <NavigationPane visible={insightSection === "contribution"}>
+                      <View style={styles.card}>
+                        <ServiceContribution
+                          key={JSON.stringify([user.id, business.id])}
                           api={api}
                           businessId={business.id}
                           busy={busy}
@@ -2048,6 +2490,8 @@ export default function App() {
                           run={run}
                           renderResult={(kind, value) => {
                             if (
+                              kind !== "inventory.low_stock" &&
+                              kind !== "financial.forecast_summary" &&
                               kind !== "business_intelligence.insights" &&
                               kind !== "business_intelligence.opportunities" &&
                               kind !==
@@ -2060,6 +2504,28 @@ export default function App() {
                               <BusinessAssistantResult
                                 kind={kind}
                                 result={value}
+                                busy={busy}
+                                onOpen={(destination) => {
+                                  if (
+                                    destination === "finance" ||
+                                    destination === "contribution"
+                                  ) {
+                                    setInsightSection(
+                                      destination === "contribution"
+                                        ? "contribution"
+                                        : "growth",
+                                    );
+                                    workspaceScroll.current?.scrollTo({ y: 0 });
+                                    return;
+                                  }
+                                  navigate(
+                                    destination === "appointments"
+                                      ? "bookings"
+                                      : destination === "recovery"
+                                        ? "customers"
+                                        : destination,
+                                  );
+                                }}
                               />
                             );
                           }}
@@ -2100,7 +2566,7 @@ export default function App() {
                         />
                       </View>
                     </NavigationPane>
-                  </>
+                  </View>
                 )}
               </>
             )}
@@ -2121,27 +2587,33 @@ export default function App() {
                       : "Randevuları takip et, işlem ve sonuçlarını yönet."}
                   </Text>
                 </View>
-                {button("Randevuları yenile", () => loadBookings(), true)}
+                {readFailure !== screen &&
+                  !loading &&
+                  (mode === "customer" || business) &&
+                  button("Randevuları yenile", () => loadBookings(), true)}
                 {mode === "business" && !business && (
                   <Text style={styles.notice}>
                     İşletmem ekranından bir işletme seç.
                   </Text>
                 )}
-                {!loading && !bookings.length && (
-                  <View style={styles.empty}>
-                    <Text style={styles.emptyMark}>▤</Text>
-                    <Text style={styles.heading}>Henüz randevu yok</Text>
-                    <Text style={styles.body}>
-                      {mode === "customer"
-                        ? "Sana uygun bir hizmet seçerek ilk randevunu oluşturabilirsin."
-                        : "Seçilen işletmenin randevuları burada görünecek."}
-                    </Text>
-                    {mode === "customer" &&
-                      button("Hizmetleri keşfet", async () => {
-                        setScreen("discover");
-                      })}
-                  </View>
-                )}
+                {!loading &&
+                  readFailure !== screen &&
+                  (mode === "customer" || !!business) &&
+                  !bookings.length && (
+                    <View style={styles.empty}>
+                      <StudioIcon name="bookings" size={32} />
+                      <Text style={styles.heading}>Henüz randevu yok</Text>
+                      <Text style={styles.body}>
+                        {mode === "customer"
+                          ? "Sana uygun bir hizmet seçerek ilk randevunu oluşturabilirsin."
+                          : "Seçilen işletmenin randevuları burada görünecek."}
+                      </Text>
+                      {mode === "customer" &&
+                        button("Hizmetleri keşfet", async () => {
+                          setScreen("discover");
+                        })}
+                    </View>
+                  )}
                 {bookings.map((item) => (
                   <Pressable
                     key={item.id}
@@ -2186,6 +2658,19 @@ export default function App() {
                           "İletişim bilgisi yok"}
                       </Text>
                     )}
+                    {showAppointmentMessaging &&
+                      mode === "customer" &&
+                      selected.own && (
+                        <ConversationSafety
+                          key={JSON.stringify([user.id, selected.id])}
+                          api={api}
+                          actorId={user.id}
+                          businessId={selected.businessId}
+                          appointmentId={selected.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                     {resultRead === "loading" && (
                       <Text style={styles.body}>Sonuç bilgisi yükleniyor.</Text>
                     )}
@@ -2226,132 +2711,148 @@ export default function App() {
                           true,
                         )
                       ))}
-                    {mode === "business" && (
-                      <>
-                        {business?.id === selected.businessId &&
-                          business.timezone &&
-                          selected.staffId &&
-                          selected.locationId &&
-                          selected.endsAt &&
-                          selected.updatedAt &&
-                          (selected.status === "PENDING" ||
-                            selected.status === "CONFIRMED") &&
-                          Date.parse(selected.startsAt) > Date.now() && (
-                            <AppointmentReschedule
-                              key={`${selected.businessId}:${selected.id}:${selected.updatedAt}`}
-                              api={api}
-                              item={{
-                                id: selected.id,
-                                businessId: selected.businessId,
-                                status: selected.status,
-                                startsAt: selected.startsAt,
-                                endsAt: selected.endsAt,
-                                updatedAt: selected.updatedAt,
-                              }}
-                              timezone={business.timezone}
-                              busy={busy}
-                              run={run}
-                              onChangeAttempt={async (action) => {
-                                setSelected(null);
-                                setResult(null);
-                                setCancelTarget(null);
-                                setBookings([]);
-                                try {
-                                  await action();
-                                } finally {
-                                  await loadBookings();
-                                }
-                                setNotice("Randevunun yeni saati kaydedildi.");
-                              }}
-                            />
-                          )}
-                        {business?.id === selected.businessId &&
-                          selected.status === "CONFIRMED" &&
-                          Date.parse(selected.startsAt) > Date.now() &&
-                          Date.parse(selected.startsAt) <=
-                            Date.now() + 86_400_000 && (
-                            <WhatsappReminder
-                              key={selected.id}
-                              api={api}
-                              businessId={selected.businessId}
-                              appointmentId={selected.id}
-                              busy={busy}
-                              run={run}
-                            />
-                          )}
-                        {(transitions[selected.status] ?? []).map((status) =>
-                          status === "CANCELLED" ? (
-                            cancelTarget === selected.id ? (
-                              <View key={status}>
-                                <Text style={styles.body}>
-                                  Randevu iptal edilecek.
-                                </Text>
-                                {button("İptali onayla", () =>
-                                  changeStatus("CANCELLED"),
-                                )}
-                                {button(
-                                  "Vazgeç",
+                    {mode === "customer" &&
+                      selected.own?.status === "COMPLETED" &&
+                      rebook(
+                        historicalBookingTarget(
+                          selected.businessId,
+                          selected.own,
+                        ),
+                      )}
+                    {mode === "business" &&
+                      business?.canManageAppointments &&
+                      business.id === selected.businessId && (
+                        <>
+                          {business.id === selected.businessId &&
+                            business.timezone &&
+                            selected.staffId &&
+                            selected.locationId &&
+                            selected.endsAt &&
+                            selected.updatedAt &&
+                            (selected.status === "PENDING" ||
+                              selected.status === "CONFIRMED") &&
+                            Date.parse(selected.startsAt) > Date.now() && (
+                              <AppointmentReschedule
+                                key={`${selected.businessId}:${selected.id}:${selected.updatedAt}`}
+                                api={api}
+                                item={{
+                                  id: selected.id,
+                                  businessId: selected.businessId,
+                                  status: selected.status,
+                                  startsAt: selected.startsAt,
+                                  endsAt: selected.endsAt,
+                                  updatedAt: selected.updatedAt,
+                                }}
+                                timezone={business.timezone}
+                                busy={busy}
+                                run={run}
+                                onChangeAttempt={async (action) => {
+                                  setSelected(null);
+                                  setResult(null);
+                                  setCancelTarget(null);
+                                  setBookings([]);
+                                  try {
+                                    await action();
+                                  } finally {
+                                    await loadBookings();
+                                  }
+                                  setNotice(
+                                    "Randevunun yeni saati kaydedildi.",
+                                  );
+                                }}
+                              />
+                            )}
+                          {business?.id === selected.businessId &&
+                            selected.status === "CONFIRMED" &&
+                            Date.parse(selected.startsAt) > Date.now() &&
+                            Date.parse(selected.startsAt) <=
+                              Date.now() + 86_400_000 && (
+                              <WhatsappReminder
+                                key={selected.id}
+                                api={api}
+                                businessId={selected.businessId}
+                                appointmentId={selected.id}
+                                busy={busy}
+                                run={run}
+                              />
+                            )}
+                          {(transitions[selected.status] ?? []).map((status) =>
+                            status === "CANCELLED" ? (
+                              cancelTarget === selected.id ? (
+                                <View key={status}>
+                                  <Text style={styles.body}>
+                                    Randevu iptal edilecek.
+                                  </Text>
+                                  {button("İptali onayla", () =>
+                                    changeStatus("CANCELLED"),
+                                  )}
+                                  {button(
+                                    "Vazgeç",
+                                    async () => {
+                                      setCancelTarget(null);
+                                    },
+                                    true,
+                                  )}
+                                </View>
+                              ) : (
+                                button(
+                                  actionLabels[status] ?? "Durumu güncelle",
                                   async () => {
-                                    setCancelTarget(null);
+                                    setCancelTarget(selected.id);
                                   },
                                   true,
-                                )}
-                              </View>
+                                )
+                              )
                             ) : (
                               button(
                                 actionLabels[status] ?? "Durumu güncelle",
-                                async () => {
-                                  setCancelTarget(selected.id);
-                                },
+                                () => changeStatus(status),
                                 true,
                               )
-                            )
-                          ) : (
-                            button(
-                              actionLabels[status] ?? "Durumu güncelle",
-                              () => changeStatus(status),
-                              true,
-                            )
-                          ),
-                        )}
-                        {selected.status === "COMPLETED" &&
-                          resultRead === "ready" &&
-                          !result && (
-                            <>
-                              {input(
-                                "Yapılan işlemin sonucu",
-                                summary,
-                                setSummary,
-                              )}
-                              {button("Sonucu kaydet", async () => {
-                                if (resultRead !== "ready" || result) return;
-                                if (!summary.trim() || summary.length > 2000) {
-                                  setNotice(
-                                    "Sonucu 1–2000 karakter arasında yazın.",
-                                  );
-                                  return;
-                                }
-                                setResult(
-                                  await api.request<MvpResult>(
-                                    `${resultPath}/result`,
-                                    "POST",
-                                    {
-                                      summary,
-                                      idempotencyKey: key(
-                                        `${resultPath}:${summary}`,
-                                      ),
-                                    },
-                                  ),
-                                );
-                                setSummary("");
-                                setNotice("Sonuç kaydedildi.");
-                              })}
-                            </>
+                            ),
                           )}
-                      </>
-                    )}
+                          {selected.status === "COMPLETED" &&
+                            resultRead === "ready" &&
+                            !result && (
+                              <>
+                                {input(
+                                  "Yapılan işlemin sonucu",
+                                  summary,
+                                  setSummary,
+                                )}
+                                {button("Sonucu kaydet", async () => {
+                                  if (resultRead !== "ready" || result) return;
+                                  if (
+                                    !summary.trim() ||
+                                    summary.length > 2000
+                                  ) {
+                                    setNotice(
+                                      "Sonucu 1–2000 karakter arasında yazın.",
+                                    );
+                                    return;
+                                  }
+                                  setResult(
+                                    await api.request<MvpResult>(
+                                      `${resultPath}/result`,
+                                      "POST",
+                                      {
+                                        summary,
+                                        idempotencyKey: key(
+                                          `${resultPath}:${summary}`,
+                                        ),
+                                      },
+                                    ),
+                                  );
+                                  setSummary("");
+                                  setNotice("Sonuç kaydedildi.");
+                                })}
+                              </>
+                            )}
+                        </>
+                      )}
                     {mode === "business" &&
-                      business?.id === selected.businessId &&
+                      business?.canWriteFinance &&
+                      business.id === selected.businessId &&
                       selected.status === "COMPLETED" && (
                         <AppointmentCollection
                           api={api}
@@ -2365,16 +2866,19 @@ export default function App() {
                           run={run}
                         />
                       )}
-                    {mode === "business" && selected.status === "COMPLETED" && (
-                      <AppointmentMaterials
-                        key={`${selected.businessId}:${selected.id}`}
-                        api={api}
-                        businessId={selected.businessId}
-                        appointmentId={selected.id}
-                        busy={busy}
-                        run={run}
-                      />
-                    )}
+                    {mode === "business" &&
+                      business?.canManageAppointments &&
+                      business.id === selected.businessId &&
+                      selected.status === "COMPLETED" && (
+                        <AppointmentMaterials
+                          key={`${selected.businessId}:${selected.id}`}
+                          api={api}
+                          businessId={selected.businessId}
+                          appointmentId={selected.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                     {result && (
                       <>
                         <Text style={styles.step}>BAKIM SONUCUN</Text>
@@ -2549,14 +3053,7 @@ export default function App() {
               onPress={() => navigate(tab.screen)}
               style={[styles.tab, activeTab === tab.screen && styles.activeTab]}
             >
-              <Text
-                style={[
-                  styles.tabMark,
-                  activeTab === tab.screen && styles.activeTabText,
-                ]}
-              >
-                {tab.mark}
-              </Text>
+              <StudioIcon name={tab.screen} />
               <Text
                 style={[
                   styles.tabLabel,

@@ -44,6 +44,7 @@ export function CustomerDemandRequests({
     disabled = busy,
   ) => (
     <Pressable
+      style={{ minHeight: 48, justifyContent: "center" }}
       accessibilityRole="button"
       disabled={disabled}
       onPress={() => void run(action)}
@@ -97,6 +98,7 @@ export function CustomerDemandRequests({
         }}
       />
       <Pressable
+        style={{ minHeight: 48, justifyContent: "center" }}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: consent, disabled: busy }}
         disabled={busy}
@@ -112,6 +114,7 @@ export function CustomerDemandRequests({
         </Text>
       </Pressable>
       <Pressable
+        style={{ minHeight: 48, justifyContent: "center" }}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: notify, disabled: busy || !consent }}
         disabled={busy || !consent}
@@ -188,6 +191,7 @@ const useStyles = createThemedStyles((palette) =>
     panel: { gap: 12 },
     heading: { fontSize: 18, fontWeight: "600" },
     field: {
+      minHeight: 48,
       backgroundColor: palette.field,
       color: palette.text,
       padding: 12,

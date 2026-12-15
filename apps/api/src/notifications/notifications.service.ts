@@ -1,3 +1,7 @@
+import {
+  appointmentMessagingEnabled,
+  conversationAudience,
+} from "./appointment-message-access.js";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/consistent-type-imports */
 import {
   BadRequestException,
@@ -128,6 +132,16 @@ export class NotificationsService {
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.recipient)
     )
       throw new BadRequestException("Invalid email recipient");
+    if (
+      d.channel === "PUSH" &&
+      (!d.userId ||
+        d.customerId ||
+        d.kind !== "TRANSACTIONAL" ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(d.recipient))
+    )
+      throw new BadRequestException(
+        "Push notifications require a registered device ID",
+      );
     if (JSON.stringify(d.metadata ?? {}).length > 16_384)
       throw new BadRequestException("Notification metadata is too large");
     await this.validateRelations(b, d);
@@ -187,11 +201,8 @@ export class NotificationsService {
       mergedIntoId: null,
       userCustomer: { userId: u.id },
     };
-    return {
-      userId: u.id,
-      channel: "IN_APP",
-      status: { in: ["SENT", "DELIVERED"] },
-      archivedAt: null,
+    const accountNotifications: Prisma.NotificationWhereInput = {
+      messageId: null,
       business: { customers: { some: profile } },
       AND: [
         { OR: [{ customerId: null }, { customer: profile }] },
@@ -204,7 +215,52 @@ export class NotificationsService {
         },
       ],
     };
+    return {
+      userId: u.id,
+      channel: "IN_APP",
+      status: { in: ["SENT", "DELIVERED"] },
+      archivedAt: null,
+      AND: [
+        {
+          OR: [
+            accountNotifications,
+            ...(appointmentMessagingEnabled()
+              ? [
+                  {
+                    ...this.visibleMessageAlert(u),
+                    appointment: { customer: { userId: u.id } },
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+    };
   }
+
+  private visibleMessageAlert(
+    u: AuthenticatedUser,
+  ): Prisma.NotificationWhereInput {
+    return {
+      userId: u.id,
+      message: {
+        hiddenAt: null,
+        sender: { accountDeletedAt: null },
+        conversation: {
+          ...conversationAudience(u.id),
+          participants: { some: { userId: u.id, leftAt: null } },
+        },
+      },
+    };
+  }
+
+  private notificationVisibility(
+    u: AuthenticatedUser,
+  ): Prisma.NotificationWhereInput {
+    if (!appointmentMessagingEnabled()) return { messageId: null };
+    return { OR: [{ messageId: null }, this.visibleMessageAlert(u)] };
+  }
+
   async customerInbox(u: AuthenticatedUser, after?: string) {
     const scope = this.customerInboxScope(u);
     if (
@@ -267,6 +323,7 @@ export class NotificationsService {
     const where: any = {
       businessId: b,
       ...(manages ? {} : { userId: u.id }),
+      ...this.notificationVisibility(u),
       archivedAt: null,
       ...(q.status ? { status: q.status } : {}),
       ...(q.channel ? { channel: q.channel } : {}),
@@ -295,6 +352,18 @@ export class NotificationsService {
   async get(u: AuthenticatedUser, b: string, id: string) {
     await this.allow(u, b, "notification:read");
     const notification = await this.scoped(b, id);
+    if (
+      notification.messageId &&
+      !(await this.db.notification.count({
+        where: {
+          businessId: b,
+          id,
+          archivedAt: null,
+          ...this.notificationVisibility(u),
+        },
+      }))
+    )
+      throw new NotFoundException("Notification not found");
     if (notification.userId !== u.id && !(await this.canManage(u, b)))
       throw new ForbiddenException("Notification access denied");
     return notification;
@@ -309,6 +378,7 @@ export class NotificationsService {
           channel: "IN_APP",
           readAt: null,
           archivedAt: null,
+          ...this.notificationVisibility(u),
         },
       }),
     };
@@ -316,6 +386,18 @@ export class NotificationsService {
   async markRead(u: AuthenticatedUser, b: string, id: string) {
     await this.allow(u, b, "notification:read");
     const n = await this.scoped(b, id);
+    if (
+      n.messageId &&
+      !(await this.db.notification.count({
+        where: {
+          businessId: b,
+          id,
+          archivedAt: null,
+          ...this.notificationVisibility(u),
+        },
+      }))
+    )
+      throw new NotFoundException("Notification not found");
     if (n.userId !== u.id) await this.allow(u, b, "notification:manage");
     if (n.channel !== "IN_APP")
       throw new BadRequestException(
@@ -344,7 +426,9 @@ export class NotificationsService {
     if (["SENT", "DELIVERED", "CANCELLED", "SKIPPED"].includes(n.status))
       return n;
     const externalChannel: TransactionalChannel | undefined =
-      n.channel === "EMAIL" || n.channel === "SMS" ? n.channel : undefined;
+      n.channel === "EMAIL" || n.channel === "SMS" || n.channel === "PUSH"
+        ? n.channel
+        : undefined;
     const external =
       externalChannel && this.transactionalTransport
         ? await this.transactionalProvider(b, externalChannel)
@@ -530,7 +614,17 @@ export class NotificationsService {
     });
   }
   async setPreference(u: AuthenticatedUser, b: string, d: PreferenceDto) {
-    await this.allow(u, b, "notification:manage");
+    const ownDevice =
+      d.channel === "PUSH" && d.userId === u.id && !d.customerId;
+    await this.allow(
+      u,
+      b,
+      ownDevice ? "notification:read" : "notification:manage",
+    );
+    if (d.channel === "PUSH" && d.userId && (!ownDevice || d.marketingEnabled))
+      throw new ForbiddenException(
+        "Only the device owner can set transactional push preferences",
+      );
     if ((d.customerId ? 1 : 0) + (d.userId ? 1 : 0) !== 1)
       throw new BadRequestException(
         "Exactly one preference subject is required",
@@ -652,6 +746,32 @@ export class NotificationsService {
     n: any,
     channel: TransactionalChannel,
   ) {
+    if (channel === "PUSH") {
+      if (
+        n.kind !== "TRANSACTIONAL" ||
+        n.customerId ||
+        !n.userId ||
+        n.category === "MARKETING"
+      )
+        return false;
+      const member = await this.db.businessMember.findUnique({
+        where: { userId_businessId: { businessId: b, userId: n.userId } },
+        select: { id: true },
+      });
+      if (!member) return false;
+      const preference = await this.db.notificationPreference.findUnique({
+        where: {
+          businessId_scopeKey_channel_category: {
+            businessId: b,
+            scopeKey: "user:" + n.userId,
+            channel,
+            category: n.category,
+          },
+        },
+        select: { transactionalEnabled: true },
+      });
+      return preference?.transactionalEnabled === true;
+    }
     if (n.kind !== "TRANSACTIONAL" || !n.customerId) return false;
     const customer = await this.db.businessCustomer.findFirst({
       where: {
@@ -716,6 +836,7 @@ export class NotificationsService {
       throw new Error("Provider changed before dispatch");
     const { providerMessageId } = await external.transport.send({
       ...message,
+      ...(external.channel === "PUSH" ? { userId: n.userId } : {}),
       businessId,
       channel: external.channel,
       secretReference: external.secretReference,

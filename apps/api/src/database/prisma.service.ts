@@ -73,6 +73,9 @@ const { PrismaClient } = PrismaPackage as unknown as {
     conversationParticipant: any;
     message: any;
     messageReceipt: any;
+    communicationBlock: PrismaPackage.PrismaClient["communicationBlock"];
+    messageReport: PrismaPackage.PrismaClient["messageReport"];
+    publicContentReport: PrismaPackage.PrismaClient["publicContentReport"];
     communicationOutbox: any;
     idempotencyRecord: any;
     infrastructureCacheEntry: any;
@@ -163,6 +166,8 @@ const { PrismaClient } = PrismaPackage as unknown as {
     financialPromotion: any;
     promotionRedemption: any;
     financialLedgerEntry: any;
+    effectiveLedgerEntry: PrismaPackage.PrismaClient["effectiveLedgerEntry"];
+    tenderCorrection: PrismaPackage.PrismaClient["tenderCorrection"];
     refundRecord: any;
     financialCreditGrant: any;
     financialCreditConsumption: any;
@@ -216,6 +221,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     governanceEvent: any;
     $executeRaw: PrismaPackage.PrismaClient["$executeRaw"];
     $executeRawUnsafe: PrismaPackage.PrismaClient["$executeRawUnsafe"];
+    $queryRaw: PrismaPackage.PrismaClient["$queryRaw"];
     $queryRawUnsafe: any;
     $transaction: any;
   };

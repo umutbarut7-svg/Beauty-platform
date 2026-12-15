@@ -1,9 +1,16 @@
 "use client";
+import { useFirstRead, Glyph } from "./DailyBoard";
 
-import { useRef, useState } from "react";
+import { PurchaseReceipt } from "./PurchaseReceipt";
+import { useEffect, useRef, useState } from "react";
+import {
+  b2bQuoteBelongsTo,
+  verifyB2BQuoteReceipt,
+} from "@beauty-platform/types";
 import type {
   B2BProduct,
   B2BQuote,
+  B2BQuoteSide,
   B2BSupplier,
   MvpApiClient,
   ProductPage,
@@ -24,12 +31,12 @@ const statuses: Record<B2BQuote["status"], string> = {
   DECLINED: "Reddedildi",
   CANCELLED: "İptal edildi",
 };
-type Side = "BUYER" | "SUPPLIER";
 type Props = {
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
+  restockQuery?: string;
 };
 
 function append<T extends { id: string }>(
@@ -46,9 +53,15 @@ function append<T extends { id: string }>(
   };
 }
 
-export function BusinessB2B({ api, businessId, busy, run }: Props) {
+export function BusinessB2B({
+  api,
+  businessId,
+  busy: parentBusy,
+  run,
+  restockQuery,
+}: Props) {
   const base = `/businesses/${businessId}/b2b`;
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(restockQuery ?? "");
   const [suppliers, setSuppliers] = useState<ProductPage<B2BSupplier> | null>(
     null,
   );
@@ -60,7 +73,7 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
   const requests = useRef(new Map<string, string>());
-  const [side, setSide] = useState<Side>("BUYER");
+  const [side, setSide] = useState<B2BQuoteSide>("BUYER");
   const [quotes, setQuotes] = useState<ProductPage<B2BQuote> | null>(null);
   const [quote, setQuote] = useState<B2BQuote | null>(null);
   const [replyPrice, setReplyPrice] = useState("");
@@ -71,6 +84,28 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
   const [description, setDescription] = useState("");
   const [listed, setListed] = useState(false);
   const [notice, setNotice] = useState("");
+  const quoteHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (quote) quoteHeading.current?.focus();
+  }, [quote]);
+
+  function showReceipt(receipt: B2BQuote, party: B2BQuoteSide) {
+    setQuotes((page) =>
+      side === party && page
+        ? {
+            ...page,
+            items: page.items.map((item) =>
+              item.id === receipt.id ? receipt : item,
+            ),
+          }
+        : null,
+    );
+    setSide(party);
+    setQuote(receipt);
+    setReplyPrice("");
+    setReplyCurrency("");
+    setReplyNote("");
+  }
 
   const button = (label: string, action: () => Promise<void>) => (
     <button type="button" disabled={busy} onClick={() => void run(action)}>
@@ -79,7 +114,9 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
   );
 
   async function search(prior: ProductPage<B2BSupplier> | null = null) {
-    const params = new URLSearchParams({ query: query.trim() });
+    const params = new URLSearchParams({
+      [restockQuery ? "productQuery" : "query"]: query.trim(),
+    });
     if (prior?.nextCursor) params.set("after", prior.nextCursor);
     const next = await api.request<ProductPage<B2BSupplier>>(
       `${base}/suppliers?${params}`,
@@ -96,11 +133,11 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
     selected: B2BSupplier,
     prior: ProductPage<B2BProduct> | null = null,
   ) {
-    const params = prior?.nextCursor
-      ? "?" + new URLSearchParams({ after: prior.nextCursor })
-      : "";
+    const params = new URLSearchParams();
+    if (prior?.nextCursor) params.set("after", prior.nextCursor);
+    if (restockQuery) params.set("productQuery", query.trim());
     const next = await api.request<ProductPage<B2BProduct>>(
-      `${base}/suppliers/${selected.id}/products${params}`,
+      `${base}/suppliers/${selected.id}/products?${params}`,
     );
     setSupplier(selected);
     setProducts(append(prior, next));
@@ -108,7 +145,7 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
   }
 
   async function readQuotes(
-    selected: Side,
+    selected: B2BQuoteSide,
     prior: ProductPage<B2BQuote> | null = null,
   ) {
     const params = new URLSearchParams({ side: selected });
@@ -117,9 +154,7 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
       `${base}/quotes?${params}`,
     );
     const scoped = next.items.every((item) =>
-      selected === "BUYER"
-        ? item.buyerBusinessId === businessId
-        : item.supplierBusinessId === businessId,
+      b2bQuoteBelongsTo(item, businessId, selected),
     );
     if (!scoped) throw new Error("Teklif kapsamı doğrulanamadı.");
     setSide(selected);
@@ -152,18 +187,16 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
       ...payload,
       idempotencyKey,
     });
-    if (
-      receipt.buyerBusinessId !== businessId ||
-      receipt.supplierBusinessId !== supplier.id ||
-      receipt.productId !== product.id
-    )
-      throw new Error("Teklif kayıt sonucu doğrulanamadı.");
+    verifyB2BQuoteReceipt(receipt, businessId, "BUYER", {
+      supplierBusinessId: supplier.id,
+      productId: product.id,
+    });
     requests.current.delete(attempt);
     setProduct(null);
     setQuantity("");
     setNote("");
     setNotice("Teklif talebi kaydedildi.");
-    await readQuotes("BUYER");
+    showReceipt(receipt, "BUYER");
   }
 
   async function reply(action: "QUOTE" | "DECLINE") {
@@ -178,17 +211,25 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
       setNotice("Birim fiyatı ve üç harfli para birimini kontrol edin.");
       return;
     }
-    await api.request(`${base}/quotes/${quote.id}/reply`, "POST", {
-      expectedRevision: quote.revision,
-      action,
-      ...(action === "QUOTE" ? { unitPrice, currency } : {}),
-      note: replyNote.trim(),
+    const receipt = await api.request<B2BQuote>(
+      `${base}/quotes/${quote.id}/reply`,
+      "POST",
+      {
+        expectedRevision: quote.revision,
+        action,
+        ...(action === "QUOTE" ? { unitPrice, currency } : {}),
+        note: replyNote.trim(),
+      },
+    );
+    verifyB2BQuoteReceipt(receipt, businessId, "SUPPLIER", {
+      id: quote.id,
+      revision: quote.revision + 1,
+      status: action === "QUOTE" ? "QUOTED" : "DECLINED",
     });
-    setQuote(null);
+    showReceipt(receipt, "SUPPLIER");
     setNotice(
       action === "QUOTE" ? "Fiyat teklifi kaydedildi." : "Talep reddedildi.",
     );
-    await readQuotes("SUPPLIER");
   }
 
   async function loadProfile() {
@@ -201,14 +242,55 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
     setListed(next?.isListed ?? false);
   }
 
+  const initial = useFirstRead(() => readQuotes("BUYER"));
+  const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Tedarikçiler ve teklifler">
-      <h3>Tedarikçiler ve teklifler</h3>
+      {initial === "failed" && !quotes && (
+        <p role="alert">
+          Alım talepleri alınamadı. Bağlantıyı kontrol edip tekrar deneyin.
+        </p>
+      )}
+      {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
+      <div className="oz-kicker">
+        <Glyph name="bag" />
+        Satın alma
+      </div>
+      <h3 id="business-suppliers-heading" tabIndex={-1}>
+        Tedarikçiler ve teklifler
+      </h3>
       <p>
         Teklif talebi ve fiyat yanıtı, sipariş veya stok rezervasyonu
         oluşturmaz.
       </p>
       {notice && <p role="status">{notice}</p>}
+      {quotes && (
+        <div className="oz-directory">
+          {[
+            [
+              "Yanıt bekleyen",
+              quotes.items.filter((q) => q.status === "REQUESTED").length,
+            ],
+            [
+              "Fiyat gelen",
+              quotes.items.filter(
+                (q) => q.status === "QUOTED" && !q.orderRecordedAt,
+              ).length,
+            ],
+            ["Sipariş", quotes.items.filter((q) => q.orderRecordedAt).length],
+          ].map(([label, count]) => (
+            <article key={label}>
+              <small>
+                {side === "BUYER" ? "Alımlarım" : "Gelen talepler"}
+                {quotes.nextCursor ? " · yüklenenler" : ""}
+              </small>
+              <h4>
+                {count} · {label}
+              </h4>
+            </article>
+          ))}
+        </div>
+      )}
       <h4>Tedarikçi bul</h4>
       <form
         onSubmit={(event) => {
@@ -217,7 +299,7 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
         }}
       >
         <label>
-          Tedarikçi veya marka
+          {restockQuery ? "Ürün adı veya stok kodu" : "Tedarikçi veya marka"}
           <input
             value={query}
             maxLength={120}
@@ -257,8 +339,13 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
           {products?.items.map((item) => (
             <div key={item.id}>
               <p>
-                {item.name} · {item.sku} · {item.price} {item.currency} /{" "}
-                {units[item.unit]}
+                {item.name} · {item.sku} ·{" "}
+                {new Intl.NumberFormat("tr-TR", {
+                  style: "currency",
+                  currency: item.currency,
+                  maximumFractionDigits: 4,
+                }).format(Number(item.price))}{" "}
+                / {units[item.unit]}
               </p>
               <button
                 type="button"
@@ -310,9 +397,12 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
           )}
         </div>
       )}
-      <h4>Teklif talepleri</h4>
-      {button("Gönderdiğim talepleri yükle", () => readQuotes("BUYER"))}
-      {button("Gelen talepleri yükle", () => readQuotes("SUPPLIER"))}
+      <h4 id="business-quotes" tabIndex={-1}>
+        Teklifler ve siparişler
+      </h4>
+      <p>Siparişin durumunu ve teslimatı görmek için ürünü seçin.</p>
+      {button("Alımlarım", () => readQuotes("BUYER"))}
+      {button("Gelen talepler", () => readQuotes("SUPPLIER"))}
       {quotes && (
         <p>
           {side === "BUYER" ? "Gönderilen talepler" : "Gelen talepler"}
@@ -320,9 +410,10 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
         </p>
       )}
       {quotes?.items.map((item) => (
-        <div key={item.id}>
+        <div className="oz-guide" key={item.id}>
           <p>
-            {item.productName} · {item.quantity} {units[item.unit]} ·{" "}
+            <b>{item.productName}</b> · {item.quantity} {units[item.unit]} ·{" "}
+            {item.orderRecordedAt ? "Sipariş · " : ""}
             {statuses[item.status]} · {item.buyer.name} → {item.supplier.name}
           </p>
           <button
@@ -344,7 +435,9 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
         button("Diğer talepleri yükle", () => readQuotes(side, quotes))}
       {quote && (
         <div>
-          <h4>{quote.productName}</h4>
+          <h4 ref={quoteHeading} tabIndex={-1}>
+            {quote.productName} · {statuses[quote.status]}
+          </h4>
           {quote.buyerNote && <p>Alıcı notu: {quote.buyerNote}</p>}
           {quote.supplierNote && <p>Tedarikçi notu: {quote.supplierNote}</p>}
           {quote.quotedUnitPrice !== null && quote.currency && (
@@ -353,16 +446,41 @@ export function BusinessB2B({ api, businessId, busy, run }: Props) {
               {units[quote.unit]}
             </p>
           )}
+          {side === "BUYER" && quote.status === "QUOTED" && (
+            <PurchaseReceipt
+              key={quote.id + ":" + quote.revision}
+              api={api}
+              businessId={businessId}
+              quote={quote}
+              run={run}
+              busy={busy}
+              onSaved={(saved) => showReceipt(saved, "BUYER")}
+            />
+          )}
           {side === "BUYER" &&
+            Number(quote.receivedQuantity ?? 0) === 0 &&
             (quote.status === "REQUESTED" || quote.status === "QUOTED") &&
-            button("Talebi iptal et", async () => {
-              await api.request(`${base}/quotes/${quote.id}/cancel`, "POST", {
-                expectedRevision: quote.revision,
-              });
-              setQuote(null);
-              setNotice("Teklif talebi iptal edildi.");
-              await readQuotes("BUYER");
-            })}
+            button(
+              quote.orderRecordedAt
+                ? "Sipariş kaydını iptal et"
+                : "Talebi iptal et",
+              async () => {
+                const receipt = await api.request<B2BQuote>(
+                  `${base}/quotes/${quote.id}/cancel`,
+                  "POST",
+                  {
+                    expectedRevision: quote.revision,
+                  },
+                );
+                verifyB2BQuoteReceipt(receipt, businessId, "BUYER", {
+                  id: quote.id,
+                  revision: quote.revision + 1,
+                  status: "CANCELLED",
+                });
+                showReceipt(receipt, "BUYER");
+                setNotice("Teklif talebi iptal edildi.");
+              },
+            )}
           {side === "SUPPLIER" && quote.status === "REQUESTED" && (
             <div>
               <label>

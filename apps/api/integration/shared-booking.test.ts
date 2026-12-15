@@ -262,6 +262,10 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       vi.stubEnv(flag, `${businessId}/${serviceId}`);
       const allowed = await request("GET", path);
       expect(allowed.statusCode).toBe(200);
+      expect(allowed.json()).toMatchObject({
+        locationId: target().locationId,
+        date,
+      });
       expect(allowed.json().slots.length).toBeGreaterThan(0);
 
       for (const scope of [

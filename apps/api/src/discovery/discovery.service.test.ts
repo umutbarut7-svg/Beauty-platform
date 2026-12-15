@@ -88,6 +88,18 @@ describe("DiscoveryService", () => {
       availabilityEvaluated: true,
     });
   });
+  it("rejects unbounded availability windows before looking up candidates", async () => {
+    await expect(
+      service([], false).search({
+        sort: "RELEVANCE",
+        limit: 20,
+        serviceId: "service-a",
+        availableFrom: "2026-10-01T00:00:00Z",
+        availableTo: "2026-10-08T00:00:01Z",
+      }),
+    ).rejects.toThrow("Availability discovery is limited to seven days");
+  });
+
   it("requires exact service identity for real availability", async () => {
     await expect(
       service().search({

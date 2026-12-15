@@ -265,6 +265,8 @@ export {
 export type { OrzellShareTarget } from "./everywhere-link.js";
 export {
   parsePublishedShareService,
+  historicalBookingTarget,
+  readPublishedBooking,
   sharedBookingEnabled,
 } from "./published-share-service.js";
 export type { PublishedShareService } from "./published-share-service.js";
@@ -275,6 +277,7 @@ export * from "./mvp-client.js";
 export { formatMinorUnits } from "./money.js";
 
 export * from "./mvp-inventory.js";
+export * from "./appointment-materials.js";
 export * from "./mvp-b2b.js";
 
 export * as financialCash from "./finance/financial-cash.js";
@@ -311,6 +314,7 @@ export * from "./assistant/assistant-client.js";
 export * from "./assistant/assistant-result-routing.js";
 
 export * from "./assistant/assistant-result-cards.js";
+export * from "./assistant/business-operations-result.js";
 
 export * from "./assistant/professional-assistant-results.js";
 
@@ -372,3 +376,12 @@ export * as metaAdsDraft from "./meta-ads-draft.js";
 export * as whatsappInbox from "./whatsapp-inbox.js";
 
 export * as discoveryCategories from "./discovery-categories.js";
+
+export * as appointmentMessaging from "./appointment-messaging.js";
+
+export {
+  assistantServiceMatchInput,
+  assistantServiceMatches,
+  askAssistantServiceMatch,
+} from "./assistant/assistant-service-match.js";
+export * from "./daily-workspace.js";

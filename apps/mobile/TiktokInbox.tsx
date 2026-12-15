@@ -1,9 +1,10 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
 import {
   providerConnections as p,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { Button, Linking, View } from "react-native";
+import { Linking, View } from "react-native";
 import { AppText as Text } from "./ui";
 
 export function TiktokInbox({
@@ -23,7 +24,7 @@ export function TiktokInbox({
   const [attempted, setAttempted] = useState(false);
   const [receipt, setReceipt] = useState("");
   const action = (label: string, handler: () => void) => (
-    <Button title={label} disabled={busy} onPress={handler} />
+    <ActionButton title={label} disabled={busy} onPress={handler} />
   );
   return (
     <View>

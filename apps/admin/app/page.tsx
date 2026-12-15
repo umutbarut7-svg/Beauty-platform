@@ -1,12 +1,14 @@
 "use client";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, MvpApiClient } from "@beauty-platform/types";
 import {
   parseSession,
   readBusinesses,
   type Business,
 } from "./business-contract";
+import { DailyBoard, Glyph } from "./DailyBoard";
 import { BusinessConnections } from "./BusinessConnections";
+import type { SaleAppointmentEntry } from "./BusinessSales";
 import { BusinessFinance } from "./BusinessFinance";
 import { BusinessCrm } from "./BusinessCrm";
 import { BusinessInventory } from "./BusinessInventory";
@@ -16,14 +18,18 @@ import { BusinessManagement } from "./BusinessManagement";
 import { BusinessSchedule } from "./BusinessSchedule";
 import { BusinessAssistants } from "./BusinessAssistants";
 import { BusinessVerification } from "./BusinessVerification";
+import { BusinessConversations } from "./BusinessConversations";
+import { MessageModeration } from "./MessageModeration";
 import { BusinessGrowth } from "./BusinessGrowth";
 import styles from "./business-workspace.module.css";
 
 const workspaceAreas = [
+  { id: "today", label: "Bugün", simple: true },
   { id: "appointments", label: "Randevu ve takvim", simple: true },
   { id: "customers", label: "Müşteriler", simple: true },
   { id: "finance", label: "Kasa ve finans", simple: true },
   { id: "management", label: "İşletme yönetimi", simple: false },
+  { id: "suppliers", label: "Tedarikçiler ve teklifler", simple: false },
   { id: "growth", label: "Büyüme ve bağlantılar", simple: false },
 ] as const;
 
@@ -33,8 +39,8 @@ type WorkspaceMode = "simple" | "professional";
 function workspaceFor(business: Business | null) {
   return {
     business,
-    area: "appointments" as WorkspaceArea,
-    visitedAreas: new Set<WorkspaceArea>(["appointments"]),
+    area: "today" as WorkspaceArea,
+    visitedAreas: new Set<WorkspaceArea>(["today"]),
   };
 }
 
@@ -53,6 +59,7 @@ function WorkspacePanel({
     <div
       id={`workspace-${id}`}
       hidden={area !== id}
+      tabIndex={-1}
       className={styles.toolGroup}
     >
       {visitedAreas.has(id) && children}
@@ -83,14 +90,34 @@ export default function HomePage() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<WorkspaceMode>("simple");
+  const [saleEntry, setSaleEntry] = useState<SaleAppointmentEntry>();
+  const [restock, setRestock] = useState<{
+    businessId: string;
+    query: string;
+    revision: number;
+  }>();
   const { business: selected, area, visitedAreas } = workspace;
   const running = useRef(false);
+  const focusDestination = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusDestination.current) return;
+    const destination = document.getElementById(focusDestination.current);
+    destination?.focus({ preventScroll: true });
+    destination?.scrollIntoView?.({ block: "start", behavior: "instant" });
+    focusDestination.current = null;
+  }, [workspace]);
 
   function selectBusiness(business: Business | null) {
+    setSaleEntry(undefined);
+    setRestock(undefined);
     setWorkspace(workspaceFor(business));
   }
 
-  function visitArea(nextArea: WorkspaceArea) {
+  function visitArea(
+    nextArea: WorkspaceArea,
+    focusId = `workspace-${nextArea}`,
+  ) {
+    focusDestination.current = focusId;
     setWorkspace((current) => ({
       ...current,
       area: nextArea,
@@ -141,7 +168,13 @@ export default function HomePage() {
       if (error instanceof ApiError && error.status === 401) clear();
       setMessage(
         error instanceof ApiError
-          ? error.message
+          ? error.status === 401
+            ? "Oturumunuz sona erdi. Yeniden giriş yapın."
+            : error.status === 403
+              ? "Bu işlem için yetkiniz yok."
+              : error.status >= 500
+                ? "Sunucuya ulaşılamadı. Ödeme veya stok işlemini tekrarlamadan önce kaydı kontrol edin."
+                : error.message
           : "Kayıt doğrulanamadı. Bilgileri yenileyin.",
       );
     } finally {
@@ -246,41 +279,57 @@ export default function HomePage() {
       {api && user && (
         <>
           <div className={styles.businessBar}>
-            <label>
-              İşletme
-              <select
-                value={selected?.id ?? ""}
-                disabled={busy || !businesses.length}
-                onChange={(event) =>
-                  selectBusiness(
-                    businesses.find(({ id }) => id === event.target.value) ??
-                      null,
-                  )
-                }
-              >
-                <option value="">İşletme seçin</option>
-                {businesses.map((business) => (
-                  <option key={business.id} value={business.id}>
-                    {business.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {businesses.length === 1 && selected ? null : (
+              <label>
+                İşletme
+                <select
+                  value={selected?.id ?? ""}
+                  disabled={busy || !businesses.length}
+                  onChange={(event) =>
+                    selectBusiness(
+                      businesses.find(({ id }) => id === event.target.value) ??
+                        null,
+                    )
+                  }
+                >
+                  <option value="">İşletme seçin</option>
+                  {businesses.map((business) => (
+                    <option key={business.id} value={business.id}>
+                      {business.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               type="button"
               className={styles.secondaryButton}
               disabled={busy}
               onClick={() => void run(() => loadBusinesses(api))}
             >
-              İşletmeleri yenile
+              {businesses.length === 1 && selected
+                ? "İşletmeyi yenile"
+                : "İşletmeleri yenile"}
             </button>
           </div>
           {selected && (
             <div
               className={styles.workbench}
-              key={JSON.stringify([user.id, selected.id])}
+              key={JSON.stringify([
+                user.id,
+                selected.id,
+                selected.canReadFinance,
+                selected.canWriteFinance,
+                selected.canManageSchedule,
+                selected.canManageAppointments,
+              ])}
             >
-              <aside className={styles.sidebar} aria-label="İşletme araçları">
+              <aside
+                id="business-menu"
+                tabIndex={-1}
+                className={styles.sidebar}
+                aria-label="İşletme araçları"
+              >
                 <fieldset className={styles.modes} disabled={busy}>
                   <legend>Panel görünümü</legend>
                   <label>
@@ -302,9 +351,42 @@ export default function HomePage() {
                     <span>Profesyonel</span>
                   </label>
                 </fieldset>
+                <nav className={styles.quick} aria-label="Hızlı işlemler">
+                  {selected.canManageSchedule && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        visitArea("management", "business-stock-heading")
+                      }
+                    >
+                      <Glyph name="box" /> Stok
+                    </button>
+                  )}
+                  {selected.canManageSchedule && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => visitArea("suppliers", "business-quotes")}
+                    >
+                      <Glyph name="bag" /> Teklif ve sipariş
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => visitArea("growth", "business-assistants")}
+                  >
+                    <Glyph name="spark" /> Asistanlar
+                  </button>
+                </nav>
                 <nav className={styles.areas} aria-label="İşletme bölümleri">
                   {workspaceAreas
-                    .filter((item) => mode === "professional" || item.simple)
+                    .filter(
+                      (item) =>
+                        (mode === "professional" || item.simple) &&
+                        (item.id !== "finance" || selected.canReadFinance),
+                    )
                     .map((item) => (
                       <button
                         key={item.id}
@@ -314,18 +396,121 @@ export default function HomePage() {
                         aria-controls={`workspace-${item.id}`}
                         onClick={() => visitArea(item.id)}
                       >
+                        <Glyph
+                          name={
+                            (
+                              {
+                                today: "home",
+                                appointments: "calendar",
+                                customers: "people",
+                                finance: "wallet",
+                                management: "box",
+                                suppliers: "bag",
+                                growth: "spark",
+                              } as const
+                            )[item.id]
+                          }
+                        />{" "}
                         {item.label}
                       </button>
                     ))}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => visitArea("appointments", "business-hours")}
+                  >
+                    Saatler ve izinler
+                  </button>
+                  {selected.canReadFinance && (
+                    <>
+                      {selected.canWriteFinance && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => visitArea("finance", "business-cash")}
+                        >
+                          Kasa aç / kapat
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => visitArea("finance", "business-close")}
+                      >
+                        Gün sonu
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          visitArea("finance", "business-earnings")
+                        }
+                      >
+                        Hakedişler
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          visitArea("finance", "business-service-contribution")
+                        }
+                      >
+                        Hizmet katkısı
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          visitArea("finance", "business-expenses")
+                        }
+                      >
+                        Giderler
+                      </button>
+                    </>
+                  )}
                 </nav>
               </aside>
               <div className={styles.content}>
+                <a className={styles.menuLink} href="#business-menu">
+                  <span aria-hidden="true">↑</span> İşletme menüsü
+                </a>
+                <WorkspacePanel
+                  id="today"
+                  area={area}
+                  visitedAreas={visitedAreas}
+                >
+                  {area === "today" && (
+                    <DailyBoard
+                      api={api}
+                      b={selected}
+                      busy={busy}
+                      role={user.role}
+                      open={visitArea}
+                    />
+                  )}
+                </WorkspacePanel>
                 <WorkspacePanel
                   id="appointments"
                   area={area}
                   visitedAreas={visitedAreas}
                 >
                   <BusinessAppointments
+                    onOpenSale={(appointment) => {
+                      if (
+                        appointment.businessId !== selected.id ||
+                        appointment.status !== "COMPLETED"
+                      )
+                        return;
+                      setSaleEntry((previous) => ({
+                        appointment,
+                        revision: (previous?.revision ?? 0) + 1,
+                      }));
+                      visitArea("finance", "business-sales-heading");
+                    }}
+                    canManageOperations={
+                      selected.canManageAppointments === true
+                    }
+                    canCollect={selected.canWriteFinance === true}
                     api={api}
                     businessId={selected.id}
                     timezone={selected.timezone}
@@ -333,6 +518,7 @@ export default function HomePage() {
                     run={run}
                   />
                   <BusinessSchedule
+                    canManage={selected.canManageSchedule === true}
                     api={api}
                     businessId={selected.id}
                     timezone={selected.timezone}
@@ -358,37 +544,74 @@ export default function HomePage() {
                   area={area}
                   visitedAreas={visitedAreas}
                 >
-                  <BusinessFinance
-                    api={api}
-                    businessId={selected.id}
-                    actorId={user.id}
-                    timezone={selected.timezone}
-                    busy={busy}
-                    run={run}
-                  />
+                  {selected.canReadFinance && (
+                    <BusinessFinance
+                      writable={selected.canWriteFinance === true}
+                      appointmentEntry={
+                        saleEntry?.appointment.businessId === selected.id
+                          ? saleEntry
+                          : undefined
+                      }
+                      api={api}
+                      businessId={selected.id}
+                      actorId={user.id}
+                      timezone={selected.timezone}
+                      busy={busy}
+                      run={run}
+                    />
+                  )}
                 </WorkspacePanel>
                 <WorkspacePanel
                   id="management"
                   area={area}
                   visitedAreas={visitedAreas}
                 >
-                  <BusinessManagement
+                  {selected.canManageSchedule && (
+                    <>
+                      <BusinessManagement
+                        api={api}
+                        businessId={selected.id}
+                        currency={selected.currency}
+                        busy={busy}
+                        run={run}
+                      />
+                      <BusinessInventory
+                        onRestock={(query) => {
+                          setRestock((prior) => ({
+                            businessId: selected.id,
+                            query,
+                            revision: (prior?.revision ?? 0) + 1,
+                          }));
+                          visitArea("suppliers", "business-suppliers-heading");
+                        }}
+                        api={api}
+                        businessId={selected.id}
+                        timezone={selected.timezone}
+                        busy={busy}
+                        run={run}
+                      />
+                    </>
+                  )}
+                  {user.role === "SUPER_ADMIN" && (
+                    <MessageModeration
+                      api={api}
+                      businessId={selected.id}
+                      busy={busy}
+                      run={run}
+                    />
+                  )}
+                  <BusinessConversations
+                    key={JSON.stringify([
+                      user.id,
+                      selected.id,
+                      selected.canReadFinance,
+                      selected.canWriteFinance,
+                      selected.canManageSchedule,
+                      selected.canManageAppointments,
+                    ])}
                     api={api}
                     businessId={selected.id}
-                    currency={selected.currency}
-                    busy={busy}
-                    run={run}
-                  />
-                  <BusinessInventory
-                    api={api}
-                    businessId={selected.id}
-                    timezone={selected.timezone}
-                    busy={busy}
-                    run={run}
-                  />
-                  <BusinessB2B
-                    api={api}
-                    businessId={selected.id}
+                    actorId={user.id}
                     busy={busy}
                     run={run}
                   />
@@ -396,6 +619,30 @@ export default function HomePage() {
                     api={api}
                     businessId={selected.id}
                     role={user.role}
+                    busy={busy}
+                    run={run}
+                  />
+                </WorkspacePanel>
+                <WorkspacePanel
+                  id="suppliers"
+                  area={area}
+                  visitedAreas={visitedAreas}
+                >
+                  <BusinessB2B
+                    key={
+                      selected.id +
+                      ":" +
+                      (restock?.businessId === selected.id
+                        ? restock.revision
+                        : 0)
+                    }
+                    restockQuery={
+                      restock?.businessId === selected.id
+                        ? restock.query
+                        : undefined
+                    }
+                    api={api}
+                    businessId={selected.id}
                     busy={busy}
                     run={run}
                   />
@@ -413,6 +660,26 @@ export default function HomePage() {
                     run={run}
                   />
                   <BusinessAssistants
+                    onOpen={(destination) =>
+                      visitArea(
+                        destination === "inventory"
+                          ? "management"
+                          : destination === "recovery"
+                            ? "customers"
+                            : destination === "contribution"
+                              ? "finance"
+                              : destination,
+                        destination === "inventory"
+                          ? "business-stock-heading"
+                          : destination === "finance"
+                            ? "business-forecast-heading"
+                            : destination === "recovery"
+                              ? "business-recovery-heading"
+                              : destination === "contribution"
+                                ? "business-service-contribution"
+                                : undefined,
+                      )
+                    }
                     api={api}
                     businessId={selected.id}
                     role={user.role}

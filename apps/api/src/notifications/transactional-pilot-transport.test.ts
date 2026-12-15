@@ -141,3 +141,82 @@ describe("transactional pilot adapters", () => {
     expect(request).toHaveBeenCalledOnce();
   });
 });
+
+it("pins Expo to the selected operator device and suppresses customer content", async () => {
+  const config = {
+    ORZELL_EXPO_PUSH_PILOT_ENABLED: "true",
+    ORZELL_EXPO_PUSH_PILOT_BUSINESS_ID: "salon-a",
+    ORZELL_EXPO_PUSH_PILOT_USER_ID: "staff",
+    ORZELL_EXPO_PUSH_PILOT_TOKEN_HASH: "a".repeat(64),
+    ORZELL_EXPO_PUSH_ACCESS_TOKEN: "x".repeat(28),
+    ORZELL_EXPO_PUSH_SECRET_REF: "test-push",
+  };
+  const id = "12345678-1234-1234-1234-123456789012";
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ data: [{ status: "ok", id }] }))
+    .mockResolvedValueOnce(
+      Response.json({ data: [{ status: "error", message: "secret" }] }),
+    );
+  const devices = {
+    pilotToken: vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue("ExpoPushToken[syntheticDevice01234]"),
+  };
+  const push = createTransactionalPilotTransport(config, request, devices);
+  const msg = {
+    ...emailMessage,
+    channel: "PUSH" as const,
+    userId: "staff",
+    secretReference: "test-push",
+    recipient: "dev1",
+  };
+  await expect(push.send({ ...msg, userId: "other" })).rejects.toThrow();
+  await expect(push.send(msg)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  await expect(push.send(msg)).resolves.toEqual({ providerMessageId: id });
+  expect(devices.pilotToken).toHaveBeenCalledWith(
+    "salon-a",
+    "staff",
+    "dev1",
+    "a".repeat(64),
+  );
+  expect(request.mock.calls[0]?.[1]?.body).not.toContain(msg.body);
+  await expect(push.send(msg)).rejects.toThrow(
+    "Provider acceptance unavailable",
+  );
+});
+it("rejects contradictory email and SMS receipts", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({
+      id: "12345678-1234-1234-1234-123456789012",
+      error: "failed",
+    }),
+  );
+  const transport = createTransactionalPilotTransport(env, request);
+  await expect(transport.send(emailMessage)).rejects.toThrow(
+    "Provider acceptance unavailable",
+  );
+  for (const fields of [
+    { status: ["queued"] },
+    { error_code: 1 },
+    { from: "+905551111111" },
+  ]) {
+    request.mockResolvedValueOnce(
+      Response.json(
+        {
+          sid: messageSid,
+          account_sid: account,
+          to: smsMessage.recipient,
+          status: "queued",
+          ...fields,
+        },
+        { status: 201 },
+      ),
+    );
+    await expect(transport.send(smsMessage)).rejects.toThrow(
+      "Provider acceptance unavailable",
+    );
+  }
+});

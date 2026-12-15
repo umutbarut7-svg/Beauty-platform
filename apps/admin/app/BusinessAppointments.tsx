@@ -1,4 +1,7 @@
 "use client";
+import { useFirstRead } from "./DailyBoard";
+import { businessToday } from "./business-contract";
+import { AppointmentMaterials } from "./AppointmentMaterials";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useRef, useState } from "react";
 import { AppointmentResult, type ResultCommand } from "./AppointmentResult";
@@ -13,6 +16,9 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   timezone: string;
+  canManageOperations: boolean;
+  canCollect: boolean;
+  onOpenSale: (appointment: appointments.DayAppointment) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -35,11 +41,18 @@ export function BusinessAppointments({
   api,
   businessId,
   timezone,
-  busy,
+  canManageOperations,
+  canCollect,
+  onOpenSale,
+  busy: parentBusy,
   run,
 }: Props) {
+  const initial = useFirstRead(() =>
+    canManageOperations ? load() : Promise.resolve(),
+  );
+  const busy = parentBusy || initial === "reading";
   const pendingResults = useRef(new Map<string, ResultCommand>());
-  const [day, setDay] = useState("");
+  const [day, setDay] = useState(() => businessToday(timezone));
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof appointments.readAppointmentDay>
   > | null>(null);
@@ -74,7 +87,7 @@ export function BusinessAppointments({
       {label}
     </button>
   );
-  async function load(more = false) {
+  async function load(more = false, requestedDay = day) {
     if (more && !page?.nextCursor) return;
     const prior = more ? page : null;
     setPage(null);
@@ -86,7 +99,7 @@ export function BusinessAppointments({
     const next = await appointments.readAppointmentDay(
       api,
       businessId,
-      day,
+      requestedDay,
       timezone,
       prior?.nextCursor ?? undefined,
     );
@@ -128,10 +141,13 @@ export function BusinessAppointments({
   }
   return (
     <section aria-label="Randevu yönetimi">
-      <h3>Randevu ve hizmet operasyonları</h3>
-      <p>
-        İşletme yerel günü · {timezone}. Yalnızca yetkili randevular gösterilir.
-      </p>
+      <h3>Randevu takvimi</h3>
+      {initial === "failed" && !page && (
+        <p role="alert">
+          Takvim alınamadı. Bugünün randevularını yeniden deneyin.
+        </p>
+      )}
+      <p>Saatler işletmenin yerel saatine göre gösterilir ({timezone}).</p>
       <label>
         Randevu günü
         <input
@@ -149,33 +165,42 @@ export function BusinessAppointments({
           }}
         />
       </label>
-      {btn("Günün randevularını yükle", () => load())}
+      {btn("Bugünün randevuları", async () => {
+        const today = businessToday(timezone);
+        setDay(today);
+        await load(false, today);
+      })}
+      {day &&
+        day !== businessToday(timezone) &&
+        btn("Seçili günü göster", () => load())}
       {message && <p role="status">{message}</p>}
-      <ManagerBooking
-        api={api}
-        businessId={businessId}
-        timezone={timezone}
-        busy={busy}
-        run={run}
-        onCreated={async (newDay) => {
-          clearMove();
-          setDraft(null);
-          setHistory(null);
-          setDay(newDay);
-          setPage(null);
-          setPage(
-            await appointments.readAppointmentDay(
-              api,
-              businessId,
-              newDay,
-              timezone,
-            ),
-          );
-        }}
-      />
+      {canManageOperations && (
+        <ManagerBooking
+          api={api}
+          businessId={businessId}
+          timezone={timezone}
+          busy={busy}
+          run={run}
+          onCreated={async (newDay) => {
+            clearMove();
+            setDraft(null);
+            setHistory(null);
+            setDay(newDay);
+            setPage(null);
+            setPage(
+              await appointments.readAppointmentDay(
+                api,
+                businessId,
+                newDay,
+                timezone,
+              ),
+            );
+          }}
+        />
+      )}
       {page && (
         <>
-          {!page.items.length && <p>Bu güne ait randevu bulunamadı.</p>}
+          {!page.items.length && <p>Bu gün için randevu bulunamadı.</p>}
           {page.items.map((item) => (
             <article key={item.id}>
               <h4>
@@ -193,7 +218,8 @@ export function BusinessAppointments({
               <p>
                 Randevu bedeli: {item.price} {item.currency}
               </p>
-              {item.status === "CONFIRMED" &&
+              {canManageOperations &&
+                item.status === "CONFIRMED" &&
                 Date.parse(item.startsAt) > Date.now() &&
                 Date.parse(item.startsAt) <= Date.now() + 86_400_000 && (
                   <WhatsappReminder
@@ -205,7 +231,7 @@ export function BusinessAppointments({
                     run={run}
                   />
                 )}
-              {item.status === "COMPLETED" && (
+              {canManageOperations && item.status === "COMPLETED" && (
                 <AppointmentResult
                   api={api}
                   businessId={businessId}
@@ -214,6 +240,26 @@ export function BusinessAppointments({
                   busy={busy}
                   run={run}
                 />
+              )}
+              {canManageOperations && item.status === "COMPLETED" && (
+                <>
+                  {canCollect && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onOpenSale(item)}
+                    >
+                      Adisyon ve tahsilatı aç
+                    </button>
+                  )}
+                  <AppointmentMaterials
+                    api={api}
+                    businessId={businessId}
+                    appointmentId={item.id}
+                    busy={busy}
+                    run={run}
+                  />
+                </>
               )}
               {btn("Durum geçmişi", async () => {
                 setHistory(null);
@@ -238,7 +284,8 @@ export function BusinessAppointments({
                   ))}
                 </>
               )}
-              {!draft &&
+              {canManageOperations &&
+                !draft &&
                 !moving &&
                 (item.status === "PENDING" || item.status === "CONFIRMED") && (
                   <button
@@ -253,7 +300,8 @@ export function BusinessAppointments({
                     Randevuyu yeniden planla
                   </button>
                 )}
-              {!draft &&
+              {canManageOperations &&
+                !draft &&
                 !moving &&
                 nextAppointmentStatuses(item.status).map((target) => (
                   <button

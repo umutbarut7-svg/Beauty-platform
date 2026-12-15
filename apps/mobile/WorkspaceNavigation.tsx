@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import {
   dailyDestinations,
@@ -11,11 +11,15 @@ import {
 import { AppText as Text, createThemedStyles } from "./ui";
 
 export function WorkspaceNavigation({
+  canManageSchedule,
+  canReadFinance,
   view,
   onView,
   onOpen,
   busy,
 }: {
+  canManageSchedule: boolean;
+  canReadFinance: boolean;
   view: BusinessView;
   onView: (view: BusinessView) => void;
   onOpen: (route: WorkspaceDestination) => void;
@@ -42,21 +46,28 @@ export function WorkspaceNavigation({
         {(view === "daily"
           ? dailyDestinations
           : [...dailyDestinations, ...professionalDestinations]
-        ).map((route) => (
-          <Pressable
-            key={route.label}
-            accessibilityRole="button"
-            accessibilityLabel={route.label}
-            accessibilityHint={route.detail}
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
-            onPress={() => onOpen(route)}
-            style={({ pressed }) => [styles.tile, pressed && styles.selected]}
-          >
-            <Text style={styles.tileTitle}>{route.label}</Text>
-            <Text style={styles.detail}>{route.detail}</Text>
-          </Pressable>
-        ))}
+        )
+          .filter(
+            (route) =>
+              (canReadFinance || route.screen !== "insights") &&
+              (canManageSchedule ||
+                !["setup", "inventory", "b2b"].includes(route.screen)),
+          )
+          .map((route) => (
+            <Pressable
+              key={route.label}
+              accessibilityRole="button"
+              accessibilityLabel={route.label}
+              accessibilityHint={route.detail}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={() => onOpen(route)}
+              style={({ pressed }) => [styles.tile, pressed && styles.selected]}
+            >
+              <Text style={styles.tileTitle}>{route.label}</Text>
+              <Text style={styles.detail}>{route.detail}</Text>
+            </Pressable>
+          ))}
       </View>
       {view === "daily" && (
         <Pressable
@@ -109,6 +120,9 @@ export function NavigationPane({
   children: ReactNode;
 }) {
   const styles = useStyles();
+  const [visited, setVisited] = useState(visible);
+  if (!visited && !visible) return null;
+  if (!visited && visible) setVisited(true);
   return (
     <View
       style={[styles.group, !visible && styles.hidden]}

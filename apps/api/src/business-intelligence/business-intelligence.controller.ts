@@ -13,6 +13,12 @@ import {
 @Controller("businesses/:businessId/intelligence")
 export class BusinessIntelligenceController {
   constructor(private readonly s: BusinessIntelligenceService) {}
+  @Get("daily-capacity") capacity(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+  ) {
+    return this.s.capacity(u, b);
+  }
   @Get() overview(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,

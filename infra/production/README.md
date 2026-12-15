@@ -13,7 +13,7 @@ Migration konteyneri Prisma geçişi başarılı olduktan sonra `runtime-grants.
 - Mevcut API ve migration imajlarını onaylı digest değerleriyle `ORZELL_API_IMAGE` ve `ORZELL_MIGRATION_IMAGE` olarak ver. `ORZELL_DB_HOST` RDS uç noktasını, `ORZELL_RDS_CA_FILE` doğrulanmış AWS CA paketini göstermeli.
 - Uygulama ve migration parolalarını ayrı, yalnız ilgili süreçlere okunabilir dosyalarda tut. Mevcut API/worker çalışma ayarlarını korumalı `ORZELL_RUNTIME_ENV_FILE` üzerinden sağla. `DATABASE_URL` üretim giriş noktasında, parolayı yazdırmadan üretilir. API ve worker için `orzell_app`, migration için `orzell_migrate` kullanılır.
 - API ve worker, mevcut EC2 uygulama kimliğini kullanabilmek için host ağına bağlanır. Yalnız güvenilir ve digest ile sabitlenen üretim süreçleri bu ağda çalıştırılır. Güvenlik grubunda 3001 kapalı kalır. Mevcut HTTPS gateway API'ye host loopback üzerinden bağlanır. Migration özel profildedir ve ayrı sır dosyasını kullanır.
-- Onaylı snapshot ve yayın penceresi hazırken `docker compose --profile migration run --rm migrate` tek seferlik geçişi çalıştırır. Başarılı çıkış ve migration durumu doğrulandıktan sonra `docker compose up -d api worker` süreçleri başlatır. Başlangıç ve kesinti kontrolleri canlıdan önce kaydedilir.
+- Onaylı snapshot ve yayın penceresi hazırken [ilk yayın sırasındaki `initial-launch.py stage` adımını](INITIAL-LAUNCH.md#uygulama-sırası) kullanın. Bu adım onaylı digest’leri ve snapshot’ı doğrular, migration sonucunu kaydeder ve API, worker ve işletme panelini gateway kapalıyken hazırlar.
 
 ## Müşteri ve işletme HTTPS katmanı
 
@@ -21,7 +21,23 @@ Migration konteyneri Prisma geçişi başarılı olduktan sonra `runtime-grants.
 
 `ORZELL_WEB_HOST`, `ORZELL_ADMIN_HOST` ve `ORZELL_LINKS_HOST` için doğrulanmış ayrı üretim DNS adları gerekir. Mevcut canlı link adresi veya DNS kaydı ancak yönlendirme, rollback ve dağıtım ayrı ayrı onaylandığında değiştirilir. Bağlantı hostu yalnız hizmet keşfi, rezervasyon sayfası, gerekli statik dosyalar ve onaylı iOS ilişkilendirme dosyasını sunar. Android dağıtım hedefi ayrı kabul aşamasında doğrulanır.
 
-Onaylı yayın penceresinde ve DNS hazırlığı tamamlandığında `docker compose -f compose.yml -f compose.ingress.yml up -d api worker admin gateway` mevcut imajları birlikte başlatır. Gateway üretim TLS durumunu ayrı kalıcı volume'da tutar. DNS, sertifika ve gerçek HTTPS /health/ready sonucu canlı kabulde doğrulanır. Katalog açıldığında `verify-public-release.py` seçilen yayınlanmış işletme/hizmet kimliğiyle katalog, CORS, hizmet sayfası ve iOS bağlantısını salt okunur kontrol eder. İlk rezervasyon kabulü için mevcut işletme/hizmet kapsamını `ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED` üzerinden API ve web birlikte kullanır. Kampanya ve rezervasyon ayarları varsayılan olarak kapalıdır.
+DNS hazırlığı ve ayrı trafik açılışı onayı tamamlandığında [ilk yayın sırasındaki `initial-launch.py open` adımını](INITIAL-LAUNCH.md#uygulama-sırası) kullanın. Gateway kayıtlı adayla açılır ve üretim TLS durumunu ayrı kalıcı volume’da tutar. DNS, sertifika ve gerçek HTTPS `/health/ready` sonucu canlı kabulde doğrulanır. Katalog açıldığında `verify-public-release.py` seçilen yayınlanmış işletme/hizmet kimliğiyle katalog, CORS, hizmet sayfası ve iOS bağlantısını salt okunur kontrol eder. İlk rezervasyon kabulü için mevcut işletme/hizmet kapsamını `ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED` üzerinden API ve web birlikte kullanır. Kampanya ve rezervasyon ayarları varsayılan olarak kapalıdır.
+
+### Müşteri edinimi ve web çalışma alanı
+
+Müşteri hostu Keşfet, Hesabım, bekleme listesi ve geçerli referans önizlemelerini mevcut Next uygulamasına yönlendirir. Bağlantı hostu bu müşteri yollarına gelen GET ve HEAD isteklerini onaylı müşteri hostuna taşır. Randevu hedefi ve sorgu parametreleri korunur. Referans önizlemesi dönüşüm veya ödül üretmez.
+
+Keşif ve hesap için mevcut `ORZELL_WEB_DISCOVERY_ENABLED` ve `ORZELL_WEB_CUSTOMER_ENABLED` ayarları kullanılır. Bekleme listesi ve başvuru sırasıyla `ORZELL_WEB_WAITLIST_ENABLED` ve `ORZELL_LAUNCH_INTEREST_ENABLED` ile açılır. `ORZELL_REFERRAL_SHARE_ENABLED` referans önizlemesi ve hesap içi paylaşımı denetler. Compose bu özellikleri varsayılan olarak kapalı tutar ve web paylaşım adresini üretim müşteri hostundan alır.
+
+Randevu mesajlaşması için mevcut `ORZELL_APPOINTMENT_MESSAGING_ENABLED` ayarı API ve web paneline aynı değerle aktarılır. Varsayılan değer kapalıdır. Mobil adayda mevcut iOS ayarı ayrıca gerekir. Müşteri ve işletme navigasyonu kendi onaylı üretim HTTPS hostlarına gider. İşletme paneli müşteri hostuna açılmaz.
+
+Randevu mesaj bildirimleri yalnız uygulama içinde ve genel metinle teslim edilir. Gönderim ve bildirim aynı veritabanı işleminde kaydedilir. Hassas içerik veya mesaj önizlemesi e-postaya, SMS'e ya da push sağlayıcısına aktarılmaz. İlk kontrollü açılış öncesinde gerçek cihazda randevu sahibi, atanmış personel değişikliği, bildirim tercihi, okundu kaydı, engelleme, moderasyon ve kapalı özellik senaryolarını doğrula.
+
+### Kamusal politika sayfaları
+
+Müşteri HTTPS hostu `/privacy`, `/terms` ve `/data-deletion` yollarını sunar. Onaylı tam Türkçe metinleri üretim Compose ortamına sırasıyla `ORZELL_PUBLIC_PRIVACY_TEXT`, `ORZELL_PUBLIC_TERMS_TEXT` ve `ORZELL_PUBLIC_DATA_DELETION_TEXT` olarak aktar. Çok satırlı metinleri Compose ortamında gerçek satır sonlarıyla sağla. Bunlar halka açık içerik alanlarıdır. Sır, müşteri bilgisi ve taslak metin içermezler.
+
+Metni tanımlanmamış sayfa 404 döndürür. Mağaza ve sağlayıcı panellerine eklemeden önce yayın onayı alınmış metinlerin üretim HTTPS adresinde oturumsuz açıldığını ve güncel sürümü gösterdiğini doğrula.
 
 ## Kapasite ve süreklilik
 

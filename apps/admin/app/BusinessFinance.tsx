@@ -1,13 +1,16 @@
 "use client";
+import { useFirstRead, Bars, localDay } from "./DailyBoard";
 import { useState } from "react";
 import { FinanceIntegrity } from "./FinanceIntegrity";
 import { AICostOverview } from "./AICostOverview";
 import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
+import { BusinessStaffFinance } from "./BusinessStaffFinance";
 import { BusinessCashDesk } from "./BusinessCashDesk";
-import { BusinessSales } from "./BusinessSales";
+import { BusinessSales, type SaleAppointmentEntry } from "./BusinessSales";
 import { SignedTenderComparison } from "./SignedTenderComparison";
 import {
+  businessInventory,
   dailyClose,
   financialReconciliation,
   financialForecast,
@@ -17,19 +20,17 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 type Props = {
+  writable: boolean;
   api: MvpApiClient;
   businessId: string;
   actorId: string;
+  appointmentEntry?: SaleAppointmentEntry;
   timezone: string;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
 const money = (v: string | null | undefined, currency: string) =>
-  v == null
-    ? "—"
-    : currency === "TRY"
-      ? formatMinorUnits(v, currency)
-      : v + " " + currency + " (alt birim)";
+  v == null ? "—" : formatMinorUnits(v, currency);
 const tenderName = (v: string | null) =>
   v === "CASH"
     ? "Nakit"
@@ -39,15 +40,20 @@ const tenderName = (v: string | null) =>
         ? "Havale"
         : "Bilinmiyor";
 export function BusinessFinance({
+  writable,
   api,
   businessId,
   actorId,
+  appointmentEntry,
   timezone,
   busy,
   run,
 }: Props) {
   const [summary, setSummary] =
     useState<financialReconciliation.RevenueSummary | null>(null);
+  const [contribution, setContribution] = useState<Awaited<
+    ReturnType<typeof businessInventory.readServiceContribution>
+  > | null>(null);
   const [day, setDay] = useState(""),
     [daily, setDaily] = useState<dailyClose.DailyReport | null>(null);
   const [horizon, setHorizon] = useState<financialForecast.ForecastHorizon>(30),
@@ -110,48 +116,157 @@ export function BusinessFinance({
       ],
     });
   }
+  const initial = useFirstRead(() =>
+    financialReconciliation
+      .readRevenueSummary(api, businessId)
+      .then(setSummary),
+  );
   return (
     <div className="finance-grid">
       <section>
         <h3>Son 30 günlük gelir</h3>
+        {initial === "reading" && (
+          <p role="status">Gelir özeti hazırlanıyor…</p>
+        )}
         <p>
           Kayıtlı finans hareketleri; banka bakiyesi veya işletme kârı değildir.
         </p>
-        {btn("Gelir özetini yükle", async () => {
-          setSummary(null);
-          setSummary(
-            await financialReconciliation.readRevenueSummary(api, businessId),
-          );
-        })}
+        {initial !== "reading" &&
+          btn(
+            summary ? "Özeti yenile" : "Gelir özetini tekrar al",
+            async () => {
+              setSummary(null);
+              setSummary(
+                await financialReconciliation.readRevenueSummary(
+                  api,
+                  businessId,
+                ),
+              );
+            },
+          )}
         {summary && (
           <>
             <p>
-              {summary.start} – {summary.endExclusive} (bitiş hariç) ·{" "}
-              {summary.timezone}
+              {localDay(summary.start)} –{" "}
+              {localDay(
+                new Date(Date.parse(summary.endExclusive) - 86400000)
+                  .toISOString()
+                  .slice(0, 10),
+              )}
             </p>
             {!summary.fullHistoryPossible && (
               <p>İşletme geçmişi 30 günü kapsamıyor.</p>
             )}
             {!summary.totals.length && <p>Finans kaydı yok.</p>}
             {summary.totals.map((t) => (
-              <dl key={t.currency}>
-                <dt>Brüt tahsilat</dt>
-                <dd>{money(t.grossRevenueMinor, t.currency)}</dd>
-                <dt>İadeler</dt>
-                <dd>{money(t.refundsMinor, t.currency)}</dd>
-                <dt>Komisyon</dt>
-                <dd>{money(t.commissionMinor, t.currency)}</dd>
-                <dt>Platform ücreti</dt>
-                <dd>{money(t.platformFeeMinor, t.currency)}</dd>
-                <dt>Net kayıtlı gelir</dt>
-                <dd>{money(t.netRevenueMinor, t.currency)}</dd>
-              </dl>
+              <div key={t.currency}>
+                <div className="oz-kicker">Net kayıtlı gelir</div>
+                <strong className="oz-number">
+                  {money(t.netRevenueMinor, t.currency)}
+                </strong>
+                <Bars
+                  title={"Tahsilat ve kesintiler · " + t.currency}
+                  rows={[
+                    ["Tahsilat", t.grossRevenueMinor],
+                    ["İade", t.refundsMinor],
+                    ["Komisyon", t.commissionMinor],
+                    ["Platform", t.platformFeeMinor],
+                  ].map(([label, value]) => ({
+                    label: label!,
+                    value: value!,
+                    display: money(value!, t.currency),
+                  }))}
+                />
+              </div>
             ))}
           </>
         )}
       </section>
+      <section>
+        <h3 id="business-service-contribution" tabIndex={-1}>
+          Hizmet katkısı
+        </h3>
+        <p>
+          Son 30 günde tamamlanan hizmetlerin tahsilatı, iadesi, sarf maliyeti
+          ve personel komisyonu. Genel giderler katkıya dahil değildir.
+        </p>
+        {btn("Hizmet katkısını yükle", async () => {
+          setContribution(null);
+          setContribution(
+            await businessInventory.readServiceContribution(api, businessId),
+          );
+        })}
+        {contribution && !contribution.items.length && (
+          <p>Bu dönemde tamamlanmış hizmet bulunamadı.</p>
+        )}
+        {contribution?.hasMore && (
+          <p>
+            {contribution.items.length} hizmet ve para birimi grubu yüklendi.
+            Toplam için kalan kayıtları yükleyin.
+          </p>
+        )}
+        {contribution &&
+          businessInventory.contributionTotals(contribution).map((group) => (
+            <p key={"summary-" + group.currency}>
+              {group.currency} · {group.completed} işlem ·{" "}
+              {group.contribution === null
+                ? group.incomplete + " hizmet grubunda eksik kayıt var."
+                : "Toplam doğrudan katkı " +
+                  (group.minorUnit === null
+                    ? group.contribution + " alt birim"
+                    : formatMinorUnits(
+                        group.contribution,
+                        group.currency,
+                        group.minorUnit,
+                      ))}
+            </p>
+          ))}
+        {contribution?.items.map((row) => {
+          const amount = (value: string | null) =>
+            value === null
+              ? "Eksik kayıt"
+              : row.minorUnit === null
+                ? `${value} ${row.currency} alt birim`
+                : formatMinorUnits(value, row.currency, row.minorUnit);
+          return (
+            <article key={row.serviceId + ":" + row.currency}>
+              <h4>
+                {row.serviceName} · {row.completed} hizmet
+              </h4>
+              <dl>
+                <dt>Tahsilat</dt>
+                <dd>{amount(row.collected)}</dd>
+                <dt>İade</dt>
+                <dd>{amount(row.refunded)}</dd>
+                <dt>Sarf</dt>
+                <dd>{amount(row.materials)}</dd>
+                <dt>Personel komisyonu</dt>
+                <dd>{amount(row.commission)}</dd>
+                <dt>Doğrudan katkı</dt>
+                <dd>{amount(row.contribution)}</dd>
+              </dl>
+              {row.contribution === null && (
+                <p>
+                  İncelenecek kayıtlar · Tahsilat {row.missingCollection} · Sarf{" "}
+                  {row.missingMaterials} · Komisyon {row.missingCommission}
+                </p>
+              )}
+            </article>
+          );
+        })}
+        {contribution?.hasMore &&
+          btn("Daha fazla hizmet göster", async () => {
+            setContribution(
+              await businessInventory.moreServiceContribution(
+                api,
+                businessId,
+                contribution,
+              ),
+            );
+          })}
+      </section>
       <AICostOverview
-        key={actorId + ":" + businessId}
+        key={"ai-" + actorId + ":" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
@@ -164,29 +279,49 @@ export function BusinessFinance({
         run={run}
       />
       <OperatingExpenses
-        key={actorId + ":" + businessId}
+        writable={writable}
+        key={"finance-" + actorId + ":" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
         run={run}
       />
-      <BusinessCashDesk
-        api={api}
-        businessId={businessId}
-        actorId={actorId}
-        busy={busy}
-        run={run}
-      />
-      <BusinessSales
-        api={api}
-        businessId={businessId}
-        actorId={actorId}
-        timezone={timezone}
-        busy={busy}
-        run={run}
-      />
+      {writable ? (
+        <>
+          <BusinessCashDesk
+            api={api}
+            businessId={businessId}
+            actorId={actorId}
+            busy={busy}
+            run={run}
+          />
+          <BusinessSales
+            appointmentEntry={appointmentEntry}
+            api={api}
+            businessId={businessId}
+            actorId={actorId}
+            timezone={timezone}
+            busy={busy}
+            run={run}
+          />
+        </>
+      ) : (
+        <BusinessStaffFinance
+          api={api}
+          businessId={businessId}
+          timezone={timezone}
+          busy={busy}
+          run={run}
+          writable={false}
+          onPrepare={() => {
+            throw new Error("Salt okunur");
+          }}
+        />
+      )}
       <section>
-        <h3>Gün sonu</h3>
+        <h3 id="business-close" tabIndex={-1}>
+          Gün sonu
+        </h3>
         <label>
           İşletme günü
           <input
@@ -207,10 +342,11 @@ export function BusinessFinance({
         })}
         {daily && (
           <>
-            <p>
-              {daily.day} · {daily.timezone}
-            </p>
+            <p>{localDay(daily.day)}</p>
             {!daily.totals.length && <p>Bu gün finans kaydı yok.</p>}
+            <a href="#business-signed-tender">
+              Bu günün ekstre karşılaştırmasını aç
+            </a>
             {daily.totals.map((t) => (
               <article key={t.currency}>
                 <h4>{t.currency}</h4>
@@ -219,9 +355,22 @@ export function BusinessFinance({
                   <dd>{money(t.collectedMinor, t.currency)}</dd>
                   <dt>İade</dt>
                   <dd>{money(t.refundedMinor, t.currency)}</dd>
+                  <dt>Komisyon</dt>
+                  <dd>{money(t.commissionMinor, t.currency)}</dd>
+                  <dt>Platform ücreti</dt>
+                  <dd>{money(t.platformFeeMinor, t.currency)}</dd>
+                  <dt>Kayıtlı indirim</dt>
+                  <dd>{money(t.discountMinor, t.currency)}</dd>
                   <dt>Net kayıtlı gelir</dt>
                   <dd>{money(t.netMinor, t.currency)}</dd>
                 </dl>
+                {t.personnel && (
+                  <p>
+                    Hakediş {money(t.personnel.accruedMinor, t.currency)} ·
+                    Ödenen {money(t.personnel.paidMinor, t.currency)} · Dönem
+                    sonu ödenmemiş {money(t.personnel.unpaidMinor, t.currency)}
+                  </p>
+                )}
                 {t.tenders.map((v) => (
                   <p key={v.method ?? "unknown"}>
                     {tenderName(v.method)} · Tahsilat{" "}
@@ -241,15 +390,27 @@ export function BusinessFinance({
             {daily.shifts.map((s) => (
               <p key={s.id}>
                 {s.carriedIn ? "Önceki günden devreden · " : ""}
-                {s.closed ? "Kapalı" : "Gün sonunda açık"} kasa · {s.id} · Fark{" "}
-                {money(s.closingVarianceMinor, s.currency)}
+                {s.closed ? "Kapalı" : "Gün sonunda açık"} kasa · Açılış{" "}
+                {money(s.openingMinor, s.currency)} ·{" "}
+                {s.openedByName ?? "Operatör bilinmiyor"}
+                {s.closed && (
+                  <>
+                    {" "}
+                    · Beklenen {money(s.expectedClosingMinor, s.currency)} ·
+                    Sayılan {money(s.countedClosingMinor, s.currency)} · Fark{" "}
+                    {money(s.closingVarianceMinor, s.currency)} ·{" "}
+                    {s.closedByName ?? "Operatör bilinmiyor"}
+                  </>
+                )}
               </p>
             ))}
           </>
         )}
       </section>
       <section>
-        <h3>Finansal tahmin</h3>
+        <h3 id="business-forecast-heading" tabIndex={-1}>
+          Finansal tahmin
+        </h3>
         <p>
           Geçmiş kayıt ortalamasına dayalı öngörü; garanti veya doğrulanmış
           nakit akışı değildir.
@@ -390,203 +551,208 @@ export function BusinessFinance({
         )}
       </section>
       <FinanceIntegrity
-        key={actorId + ":" + businessId}
+        key={"integrity-" + actorId + ":" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
         run={run}
       />
       <SignedTenderComparison
-        key={actorId + ":" + businessId}
+        key={actorId + ":" + businessId + ":" + (daily?.day ?? "")}
+        initialDay={daily?.day}
         api={api}
         businessId={businessId}
         busy={busy}
         run={run}
       />
-      <section>
-        <h3>Bekleyen finansal işlemler</h3>
-        <p>
-          Yönetici incelemesi; finans ve üye yönetimi yetkileri gerektirir.
-          Gönderilmiş olabilecek bir işlem iptal edilemez. Yalnızca kesin iç
-          kayıt kanıtı varsa kurtarma tamamlanabilir.
-        </p>
-        {reviewNotice && <p role="status">{reviewNotice}</p>}
-        {btn("Bekleyen işlemleri yükle", () => loadReview())}
-        {review && (
-          <>
-            {!review.items.length && <p>Bekleyen işlem yok.</p>}
-            {review.items.map((item) => (
-              <article key={item.id}>
-                <p>
-                  {item.kind} ·{" "}
-                  {item.status === "PREPARED"
-                    ? "Gönderilmedi"
-                    : "Gönderilmiş olabilir"}{" "}
-                  · {item.id} · Operatör {item.actorId}
-                </p>
-                {item.status === "PREPARED" && !reviewDraft && !inspection && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setReviewDraft(item);
-                      setReviewReason(null);
-                      setReviewNotice("");
-                    }}
-                  >
-                    Hazırlığın iptalini değerlendir
-                  </button>
-                )}
-                {item.status === "DISPATCHED" &&
-                  !reviewDraft &&
-                  !inspection &&
-                  btn("İç kayıt kanıtını incele", async () => {
-                    setInspection(null);
-                    setReviewNotice("");
-                    setInspection(
-                      await recoveryReview.inspectRecoveryEvidence(
-                        api,
-                        businessId,
-                        item,
-                      ),
-                    );
-                  })}
-                {inspection?.id === item.id && (
-                  <>
-                    <p>
-                      {inspection.status === "RECORDED"
-                        ? "İç kayıt bulundu: " + inspection.resultId
-                        : inspection.status === "NOT_FOUND"
-                          ? "İç kayıt bulunamadı; işlemin gerçekleşmediği kanıtlanmış değildir."
-                          : inspection.status === "MISMATCH"
-                            ? "Kayıt uyuşmuyor."
-                            : "Kanıt desteği yok."}{" "}
-                      · Banka doğrulaması değildir.
-                    </p>
-                    {inspection.status === "RECORDED" ? (
-                      btn(
-                        "Mevcut kaydı onayla ve kurtarmayı tamamla",
-                        async () => {
-                          const evidence = inspection;
-                          if (
-                            !window.confirm(
-                              "Yalnızca mevcut finans kaydının kurtarma durumu tamamlanacak; yeni para hareketi yapılmayacak. Onaylıyor musunuz?",
-                            )
-                          )
-                            return;
-                          setReview(null);
-                          setInspection(null);
-                          setReviewNotice(
-                            "Sonuç belirsizse kuyruğu yenileyin; finansal işlemi tekrarlamayın.",
-                          );
-                          await recoveryReview.resolveRecordedReview(
-                            api,
-                            businessId,
-                            item,
-                            evidence,
-                          );
-                          await loadReview();
-                          setReviewNotice(
-                            "İç finans kaydı doğrulandı; kurtarma tamamlandı. Yeni para hareketi yapılmadı.",
-                          );
-                        },
-                      )
-                    ) : (
-                      <p>İşlem kilidi korunuyor.</p>
+      {writable && (
+        <section>
+          <h3>Bekleyen finansal işlemler</h3>
+          <p>
+            Yönetici incelemesi; finans ve üye yönetimi yetkileri gerektirir.
+            Gönderilmiş olabilecek bir işlem iptal edilemez. Yalnızca kesin iç
+            kayıt kanıtı varsa kurtarma tamamlanabilir.
+          </p>
+          {reviewNotice && <p role="status">{reviewNotice}</p>}
+          {btn("Bekleyen işlemleri yükle", () => loadReview())}
+          {review && (
+            <>
+              {!review.items.length && <p>Bekleyen işlem yok.</p>}
+              {review.items.map((item) => (
+                <article key={item.id}>
+                  <p>
+                    {item.kind} ·{" "}
+                    {item.status === "PREPARED"
+                      ? "Gönderilmedi"
+                      : "Gönderilmiş olabilir"}{" "}
+                    · {item.id} · Operatör {item.actorId}
+                  </p>
+                  {item.status === "PREPARED" &&
+                    !reviewDraft &&
+                    !inspection && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setReviewDraft(item);
+                          setReviewReason(null);
+                          setReviewNotice("");
+                        }}
+                      >
+                        Hazırlığın iptalini değerlendir
+                      </button>
                     )}
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setInspection(null)}
-                    >
-                      İncelemeyi kapat
-                    </button>
-                  </>
-                )}
-              </article>
-            ))}
-            {review.nextCursor &&
-              !reviewDraft &&
-              !inspection &&
-              btn("Daha eski bekleyen işlemler", () => loadReview(true))}
-          </>
-        )}
-        {reviewDraft && (
-          <article>
-            <p>
-              İptal edilecek gönderilmemiş hazırlık: {reviewDraft.id}. Fiziksel
-              para hareketi geri alınmaz.
-            </p>
-            <label>
-              İptal nedeni
-              <select
-                disabled={busy}
-                value={reviewReason ?? ""}
-                onChange={(e) => {
-                  const value = recoveryReview.REASONS.find(
-                    (v) => v === e.target.value,
-                  );
-                  setReviewReason(value ?? null);
-                }}
-              >
-                <option value="">Seçin</option>
-                <option value="OPERATOR_UNAVAILABLE">
-                  Operatöre ulaşılamıyor
-                </option>
-                <option value="DUPLICATE_PREPARATION">
-                  Tekrarlanan hazırlık
-                </option>
-                <option value="ENTRY_CORRECTION">Giriş düzeltmesi</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              disabled={busy || !reviewReason}
-              onClick={() =>
-                void run(async () => {
-                  if (
-                    !reviewReason ||
-                    !window.confirm(
-                      "Yalnızca gönderilmemiş sunucu hazırlığı iptal edilsin mi?",
+                  {item.status === "DISPATCHED" &&
+                    !reviewDraft &&
+                    !inspection &&
+                    btn("İç kayıt kanıtını incele", async () => {
+                      setInspection(null);
+                      setReviewNotice("");
+                      setInspection(
+                        await recoveryReview.inspectRecoveryEvidence(
+                          api,
+                          businessId,
+                          item,
+                        ),
+                      );
+                    })}
+                  {inspection?.id === item.id && (
+                    <>
+                      <p>
+                        {inspection.status === "RECORDED"
+                          ? "İç kayıt bulundu: " + inspection.resultId
+                          : inspection.status === "NOT_FOUND"
+                            ? "İç kayıt bulunamadı; işlemin gerçekleşmediği kanıtlanmış değildir."
+                            : inspection.status === "MISMATCH"
+                              ? "Kayıt uyuşmuyor."
+                              : "Kanıt desteği yok."}{" "}
+                        · Banka doğrulaması değildir.
+                      </p>
+                      {inspection.status === "RECORDED" ? (
+                        btn(
+                          "Mevcut kaydı onayla ve kurtarmayı tamamla",
+                          async () => {
+                            const evidence = inspection;
+                            if (
+                              !window.confirm(
+                                "Yalnızca mevcut finans kaydının kurtarma durumu tamamlanacak; yeni para hareketi yapılmayacak. Onaylıyor musunuz?",
+                              )
+                            )
+                              return;
+                            setReview(null);
+                            setInspection(null);
+                            setReviewNotice(
+                              "Sonuç belirsizse kuyruğu yenileyin; finansal işlemi tekrarlamayın.",
+                            );
+                            await recoveryReview.resolveRecordedReview(
+                              api,
+                              businessId,
+                              item,
+                              evidence,
+                            );
+                            await loadReview();
+                            setReviewNotice(
+                              "İç finans kaydı doğrulandı; kurtarma tamamlandı. Yeni para hareketi yapılmadı.",
+                            );
+                          },
+                        )
+                      ) : (
+                        <p>İşlem kilidi korunuyor.</p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setInspection(null)}
+                      >
+                        İncelemeyi kapat
+                      </button>
+                    </>
+                  )}
+                </article>
+              ))}
+              {review.nextCursor &&
+                !reviewDraft &&
+                !inspection &&
+                btn("Daha eski bekleyen işlemler", () => loadReview(true))}
+            </>
+          )}
+          {reviewDraft && (
+            <article>
+              <p>
+                İptal edilecek gönderilmemiş hazırlık: {reviewDraft.id}.
+                Fiziksel para hareketi geri alınmaz.
+              </p>
+              <label>
+                İptal nedeni
+                <select
+                  disabled={busy}
+                  value={reviewReason ?? ""}
+                  onChange={(e) => {
+                    const value = recoveryReview.REASONS.find(
+                      (v) => v === e.target.value,
+                    );
+                    setReviewReason(value ?? null);
+                  }}
+                >
+                  <option value="">Seçin</option>
+                  <option value="OPERATOR_UNAVAILABLE">
+                    Operatöre ulaşılamıyor
+                  </option>
+                  <option value="DUPLICATE_PREPARATION">
+                    Tekrarlanan hazırlık
+                  </option>
+                  <option value="ENTRY_CORRECTION">Giriş düzeltmesi</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={busy || !reviewReason}
+                onClick={() =>
+                  void run(async () => {
+                    if (
+                      !reviewReason ||
+                      !window.confirm(
+                        "Yalnızca gönderilmemiş sunucu hazırlığı iptal edilsin mi?",
+                      )
                     )
-                  )
-                    return;
-                  const item = reviewDraft,
-                    reason = reviewReason;
+                      return;
+                    const item = reviewDraft,
+                      reason = reviewReason;
+                    setReviewDraft(null);
+                    setReviewReason(null);
+                    setReview(null);
+                    setReviewNotice(
+                      "İptal sonucu belirsizse kuyruğu yeniden yükleyin.",
+                    );
+                    await recoveryReview.cancelPreparedReview(
+                      api,
+                      businessId,
+                      item,
+                      reason,
+                    );
+                    await loadReview();
+                    setReviewNotice(
+                      "Gönderilmemiş hazırlık iptal edildi; denetim kaydı oluşturuldu.",
+                    );
+                  })
+                }
+              >
+                İptali onayla
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
                   setReviewDraft(null);
                   setReviewReason(null);
-                  setReview(null);
-                  setReviewNotice(
-                    "İptal sonucu belirsizse kuyruğu yeniden yükleyin.",
-                  );
-                  await recoveryReview.cancelPreparedReview(
-                    api,
-                    businessId,
-                    item,
-                    reason,
-                  );
-                  await loadReview();
-                  setReviewNotice(
-                    "Gönderilmemiş hazırlık iptal edildi; denetim kaydı oluşturuldu.",
-                  );
-                })
-              }
-            >
-              İptali onayla
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setReviewDraft(null);
-                setReviewReason(null);
-              }}
-            >
-              Vazgeç
-            </button>
-          </article>
-        )}
-      </section>
+                }}
+              >
+                Vazgeç
+              </button>
+            </article>
+          )}
+        </section>
+      )}
     </div>
   );
 }

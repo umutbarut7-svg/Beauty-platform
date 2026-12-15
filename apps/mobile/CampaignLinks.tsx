@@ -3,6 +3,7 @@ import { Platform, Pressable, Share, TextInput, View } from "react-native";
 import {
   campaignLinks as campaign,
   businessGrowth as growth,
+  formatMinorUnits,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -63,6 +64,7 @@ export function CampaignLinks({
         "İzinli randevu ölçümünü yükle",
         () =>
           void run(async () => {
+            setSummary(undefined);
             setSummary(await campaign.readCampaignSummary(api, businessId));
           }),
       )}
@@ -70,7 +72,34 @@ export function CampaignLinks({
         <Text>
           Son 30 gün · {summary.linked} izinli kayıt · {summary.completed}{" "}
           tamamlanan randevu
+          {summary.returning !== null &&
+            ` · ${summary.returning} geri dönen müşteri randevusu`}
         </Text>
+      )}
+      {summary?.revenue && (
+        <View style={{ gap: 6 }}>
+          <Text accessibilityRole="header">
+            İzinli tamamlanan randevuların tahsilatı
+          </Text>
+          {!summary.revenue.items.length && <Text>Kayıtlı tahsilat yok.</Text>}
+          {summary.revenue.items.map((row) => (
+            <View key={`${row.campaignId}:${row.currency}`}>
+              <Text>
+                {row.campaignName} · {row.currency}
+              </Text>
+              <Text>
+                Tahsilat {formatMinorUnits(row.collectedMinor, row.currency)} ·
+                İade {formatMinorUnits(row.refundedMinor, row.currency)}
+              </Text>
+              <Text>
+                İade sonrası {formatMinorUnits(row.netMinor, row.currency)}
+              </Text>
+            </View>
+          ))}
+          {summary.revenue.truncated && (
+            <Text>İlk 100 kampanya ve para birimi satırı gösteriliyor.</Text>
+          )}
+        </View>
       )}
       {origin && !issued && !uncertain && (
         <>

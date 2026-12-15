@@ -1,3 +1,4 @@
+import { Comparisons, useOpeningRead } from "./Comparisons";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
@@ -38,7 +39,9 @@ export function StaffFinance(props: Props) {
 }
 function Report(props: Props) {
   const palette = useOrzellPalette();
-  const { api, businessId, busy, run } = props;
+  const { api, businessId, busy: parentBusy, run } = props;
+  const first = useOpeningRead(() => load());
+  const busy = parentBusy || first === "loading";
   const [month, setMonth] = useState("");
   const [report, setReport] = useState<StaffReport | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -108,15 +111,31 @@ function Report(props: Props) {
         disabled={busy}
         onPress={() => void run(load)}
       >
-        <Text style={{ color: palette.lavender }}>Personel raporunu yükle</Text>
+        <Text style={{ color: palette.lavender }}>
+          {first === "loading"
+            ? "Rapor hazırlanıyor…"
+            : month
+              ? "Seçili ayı göster"
+              : "Raporu yenile"}
+        </Text>
       </Pressable>
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
       {report && (
         <>
           <Text>
-            {report.month} · {report.timezone}
+            {new Date(report.month + "-01T12:00:00Z").toLocaleDateString(
+              "tr-TR",
+              { month: "long", year: "numeric", timeZone: "UTC" },
+            )}
           </Text>
           {!report.canManage && <Text>Yalnızca görüntüleme yetkisi.</Text>}
+          <Comparisons
+            title="Tamamlanan hizmetler · ilk 5"
+            rows={[...report.rows]
+              .sort((a, b) => b.completed - a.completed)
+              .slice(0, 5)
+              .map((row) => ({ name: row.name, value: String(row.completed) }))}
+          />
           {report.rows.map((row) => (
             <View key={row.staffId} style={{ gap: 5 }}>
               <Pressable
@@ -264,14 +283,15 @@ function Details({
       );
       if (current === epoch.current) {
         const seen = new Set(history?.items.map((e) => e.id) ?? []);
+        if (
+          more &&
+          (page.currency !== history?.currency ||
+            page.items.some((e) => seen.has(e.id)))
+        )
+          throw new Error("Hakediş listesi değişti. Yenileyin.");
         setHistory({
           ...page,
-          items: more
-            ? [
-                ...(history?.items ?? []),
-                ...page.items.filter((e) => !seen.has(e.id)),
-              ]
-            : page.items,
+          items: more ? [...(history?.items ?? []), ...page.items] : page.items,
           candidates: more ? history!.candidates : page.candidates,
         });
       }
@@ -284,6 +304,7 @@ function Details({
     try {
       if (kind === "payment") {
         if (
+          history?.currency !== "TRY" ||
           !payment ||
           payment.currency !== "TRY" ||
           payment.payment ||
@@ -450,6 +471,7 @@ function Details({
               {writable &&
                 !draft &&
                 !uncertain &&
+                history.currency === "TRY" &&
                 !e.payment &&
                 e.currency === "TRY" &&
                 link("Ödeme kaydı hazırla", () => {

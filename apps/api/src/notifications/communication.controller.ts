@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Post,
   Query,
@@ -15,6 +16,9 @@ import {
   CreateConversationDto,
   MessageListQueryDto,
   SendMessageDto,
+  ReportMessageDto,
+  ReadVisibleMessagesDto,
+  ReviewMessageReportDto,
 } from "./messaging.dto.js";
 import { MessagingService } from "./messaging.service.js";
 import { RegisterPushDeviceDto } from "./notification.dto.js";
@@ -28,19 +32,26 @@ export class PushDevicesController {
   ) {
     return this.s.list(u, b);
   }
-  @Post() register(
+  @Post() async register(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Body() d: RegisterPushDeviceDto,
   ) {
-    return this.s.register(u, b, d);
+    const { id, platform, isActive } = await this.s.register(u, b, d);
+    return { id, platform, isActive };
   }
-  @Delete(":id") revoke(
+  @Delete(":id") async revoke(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("id", ResourceIdPipe) id: string,
   ) {
-    return this.s.revoke(u, b, id);
+    const device = await this.s.revoke(u, b, id);
+    return {
+      id: device.id,
+      platform: device.platform,
+      isActive: device.isActive,
+      invalidatedAt: device.invalidatedAt,
+    };
   }
 }
 @Controller("businesses/:businessId/conversations")
@@ -52,6 +63,15 @@ export class ConversationsController {
     @Body() d: CreateConversationDto,
   ) {
     return this.s.create(u, b, d);
+  }
+  @Post("appointments/:appointmentId")
+  @Header("Cache-Control", "no-store")
+  openAppointment(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.s.openAppointment(u, b, appointmentId);
   }
   @Get() list(
     @CurrentUser() u: AuthenticatedUser,
@@ -66,7 +86,9 @@ export class ConversationsController {
   ) {
     return this.s.detail(u, b, id);
   }
-  @Get(":id/messages") messages(
+  @Get(":id/messages")
+  @Header("Cache-Control", "no-store")
+  messages(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("id", ResourceIdPipe) id: string,
@@ -82,6 +104,16 @@ export class ConversationsController {
   ) {
     return this.s.send(u, b, id, d);
   }
+  @Post(":id/messages/read-visible")
+  @Header("Cache-Control", "no-store")
+  readVisible(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("id", ResourceIdPipe) id: string,
+    @Body() dto: ReadVisibleMessagesDto,
+  ) {
+    return this.s.markVisibleRead(u, b, id, dto.messageIds);
+  }
   @Post(":id/messages/:messageId/read") read(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
@@ -89,5 +121,51 @@ export class ConversationsController {
     @Param("messageId", ResourceIdPipe) m: string,
   ) {
     return this.s.markRead(u, b, id, m);
+  }
+  @Post(":id/participants/:userId/block")
+  blockPeer(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("id", ResourceIdPipe) id: string,
+    @Param("userId", ResourceIdPipe) peerId: string,
+  ) {
+    return this.s.blockPeer(u, b, id, peerId);
+  }
+
+  @Post(":id/messages/:messageId/report")
+  report(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("id", ResourceIdPipe) id: string,
+    @Param("messageId", ResourceIdPipe) messageId: string,
+    @Body() dto: ReportMessageDto,
+  ) {
+    return this.s.report(u, b, id, messageId, dto);
+  }
+}
+
+@Controller("businesses/:businessId/message-reports")
+export class MessageReportsController {
+  constructor(private readonly s: MessagingService) {}
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  list(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Query() q: MessageListQueryDto,
+  ) {
+    return this.s.listReports(u, b, q);
+  }
+
+  @Post(":reportId/review")
+  @Header("Cache-Control", "no-store")
+  review(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) b: string,
+    @Param("reportId", ResourceIdPipe) reportId: string,
+    @Body() dto: ReviewMessageReportDto,
+  ) {
+    return this.s.reviewReport(u, b, reportId, dto);
   }
 }

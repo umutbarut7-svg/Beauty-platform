@@ -1,3 +1,5 @@
+import { object, resourceId } from "./finance/financial-cash.js";
+import type { MvpApiClient } from "./mvp-client.js";
 import type { InventoryUnit } from "./mvp-inventory.js";
 export type SupplierKind =
   "BRAND" | "MANUFACTURER" | "DISTRIBUTOR" | "WHOLESALER";
@@ -37,10 +39,178 @@ export interface B2BQuote {
   supplierNote: string | null;
   status: "REQUESTED" | "QUOTED" | "DECLINED" | "CANCELLED";
   quotedUnitPrice: string | null;
+  stockProductId?: string | null;
+  orderRecordedAt?: string | null;
+  receivedQuantity?: string;
   currency: string | null;
   revision: number;
   createdAt: string;
   updatedAt: string;
   buyer: { name: string };
   supplier: { name: string };
+}
+
+export type B2BQuoteSide = "BUYER" | "SUPPLIER";
+
+export function b2bQuoteBelongsTo(
+  quote: B2BQuote,
+  businessId: string,
+  side: B2BQuoteSide,
+) {
+  return (
+    typeof quote?.id === "string" &&
+    quote.id.length > 0 &&
+    (side === "BUYER" ? quote.buyerBusinessId : quote.supplierBusinessId) ===
+      businessId
+  );
+}
+
+export function verifyB2BQuoteReceipt(
+  quote: B2BQuote,
+  businessId: string,
+  side: B2BQuoteSide,
+  expected:
+    | Pick<B2BQuote, "supplierBusinessId" | "productId">
+    | Pick<B2BQuote, "id" | "status" | "revision">,
+) {
+  if (
+    !b2bQuoteBelongsTo(quote, businessId, side) ||
+    typeof quote.productName !== "string" ||
+    !Number.isSafeInteger(quote.revision) ||
+    !["REQUESTED", "QUOTED", "DECLINED", "CANCELLED"].includes(quote.status) ||
+    Object.entries(expected).some(
+      ([key, value]) => quote[key as keyof B2BQuote] !== value,
+    )
+  )
+    throw new Error("Teklif kayıt sonucu doğrulanamadı.");
+  return quote;
+}
+
+type Api = Pick<MvpApiClient, "request">;
+const quantityFormat = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/;
+const scopedQuotePath = (businessId: string, quoteId: string) => {
+  if (!resourceId(businessId) || !resourceId(quoteId))
+    throw new Error("Invalid purchase scope");
+  return `/businesses/${businessId}/b2b/quotes/${quoteId}`;
+};
+
+export function purchaseQuantity(value: string) {
+  if (!quantityFormat.test(value))
+    throw new Error("Teslimat miktarı doğrulanamadı.");
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole!) * 1000n + BigInt(fraction.padEnd(3, "0"));
+}
+
+export async function findPurchaseStockProducts(
+  api: Api,
+  businessId: string,
+  quote: B2BQuote,
+  query: string,
+) {
+  const response = object(
+    await api.request(
+      scopedQuotePath(businessId, quote.id) +
+        "/stock-products?" +
+        new URLSearchParams({ query }),
+    ),
+  );
+  if (
+    response.businessId !== businessId ||
+    response.quoteId !== quote.id ||
+    !Array.isArray(response.items) ||
+    response.items.length > 20
+  )
+    throw new Error("Teslimat ürünleri doğrulanamadı.");
+  return response.items.map((value) => {
+    const row = object(value);
+    if (
+      !resourceId(row.id) ||
+      typeof row.name !== "string" ||
+      typeof row.sku !== "string" ||
+      row.unit !== quote.unit
+    )
+      throw new Error("Teslimat ürün kapsamı doğrulanamadı.");
+    return { id: row.id, name: row.name, sku: row.sku };
+  });
+}
+
+export async function recordAgreedPurchase(
+  api: Api,
+  businessId: string,
+  quote: B2BQuote,
+  stockProductId: string,
+) {
+  if (
+    !b2bQuoteBelongsTo(quote, businessId, "BUYER") ||
+    !resourceId(stockProductId)
+  )
+    throw new Error("Sipariş kaydı kapsamı doğrulanamadı.");
+  const saved = await api.request<B2BQuote>(
+    scopedQuotePath(businessId, quote.id) + "/purchase",
+    "POST",
+    {
+      expectedRevision: quote.revision,
+      stockProductId,
+      alreadyAgreed: true,
+    },
+  );
+  if (
+    saved.stockProductId !== stockProductId ||
+    saved.id !== quote.id ||
+    saved.buyerBusinessId !== businessId ||
+    saved.status !== "QUOTED" ||
+    typeof saved.orderRecordedAt !== "string" ||
+    !Number.isFinite(Date.parse(saved.orderRecordedAt)) ||
+    typeof saved.receivedQuantity !== "string" ||
+    purchaseQuantity(saved.receivedQuantity) > purchaseQuantity(quote.quantity)
+  )
+    throw new Error("Sipariş kaydı doğrulanamadı.");
+  return saved;
+}
+
+export async function receivePurchase(
+  api: Api,
+  businessId: string,
+  quote: B2BQuote,
+  quantity: string,
+  idempotencyKey: string,
+) {
+  const value = purchaseQuantity(quantity);
+  const previous = purchaseQuantity(quote.receivedQuantity ?? "0");
+  const ordered = purchaseQuantity(quote.quantity);
+  if (
+    !b2bQuoteBelongsTo(quote, businessId, "BUYER") ||
+    !quote.orderRecordedAt ||
+    !resourceId(quote.stockProductId) ||
+    value <= 0n ||
+    previous + value > ordered ||
+    (quote.unit === "UNIT" && value % 1000n !== 0n)
+  )
+    throw new Error("Kalan sipariş miktarına uygun bir teslimat girin.");
+  const r = object(
+    await api.request(
+      scopedQuotePath(businessId, quote.id) + "/receipts",
+      "POST",
+      {
+        expectedRevision: quote.revision,
+        quantity,
+        idempotencyKey,
+      },
+    ),
+  );
+  if (
+    r.businessId !== businessId ||
+    r.purchaseQuoteId !== quote.id ||
+    r.productId !== quote.stockProductId ||
+    r.revision !== quote.revision + 1 ||
+    !resourceId(r.movementId) ||
+    typeof r.receivedQuantity !== "string" ||
+    purchaseQuantity(r.receivedQuantity) !== previous + value
+  )
+    throw new Error("Teslimat sonucu doğrulanamadı.");
+  return {
+    ...quote,
+    receivedQuantity: r.receivedQuantity,
+    revision: r.revision,
+  };
 }

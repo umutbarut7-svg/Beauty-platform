@@ -42,6 +42,7 @@ export interface ProductImportRow {
 export interface StockMovement {
   appointmentId?: string;
   serviceName?: string;
+  purchaseQuoteId?: string;
   id: string;
   direction: "IN" | "OUT";
   quantity: string;
@@ -60,6 +61,7 @@ export interface AppointmentMaterialLine {
   movementId: string;
 }
 export interface AppointmentConsumption {
+  noMaterials?: true;
   appointmentId: string;
   serviceId: string;
   serviceName: string;
@@ -69,6 +71,7 @@ export interface AppointmentConsumption {
   items: AppointmentMaterialLine[];
 }
 export interface AppointmentConsumptionInput {
+  noMaterials?: true;
   reason: string;
   items: Array<{ productId: string; quantity: string }>;
 }

@@ -1,11 +1,16 @@
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText as Text } from "./ui";
 import {
   businessGuidanceCards,
+  businessOperationsResult,
+  businessAssistantDestinationLabels,
+  type BusinessAssistantDestination,
   marketplaceObservationView,
 } from "@beauty-platform/types";
 
 type Kind =
+  | "inventory.low_stock"
+  | "financial.forecast_summary"
   | "business_intelligence.insights"
   | "business_intelligence.opportunities"
   | "business_intelligence.recommendations"
@@ -14,6 +19,8 @@ type Kind =
 type Props = {
   kind: Kind;
   result: unknown;
+  onOpen: (destination: BusinessAssistantDestination) => void;
+  busy: boolean;
 };
 const headings = {
   "business_intelligence.insights": "İşletme analizleri",
@@ -25,7 +32,39 @@ const headings = {
 export { marketplaceObservationView };
 // Parent supplies actual tool identity and authorized business-scoped response.
 // Observations are historical, not live booking availability or verified conversions.
-export function BusinessAssistantResult({ kind, result }: Props) {
+export function BusinessAssistantResult({ kind, result, onOpen, busy }: Props) {
+  if (kind === "inventory.low_stock" || kind === "financial.forecast_summary") {
+    const overview = businessOperationsResult(kind, result);
+    if (!overview) return <Text>İşletme kayıtları doğrulanamadı.</Text>;
+    return (
+      <View style={{ gap: 8 }}>
+        <Text>{overview.title}</Text>
+        {!overview.rows.length && <Text>{overview.empty}</Text>}
+        {overview.rows.map((row, index) => (
+          <Text key={index}>{row}</Text>
+        ))}
+        {overview.detail && <Text>{overview.detail}</Text>}
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => onOpen(overview.destination)}
+        >
+          <Text>
+            {businessAssistantDestinationLabels[overview.destination]}
+          </Text>
+        </Pressable>
+        {kind === "financial.forecast_summary" && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => onOpen("contribution")}
+          >
+            <Text>{businessAssistantDestinationLabels.contribution}</Text>
+          </Pressable>
+        )}
+      </View>
+    );
+  }
   if (kind === "marketplace.demand" || kind === "marketplace.capacity") {
     const rows = marketplaceObservationView(result, kind);
     return (
@@ -44,6 +83,16 @@ export function BusinessAssistantResult({ kind, result }: Props) {
           Geçmiş gözlemler farklı dönemleri kapsayabilir; toplanmaz. Güncel
           müsaitlik veya doğrulanmış müşteri talebi değildir.
         </Text>
+        {kind === "marketplace.capacity" &&
+          rows.some((row) => (row.slots ?? 0) > 0) && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => onOpen("appointments")}
+            >
+              <Text>Güncel randevuları aç</Text>
+            </Pressable>
+          )}
       </View>
     );
   }
@@ -63,6 +112,13 @@ export function BusinessAssistantResult({ kind, result }: Props) {
           <Text>{card.title}</Text>
           <Text>{card.guidance}</Text>
           <Text>{new Date(card.observedAt).toLocaleDateString("tr-TR")}</Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => onOpen(card.destination)}
+          >
+            <Text>{businessAssistantDestinationLabels[card.destination]}</Text>
+          </Pressable>
         </View>
       ))}
       <Text>

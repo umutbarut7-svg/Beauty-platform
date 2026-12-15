@@ -102,6 +102,43 @@ describe("customer result demand", () => {
     expect(signals.createMany).not.toHaveBeenCalled();
   });
 
+  it("keeps a service demand pending without a usable opening and respects existing opt-in when one returns", async () => {
+    const { demands, claim, match, store, signals } = setup();
+    claim.mockResolvedValue([
+      {
+        id: "demand",
+        ownerId: user.id,
+        service: "care",
+        city: "istanbul",
+        resultSkill: "SERVICE_ONLY",
+        autoCheckAttempts: 1,
+      },
+    ]);
+    const matchItem = {
+      businessId: "business",
+      professionals: [{ id: "staff" }],
+      services: [{ id: "service" }],
+    };
+    match.mockResolvedValueOnce({
+      meta: { noMatch: false },
+      items: [{ ...matchItem, nextAvailabilityAt: null }],
+    });
+    await demands.processAutoCheck();
+    expect(match).toHaveBeenCalledWith(
+      expect.objectContaining({ entityType: "SERVICE" }),
+      true,
+    );
+    expect(store.updateMany).not.toHaveBeenCalled();
+    match.mockResolvedValueOnce({
+      meta: { noMatch: false },
+      items: [{ ...matchItem, nextAvailabilityAt: new Date().toISOString() }],
+    });
+    store.updateMany.mockResolvedValueOnce({ count: 1 });
+    await demands.processAutoCheck();
+    expect(store.updateMany).toHaveBeenCalledTimes(1);
+    expect(signals.createMany).toHaveBeenCalledTimes(1);
+  });
+
   it("persists one in-app notice and suppresses publication after revocation or replay", async () => {
     const { demands, store, claim, match, signals } = setup();
     claim.mockResolvedValue([
@@ -236,13 +273,16 @@ describe("customer result demand", () => {
     });
     match.mockResolvedValue({ meta: { noMatch: true }, items: [] });
     await demands.check(user, "demand");
-    expect(match).toHaveBeenCalledWith({
-      source: "TEXT",
-      service: "saç bakımı",
-      city: "istanbul",
-      entityType: "SERVICE",
-      limit: 10,
-    });
+    expect(match).toHaveBeenCalledWith(
+      {
+        source: "TEXT",
+        service: "saç bakımı",
+        city: "istanbul",
+        entityType: "SERVICE",
+        limit: 10,
+      },
+      true,
+    );
   });
   it("removes only an owned demand and its direct demand signals", async () => {
     const { demands, store, signals } = setup();

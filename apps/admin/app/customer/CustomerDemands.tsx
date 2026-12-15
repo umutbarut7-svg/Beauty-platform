@@ -3,19 +3,32 @@ import { useState } from "react";
 import {
   customerDemand as d,
   demandNoticeClient,
-  serviceMatch as m,
+  sharedBookingEnabled,
   type MvpApiClient,
   type DemandInbox,
   type PublishedShareService,
 } from "@beauty-platform/types";
+import type { CustomerBookingOffer } from "./CustomerBooking";
 type Props = {
   api: MvpApiClient;
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
+  bookingSetting?: string;
+  onBook: (offer: CustomerBookingOffer) => void;
+  initialService?: string;
+  initialCity?: string;
 };
-export function CustomerDemands({ api, busy, run }: Props) {
-  const [service, setService] = useState(""),
-    [city, setCity] = useState(""),
+export function CustomerDemands({
+  api,
+  busy,
+  run,
+  bookingSetting,
+  onBook,
+  initialService = "",
+  initialCity = "",
+}: Props) {
+  const [service, setService] = useState(initialService),
+    [city, setCity] = useState(initialCity),
     [consent, setConsent] = useState(false),
     [notify, setNotify] = useState(false);
   const [requests, setRequests] = useState<Awaited<
@@ -216,15 +229,40 @@ export function CustomerDemands({ api, busy, run }: Props) {
               <p>
                 {b.name} · {b.city ?? "Şehir bilgisi yok"}
               </p>
-              {b.services.map((s) => (
-                <p key={s.id}>
-                  {s.name} · {s.price} {s.currency}{" "}
-                  {btn("Hizmeti doğrula", async () => {
-                    setPublished(null);
-                    setPublished(await d.readMatchPublication(api, b, s.id));
-                  })}
-                </p>
-              ))}
+              {b.services.map((s) => {
+                const target = { businessId: b.businessId, serviceId: s.id };
+                const canBook = sharedBookingEnabled(bookingSetting, target);
+                return (
+                  <p key={s.id}>
+                    {s.name} · {s.price} {s.currency}{" "}
+                    {btn(
+                      canBook ? "Randevu seçeneklerini aç" : "Hizmeti incele",
+                      async () => {
+                        setNotice("");
+                        setPublished(null);
+                        const service = await d.readMatchPublication(
+                          api,
+                          b,
+                          s.id,
+                        );
+                        if (
+                          canBook &&
+                          service.locations.length &&
+                          service.professionals.length
+                        ) {
+                          onBook({ target, service });
+                          return;
+                        }
+                        setPublished(service);
+                        if (canBook)
+                          setNotice(
+                            "Bu hizmet için güncel randevu seçeneği bulunamadı.",
+                          );
+                      },
+                    )}
+                  </p>
+                );
+              })}
             </article>
           ))}
           <p>
@@ -241,12 +279,7 @@ export function CustomerDemands({ api, busy, run }: Props) {
           </h3>
           {published.professionals.map((p) => (
             <p key={p.id}>
-              {p.displayName} · {p.price} {published.service.currency}{" "}
-              {published.locations.length > 0 && (
-                <a href={m.matchBookingPath(published, p.id)}>
-                  Randevu seçenekleri
-                </a>
-              )}
+              {p.displayName} · {p.price} {published.service.currency}
             </p>
           ))}
           <p>

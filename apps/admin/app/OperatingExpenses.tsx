@@ -11,11 +11,13 @@ const { categories, expenseAmount, expenseRoute, readExpenses } =
   operatingExpenses;
 
 export function OperatingExpenses({
+  writable,
   api,
   businessId,
   busy,
   run,
 }: {
+  writable: boolean;
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
@@ -36,11 +38,7 @@ export function OperatingExpenses({
 
   async function load(after?: string) {
     const next = await readExpenses(api, businessId, day, after);
-    setPage((previous) =>
-      after && previous?.day === day
-        ? { ...next, records: [...previous.records, ...next.records] }
-        : next,
-    );
+    setPage(after ? operatingExpenses.appendExpenses(page, next, after) : next);
   }
 
   async function write(path: string, payload: Record<string, string>) {
@@ -49,11 +47,14 @@ export function OperatingExpenses({
     pending.current.set(intent, requestId);
     await api.request(path, "POST", { ...payload, requestId });
     pending.current.delete(intent);
+    setPage(null);
   }
 
   return (
     <section aria-label="İşletme giderleri">
-      <h3>İşletme giderleri</h3>
+      <h3 id="business-expenses" tabIndex={-1}>
+        İşletme giderleri
+      </h3>
       <p>Gider kaydı kasa bakiyesini değiştirmez.</p>
       <label>
         İşletme günü
@@ -79,6 +80,15 @@ export function OperatingExpenses({
       </button>
       {page?.day === day && (
         <>
+          <p>
+            {page.nextCursor
+              ? "Gün toplamı için kalan giderleri yükleyin."
+              : "Ters kayıtlar sonrası net gider " +
+                formatMinorUnits(
+                  operatingExpenses.netExpenses(page) ?? "0",
+                  "TRY",
+                )}
+          </p>
           {!page.records.length && <p>Bu gün için gider kaydı yok.</p>}
           <ul>
             {page.records.map((row) => (
@@ -89,7 +99,7 @@ export function OperatingExpenses({
                   " · Ters kayıt"
                 ) : row.reversed ? (
                   " · Ters kaydı var"
-                ) : (
+                ) : !writable ? null : (
                   <button
                     type="button"
                     disabled={busy}
@@ -115,7 +125,7 @@ export function OperatingExpenses({
           )}
         </>
       )}
-      {reverse && (
+      {writable && reverse && (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -158,64 +168,66 @@ export function OperatingExpenses({
           </button>
         </form>
       )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          setNotice("");
-          void run(async () => {
-            const amountMinor = expenseAmount(amount);
-            await write(route, {
-              category,
-              day,
-              amountMinor,
-              memo: memo.trim(),
+      {writable && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setNotice("");
+            void run(async () => {
+              const amountMinor = expenseAmount(amount);
+              await write(route, {
+                category,
+                day,
+                amountMinor,
+                memo: memo.trim(),
+              });
+              setAmount("");
+              setMemo("");
+              setNotice("Gider kaydedildi.");
+              await load();
             });
-            setAmount("");
-            setMemo("");
-            setNotice("Gider kaydedildi.");
-            await load();
-          });
-        }}
-      >
-        <label>
-          Gider türü
-          <select
-            value={category}
-            disabled={busy}
-            onChange={(event) => setCategory(event.target.value)}
-          >
-            {Object.entries(categories).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Tutar (TL)
-          <input
-            value={amount}
-            inputMode="decimal"
-            placeholder="0,00"
-            required
-            disabled={busy}
-            onChange={(event) => setAmount(event.target.value)}
-          />
-        </label>
-        <label>
-          Gider açıklaması
-          <input
-            value={memo}
-            maxLength={300}
-            required
-            disabled={busy}
-            onChange={(event) => setMemo(event.target.value)}
-          />
-        </label>
-        <button type="submit" disabled={busy || !day || !memo.trim()}>
-          Gider kaydet
-        </button>
-      </form>
+          }}
+        >
+          <label>
+            Gider türü
+            <select
+              value={category}
+              disabled={busy}
+              onChange={(event) => setCategory(event.target.value)}
+            >
+              {Object.entries(categories).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Tutar (TL)
+            <input
+              value={amount}
+              inputMode="decimal"
+              placeholder="0,00"
+              required
+              disabled={busy}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          </label>
+          <label>
+            Gider açıklaması
+            <input
+              value={memo}
+              maxLength={300}
+              required
+              disabled={busy}
+              onChange={(event) => setMemo(event.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={busy || !day || !memo.trim()}>
+            Gider kaydet
+          </button>
+        </form>
+      )}
       {!!notice && <p role="status">{notice}</p>}
     </section>
   );

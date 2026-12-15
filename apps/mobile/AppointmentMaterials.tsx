@@ -1,12 +1,14 @@
-import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
+  businessInventory,
+  readAppointmentMaterials,
+  recordAppointmentMaterials,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
   type CatalogProduct,
   type MvpApiClient,
-  type ProductPage,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { unitLabel } from "./ProductInventory";
@@ -40,7 +42,6 @@ export function AppointmentMaterials({
     null,
   );
   const [message, setMessage] = useState("");
-  const endpoint = `/businesses/${businessId}/appointments/${appointmentId}/materials`;
   const button = (label: string, action: () => Promise<void>) => (
     <Pressable
       accessibilityRole="button"
@@ -54,12 +55,14 @@ export function AppointmentMaterials({
   );
   async function read() {
     setLoaded(false);
-    const result = await api.request<{
-      consumption: AppointmentConsumption | null;
-    }>(endpoint);
-    setReceipt(result.consumption);
+    const result = await readAppointmentMaterials(
+      api,
+      businessId,
+      appointmentId,
+    );
+    setReceipt(result);
     setLoaded(true);
-    if (result.consumption) {
+    if (result) {
       setPending(null);
       setLines([]);
       setReview(false);
@@ -68,10 +71,14 @@ export function AppointmentMaterials({
       setMessage(
         "Henüz kayıt görünmüyor. Aynı listeyle yeniden kontrol edebilir veya tekrar gönderebilirsin.",
       );
+    else if (!products.length) await loadProducts();
   }
   async function loadProducts(more = false) {
-    const result = await api.request<ProductPage<CatalogProduct>>(
-      `/businesses/${businessId}/products${more && cursor ? `?after=${encodeURIComponent(cursor)}` : ""}`,
+    if (more && !cursor) return;
+    const result = await businessInventory.readProducts(
+      api,
+      businessId,
+      more ? (cursor ?? undefined) : undefined,
     );
     setProducts((old) =>
       more
@@ -87,12 +94,16 @@ export function AppointmentMaterials({
     setSelected(null);
     setQuantity("");
   }
+  const submitting = useRef(false);
   async function submit(payload: AppointmentConsumptionInput) {
+    if (submitting.current) return;
+    submitting.current = true;
     setPending(payload);
     try {
-      const result = await api.request<AppointmentConsumption>(
-        endpoint,
-        "POST",
+      const result = await recordAppointmentMaterials(
+        api,
+        businessId,
+        appointmentId,
         payload,
       );
       setReceipt(result);
@@ -101,31 +112,60 @@ export function AppointmentMaterials({
       setReview(false);
       setReason("");
       setMessage(
-        "Sarf kaydedildi ve tüm ürünlerin stoğu birlikte güncellendi.",
+        result.noMaterials
+          ? "Bu hizmette ürün kullanılmadığı kaydedildi."
+          : "Sarf kaydedildi ve tüm ürünlerin stoğu birlikte güncellendi.",
       );
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
       if (
         error instanceof ApiError &&
         [400, 403, 404, 409].includes(error.status)
       ) {
         // A definite rejection permits editing only after a successful read
         // establishes that no earlier request already committed this receipt.
-        const result = await api.request<{
-          consumption: AppointmentConsumption | null;
-        }>(endpoint);
-        setReceipt(result.consumption);
+        const result = await readAppointmentMaterials(
+          api,
+          businessId,
+          appointmentId,
+        );
+        setReceipt(result);
         setPending(null);
         setReview(false);
         setMessage(
-          result.consumption
+          result
             ? "Bu randevunun sarfı daha önce kaydedilmiş. Kayıtlı liste gösteriliyor."
             : "Sarf kaydedilmedi. Güncel stokları yükleyip ürün, miktar ve randevu durumunu kontrol et.",
         );
         return;
       }
+      // A lost response may hide a committed receipt. Never replay the write.
+      try {
+        const saved = await readAppointmentMaterials(
+          api,
+          businessId,
+          appointmentId,
+        );
+        if (saved) {
+          setReceipt(saved);
+          setPending(null);
+          setLines([]);
+          setReview(false);
+          setReason("");
+          setMessage(
+            "Randevunun kayıtlı sarf fişi bulundu. Tekrar göndermeden listedeki ürün ve miktarları kontrol et.",
+          );
+          return;
+        }
+      } catch (lookupError) {
+        if (lookupError instanceof ApiError && lookupError.status === 401)
+          throw lookupError;
+      }
       setMessage(
         "Kayıt sonucu doğrulanamadı. Liste korundu; kayıt durumunu kontrol et veya aynı listeyi tekrar gönder.",
       );
+    } finally {
+      submitting.current = false;
     }
   }
   return (
@@ -140,7 +180,12 @@ export function AppointmentMaterials({
           {message}
         </Text>
       )}
-      {button("Randevu sarf kaydını yükle", read)}
+      {button(
+        loaded
+          ? "Randevu sarf kaydını yenile"
+          : "Sarf ve stok seçeneklerini aç",
+        read,
+      )}
       {loaded && receipt && (
         <View style={styles.card}>
           <Text style={styles.heading}>Kayıtlı sarf</Text>
@@ -178,7 +223,29 @@ export function AppointmentMaterials({
       )}
       {loaded && !receipt && !pending && (
         <>
-          {button("Sarf için güncel ürünleri yükle", () => loadProducts())}
+          {button("Sarf ürünlerini yenile", () => loadProducts())}
+          {!review &&
+            !lines.length &&
+            button("Ürün kullanılmadı", async () => {
+              Alert.alert(
+                "Ürün kullanılmadı",
+                "Bu hizmeti sarf olmadan kaydetmek istiyor musun?",
+                [
+                  { text: "Vazgeç", style: "cancel" },
+                  {
+                    text: "Onayla",
+                    onPress: () =>
+                      void run(() =>
+                        submit({
+                          noMaterials: true,
+                          reason: "Bu hizmette ürün kullanılmadı.",
+                          items: [],
+                        }),
+                      ),
+                  },
+                ],
+              );
+            })}
           {!review && (
             <>
               {products

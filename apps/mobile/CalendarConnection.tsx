@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { CalendarEventsPilot } from "./CalendarEventsPilot";
-import { Button, Linking, View } from "react-native";
+import { Linking, View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
 import {
@@ -54,7 +55,7 @@ export function CalendarConnection({
     setConfirm(false);
   }
   const action = (label: string, onPress: () => void) => (
-    <Button title={label} disabled={busy} onPress={onPress} />
+    <ActionButton title={label} disabled={busy} onPress={onPress} />
   );
   return (
     <View style={{ gap: 8 }}>

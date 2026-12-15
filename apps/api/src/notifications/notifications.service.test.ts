@@ -342,3 +342,56 @@ describe("transactional external delivery", () => {
     expect(t.send).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each([
+  [true, true],
+  [true, false],
+  [false, true],
+])(
+  "checks push membership %s and consent %s before dispatch",
+  async (member, consent) => {
+    const send = vi.fn().mockResolvedValue({ providerMessageId: "ticket" });
+    const f = fixture({
+      providers: {
+        EMAIL: "unconfigured",
+        SMS: "unconfigured",
+        PUSH: "expo-push",
+      },
+      send,
+    });
+    f.db.businessMember = {
+      findUnique: vi.fn().mockResolvedValue(member ? { id: "member" } : null),
+    };
+    if (consent)
+      f.prefs.push({ scopeKey: "user:u", transactionalEnabled: true });
+    const row = await f.s.create(user, "a", {
+      ...dto,
+      channel: "PUSH",
+      category: "SYSTEM",
+      userId: "u",
+      recipient: "dev1",
+    });
+    expect((await f.s.send(user, "a", row.id)).status).toBe(
+      member && consent ? "SENT" : "SKIPPED",
+    );
+    await f.s.send(user, "a", row.id);
+    expect(send).toHaveBeenCalledTimes(member && consent ? 1 : 0);
+  },
+);
+it("prevents a manager granting another user's push consent", async () => {
+  const f = fixture();
+  const preference = {
+    userId: "other",
+    channel: "PUSH",
+    category: "SYSTEM",
+    transactionalEnabled: true,
+    marketingEnabled: false,
+  };
+  await expect(f.s.setPreference(user, "a", preference)).rejects.toThrow(
+    "device owner",
+  );
+  expect(f.prefs).toHaveLength(0);
+  await expect(
+    f.s.setPreference(user, "a", { ...preference, userId: user.id }),
+  ).resolves.toMatchObject({ scopeKey: "user:u" });
+});

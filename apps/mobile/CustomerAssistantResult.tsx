@@ -1,10 +1,8 @@
-import { Button, View } from "react-native";
+import { ActionButton } from "./ActionButton";
+import { View } from "react-native";
 import { AppText as Text } from "./ui";
 import { beautyContextView } from "./beauty-assistant-results";
-import {
-  careSuggestions,
-  type CareSuggestion,
-} from "./assistant-care-suggestions";
+import { careSuggestions } from "./assistant-care-suggestions";
 import { completedServiceHistory } from "./assistant-service-history";
 
 type Kind =
@@ -18,9 +16,10 @@ type Props = {
   now: number;
   serviceNames: Readonly<Record<string, string>>;
   busy: boolean;
-  onChooseService: (
-    suggestion: Extract<CareSuggestion, { kind: "service" }>,
-  ) => void;
+  onChooseService: (suggestion: {
+    serviceId: string;
+    expiresAt: string;
+  }) => void;
 };
 // Parent must supply a completed, authorized own-customer response and its actual tool kind.
 // Never infer tool kind from arbitrary result fields or display private identifiers.
@@ -89,23 +88,30 @@ export function CustomerAssistantResult({
     <View style={{ gap: 8 }}>
       <Text>Geçmiş hizmetlere dayalı öneri</Text>
       {!suggestions.length && <Text>Güncel öneri bulunamadı.</Text>}
-      {suggestions.map((item) =>
-        item.kind === "service" ? (
-          <View key="service" style={{ gap: 4 }}>
-            <Text>{name(item.serviceId)}</Text>
-            <Button
+      {suggestions.map((item) => (
+        <View key={item.kind} style={{ gap: 4 }}>
+          {item.kind === "maintenance" && (
+            <Text>
+              {new Date(item.windowStart).toLocaleDateString("tr-TR")} –{" "}
+              {new Date(item.windowEnd).toLocaleDateString("tr-TR")}
+            </Text>
+          )}
+          {item.serviceId && <Text>{name(item.serviceId)}</Text>}
+          {item.serviceId && (
+            <ActionButton
               title="Önerilen hizmetin randevu seçeneklerini gör"
               disabled={busy}
-              onPress={() => onChooseService(item)}
+              onPress={() => {
+                if (item.serviceId)
+                  onChooseService({
+                    serviceId: item.serviceId,
+                    expiresAt: item.expiresAt,
+                  });
+              }}
             />
-          </View>
-        ) : (
-          <Text key="maintenance">
-            {new Date(item.windowStart).toLocaleDateString("tr-TR")} –{" "}
-            {new Date(item.windowEnd).toLocaleDateString("tr-TR")}
-          </Text>
-        ),
-      )}
+          )}
+        </View>
+      ))}
       <Text>
         Bu öneri zorunlu bakım, tıbbi tavsiye veya kesin sonuç değildir.
       </Text>

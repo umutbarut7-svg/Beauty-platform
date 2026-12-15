@@ -23,6 +23,8 @@ const leaveTypes: Record<s.TimeOffDraft["type"], string> = {
 };
 
 type Props = {
+  initial?: s.Schedule;
+  canManage: boolean;
   api: MvpApiClient;
   businessId: string;
   staffId: string;
@@ -31,6 +33,8 @@ type Props = {
 };
 
 export function PersonnelSchedule({
+  initial,
+  canManage,
   api,
   businessId,
   staffId,
@@ -39,7 +43,7 @@ export function PersonnelSchedule({
 }: Props) {
   const styles = useStyles();
   const palette = useOrzellPalette();
-  const [snapshot, setSnapshot] = useState<s.Schedule | null>(null);
+  const [snapshot, setSnapshot] = useState<s.Schedule | null>(initial ?? null);
   const [day, setDay] = useState<s.Hour["dayOfWeek"]>("MONDAY");
   const [hours, setHours] = useState<s.Hour[] | null>(null);
   const [leave, setLeave] = useState<(s.TimeOffDraft & { id?: string }) | null>(
@@ -145,7 +149,9 @@ export function PersonnelSchedule({
               {entry.legacy ? " · Eski üyelik" : ""}
             </Text>
           ))}
-          {snapshot.legacyHours ? (
+          {!canManage ? (
+            <Text>Yalnızca görüntüleme yetkisi.</Text>
+          ) : snapshot.legacyHours ? (
             <Text>
               Eski üyelik saatleri taşınana kadar haftalık plan düzenlenemez.
             </Text>
@@ -158,7 +164,7 @@ export function PersonnelSchedule({
               ))}
             </View>
           )}
-          {hours && (
+          {canManage && hours && (
             <View style={styles.section}>
               <Text style={styles.heading}>{weekdays[day]} aralıkları</Text>
               {hours.map((entry, index) => (
@@ -242,60 +248,63 @@ export function PersonnelSchedule({
                   .replace("T", " ")}
                 {entry.reason ? " · " + entry.reason : ""}
               </Text>
-              {!entry.legacy && Date.parse(entry.startsAt) > Date.now() && (
-                <>
-                  {button("Molayı veya izni düzenle", () => {
-                    clearEditor();
-                    setLeave({
-                      id: entry.id,
-                      type: entry.type,
-                      startsAt: s.displayLocal(
-                        entry.startsAt,
-                        snapshot.timezone,
-                      ),
-                      endsAt: s.displayLocal(entry.endsAt, snapshot.timezone),
-                      reason: entry.reason ?? "",
-                    });
-                  })}
-                  {removeId === entry.id ? (
-                    <>
-                      <Text>Bu aralık yeniden randevuya açılabilir.</Text>
-                      {button(
-                        "Kaldırmayı onayla",
-                        () =>
-                          void run(() =>
-                            mutate(() =>
-                              s.removeTimeOff(
-                                api,
-                                businessId,
-                                snapshot,
-                                entry.id,
+              {canManage &&
+                !entry.legacy &&
+                Date.parse(entry.startsAt) > Date.now() && (
+                  <>
+                    {button("Molayı veya izni düzenle", () => {
+                      clearEditor();
+                      setLeave({
+                        id: entry.id,
+                        type: entry.type,
+                        startsAt: s.displayLocal(
+                          entry.startsAt,
+                          snapshot.timezone,
+                        ),
+                        endsAt: s.displayLocal(entry.endsAt, snapshot.timezone),
+                        reason: entry.reason ?? "",
+                      });
+                    })}
+                    {removeId === entry.id ? (
+                      <>
+                        <Text>Bu aralık yeniden randevuya açılabilir.</Text>
+                        {button(
+                          "Kaldırmayı onayla",
+                          () =>
+                            void run(() =>
+                              mutate(() =>
+                                s.removeTimeOff(
+                                  api,
+                                  businessId,
+                                  snapshot,
+                                  entry.id,
+                                ),
                               ),
                             ),
-                          ),
-                      )}
-                      {button("Vazgeç", clearEditor)}
-                    </>
-                  ) : (
-                    button("Molayı veya izni kaldır", () => {
-                      clearEditor();
-                      setRemoveId(entry.id);
-                    })
-                  )}
-                </>
-              )}
+                        )}
+                        {button("Vazgeç", clearEditor)}
+                      </>
+                    ) : (
+                      button("Molayı veya izni kaldır", () => {
+                        clearEditor();
+                        setRemoveId(entry.id);
+                      })
+                    )}
+                  </>
+                )}
             </View>
           ))}
-          {button("Mola veya izin ekle", () => {
-            clearEditor();
-            setLeave({
-              startsAt: "",
-              endsAt: "",
-              reason: "",
-              type: "TIME_OFF",
-            });
-          })}
-          {leave && (
+          {canManage &&
+            button("Mola veya izin ekle", () => {
+              clearEditor();
+              setLeave({
+                startsAt: "",
+                endsAt: "",
+                reason: "",
+                type: "TIME_OFF",
+              });
+            })}
+          {canManage && leave && (
             <View style={styles.section}>
               <View style={styles.row}>
                 {s.offTypes.map((type) => (
@@ -361,8 +370,14 @@ const useStyles = createThemedStyles((palette) =>
     section: { gap: 10 },
     row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     heading: { fontSize: 17, fontWeight: "600" },
-    button: { padding: 12, borderRadius: 8, backgroundColor: palette.primary },
-    buttonText: { color: "white" },
+    button: {
+      minHeight: 48,
+      justifyContent: "center",
+      padding: 12,
+      borderRadius: 12,
+      backgroundColor: palette.primary,
+    },
+    buttonText: { color: "white", fontWeight: "600", textAlign: "center" },
     input: {
       minHeight: 48,
       padding: 12,
@@ -374,3 +389,70 @@ const useStyles = createThemedStyles((palette) =>
     },
   }),
 );
+
+export function TeamSchedule({
+  api,
+  businessId,
+  timezone,
+  canManage,
+  busy,
+  run,
+}: Omit<Props, "staffId" | "initial"> & { timezone: string }) {
+  const [people, setPeople] = useState<Awaited<
+    ReturnType<typeof s.listScheduleStaff>
+  > | null>(null);
+  const [plan, setPlan] = useState<s.Schedule | null>(null);
+  const styles = useStyles();
+  async function open(id: string) {
+    setPlan(null);
+    setPlan(await s.readSchedule(api, businessId, id, timezone));
+  }
+  return (
+    <View style={styles.section}>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        style={styles.button}
+        onPress={() =>
+          void run(async () => {
+            setPeople(null);
+            setPlan(null);
+            const list = await s.listScheduleStaff(api, businessId);
+            setPeople(list);
+            if (list.length === 1 && list[0]) await open(list[0].id);
+          })
+        }
+      >
+        <Text style={styles.buttonText}>Çalışma saatleri ve izinler</Text>
+      </Pressable>
+      {people?.length === 0 && <Text>Görüntülenebilen personel yok.</Text>}
+      {people?.map((person) => (
+        <Pressable
+          accessibilityRole="button"
+          key={person.id}
+          disabled={busy}
+          style={styles.button}
+          accessibilityState={{ selected: plan?.staffId === person.id }}
+          onPress={() => void run(() => open(person.id))}
+        >
+          <Text style={styles.buttonText}>
+            {person.name}
+            {plan?.staffId === person.id ? " ✓" : ""}
+          </Text>
+        </Pressable>
+      ))}
+      {plan && (
+        <PersonnelSchedule
+          key={plan.staffId + plan.revision}
+          initial={plan}
+          canManage={canManage}
+          api={api}
+          businessId={businessId}
+          staffId={plan.staffId}
+          busy={busy}
+          run={run}
+        />
+      )}
+    </View>
+  );
+}

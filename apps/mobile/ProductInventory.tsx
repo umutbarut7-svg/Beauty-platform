@@ -1,3 +1,4 @@
+import { Comparisons, useOpeningRead } from "./Comparisons";
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -21,14 +22,16 @@ export function ProductInventory({
   api,
   businessId,
   authScopeKey,
+  onRestock,
   pendingStore,
   pendingImportStore,
-  busy,
+  busy: parentBusy,
   run,
 }: {
   api: MvpApiClient;
   businessId: string;
   authScopeKey: string;
+  onRestock: (query: string) => void;
   pendingStore: Map<string, businessInventory.ConfirmedStockMovement>;
   pendingImportStore: Map<string, businessInventory.ConfirmedProductImport>;
   busy: boolean;
@@ -36,10 +39,18 @@ export function ProductInventory({
 }) {
   const styles = useStyles();
   const palette = useOrzellPalette();
+  const first = useOpeningRead(() => load());
+  const busy = parentBusy || first === "loading";
   const [products, setProducts] = useState<businessInventory.ScopedProduct[]>(
     [],
   );
   const [cursor, setCursor] = useState<string | null>(null);
+  const [lowOnly, setLowOnly] = useState(false);
+  const [cost, setCost] = useState<{
+    product: businessInventory.ProductCost;
+    amount: string;
+    currency: string;
+  } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState<ProductImportRow[]>([]);
@@ -93,17 +104,19 @@ export function ProductInventory({
       maxLength={200}
     />
   );
-  async function load(more = false) {
+  async function load(more = false, lowStock = lowOnly) {
+    if (more && !cursor) return;
+    setCost(null);
     const page = await businessInventory.readProducts(
       api,
       businessId,
       more ? (cursor ?? undefined) : undefined,
+      lowStock,
     );
+    setLowOnly(lowStock);
+    const known = new Set(products.map((p) => p.id));
     const values = more
-      ? [
-          ...products,
-          ...page.items.filter((p) => !products.some((old) => old.id === p.id)),
-        ]
+      ? [...products, ...page.items.filter((p) => !known.has(p.id))]
       : page.items;
     setProducts(values);
     setCursor(page.nextCursor);
@@ -269,14 +282,49 @@ export function ProductInventory({
           )}
         </>
       )}
-      {button("Ürün ve stok kayıtlarını yükle", async () => {
-        await load();
-        setMessage("Ürün kayıtları yüklendi.");
-      })}
+      {first === "loading" && <Text>Stoklar hazırlanıyor…</Text>}
+      {!loaded && first === "failed" && (
+        <Text accessibilityRole="alert">Stoklar alınamadı.</Text>
+      )}
+      {button(
+        lowOnly ? "Tüm ürünler" : loaded ? "Stokları yenile" : "Stokları getir",
+        async () => {
+          await load(false, false);
+          setMessage("Ürün kayıtları yüklendi.");
+        },
+      )}
+      {button("Eksilen stokları göster", () => load(false, true))}
       {loaded && (
         <>
           {!products.length && (
-            <Text style={styles.body}>Henüz ürün eklenmedi.</Text>
+            <Text style={styles.body}>
+              {lowOnly
+                ? "Kritik stok seviyesinde ürün yok."
+                : "Henüz ürün eklenmedi."}
+            </Text>
+          )}
+          {!!products.length && (
+            <Comparisons
+              title={"Stok dağılımı" + (cursor ? " · yüklenenler" : "")}
+              rows={["Eşiğin üstünde", "Kritik", "Tükendi", "Pasif"].map(
+                (name, i) => ({
+                  name,
+                  value: String(
+                    products.filter(
+                      (p) =>
+                        (!p.isActive
+                          ? 3
+                          : Number(p.stockQuantity) === 0
+                            ? 2
+                            : Number(p.stockQuantity) <=
+                                Number(p.lowStockThreshold)
+                              ? 1
+                              : 0) === i,
+                    ).length,
+                  ),
+                }),
+              )}
+            />
           )}
           {products.map((product) => (
             <Pressable
@@ -295,6 +343,7 @@ export function ProductInventory({
               ]}
               onPress={() => {
                 setSelected(product);
+                setCost(null);
                 if (!pendingMovement) setMovementNotice("");
                 setEditName(product.name);
                 setEditPrice(product.price);
@@ -314,8 +363,9 @@ export function ProductInventory({
                 {formatPrice(product.price, product.currency)}
               </Text>
               <Text style={styles.body}>
-                Stok: {product.stockQuantity} {unitLabel[product.unit]} · Uyarı
-                eşiği: {product.lowStockThreshold}
+                Stok: {product.stockQuantity.replace(".", ",")}{" "}
+                {unitLabel[product.unit]} · Uyarı eşiği:{" "}
+                {product.lowStockThreshold.replace(".", ",")}
               </Text>
               <Text style={styles.body}>
                 {!product.isActive
@@ -334,6 +384,63 @@ export function ProductInventory({
           {selected && (
             <View style={styles.card}>
               <Text style={styles.heading}>Ürün bilgileri</Text>
+              {selected.isActive &&
+                Number(selected.stockQuantity) <=
+                  Number(selected.lowStockThreshold) &&
+                button("Bu ürün için tedarikçi bul", async () =>
+                  onRestock(selected.name),
+                )}
+              {button("Birim maliyetini aç", async () => {
+                setCost(null);
+                const product = await businessInventory.readProductCost(
+                  api,
+                  businessId,
+                  selected.id,
+                );
+                setCost({
+                  product,
+                  amount: product.unitCost ?? "",
+                  currency: product.costCurrency ?? product.currency,
+                });
+              })}
+              {cost?.product.id === selected.id && (
+                <>
+                  {field(
+                    "Birim alış maliyeti · " + unitLabel[cost.product.unit],
+                    cost.amount,
+                    (amount) => setCost({ ...cost, amount }),
+                  )}
+                  {field("Maliyet para birimi", cost.currency, (currency) =>
+                    setCost({
+                      ...cost,
+                      currency: currency.toUpperCase().slice(0, 3),
+                    }),
+                  )}
+                  {button("Birim maliyetini kaydet", async () => {
+                    const product = await businessInventory.saveProductCost(
+                      api,
+                      businessId,
+                      cost.product,
+                      cost.amount.trim().replace(",", "."),
+                      cost.currency,
+                    );
+                    setCost({
+                      product,
+                      amount: product.unitCost ?? "",
+                      currency: product.costCurrency ?? product.currency,
+                    });
+                    setSelected({ ...selected, revision: product.revision });
+                    setProducts((items) =>
+                      items.map((item) =>
+                        item.id === product.id
+                          ? { ...item, revision: product.revision }
+                          : item,
+                      ),
+                    );
+                    setMessage("İleriye dönük birim maliyeti kaydedildi.");
+                  })}
+                </>
+              )}
               {field("Ürün adı", editName, setEditName)}
               {field("Ürün fiyatı", editPrice, setEditPrice)}
               {field("Düşük stok eşiği", editThreshold, setEditThreshold)}

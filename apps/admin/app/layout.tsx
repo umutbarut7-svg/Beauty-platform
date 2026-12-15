@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import "./styles.css";
 import { siteMetadata } from "./metadata";
 import { publicApiBase } from "./discover/service/published-service";
+import { BusinessMessagingProvider } from "./BusinessConversations";
 import { WorkspaceNavigation } from "./WorkspaceNavigation";
 
 export const metadata = siteMetadata;
+export const dynamic = "force-dynamic";
 
 export default function RootLayout({
   children,
@@ -20,6 +22,8 @@ export default function RootLayout({
           İçeriğe geç
         </a>
         <WorkspaceNavigation
+          webOrigin={publicApiBase(process.env.ORZELL_PUBLIC_WEB_ORIGIN)}
+          adminOrigin={publicApiBase(process.env.ORZELL_PUBLIC_ADMIN_ORIGIN)}
           customerEnabled={
             !!publicApi && process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true"
           }
@@ -28,7 +32,13 @@ export default function RootLayout({
           }
         />
         <div id="orzell-content" tabIndex={-1}>
-          {children}
+          <BusinessMessagingProvider
+            enabled={
+              process.env.ORZELL_APPOINTMENT_MESSAGING_ENABLED === "true"
+            }
+          >
+            {children}
+          </BusinessMessagingProvider>
         </div>
       </body>
     </html>

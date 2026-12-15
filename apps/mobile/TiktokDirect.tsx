@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { randomUUID } from "expo-crypto";
-import { Button, Linking, Switch, TextInput, View } from "react-native";
+import { Linking, Switch, TextInput, View } from "react-native";
 import { AppText as Text } from "./ui";
 import TiktokDirectPreview from "./TiktokDirectPreview";
 import { useEffect, useRef, useState } from "react";
@@ -90,7 +91,7 @@ export function TiktokDirect({
     task: () => Promise<void>,
     disabled = false,
   ) => (
-    <Button
+    <ActionButton
       title={label}
       disabled={busy || disabled}
       onPress={() => void run(task)}

@@ -2,6 +2,7 @@ import type { AssistantKind, AssistantResponse } from "./assistant-client.js";
 
 const tools = {
   CUSTOMER_BEAUTY: [
+    "discovery.search",
     "beauty_dna.context",
     "prediction.next_service",
     "prediction.maintenance_window",
@@ -12,6 +13,8 @@ const tools = {
     "professional_intelligence.timeline",
   ],
   BUSINESS_GROWTH: [
+    "inventory.low_stock",
+    "financial.forecast_summary",
     "business_intelligence.insights",
     "business_intelligence.opportunities",
     "business_intelligence.recommendations",

@@ -1,7 +1,8 @@
 "use client";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
-import { CustomerBooking } from "./CustomerBooking";
+import { CustomerBooking, type CustomerBookingOffer } from "./CustomerBooking";
+import { AppointmentConversation } from "./AppointmentConversation";
 import { useEffect, useRef, useState } from "react";
 import { CustomerDemands } from "./CustomerDemands";
 import { LaunchInterestPanel } from "./LaunchInterestPanel";
@@ -13,6 +14,10 @@ import {
   customerAssistant,
   parsePassportPage,
   appendPassportPage,
+  historicalBookingTarget,
+  readPublishedBooking,
+  sharedBookingEnabled,
+  type OrzellShareTarget,
   type MvpResult,
 } from "@beauty-platform/types";
 const labels = {
@@ -44,8 +49,12 @@ export function CustomerPanel({
   apiBase,
   bookingSetting,
   discoveryEnabled,
+  referralOrigin,
+  appointmentMessagingEnabled = false,
 }: {
   apiBase: string;
+  referralOrigin?: string | null;
+  appointmentMessagingEnabled?: boolean;
   bookingSetting?: string;
   discoveryEnabled: boolean;
 }) {
@@ -68,10 +77,58 @@ export function CustomerPanel({
   const lock = useRef(false);
   const accountNavigation = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (actor) accountNavigation.current?.focus();
+    if (!actor) return;
+    if (window.location.hash === "#hizmet-taleplerim")
+      document.getElementById("hizmet-taleplerim")?.focus();
+    else accountNavigation.current?.focus();
   }, [actor]);
   const [assistantEntry, setAssistantEntry] =
     useState<CustomerAssistantEntry>();
+  const [bookingOffer, setBookingOffer] = useState<
+    (CustomerBookingOffer & { revision: number }) | null
+  >(null);
+  const [demandSeed, setDemandSeed] = useState<{
+    service: string;
+    city: string;
+    revision: number;
+  } | null>(null);
+  useEffect(() => {
+    if (demandSeed) document.getElementById("hizmet-taleplerim")?.focus();
+  }, [demandSeed]);
+  function openBookingOffer(offer: CustomerBookingOffer) {
+    setBookingOffer((prior) => ({
+      ...offer,
+      revision: (prior?.revision ?? 0) + 1,
+    }));
+  }
+  function rebook(target: OrzellShareTarget | null) {
+    if (!target || !sharedBookingEnabled(bookingSetting, target)) return null;
+    return (
+      <>
+        {btn(
+          target.professionalId
+            ? "Aynı uzmanla tekrar randevu"
+            : "Tekrar randevu al",
+          () => openHistoricalBooking(target),
+        )}
+        {target.professionalId &&
+          btn("Diğer uzmanları gör", () =>
+            openHistoricalBooking({
+              businessId: target.businessId,
+              serviceId: target.serviceId,
+            }),
+          )}
+      </>
+    );
+  }
+  async function openHistoricalBooking(target: OrzellShareTarget) {
+    const service = await readPublishedBooking(api, target);
+    if (!service) {
+      setNotice("Bu hizmet veya uzman şu anda rezervasyona açık değil.");
+      return;
+    }
+    openBookingOffer({ target, service });
+  }
   useEffect(() => {
     if (assistantEntry) document.getElementById("bakim-asistani")?.focus();
   }, [assistantEntry]);
@@ -97,6 +154,8 @@ export function CustomerPanel({
     setBookings(null);
     setPassport(null);
     setAssistantEntry(undefined);
+    setBookingOffer(null);
+    setDemandSeed(null);
     clearDetail();
     setPassword("");
   }
@@ -253,9 +312,26 @@ export function CustomerPanel({
               tabIndex={-1}
             >
               <ul>
+                {discoveryEnabled && (
+                  <li>
+                    <a href="/discover">
+                      <span aria-hidden="true">◇ </span>Hizmet ve uzman bul
+                    </a>
+                  </li>
+                )}
                 {customerSections.map(([id, label]) => (
                   <li key={id}>
-                    <a href={`#${id}`}>{label}</a>
+                    <a
+                      href={`#${id}`}
+                      onClick={() => {
+                        if (id === "randevularim" && !bookings)
+                          void run(() => loadBookings());
+                        if (id === "beauty-passport" && !passport)
+                          void run(() => loadPassport());
+                      }}
+                    >
+                      {label}
+                    </a>
                   </li>
                 ))}
               </ul>
@@ -286,6 +362,14 @@ export function CustomerPanel({
               bookings={bookings?.items ?? []}
               assistantEntry={assistantEntry}
               passport={passport?.items ?? []}
+              publication={bookingOffer}
+              onPublication={openBookingOffer}
+              onSaveDemand={(selection) =>
+                setDemandSeed((previous) => ({
+                  ...selection,
+                  revision: (previous?.revision ?? 0) + 1,
+                }))
+              }
             />
             <section
               id="randevularim"
@@ -297,7 +381,12 @@ export function CustomerPanel({
                 bookings ? "Randevularımı yenile" : "Randevularımı göster",
                 () => loadBookings(),
               )}
-              {bookings?.items.length === 0 && <p>Randevu kaydı yok.</p>}
+              {bookings?.items.length === 0 && (
+                <p>
+                  Henüz randevun yok.{" "}
+                  <a href="#yeni-randevu">İlk randevunu planla</a>
+                </p>
+              )}
               {bookings?.items.map((b) => (
                 <article key={b.id}>
                   <h3>
@@ -329,6 +418,23 @@ export function CustomerPanel({
                       await loadBookings();
                       setNotice("İptal kaydı doğrulandı.");
                     })}
+                  {appointmentMessagingEnabled && b.status !== "PENDING" && (
+                    <AppointmentConversation
+                      key={JSON.stringify([actor, b.businessId, b.id])}
+                      api={api}
+                      actorId={actor}
+                      businessId={b.businessId}
+                      appointmentId={b.id}
+                      canSend={[
+                        "CONFIRMED",
+                        "CHECKED_IN",
+                        "IN_PROGRESS",
+                        "COMPLETED",
+                      ].includes(b.status)}
+                      busy={busy}
+                      run={run}
+                    />
+                  )}
                   {btn("Kampanya ölçüm iznini kaldır", async () => {
                     if (
                       !window.confirm(
@@ -346,6 +452,8 @@ export function CustomerPanel({
                       "Kampanya ölçüm bağlantısı kaldırıldı veya mevcut değildi.",
                     );
                   })}
+                  {b.status === "COMPLETED" &&
+                    rebook(historicalBookingTarget(b.businessId, b))}
                   {b.status === "COMPLETED" &&
                     btn("Hizmet sonucunu incele", async () => {
                       clearDetail();
@@ -444,7 +552,17 @@ export function CustomerPanel({
                 () => loadPassport(),
               )}
               {passport?.items.length === 0 && (
-                <p>Henüz yayımlanmış sonuç yok.</p>
+                <p>
+                  Tamamlanan hizmetlerinin sonuçları burada görünecek.{" "}
+                  <a
+                    href="#randevularim"
+                    onClick={() => {
+                      if (!bookings) void run(() => loadBookings());
+                    }}
+                  >
+                    Randevularıma git
+                  </a>
+                </p>
               )}
               {passport?.items.map((v) => (
                 <article key={v.id}>
@@ -465,6 +583,7 @@ export function CustomerPanel({
                   {v.satisfaction && (
                     <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
                   )}
+                  {rebook(historicalBookingTarget(v.businessId, v.appointment))}
                   {btn("Bu işletmenin bakım asistanını aç", () =>
                     openPassportAssistant(v.businessId),
                   )}
@@ -480,6 +599,7 @@ export function CustomerPanel({
               busy={busy}
               run={run}
               showReferrals
+              referralOrigin={referralOrigin}
             />
             <CustomerNotifications
               key={actor + ":notifications"}
@@ -487,7 +607,16 @@ export function CustomerPanel({
               busy={busy}
               run={run}
             />
-            <CustomerDemands key={actor} api={api} busy={busy} run={run} />
+            <CustomerDemands
+              key={actor + ":demand:" + (demandSeed?.revision ?? 0)}
+              initialService={demandSeed?.service}
+              initialCity={demandSeed?.city}
+              api={api}
+              busy={busy}
+              run={run}
+              bookingSetting={bookingSetting}
+              onBook={openBookingOffer}
+            />
           </div>
         </div>
       )}

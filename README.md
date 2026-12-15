@@ -439,6 +439,13 @@ Additional endpoints:
 - `GET /businesses/:businessId/conversations/:id`
 - `GET|POST /businesses/:businessId/conversations/:id/messages`
 - `POST /businesses/:businessId/conversations/:id/messages/:messageId/read`
+- `POST /businesses/:businessId/conversations/:id/participants/:userId/block`
+- `POST /businesses/:businessId/conversations/:id/messages/:messageId/report`
+- `GET /businesses/:businessId/message-reports` and `POST /businesses/:businessId/message-reports/:reportId/review` (platform moderators)
+
+The existing business and participant permissions apply to blocks and reports. Blocking restricts both directions in the business and hides the blocked sender's old messages for the blocker. Moderators can keep or hide a reported message. The decision and audit event are written together. The queue shows reported content only to platform moderators and must be handled through the approved support workflow. Supply an approved newline-delimited phrase list through the API runtime setting `ORZELL_MESSAGE_BLOCKED_PHRASES`. The phrase list and the report queue are complementary controls. Release acceptance must verify the actual client controls, published support contact and moderation workflow.
+
+Appointment messaging is disabled unless the API has `ORZELL_APPOINTMENT_MESSAGING_ENABLED=true` and the iOS candidate was built with `EXPO_PUBLIC_ORZELL_APPOINTMENT_MESSAGING=true`. The customer opens the thread from their own appointment and cannot choose its staff participant. Safety reports remain available to authorized participants while normal sending is closed for cancelled appointments. Public profile and discovery rating-summary reports are separate from private consented photos. Only a platform moderator may hide either surface, with an audit entry.
 
 ### Search, Discovery & Ranking
 
@@ -472,7 +479,7 @@ The discovery domain provides `GET /discovery/search`, `/discovery/businesses`, 
 
 Filters combine business/location/professional/service/category text or IDs, city/district, Haversine radius, real review rating, verification, price, duration, and authoritative time-window availability. Coordinates and radius are bounded, provider retrieval is capped at 100 candidates, API pages at 50, and ordering uses score followed by stable business ID. Geo distance uses the nearest known public business/location coordinate. Unknown coordinates, ratings, availability, or result probability remain `null`; no value is guessed.
 
-Ranking is deterministic and explainable. Independent signals cover normalized textual relevance, category/service/professional match, distance, real completed-appointment expertise, verified/review quality, proven availability, profile completeness, and price compatibility. Availability requests require an exact service ID and reuse `AvailabilityService`; checks run in bounded batches and unavailable businesses/professionals are removed. Empty results return `meta.noMatch=true` rather than fabricated matches.
+Ranking is deterministic and explainable. Independent signals cover normalized textual relevance, category/service/professional match, distance, real completed-appointment expertise, verified/review quality, proven availability, profile completeness, and price compatibility. Availability requests require an exact service ID and reuse `AvailabilityService`. A window of up to seven days is evaluated across the business's local calendar days, with matching slots kept inside the requested interval. Checks run in bounded batches and unavailable businesses/professionals are removed. Empty results return `meta.noMatch=true` rather than fabricated matches.
 
 `ResultProbabilityProvider`, `ExpertiseProvider`, `MatchContext`, and `DiscoveryIntent` form the service boundary for the future agent layer: callers submit validated intent and never receive direct database access. Discovery telemetry records aggregate request/latency/zero-result/filter/geo/availability counters without raw query text, customer PII, request IDs, or actor IDs as metric labels.
 

@@ -1,4 +1,5 @@
 import {
+  Equals,
   IsBoolean,
   IsIn,
   IsInt,
@@ -21,6 +22,7 @@ export class SupplierProfileDto {
 export class B2BPageDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) after?: string;
   @IsOptional() @IsString() @MaxLength(120) query?: string;
+  @IsOptional() @IsString() @MaxLength(120) productQuery?: string;
 }
 export class QuoteRequestDto {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) supplierBusinessId!: string;
@@ -41,6 +43,10 @@ export class QuoteReplyDto {
 }
 export class QuoteCancelDto {
   @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
+}
+export class RecordPurchaseDto extends QuoteCancelDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) stockProductId!: string;
+  @Equals(true) alreadyAgreed!: true;
 }
 export class QuotePageDto extends B2BPageDto {
   @IsIn(["BUYER", "SUPPLIER"]) side!: "BUYER" | "SUPPLIER";

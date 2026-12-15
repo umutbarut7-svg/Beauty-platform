@@ -1,3 +1,5 @@
+import type { BusinessAssistantDestination } from "./business-operations-result.js";
+
 // Explicit allowlist for business intelligence result cards. Unknown payloads fail closed.
 export type BusinessResultCard = {
   kind: "insight" | "opportunity" | "recommendation";
@@ -56,6 +58,7 @@ const businessGuidance = {
   insight: {
     BOOKING_DEMAND_INCREASING: {
       title: "Randevu talebi artıyor",
+      destination: "appointments",
       guidance:
         "Yoğun saatlerdeki ekip planını ve hizmet kapasitesini inceleyin.",
     },
@@ -63,11 +66,13 @@ const businessGuidance = {
   opportunity: {
     UNUSED_CAPACITY: {
       title: "Değerlendirilebilecek boş kapasite",
+      destination: "appointments",
       guidance:
         "Boş saatleri ve bu saatlerde sunabileceğiniz hizmetleri inceleyin.",
     },
     REPEAT_CUSTOMER_OPPORTUNITY: {
       title: "Tekrar randevu fırsatı",
+      destination: "recovery",
       guidance:
         "Tamamlanan hizmetlerin ardından müşterilerin tekrar randevu almasını kolaylaştırın.",
     },
@@ -75,31 +80,49 @@ const businessGuidance = {
   recommendation: {
     FILL_UNUSED_CAPACITY: {
       title: "Boş saatleri değerlendirin",
+      destination: "appointments",
       guidance:
         "Bir zaman aralığı ve hizmet seçin. Kampanya oluşturmadan önce kapasiteyi ve maliyeti kontrol edin.",
     },
     REDUCE_NO_SHOWS: {
       title: "İptal oranını inceleyin",
+      destination: "appointments",
       guidance:
         "İptallerin yoğunlaştığı saatleri ve mevcut randevu hatırlatmalarını gözden geçirin.",
     },
     IMPROVE_REPEAT_BOOKINGS: {
       title: "Tekrar rezervasyonu kolaylaştırın",
+      destination: "recovery",
       guidance:
         "Yeniden rezervasyon adımlarını ve geri dönen müşteri oranını inceleyin.",
     },
   },
 } as const satisfies Record<
   BusinessResultCard["kind"],
-  Record<string, { title: string; guidance: string }>
+  Record<
+    string,
+    {
+      title: string;
+      guidance: string;
+      destination: BusinessAssistantDestination;
+    }
+  >
 >;
 
 export function businessGuidanceCards(
   value: unknown,
   kind: BusinessResultCard["kind"],
 ) {
-  const allowed: Readonly<Record<string, { title: string; guidance: string }>> =
-    businessGuidance[kind];
+  const allowed: Readonly<
+    Record<
+      string,
+      {
+        title: string;
+        guidance: string;
+        destination: BusinessAssistantDestination;
+      }
+    >
+  > = businessGuidance[kind];
   return businessResultCards(value).flatMap((card) => {
     if (card.kind !== kind || !Object.hasOwn(allowed, card.category)) return [];
     const guidance = allowed[card.category];

@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { useRef, useState } from "react";
-import { Button, Linking, TextInput, View } from "react-native";
+import { Linking, TextInput, View } from "react-native";
 import {
   businessGrowth,
   providerConnections,
@@ -90,7 +91,7 @@ export function ProviderPublish({
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header">{label} yayın pilotu</Text>
       {!services && (
-        <Button
+        <ActionButton
           title="Yayın taslağı hazırla"
           disabled={busy}
           onPress={() =>
@@ -121,7 +122,7 @@ export function ProviderPublish({
         />
       )}
       {instagramAccounts && instagramAsset && (
-        <Button
+        <ActionButton
           title={
             instagramReel
               ? "Onaylı pilot Reels videosunu aç"
@@ -136,7 +137,7 @@ export function ProviderPublish({
         />
       )}
       {youtube && videoAsset && (
-        <Button
+        <ActionButton
           title="Onaylı pilot videoyu aç"
           disabled={busy}
           onPress={() =>
@@ -150,7 +151,7 @@ export function ProviderPublish({
         <>
           <Text>{label} hedefi</Text>
           {locations.map((item) => (
-            <Button
+            <ActionButton
               key={item.id}
               title={item.id === locationId ? item.name + " ✓" : item.name}
               disabled={!editable}
@@ -163,7 +164,7 @@ export function ProviderPublish({
           ))}
           <Text>Yayındaki ORZELL hizmeti</Text>
           {services.map((item) => (
-            <Button
+            <ActionButton
               key={item.id}
               title={item.id === serviceId ? item.name + " ✓" : item.name}
               disabled={!editable}
@@ -251,7 +252,7 @@ export function ProviderPublish({
             !!summary.trim() &&
             (!youtube || (!!title.trim() && !!videoAsset)) &&
             (!confirm ? (
-              <Button
+              <ActionButton
                 title="Yayını gözden geçir"
                 onPress={() => setConfirm(true)}
               />
@@ -272,7 +273,7 @@ export function ProviderPublish({
                   {location.name} · {service.name}. Onayladığınızda metin
                   {label} sağlayıcısına gönderilir.
                 </Text>
-                <Button
+                <ActionButton
                   title="Göndermeyi onayla"
                   onPress={() =>
                     void run(async () => {
@@ -334,7 +335,10 @@ export function ProviderPublish({
                     })
                   }
                 />
-                <Button title="Vazgeç" onPress={() => setConfirm(false)} />
+                <ActionButton
+                  title="Vazgeç"
+                  onPress={() => setConfirm(false)}
+                />
               </>
             ))}
         </>
@@ -346,7 +350,7 @@ export function ProviderPublish({
         </Text>
       )}
       {instagramKey && status === "PROCESSING" && (
-        <Button
+        <ActionButton
           title="Hazırsa onaylı yayını tamamla"
           disabled={busy || submitting}
           onPress={() =>
@@ -370,7 +374,7 @@ export function ProviderPublish({
               ]
             }
           </Text>
-          <Button
+          <ActionButton
             title="YouTube durumunu yenile"
             disabled={busy}
             onPress={() =>

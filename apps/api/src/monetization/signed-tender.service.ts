@@ -92,11 +92,7 @@ export class SignedTenderService {
           };
         const evidence = verifyTenderEvidence(input.evidence, scope, now);
         // Sum all relevant entries, not just the displayed first page.
-        const groups: Array<{
-          type: string;
-          currency: string;
-          _sum: { amountMinor: bigint | null };
-        }> = await tx.financialLedgerEntry.groupBy({
+        const groups = await tx.effectiveLedgerEntry.groupBy({
           by: ["type", "currency"],
           where: {
             businessId,

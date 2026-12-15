@@ -1,4 +1,5 @@
-import { Button, View } from "react-native";
+import { ActionButton } from "./ActionButton";
+import { View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
 import {
@@ -22,7 +23,7 @@ export function WhatsappInboxConsent({ api, businessId, busy, run }: Props) {
     setExpanded(false);
   }
   const action = (title: string, fn: () => Promise<void>) => (
-    <Button title={title} disabled={busy} onPress={() => void run(fn)} />
+    <ActionButton title={title} disabled={busy} onPress={() => void run(fn)} />
   );
   return (
     <View style={{ gap: 8 }}>
@@ -41,7 +42,7 @@ export function WhatsappInboxConsent({ api, businessId, busy, run }: Props) {
             mesajların metni ORZELL'deki işletme paneline aktarılabilir.
           </Text>
           {!expanded && (
-            <Button
+            <ActionButton
               title="İzin seçeneklerini göster"
               disabled={busy}
               onPress={() => setExpanded(true)}

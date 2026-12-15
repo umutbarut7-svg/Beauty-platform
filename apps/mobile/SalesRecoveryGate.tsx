@@ -7,7 +7,11 @@ import {
   type ReactNode,
 } from "react";
 import { Pressable, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  salesTicket,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   readSalesRecovery,
@@ -15,7 +19,12 @@ import {
   cancelSalesRecovery,
   type SalesCommand,
 } from "./sales-recovery";
-type Access = { scope: string; writable: boolean; invalidate: () => void };
+type Access = {
+  scope: string;
+  writable: boolean;
+  revision: number;
+  invalidate: () => void;
+};
 const Context = createContext<Access | null>(null);
 export function useSalesRecoveryAccess() {
   return useContext(Context);
@@ -27,6 +36,7 @@ type Props = {
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   children: ReactNode;
+  initialJournal?: Awaited<ReturnType<typeof readSalesRecovery>> | null;
 };
 export function SalesRecoveryGate(props: Props) {
   const parent = useContext(Context);
@@ -56,13 +66,23 @@ function describe(c: SalesCommand) {
         ? "Randevu adisyonu · " + c.appointmentId
         : "Perakende adisyonu") +
       " · " +
+      (c.discountPercent
+        ? "%" + c.discountPercent + " adisyon indirimi · "
+        : "") +
       c.products.length +
       " ürün satırı · " +
       money(
         c.products
           .reduce(
             (n, p) =>
-              n + BigInt(p.expectedUnitAmountMinor) * BigInt(p.quantity),
+              n +
+              BigInt(
+                salesTicket.discountedUnit(
+                  p.expectedUnitAmountMinor,
+                  c.discountPercent,
+                ),
+              ) *
+                BigInt(p.quantity),
             0n,
           )
           .toString(),
@@ -126,23 +146,31 @@ function describe(c: SalesCommand) {
     c.reason
   );
 }
-function Gate({ api, authScopeKey, businessId, busy, run, children }: Props) {
+function Gate({
+  api,
+  authScopeKey,
+  businessId,
+  busy,
+  run,
+  children,
+  initialJournal = null,
+}: Props) {
   const palette = useOrzellPalette();
   const [journal, setJournal] = useState<Awaited<
     ReturnType<typeof readSalesRecovery>
-  > | null>(null);
+  > | null>(initialJournal);
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
   const epoch = useRef(0),
     locked = useRef(false);
   useEffect(() => {
-    setJournal(null);
+    setJournal(initialJournal);
     setMessage("");
     return () => {
       epoch.current++;
       locked.current = false;
     };
-  }, [api]);
+  }, [api, initialJournal]);
   function invalidate() {
     epoch.current++;
     setRevision((n) => n + 1);
@@ -191,7 +219,7 @@ function Gate({ api, authScopeKey, businessId, busy, run, children }: Props) {
       accessibilityRole="button"
       disabled={busy}
       onPress={action}
-      style={{ paddingVertical: 8 }}
+      style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
     >
       <Text style={{ color: palette.lavender }}>{label}</Text>
     </Pressable>
@@ -207,7 +235,7 @@ function Gate({ api, authScopeKey, businessId, busy, run, children }: Props) {
       {!journal && (
         <Text>
           Geçmiş kayıtları görüntüleyebilirsiniz. Yeni satış, tahsilat, iade ve
-          personel kaydı için önce kurtarma durumunu doğrulayın.
+          personel kaydı için önce bekleyen işlemleri kontrol edin.
         </Text>
       )}
       {journal?.blockedByOtherDomain && (
@@ -248,6 +276,7 @@ function Gate({ api, authScopeKey, businessId, busy, run, children }: Props) {
           scope: JSON.stringify([authScopeKey, businessId]),
           writable:
             !!journal && !journal.pending && !journal.blockedByOtherDomain,
+          revision,
           invalidate,
         }}
       >

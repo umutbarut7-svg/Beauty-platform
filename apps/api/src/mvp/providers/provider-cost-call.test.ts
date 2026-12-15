@@ -94,6 +94,7 @@ describe("costed provider boundary", () => {
       ),
     ).rejects.toThrow("AI_PROVIDER_USAGE_BOUND_EXCEEDED");
     expect(budget.settle).toHaveBeenCalledWith("OPENAI", "hold", 101n, 1n);
+    expect(budget.markUnknown).not.toHaveBeenCalled();
     expect(budget.cancelBeforeDispatch).not.toHaveBeenCalled();
   });
   it("settles embedding usage without inventing output tokens", async () => {
@@ -109,4 +110,38 @@ describe("costed provider boundary", () => {
     );
     expect(budget.settle).toHaveBeenCalledWith("OPENAI", "hold", 9n, 0n);
   });
+});
+
+it("keeps an impossible zero-input usage receipt on hold", async () => {
+  const { budget } = fixture();
+  await expect(
+    runCostedProviderCall(
+      budget,
+      context,
+      async () => ({
+        model: "fixture",
+        usage: { prompt_tokens: 0, total_tokens: 0 },
+      }),
+      "embeddings",
+    ),
+  ).rejects.toThrow("AI_PROVIDER_USAGE_UNVERIFIED");
+  expect(budget.settle).not.toHaveBeenCalled();
+  expect(budget.markUnknown).toHaveBeenCalledOnce();
+});
+it("accounts for confirmed usage but withholds contradictory success payloads", async () => {
+  const { budget } = fixture();
+  await expect(
+    runCostedProviderCall(
+      budget,
+      context,
+      async () => ({
+        model: "fixture",
+        error: { message: "private" },
+        usage: { prompt_tokens: 8, total_tokens: 8 },
+      }),
+      "embeddings",
+    ),
+  ).rejects.toThrow("AI_PROVIDER_UNAVAILABLE");
+  expect(budget.settle).toHaveBeenCalledWith("OPENAI", "hold", 8n, 0n);
+  expect(budget.markUnknown).not.toHaveBeenCalled();
 });

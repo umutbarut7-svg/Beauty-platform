@@ -13,6 +13,8 @@ function database(
     interval?: number;
     duration?: number;
     customDuration?: number;
+    customPrice?: string;
+    privateBusiness?: boolean;
   } = {},
 ) {
   const appointments = [
@@ -34,6 +36,7 @@ function database(
       findUnique: async () => ({
         timezone: "UTC",
         status: "ACTIVE",
+        isPublic: !options.privateBusiness,
         settings: {
           bookingEnabled: true,
           appointmentIntervalMinutes: options.interval ?? 30,
@@ -46,6 +49,8 @@ function database(
           ? null
           : {
               id: "service",
+              price: "100.00",
+              currency: "TRY",
               durationMinutes: options.duration ?? 60,
               bufferBeforeMinutes: 15,
               bufferAfterMinutes: 15,
@@ -55,13 +60,19 @@ function database(
       findFirst: async () =>
         options.assigned === false
           ? null
-          : { customDurationMinutes: options.customDuration ?? null },
+          : {
+              customDurationMinutes: options.customDuration ?? null,
+              customPrice: options.customPrice ?? null,
+            },
     },
     staffProfileService: {
       findFirst: async () =>
         options.assigned === false
           ? null
-          : { customDurationMinutes: options.customDuration ?? null },
+          : {
+              customDurationMinutes: options.customDuration ?? null,
+              customPrice: options.customPrice ?? null,
+            },
     },
     businessMember: {
       findFirst: async () => ({ id: "member", userId: "staff-user" }),
@@ -111,6 +122,32 @@ describe("AvailabilityService", () => {
     staffMemberId: "member",
     date: "2030-01-07",
   };
+  it("quotes the assigned professional's price and actual slot duration", async () => {
+    const db = database({ customPrice: "125.50", customDuration: 45 });
+    const slots = await new AvailabilityService(db).calculate(
+      { ...request, includeQuote: true },
+      db,
+      DateTime.fromISO("2030-01-01T00:00:00Z"),
+    );
+    expect(slots.length).toBeGreaterThan(0);
+    for (const slot of slots) {
+      expect(slot.quote).toEqual({ price: "125.50", currency: "TRY" });
+      expect(Date.parse(slot.endsAt) - Date.parse(slot.startsAt)).toBe(
+        45 * 60_000,
+      );
+    }
+    const privateDb = database({
+      privateBusiness: true,
+      customPrice: "125.50",
+    });
+    const privateSlots = await new AvailabilityService(privateDb).calculate(
+      { ...request, includeQuote: true },
+      privateDb,
+      DateTime.fromISO("2030-01-01T00:00:00Z"),
+    );
+    expect(privateSlots.length).toBeGreaterThan(0);
+    expect(privateSlots.every((slot) => slot.quote === undefined)).toBe(true);
+  });
   it("intersects business/staff hours, multiple intervals, time-off, buffers and active appointments", async () => {
     const service = new AvailabilityService(database());
     const slots = await service.calculate(

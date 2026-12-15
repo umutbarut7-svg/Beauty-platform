@@ -25,11 +25,13 @@ const weekdayLabels: Record<string, string> = {
 };
 const days = Object.keys(weekdayLabels);
 export function BusinessSetup({
+  canManageSchedule,
   api,
   businessId,
   busy,
   run,
 }: {
+  canManageSchedule: boolean;
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
@@ -552,6 +554,7 @@ export function BusinessSetup({
         })}
       {staffId && (
         <PersonnelSchedule
+          canManage={canManageSchedule}
           key={staffId}
           api={api}
           businessId={businessId}

@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -14,8 +15,10 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { InventoryService } from "./inventory.service.js";
 import {
   AppointmentConsumptionDto,
+  ContributionPageDto,
   ImportProductsDto,
   ProductPageDto,
+  ProductCostDto,
   StockMovementDto,
   UpdateProductDto,
 } from "./inventory.dto.js";
@@ -27,7 +30,12 @@ export class InventoryController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() page: ProductPageDto,
   ) {
-    return this.inventory.list(user, businessId, page.after);
+    return this.inventory.list(
+      user,
+      businessId,
+      page.after,
+      page.lowStock === "true",
+    );
   }
   @Post("import") importProducts(
     @CurrentUser() user: AuthenticatedUser,
@@ -42,6 +50,34 @@ export class InventoryController {
     @Body() dto: ImportProductsDto,
   ) {
     return this.inventory.importProducts(user, businessId, dto, true);
+  }
+  @Get("service-contribution")
+  @Header("Cache-Control", "private, no-store")
+  serviceContribution(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: ContributionPageDto,
+  ) {
+    return this.inventory.serviceContribution(user, businessId, query.after);
+  }
+  @Get(":productId/cost")
+  @Header("Cache-Control", "private, no-store")
+  productCost(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("productId", ResourceIdPipe) productId: string,
+  ) {
+    return this.inventory.productCost(user, businessId, productId);
+  }
+  @Patch(":productId/cost")
+  @Header("Cache-Control", "private, no-store")
+  setProductCost(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("productId", ResourceIdPipe) productId: string,
+    @Body() dto: ProductCostDto,
+  ) {
+    return this.inventory.setProductCost(user, businessId, productId, dto);
   }
   @Patch(":productId") update(
     @CurrentUser() user: AuthenticatedUser,
@@ -90,14 +126,18 @@ export class PublicProductsController {
 @Controller("businesses/:businessId/appointments/:appointmentId/materials")
 export class AppointmentMaterialsController {
   constructor(private readonly inventory: InventoryService) {}
-  @Get() get(
+  @Get()
+  @Header("Cache-Control", "private, no-store")
+  get(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,
   ) {
     return this.inventory.consumption(user, businessId, appointmentId);
   }
-  @Post() consume(
+  @Post()
+  @Header("Cache-Control", "private, no-store")
+  consume(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,

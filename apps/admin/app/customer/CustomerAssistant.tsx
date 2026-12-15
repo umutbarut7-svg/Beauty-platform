@@ -3,13 +3,16 @@ import { useState } from "react";
 import {
   customerAssistant as a,
   assistantCanAsk,
+  assistantCanSubmitQuestion,
+  askAssistantServiceMatch,
+  assistantServiceMatches,
+  allowedResultTool,
   sharedBookingEnabled,
   passportServiceName,
   type PassportEntry,
   type OrzellShareTarget,
   type AssistantResponse,
   type MvpApiClient,
-  type PublishedShareService,
   type customerPanel,
 } from "@beauty-platform/types";
 type Props = {
@@ -19,7 +22,8 @@ type Props = {
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
   bookingSetting?: string;
-  onBook: (target: OrzellShareTarget) => Promise<void>;
+  discoveryEnabled?: boolean;
+  onBook: (target: OrzellShareTarget, expiresAt?: string) => Promise<void>;
   entry?: CustomerAssistantEntry;
   passport: readonly PassportEntry[];
 };
@@ -35,6 +39,7 @@ export function CustomerAssistant({
   busy,
   run,
   bookingSetting,
+  discoveryEnabled = false,
   onBook,
   entry,
   passport,
@@ -46,31 +51,33 @@ export function CustomerAssistant({
   const [response, setResponse] = useState<AssistantResponse | null>(null),
     [question, setQuestion] = useState<a.Question | null>(null),
     [failed, setFailed] = useState(false);
-  const [publication, setPublication] = useState<PublishedShareService | null>(
-      null,
-    ),
-    [evaluatedAt, setEvaluatedAt] = useState(0);
+  const [evaluatedAt, setEvaluatedAt] = useState(0);
+  const [serviceInput, setServiceInput] = useState("");
+  const [searchRequest, setSearchRequest] = useState("");
   const selected = choices?.find((x) => x.businessId === businessId);
-  const blocked = failed || !assistantCanAsk(response);
+  const blocked = failed || !assistantCanSubmitQuestion(response);
   function reset() {
     setResponse(null);
     setQuestion(null);
+    setSearchRequest("");
+    setServiceInput("");
     setFailed(false);
-    setPublication(null);
     setEvaluatedAt(0);
   }
   async function refresh() {
     reset();
     setBusinessId("");
     setChoices(null);
-    setChoices(await a.readChoices(api, actorId));
+    const connected = await a.readChoices(api, actorId);
+    setChoices(connected);
+    if (connected.length === 1) setBusinessId(connected[0]!.businessId);
   }
   async function ask(q: a.Question) {
     if (!selected || blocked) return;
-    const prior = response;
+    const prior = assistantCanAsk(response) ? response : null;
     setResponse(null);
     setQuestion(q);
-    setPublication(null);
+    setSearchRequest("");
     setEvaluatedAt(0);
     try {
       const next = await a.ask(api, selected.businessId, q, prior);
@@ -81,6 +88,32 @@ export function CustomerAssistant({
       throw error;
     }
   }
+  async function search() {
+    if (!selected || blocked || !discoveryEnabled) return;
+    const request = `Hizmet bul: ${serviceInput.trim()}`;
+    try {
+      const next = await askAssistantServiceMatch(
+        api,
+        selected.businessId,
+        request,
+        assistantCanAsk(response) ? response : null,
+      );
+      setResponse(next);
+      setQuestion(null);
+      setSearchRequest(request);
+    } catch (error) {
+      setFailed(true);
+      throw error;
+    }
+  }
+
+  const discovery =
+    response &&
+    searchRequest &&
+    !failed &&
+    allowedResultTool("CUSTOMER_BEAUTY", response) === "discovery.search"
+      ? assistantServiceMatches(response.result, searchRequest)
+      : null;
   const result =
     response && question && !failed
       ? a.view(response, question, evaluatedAt)
@@ -107,7 +140,7 @@ export function CustomerAssistant({
             Hesabınıza bağlı tekil aktif ve herkese açık işletme profili
             bulunamadı.
           </p>
-        ) : (
+        ) : choices.length > 1 ? (
           <label>
             İşletme
             <select
@@ -126,7 +159,7 @@ export function CustomerAssistant({
               ))}
             </select>
           </label>
-        ))}
+        ) : null)}
       {selected && (
         <>
           <p>
@@ -144,6 +177,33 @@ export function CustomerAssistant({
                 {q}
               </button>
             ))}
+          {discoveryEnabled && !blocked && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(search);
+              }}
+            >
+              <label>
+                Asistanla hizmet bul
+                <input
+                  type="search"
+                  value={serviceInput}
+                  onChange={(event) => setServiceInput(event.target.value)}
+                  minLength={2}
+                  maxLength={120}
+                  required
+                  disabled={busy}
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={busy || serviceInput.trim().length < 2}
+              >
+                Hizmet ara
+              </button>
+            </form>
+          )}
           {failed && (
             <p role="alert">İstek doğrulanamadı. Otomatik tekrar yapılmadı.</p>
           )}
@@ -227,37 +287,45 @@ export function CustomerAssistant({
                     <>
                       <h3>Geçmiş hizmetlere dayalı öneri</h3>
                       {!result.items.length && <p>Güncel öneri bulunamadı.</p>}
-                      {result.items.map((x) =>
-                        x.kind === "maintenance" ? (
-                          <p key="maintenance">
-                            {date(x.windowStart)} – {date(x.windowEnd)}
-                          </p>
-                        ) : (
-                          <p key="service">
-                            Bir hizmet önerisi mevcut.{" "}
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                void run(async () => {
-                                  setPublication(null);
-                                  if (Date.parse(x.expiresAt) <= Date.now())
-                                    throw new Error("Suggestion expired");
-                                  setPublication(
-                                    await a.readSuggestedService(
-                                      api,
-                                      selected.businessId,
-                                      x.serviceId,
-                                    ),
-                                  );
-                                })
-                              }
-                            >
-                              Güncel hizmeti doğrula
-                            </button>
-                          </p>
-                        ),
-                      )}
+                      {result.items.map((x) => (
+                        <div key={x.kind}>
+                          {x.kind === "maintenance" && (
+                            <p>
+                              {date(x.windowStart)} – {date(x.windowEnd)}
+                            </p>
+                          )}
+                          {x.serviceId && (
+                            <p>
+                              {sharedBookingEnabled(bookingSetting, {
+                                businessId: selected.businessId,
+                                serviceId: x.serviceId,
+                              }) ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    const serviceId = x.serviceId;
+                                    if (!serviceId) return;
+                                    void run(() =>
+                                      onBook(
+                                        {
+                                          businessId: selected.businessId,
+                                          serviceId: serviceId,
+                                        },
+                                        x.expiresAt,
+                                      ),
+                                    );
+                                  }}
+                                >
+                                  Önerilen hizmetin randevu seçenekleri
+                                </button>
+                              ) : (
+                                "Önerilen hizmet için web randevusu şu anda kullanılamıyor."
+                              )}
+                            </p>
+                          )}
+                        </div>
+                      ))}
                       <p>
                         Öneriler zorunlu bakım, tıbbi tavsiye veya kesin sonuç
                         değildir.
@@ -268,68 +336,40 @@ export function CustomerAssistant({
                     <p>Doğrulanabilir sonuç bulunmuyor.</p>
                   )}
                 </>
+              ) : discovery ? (
+                <div>
+                  <h3>Eşleşen hizmetler</h3>
+                  {discovery.items.map((match) => (
+                    <article key={match.businessId}>
+                      <h4>{match.name}</h4>
+                      {match.services.map((service) => {
+                        const target = {
+                          businessId: match.businessId,
+                          serviceId: service.id,
+                        };
+                        return (
+                          <p key={service.id}>
+                            {service.name} · {service.price} {service.currency}
+                            {sharedBookingEnabled(bookingSetting, target) && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void run(() => onBook(target))}
+                              >
+                                Randevu seçenekleri
+                              </button>
+                            )}
+                          </p>
+                        );
+                      })}
+                    </article>
+                  ))}
+                </div>
               ) : (
-                <p>Oturum sonucu henüz tamamlanmadı.</p>
+                <p>Doğrulanabilir sonuç bulunamadı.</p>
               )}
             </div>
           )}
-          {publication &&
-            result?.kind === "suggestions" &&
-            result.items.some(
-              (x) =>
-                x.kind === "service" &&
-                x.serviceId === publication.service.id &&
-                Date.parse(x.expiresAt) > Date.now(),
-            ) && (
-              <article>
-                <h3>{publication.service.name}</h3>
-                {publication.professionals.map((p) => (
-                  <p key={p.id}>
-                    {p.displayName} · {p.price} {publication.service.currency} ·{" "}
-                    {p.durationMinutes} dakika{" "}
-                    {publication.locations.length > 0 &&
-                      sharedBookingEnabled(bookingSetting, {
-                        businessId: publication.business.id,
-                        serviceId: publication.service.id,
-                      }) && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              if (
-                                !result.items.some(
-                                  (item) =>
-                                    item.kind === "service" &&
-                                    item.serviceId === publication.service.id &&
-                                    Date.parse(item.expiresAt) > Date.now(),
-                                )
-                              ) {
-                                setPublication(null);
-                                return;
-                              }
-                              await onBook({
-                                businessId: publication.business.id,
-                                serviceId: publication.service.id,
-                                professionalId: p.id,
-                              });
-                              document
-                                .getElementById("yeni-randevu")
-                                ?.scrollIntoView();
-                            })
-                          }
-                        >
-                          Randevu seçenekleri
-                        </button>
-                      )}
-                  </p>
-                ))}
-                <p>
-                  Güncel katalog bilgisi. Müsaitlik rezervasyon ekranında
-                  yeniden kontrol edilir.
-                </p>
-              </article>
-            )}
           {blocked && (
             <button type="button" disabled={busy} onClick={reset}>
               Yeni soru başlat

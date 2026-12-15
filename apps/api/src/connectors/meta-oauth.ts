@@ -1,3 +1,4 @@
+import { tokenResponse } from "./oauth-response.js";
 import { oauthUnavailable, type OAuthConfig } from "./google-oauth.js";
 
 export function metaAuthorizationUrl(config: OAuthConfig, state: string) {
@@ -34,7 +35,7 @@ export async function requestMetaToken(
         signal: AbortSignal.timeout(3_000),
       });
       if (!response.ok) throw oauthUnavailable();
-      return response.json();
+      return tokenResponse(response);
     };
     const app = {
       client_id: config.clientId,

@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { salesTicket } from "@beauty-platform/types";
 import { Prisma } from "@prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -56,6 +57,7 @@ export type SalesCommand =
     }
   | {
       kind: "ticket";
+      discountPercent?: number;
       appointmentId: string | null;
       businessCustomerId: string | null;
       products: {
@@ -154,7 +156,12 @@ export function parseSalesCommand(input: unknown): SalesCommand {
     };
   if (
     v.kind === "ticket" &&
-    keys(v, "appointmentId,businessCustomerId,kind,products") &&
+    (keys(v, "appointmentId,businessCustomerId,kind,products") ||
+      (keys(
+        v,
+        "appointmentId,businessCustomerId,discountPercent,kind,products",
+      ) &&
+        integer(v.discountPercent, 1, 99))) &&
     (v.appointmentId === null || id(v.appointmentId)) &&
     (v.businessCustomerId === null ||
       (v.appointmentId === null && id(v.businessCustomerId))) &&
@@ -187,6 +194,9 @@ export function parseSalesCommand(input: unknown): SalesCommand {
     return {
       kind: "ticket",
       appointmentId: v.appointmentId,
+      ...(typeof v.discountPercent === "number"
+        ? { discountPercent: v.discountPercent }
+        : {}),
       businessCustomerId: v.businessCustomerId,
       products,
     };
@@ -538,12 +548,18 @@ export class SalesRecoveryService {
             command.appointmentId,
             command.products,
             "TRY",
+            ...(command.discountPercent
+              ? ([command.discountPercent] as const)
+              : ([] as const)),
           )
         : await this.finance.createRetailTicket(
             user,
             businessId,
             {
               products: command.products,
+              ...(command.discountPercent
+                ? { discountPercent: command.discountPercent }
+                : {}),
               currency: "TRY",
               requestId: key,
               ...(command.businessCustomerId
@@ -555,6 +571,7 @@ export class SalesRecoveryService {
       const ticket = r.ticket,
         products = ticket.lines.filter((l) => l.kind === "PRODUCT");
       if (
+        ticket.discountPercent !== command.discountPercent ||
         ticket.businessId !== businessId ||
         ticket.currency !== "TRY" ||
         ticket.appointmentId !== command.appointmentId ||
@@ -568,7 +585,11 @@ export class SalesRecoveryService {
               (l) =>
                 l.referenceId === p.productId &&
                 l.quantity === p.quantity &&
-                l.unitAmountMinor === p.expectedUnitAmountMinor,
+                l.unitAmountMinor ===
+                  salesTicket.discountedUnit(
+                    p.expectedUnitAmountMinor,
+                    command.discountPercent,
+                  ),
             ),
         )
       )

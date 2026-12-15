@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { assistantServiceMatchInput } from "@beauty-platform/types";
 import type { AgentIntent, AgentPlan, AgentType } from "./agent.types.js";
 import type { AgentMessageDto } from "./agent.dto.js";
 const TOOL_BY_INTENT: Partial<Record<AgentIntent, string>> = {
@@ -18,6 +19,43 @@ export class AgentPlanner {
       .normalize("NFC")
       .trim()
       .toLocaleLowerCase("tr-TR");
+    if (
+      (agentType === "CUSTOMER_BEAUTY" || agentType === "BOOKING") &&
+      !message.requestedTool &&
+      !message.arguments &&
+      (!message.intent || message.intent === "DISCOVER_SERVICE")
+    ) {
+      let input: ReturnType<typeof assistantServiceMatchInput>;
+      try {
+        input = assistantServiceMatchInput(message.content);
+      } catch {
+        return {
+          intent: "DISCOVER_SERVICE",
+          goal: "DISCOVER_SERVICE",
+          toolName: "discovery.search",
+          arguments: {},
+          missingInformation: ["service"],
+          question: {
+            field: "service",
+            reason: "Service search needs a valid service name",
+            priority: 100,
+            questionKey: "agent.question.service",
+          },
+        };
+      }
+      if (input)
+        return {
+          intent: "DISCOVER_SERVICE",
+          goal: "DISCOVER_SERVICE",
+          toolName: "discovery.search",
+          arguments: {
+            service: input.service,
+            entityType: "SERVICE",
+            limit: 20,
+          },
+          missingInformation: [],
+        };
+    }
     const businessTool =
       agentType === "BUSINESS_GROWTH" &&
       (!message.intent || message.intent === "BUSINESS_INSIGHT")
@@ -72,6 +110,11 @@ export class AgentPlanner {
   }
   private businessTool(text: string): string | undefined {
     const matches = [
+      [/^düşük stoktaki ürünler$|^low stock products$/u, "inventory.low_stock"],
+      [
+        /^gelir ve gider tahmini$|^revenue and expense forecast$/u,
+        "financial.forecast_summary",
+      ],
       [
         /boş randevu|boş saat|kapasite|empty slots|capacity/u,
         "marketplace.capacity",
@@ -121,8 +164,13 @@ export class AgentPlanner {
   private detect(text: string): AgentIntent {
     if (/iptal|cancel/.test(text)) return "CANCEL_BOOKING";
     if (/değiştir|reschedule|modify/.test(text)) return "MODIFY_BOOKING";
+    if (
+      /müsait|availability|boş randevu|boş saat|available appointment/.test(
+        text,
+      )
+    )
+      return "CHECK_AVAILABILITY";
     if (/randevu|ayırt|book/.test(text)) return "CREATE_BOOKING";
-    if (/müsait|availability/.test(text)) return "CHECK_AVAILABILITY";
     if (/salon|işletme|hizmet|professional|uzman|ara|bul/.test(text))
       return "DISCOVER_SERVICE";
     return "UNKNOWN";

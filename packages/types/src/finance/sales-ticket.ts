@@ -13,7 +13,38 @@ export type ProductSelection = {
   expectedRevision: number;
   expectedUnitAmountMinor: string;
 };
+export function discountedUnit(value: string, percent?: number) {
+  if (percent === undefined) return value;
+  if (!Number.isInteger(percent) || percent < 1 || percent > 99)
+    throw new Error("İndirim %1–99 aralığında olmalı.");
+  const price = BigInt(value);
+  return (price - (price * BigInt(percent) + 50n) / 100n).toString();
+}
+export function ticketDiscount(input: string) {
+  if (!input.trim()) return {};
+  if (!/^[1-9][0-9]?$/.test(input.trim()))
+    throw new Error("İndirim %1–99 aralığında olmalı.");
+  return { discountPercent: Number(input.trim()) };
+}
+export function parseDiscount(row: Record<string, unknown>) {
+  if (row.discountPercent === undefined && row.discountMinor === undefined)
+    return {};
+  if (
+    typeof row.discountPercent !== "number" ||
+    !Number.isInteger(row.discountPercent) ||
+    row.discountPercent < 1 ||
+    row.discountPercent > 99 ||
+    typeof row.discountMinor !== "string" ||
+    !/^[1-9]\d{0,17}$/.test(row.discountMinor)
+  )
+    throw new Error("Adisyon indirimi doğrulanamadı.");
+  return {
+    discountPercent: row.discountPercent,
+    discountMinor: row.discountMinor,
+  };
+}
 export type TicketDraft = {
+  discountPercent?: number;
   products: ProductSelection[];
   requestId: string;
   businessCustomerId?: string;
@@ -127,6 +158,8 @@ export function validateSelections(
     throw new Error("Invalid product selection");
 }
 export type SaleTicket = {
+  discountPercent?: number;
+  discountMinor?: string;
   id: string;
   currency: "TRY";
   lines: {
@@ -189,7 +222,7 @@ export function parseSaleTicket(
   const products = lines.filter((l) => l.kind === "PRODUCT");
   if (new Set(products.map((l) => l.referenceId)).size !== products.length)
     throw new Error("Duplicate ticket product");
-  return { id: r.id, currency: "TRY", lines };
+  return { id: r.id, currency: "TRY", lines, ...parseDiscount(r) };
 }
 export async function createSaleTicket(
   api: Pick<MvpApiClient, "request">,
@@ -218,9 +251,17 @@ export async function createSaleTicket(
           : "retail-tickets"),
       "POST",
       appointmentId
-        ? { products: draft.products }
+        ? {
+            products: draft.products,
+            ...(draft.discountPercent !== undefined
+              ? { discountPercent: draft.discountPercent }
+              : {}),
+          }
         : {
             products: draft.products,
+            ...(draft.discountPercent !== undefined
+              ? { discountPercent: draft.discountPercent }
+              : {}),
             currency: "TRY",
             requestId: draft.requestId,
             ...(draft.businessCustomerId
@@ -239,6 +280,7 @@ export async function createSaleTicket(
     throw new Error("Retail request or customer mismatch");
   const lines = ticket.lines.filter((l) => l.kind === "PRODUCT");
   if (
+    ticket.discountPercent !== draft.discountPercent ||
     lines.length !== draft.products.length ||
     draft.products.some(
       (p) =>
@@ -246,7 +288,8 @@ export async function createSaleTicket(
           (l) =>
             l.referenceId === p.productId &&
             l.quantity === p.quantity &&
-            l.unitAmountMinor === p.expectedUnitAmountMinor,
+            l.unitAmountMinor ===
+              discountedUnit(p.expectedUnitAmountMinor, draft.discountPercent),
         ),
     )
   )

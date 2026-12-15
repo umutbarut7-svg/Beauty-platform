@@ -191,7 +191,13 @@ const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     panel: { gap: 12 },
     heading: { fontSize: 18, fontWeight: "600" },
-    action: { padding: 12, borderRadius: 12, backgroundColor: palette.raised },
+    action: {
+      minHeight: 48,
+      justifyContent: "center",
+      padding: 12,
+      borderRadius: 12,
+      backgroundColor: palette.raised,
+    },
     link: { padding: 12, color: palette.text, backgroundColor: palette.field },
     disabled: { opacity: 0.5 },
   }),

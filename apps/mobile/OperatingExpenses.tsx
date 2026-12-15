@@ -12,11 +12,13 @@ const { categories, expenseRoute, expenseAmount, readExpenses } =
 const categoryKeys = Object.keys(categories) as operatingExpenses.Category[];
 
 export function OperatingExpenses({
+  writable,
   api,
   businessId,
   busy,
   run,
 }: {
+  writable: boolean;
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
@@ -38,11 +40,7 @@ export function OperatingExpenses({
 
   async function load(after?: string) {
     const next = await readExpenses(api, businessId, day, after);
-    setPage((previous) =>
-      after && previous?.day === day
-        ? { ...next, records: [...previous.records, ...next.records] }
-        : next,
-    );
+    setPage(after ? operatingExpenses.appendExpenses(page, next, after) : next);
   }
 
   async function record() {
@@ -64,6 +62,7 @@ export function OperatingExpenses({
     pending.current.set(intent, requestId);
     await api.request(path, "POST", { ...payload, requestId });
     pending.current.delete(intent);
+    setPage(null);
     if (selected) {
       setSelected(null);
       setReason("");
@@ -113,6 +112,15 @@ export function OperatingExpenses({
       {action("Giderleri görüntüle", () => void run(() => load()), !day)}
       {page?.day === day && (
         <>
+          <Text>
+            {page.nextCursor
+              ? "Gün toplamı için kalan giderleri yükleyin."
+              : "Ters kayıtlar sonrası net gider " +
+                formatMinorUnits(
+                  operatingExpenses.netExpenses(page) ?? "0",
+                  "TRY",
+                )}
+          </Text>
           {!page.records.length && <Text>Bu gün için gider kaydı yok.</Text>}
           {page.records.map((row) => (
             <View key={row.id} style={styles.panel}>
@@ -126,6 +134,7 @@ export function OperatingExpenses({
               ) : row.reversed ? (
                 <Text>Ters kaydı var</Text>
               ) : (
+                writable &&
                 action("Ters kayıt oluştur", () => {
                   setSelected(row);
                   setReason("");
@@ -140,7 +149,7 @@ export function OperatingExpenses({
             )}
         </>
       )}
-      {selected ? (
+      {!writable ? null : selected ? (
         <>
           <Text>
             {formatMinorUnits(selected.amountMinor, "TRY")} gideri bugünün

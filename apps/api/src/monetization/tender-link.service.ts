@@ -97,7 +97,7 @@ export class TenderLinkService {
         businessId,
         currency: "TRY",
         tenderMethod: input.method,
-        type: { in: ["CHARGE", "REFUND"] },
+        type: { in: ["CHARGE" as const, "REFUND" as const] },
         createdAt: { gte: start.toJSDate(), lt: end.toJSDate() },
       },
     };
@@ -120,7 +120,7 @@ export class TenderLinkService {
         );
         const { where, timezone } = await this.period(tx, businessId, input);
         const anchor = after
-          ? await tx.financialLedgerEntry.findFirst({
+          ? await tx.effectiveLedgerEntry.findFirst({
               where: { ...where, id: after },
               select: { id: true, createdAt: true },
             })
@@ -129,10 +129,10 @@ export class TenderLinkService {
           throw new NotFoundException("Statement cursor not found");
         const rows: Array<{
           id: string;
-          type: "CHARGE" | "REFUND";
+          type: string;
           amountMinor: bigint;
           createdAt: Date;
-        }> = await tx.financialLedgerEntry.findMany({
+        }> = await tx.effectiveLedgerEntry.findMany({
           where: {
             ...where,
             ...(anchor
@@ -242,7 +242,7 @@ export class TenderLinkService {
             throw new ConflictException("Statement request already used");
           return receipt(previous);
         }
-        const ledger = await tx.financialLedgerEntry.findFirst({
+        const ledger = await tx.effectiveLedgerEntry.findFirst({
           where: { ...where, id: input.ledgerEntryId },
         });
         if (!ledger)

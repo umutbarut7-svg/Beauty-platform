@@ -15,7 +15,10 @@ type Props = {
   entries: readonly PassportItem[];
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
-  onBook: (businessId: string, serviceId: string) => Promise<void>;
+  onBook: (
+    businessId: string,
+    suggestion: Parameters<typeof assistant.readBookableSuggestion>[2],
+  ) => Promise<void>;
 };
 
 function Action({
@@ -56,7 +59,9 @@ export function PassportAssistant(props: Props) {
     setOpen(true);
     setBusinessId("");
     setChoices(null);
-    setChoices(await assistant.readChoices(api, actorId));
+    const available = await assistant.readChoices(api, actorId);
+    setChoices(available);
+    if (available.length === 1) setBusinessId(available[0]!.businessId);
   }
 
   return (
@@ -128,7 +133,6 @@ function Questions({
     evaluatedAt: number;
   } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [bookingNotice, setBookingNotice] = useState("");
   const blocked = failed || !assistantCanAsk(response?.value ?? null);
   const date = (instant: string) =>
     new Date(instant).toLocaleDateString("tr-TR", {
@@ -138,7 +142,6 @@ function Questions({
   async function ask(question: assistant.Question) {
     if (blocked) return;
     setResponse(null);
-    setBookingNotice("");
     try {
       setResponse({
         question,
@@ -232,42 +235,24 @@ function Questions({
         <View style={styles.section}>
           <Text style={styles.heading}>Bakım önerisi</Text>
           {!result.items.length && <Text>Güncel öneri bulunamadı.</Text>}
-          {result.items.map((item) =>
-            item.kind === "maintenance" ? (
-              <Text key="maintenance">
-                {date(item.windowStart)} – {date(item.windowEnd)}
-              </Text>
-            ) : (
-              <Action
-                key="service"
-                label="Önerilen hizmetin randevu seçeneklerini gör"
-                busy={busy}
-                onPress={() =>
-                  void run(async () => {
-                    setBookingNotice("");
-                    const publication = await assistant.readBookableSuggestion(
-                      api,
-                      selected.businessId,
-                      item,
-                    );
-                    if (!publication) {
-                      setBookingNotice(
-                        "Bu önerinin güncel randevu seçeneği bulunamadı.",
-                      );
-                      return;
-                    }
-                    await onBook(
-                      publication.business.id,
-                      publication.service.id,
-                    );
-                  })
-                }
-              />
-            ),
-          )}
-          {!!bookingNotice && (
-            <Text accessibilityLiveRegion="polite">{bookingNotice}</Text>
-          )}
+          {result.items.map((item) => (
+            <View key={item.kind} style={styles.section}>
+              {item.kind === "maintenance" && (
+                <Text>
+                  {date(item.windowStart)} – {date(item.windowEnd)}
+                </Text>
+              )}
+              {item.serviceId && (
+                <Action
+                  label="Önerilen hizmetin randevu seçeneklerini gör"
+                  busy={busy}
+                  onPress={() =>
+                    void run(() => onBook(selected.businessId, item))
+                  }
+                />
+              )}
+            </View>
+          ))}
         </View>
       )}
       {blocked && !response?.value.pendingAction && (
@@ -277,7 +262,6 @@ function Questions({
           onPress={() => {
             setResponse(null);
             setFailed(false);
-            setBookingNotice("");
           }}
         />
       )}
@@ -290,6 +274,8 @@ const useStyles = createThemedStyles((palette) =>
     section: { gap: 10 },
     heading: { fontSize: 18, fontWeight: "600" },
     action: {
+      minHeight: 48,
+      justifyContent: "center",
       padding: 10,
       borderWidth: 1,
       borderColor: palette.border,

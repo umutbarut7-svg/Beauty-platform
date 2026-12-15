@@ -156,3 +156,56 @@ button.customer-secondary {
   flex-wrap: wrap;
   gap: 0.75rem 1.25rem;
 }
+.customer-booking-options a,
+.customer-sidebar li:first-child a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--raised);
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.customer-booking-options a:hover,
+.customer-sidebar li:first-child a:hover {
+  border-color: var(--focus);
+}
+.customer-booking-options {
+  gap: 0.5rem;
+}
+.customer-sidebar a {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+@media (max-width: 40rem) {
+  .customer-workspace {
+    padding-top: 0.6rem;
+  }
+  .customer-sidebar a {
+    padding: 0.5rem;
+  }
+  .customer-sidebar {
+    padding: 0.7rem;
+  }
+  .customer-workspace > h1 {
+    margin-block: 0.5rem 0.8rem;
+    font-size: 1.65rem;
+  }
+}
+@media (min-width: 62rem) {
+  .customer-sidebar {
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
+}
+.customer-dashboard-content p a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}

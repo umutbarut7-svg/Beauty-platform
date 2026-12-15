@@ -1,6 +1,7 @@
 import {
   parsePublishedShareService,
   type OrzellShareTarget,
+  type PublishedShareService,
 } from "@beauty-platform/types";
 
 export interface SharedBookingReceipt {
@@ -21,24 +22,67 @@ const instant = (value: unknown): value is string =>
   typeof value === "string" &&
   /(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
   Number.isFinite(Date.parse(value));
+const calendar = (timeZone: string) =>
+  new Intl.DateTimeFormat("en", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+function localDay(value: Date, formatter: Intl.DateTimeFormat) {
+  const parts = formatter.formatToParts(value);
+  const part = (type: string) =>
+    parts.find((item) => item.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+export function initialSharedBookingSelection(
+  target: OrzellShareTarget,
+  published: PublishedShareService,
+  now = new Date(),
+) {
+  return {
+    locationId:
+      published.locations.length === 1 ? published.locations[0]!.id : "",
+    professionalId:
+      target.professionalId ??
+      (published.professionals.length === 1
+        ? published.professionals[0]!.id
+        : ""),
+    date: localDay(now, calendar(published.business.timezone)),
+  };
+}
 export function parseSharedQuote(
   value: unknown,
-  target: OrzellShareTarget & { professionalId: string },
+  target: OrzellShareTarget & {
+    professionalId: string;
+    locationId: string;
+    date: string;
+  },
 ) {
   if (
     !value ||
     typeof value !== "object" ||
     !("published" in value) ||
-    !("slots" in value)
+    !("slots" in value) ||
+    !("locationId" in value) ||
+    value.locationId !== target.locationId ||
+    !("date" in value) ||
+    value.date !== target.date
   )
     return null;
   const published = parsePublishedShareService(value.published, target);
-  if (!published || !Array.isArray(value.slots) || value.slots.length > 1500)
+  if (
+    !published ||
+    !published.locations.some(({ id }) => id === target.locationId) ||
+    !Array.isArray(value.slots) ||
+    value.slots.length > 1500
+  )
     return null;
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   const slots: Array<{ startsAt: string; endsAt: string; staffId: string }> =
     [];
   const staff = published.professionals[0]!;
+  const formatter = calendar(published.business.timezone);
   for (const slot of value.slots) {
     if (
       !slot ||
@@ -49,10 +93,11 @@ export function parseSharedQuote(
       Date.parse(slot.endsAt) <= Date.parse(slot.startsAt) ||
       Date.parse(slot.endsAt) - Date.parse(slot.startsAt) !==
         staff.durationMinutes * 60_000 ||
-      seen.has(slot.startsAt)
+      localDay(new Date(slot.startsAt), formatter) !== target.date ||
+      seen.has(Date.parse(slot.startsAt))
     )
       return null;
-    seen.add(slot.startsAt);
+    seen.add(Date.parse(slot.startsAt));
     slots.push({
       startsAt: slot.startsAt,
       endsAt: slot.endsAt,

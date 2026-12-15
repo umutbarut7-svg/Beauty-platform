@@ -15,5 +15,6 @@ import { InventoryService } from "./inventory.service.js";
     AppointmentMaterialsController,
   ],
   providers: [InventoryService, ResourceIdPipe],
+  exports: [InventoryService],
 })
 export class InventoryModule {}

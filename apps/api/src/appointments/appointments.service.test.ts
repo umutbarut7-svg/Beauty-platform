@@ -27,6 +27,7 @@ function fixture(
     reassignedBeforeWrite?: boolean;
     profiles?: Array<Record<string, any>>;
     profileRace?: boolean;
+    privateBusiness?: boolean;
   } = {},
 ) {
   let listWhere: any;
@@ -133,7 +134,12 @@ function fixture(
         return { id: "created", ...data };
       },
     },
-    business: { findUnique: async () => ({ timezone: "UTC" }) },
+    business: {
+      findUnique: async () => ({
+        timezone: "UTC",
+        isPublic: !options.privateBusiness,
+      }),
+    },
     staffService: {
       findFirst: async () => ({
         customPrice: "80.00",
@@ -241,6 +247,55 @@ describe("AppointmentsService", () => {
       currency: "TRY",
       status: "PENDING",
     });
+  });
+  it("commits the confirmed native quote and rejects stale terms before writing CRM or appointment data", async () => {
+    const { service, profiles, history } = fixture({ unlinkedStaff: true });
+    const booking = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-profile",
+      startsAt: "2030-01-07T10:00:00.000Z",
+      bookForSelf: true,
+    };
+    const quote = {
+      price: "100",
+      currency: "TRY",
+      endsAt: "2030-01-07T10:30:00Z",
+    };
+    for (const confirmedQuote of [
+      { ...quote, price: "99" },
+      { ...quote, currency: "EUR" },
+      { ...quote, endsAt: "2030-01-07T10:45:00Z" },
+    ]) {
+      await expect(
+        service.create(customerUser, "business", {
+          ...booking,
+          confirmedQuote,
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    }
+    expect(profiles).toHaveLength(0);
+    expect(history).toHaveLength(0);
+    const hidden = fixture({ privateBusiness: true, unlinkedStaff: true });
+    await expect(
+      hidden.service.create(customerUser, "business", {
+        ...booking,
+        confirmedQuote: quote,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(hidden.profiles).toHaveLength(0);
+    await expect(
+      service.create(customerUser, "business", {
+        ...booking,
+        confirmedQuote: quote,
+      }),
+    ).resolves.toMatchObject({
+      price: "100.00",
+      currency: "TRY",
+      endsAt: new Date(quote.endsAt),
+      status: "PENDING",
+    });
+    expect(history).toHaveLength(1);
   });
   it("binds public booking preparation and completion to the appointment transaction", async () => {
     const { service, prisma, history } = fixture();

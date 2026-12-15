@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PrismaService } from "../database/prisma.service.js";
 import { NotificationsService } from "./notifications.service.js";
 
@@ -25,8 +25,11 @@ function fixture() {
   return { notification, service };
 }
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("Customer notifications", () => {
   it("checks the cursor in the same recipient scope and uses stable keyset pagination", async () => {
+    vi.stubEnv("ORZELL_APPOINTMENT_MESSAGING_ENABLED", "false");
     const { service, notification } = fixture();
     notification.findFirst.mockResolvedValue({
       id: "previous",
@@ -47,6 +50,10 @@ describe("Customer notifications", () => {
       archivedAt: null,
       channel: "IN_APP",
       status: { in: ["SENT", "DELIVERED"] },
+    });
+    expect(scope.AND[0].OR).toHaveLength(1);
+    expect(scope.AND[0].OR[0]).toMatchObject({
+      messageId: null,
       business: {
         customers: { some: { userCustomer: { userId: customer.id } } },
       },
@@ -67,6 +74,25 @@ describe("Customer notifications", () => {
     );
     expect(notification.count).toHaveBeenCalledWith({
       where: { ...withoutId, readAt: null },
+    });
+  });
+
+  it("includes message alerts only for an enabled conversation on the customer's appointment", async () => {
+    vi.stubEnv("ORZELL_APPOINTMENT_MESSAGING_ENABLED", "true");
+    const { service, notification } = fixture();
+    notification.findMany.mockResolvedValue([]);
+    await service.customerInbox(customer);
+    const where = notification.findMany.mock.calls[0]?.[0].where;
+    expect(where.AND[0].OR[1]).toMatchObject({
+      userId: customer.id,
+      appointment: { customer: { userId: customer.id } },
+      message: {
+        hiddenAt: null,
+        sender: { accountDeletedAt: null },
+        conversation: {
+          participants: { some: { userId: customer.id, leftAt: null } },
+        },
+      },
     });
   });
 

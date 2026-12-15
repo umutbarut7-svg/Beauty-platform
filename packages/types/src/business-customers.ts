@@ -15,6 +15,51 @@ export type BusinessCustomer = {
   tags?: Array<{ tag: { id: string; name: string } }>;
 };
 
+export async function readRecoveryCandidates(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+) {
+  if (!resourceId(businessId)) throw new Error("Invalid customer scope");
+  const result = object(
+    await api.request<unknown>(
+      `/businesses/${encodeURIComponent(businessId)}/growth/retention/candidates`,
+    ),
+  );
+  if (
+    result.businessId !== businessId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 20 ||
+    typeof result.hasMore !== "boolean" ||
+    (result.hasMore && result.items.length !== 20)
+  )
+    throw new Error("Invalid recovery candidates");
+  const seen = new Set<string>();
+  const items = result.items.map((item) => {
+    const row = object(item);
+    const { id, firstName, lastName, serviceName, lastVisitAt } = row;
+    if (
+      !resourceId(id) ||
+      seen.has(id) ||
+      (firstName !== null && typeof firstName !== "string") ||
+      (lastName !== null && typeof lastName !== "string") ||
+      typeof serviceName !== "string" ||
+      !serviceName.trim() ||
+      typeof lastVisitAt !== "string" ||
+      !Number.isFinite(Date.parse(lastVisitAt))
+    )
+      throw new Error("Invalid recovery candidate");
+    seen.add(id);
+    return {
+      id,
+      name:
+        [firstName, lastName].filter(Boolean).join(" ") || "Müşteri profili",
+      serviceName,
+      lastVisitAt,
+    };
+  });
+  return { items, hasMore: result.hasMore };
+}
+
 type CustomerPage = {
   items: BusinessCustomer[];
   page: number;

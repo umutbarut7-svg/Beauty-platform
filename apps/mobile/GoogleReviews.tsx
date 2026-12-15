@@ -1,4 +1,5 @@
-import { Button, TextInput, View } from "react-native";
+import { ActionButton } from "./ActionButton";
+import { TextInput, View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
 import { GoogleBookingEligibility } from "./GoogleBookingEligibility";
@@ -78,7 +79,7 @@ export function GoogleReviews({
     setDraft({ reviewId, text });
   }
   const action = (name: string, fn: () => Promise<void>) => (
-    <Button title={name} disabled={busy} onPress={() => void run(fn)} />
+    <ActionButton title={name} disabled={busy} onPress={() => void run(fn)} />
   );
   return (
     <View style={{ gap: 8 }}>

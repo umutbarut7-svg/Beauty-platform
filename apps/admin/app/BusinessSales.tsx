@@ -1,6 +1,8 @@
 "use client";
+import { businessToday } from "./business-contract";
 import { InvoiceHandoff } from "./InvoiceHandoff";
-import { useState } from "react";
+import { ApiError } from "@beauty-platform/types";
+import { useEffect, useRef, useState } from "react";
 import { BusinessStaffFinance } from "./BusinessStaffFinance";
 import {
   businessAppointments as a,
@@ -12,7 +14,12 @@ import {
   formatMinorUnits,
   type MvpApiClient,
 } from "@beauty-platform/types";
+export type SaleAppointmentEntry = {
+  appointment: a.DayAppointment;
+  revision: number;
+};
 type Props = {
+  appointmentEntry?: SaleAppointmentEntry;
   api: MvpApiClient;
   businessId: string;
   actorId: string;
@@ -41,13 +48,23 @@ const describe = (v: r.SalesCommand) => {
     return (
       (v.appointmentId ? "Randevu " + v.appointmentId : "Perakende") +
       " · " +
+      (v.discountPercent
+        ? "%" + v.discountPercent + " adisyon indirimi · "
+        : "") +
       v.products.length +
       " ürün · " +
       money(
         v.products
           .reduce(
             (sum, p) =>
-              sum + BigInt(p.quantity) * BigInt(p.expectedUnitAmountMinor),
+              sum +
+              BigInt(p.quantity) *
+                BigInt(
+                  t.discountedUnit(
+                    p.expectedUnitAmountMinor,
+                    v.discountPercent,
+                  ),
+                ),
             0n,
           )
           .toString(),
@@ -109,6 +126,7 @@ export function BusinessSales({
   businessId,
   actorId,
   timezone,
+  appointmentEntry,
   busy,
   run,
 }: Props) {
@@ -116,7 +134,7 @@ export function BusinessSales({
       ReturnType<typeof r.readSalesRecovery>
     > | null>(null),
     [notice, setNotice] = useState("");
-  const [day, setDay] = useState(""),
+  const [day, setDay] = useState(() => businessToday(timezone)),
     [appointments, setAppointments] = useState<Awaited<
       ReturnType<typeof a.readAppointmentDay>
     > | null>(null);
@@ -137,8 +155,9 @@ export function BusinessSales({
       ReturnType<typeof t.searchSaleCustomers>
     > | null>(null),
     [customer, setCustomer] = useState<t.SaleCustomer | null>(null);
+  const [discount, setDiscount] = useState("");
   const [amount, setAmount] = useState(""),
-    [method, setMethod] = useState<col.Method>("CASH");
+    [method, setMethod] = useState<col.Method | "">("");
   const [draft, setDraft] = useState<{
     requestId: string;
     command: r.SalesCommand;
@@ -158,6 +177,42 @@ export function BusinessSales({
     setRestock(false);
     setRefundAmounts({});
   }
+  const appliedEntry = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      !appointmentEntry ||
+      busy ||
+      appliedEntry.current === appointmentEntry.revision
+    )
+      return;
+    appliedEntry.current = appointmentEntry.revision;
+    const appointment = appointmentEntry.appointment;
+    if (
+      appointment.businessId !== businessId ||
+      appointment.status !== "COMPLETED"
+    )
+      return;
+    if (draft || evidence) {
+      setNotice(
+        "Önce açık tahsilat veya iade hazırlığını tamamlayın ya da kapatın.",
+      );
+      return;
+    }
+    void run(async () => {
+      setMode("appointment");
+      setJournal(null);
+      setNotice("");
+      clearSale();
+      const next = { businessId, appointmentId: appointment.id };
+      setScope(next);
+      const [records, currentJournal] = await Promise.all([
+        col.readAppointmentCollection(api, next),
+        r.readSalesRecovery(api, businessId, actorId),
+      ]);
+      setData(records);
+      setJournal(currentJournal);
+    });
+  }, [appointmentEntry, busy]);
   const writable =
     !!journal && !journal.pending && !journal.blockedByOtherDomain;
   const btn = (label: string, fn: () => Promise<void>) => (
@@ -166,6 +221,7 @@ export function BusinessSales({
     </button>
   );
   function clearSale() {
+    setDiscount("");
     clearReturn();
     setScope(null);
     setData(null);
@@ -173,6 +229,7 @@ export function BusinessSales({
     setCounts({});
     setDraft(null);
     setAmount("");
+    setMethod("");
     setCustomers(null);
     setCustomer(null);
     setSearch("");
@@ -185,7 +242,9 @@ export function BusinessSales({
     setData(null);
     setProducts(null);
     setCounts({});
-    setNotice("Sunucu kurtarma kaydı doğrulanana kadar yazma kapalı.");
+    setNotice(
+      "Bekleyen satışlar kontrol ediliyor. Doğrulama bitene kadar yeni kayıt yapılamaz.",
+    );
     setJournal(await r.readSalesRecovery(api, businessId, actorId));
     setNotice("");
   }
@@ -269,8 +328,10 @@ export function BusinessSales({
         appointmentId,
         businessCustomerId: appointmentId ? null : (customer?.id ?? null),
         products: selected,
+        ...t.ticketDiscount(discount),
       });
       setDraft({ requestId: crypto.randomUUID(), command });
+      setDiscount("");
       setNotice("");
     } catch (error) {
       setNotice(
@@ -278,11 +339,13 @@ export function BusinessSales({
       );
     }
   }
-  function prepareCollection() {
+  function prepareCollection(full = false) {
+    if (!method) return;
     if (!writable || draft || !scope || !data || data.currency !== "TRY")
       return;
     try {
-      const value = c.tryMinor(amount, true);
+      const value = full ? data.remainingMinor : c.tryMinor(amount, true);
+      if (BigInt(value) <= 0n) return;
       if (BigInt(value) > BigInt(data.remainingMinor))
         throw new Error("Tutar kalan tahsilatı aşamaz.");
       setDraft({
@@ -295,6 +358,7 @@ export function BusinessSales({
           amountMinor: value,
         }),
       });
+      setMethod("");
       setNotice("");
     } catch (error) {
       setNotice(
@@ -314,6 +378,7 @@ export function BusinessSales({
     const ticketId = data.ticket.id;
     clearReturn();
     setAmount("");
+    setMethod("");
     setNotice("");
     setEvidence(await tr.readRefundEvidence(api, scope, ticketId));
   }
@@ -384,6 +449,7 @@ export function BusinessSales({
     setProducts(null);
     setCounts({});
     setAmount("");
+    setMethod("");
     setNotice(
       "Sonuç belirsizse yeni finansal işlem oluşturmayın. Fiziksel ödemeyi tekrarlamayın; sunucu kayıtlarını yenileyin.",
     );
@@ -421,7 +487,17 @@ export function BusinessSales({
       (scope && !scope.retail && data?.currency === "TRY" && !data.ticket));
   return (
     <section aria-label="Adisyon ve tahsilat">
-      <h3>Adisyon ve tahsilat</h3>
+      <h3 id="business-sales-heading" tabIndex={-1}>
+        Adisyon ve tahsilat
+      </h3>
+      {scope &&
+        !scope.retail &&
+        scope.appointmentId === appointmentEntry?.appointment.id && (
+          <p>
+            {appointmentEntry.appointment.serviceName} ·{" "}
+            {appointmentEntry.appointment.customerName ?? "Müşteri"}
+          </p>
+        )}
       <p>
         Gerçekleşmiş tahsilat kaydıdır. Bankaya veya POS cihazına ödeme talimatı
         gönderilmez.
@@ -431,7 +507,9 @@ export function BusinessSales({
         reloadJournal,
       )}
       {notice && <p role="status">{notice}</p>}
-      {!journal && <p>Sunucu kurtarma kaydı doğrulanmadan yazma kapalı.</p>}
+      {!journal && (
+        <p>Yeni tahsilattan önce bekleyen satışları kontrol edin.</p>
+      )}
       {journal?.blockedByOtherDomain && (
         <p>Bekleyen kasa işlemini önce kasa yönetiminden çözün.</p>
       )}
@@ -559,11 +637,19 @@ export function BusinessSales({
           clearReturn();
           setData(null);
           setDraft(null);
+          setMethod("");
+          setAmount("");
           setData(await col.readAppointmentCollection(api, scope));
         })}
       {data && (
         <>
           <h4>Seçili adisyon</h4>
+          {data.ticket?.discountPercent && (
+            <p>
+              Adisyon indirimi %{data.ticket.discountPercent} ·{" "}
+              {money(data.ticket.discountMinor!)}
+            </p>
+          )}
           <p>Kalan tahsilat: {money(data.remainingMinor, data.currency)}</p>
           {data.ticket ? (
             data.ticket.lines.map((l) => (
@@ -594,11 +680,28 @@ export function BusinessSales({
             />
           )}
           <h4>Son tahsilatlar (iade hariç)</h4>
-          {data.items.map((x) => (
-            <p key={x.id}>
-              {x.method ? methodNames[x.method] : "Bilinmiyor"} ·{" "}
-              {money(x.amountMinor, data.currency)}
-            </p>
+          {data.items.map((row) => (
+            <div key={row.id + ":" + (row.revision ?? 0)}>
+              <p>
+                {row.method ? methodNames[row.method] : "Yöntem bilinmiyor"} ·{" "}
+                {money(row.amountMinor, data.currency)}
+              </p>
+              {scope && row.method && data.currency === "TRY" && (
+                <Correction
+                  api={api}
+                  scope={scope}
+                  row={row}
+                  busy={busy}
+                  run={run}
+                  writable={writable && !draft && !evidence}
+                  refresh={async () => {
+                    clearReturn();
+                    setData(null);
+                    setData(await col.readAppointmentCollection(api, scope));
+                  }}
+                />
+              )}
+            </div>
           ))}
           {writable &&
             !draft &&
@@ -613,6 +716,9 @@ export function BusinessSales({
                     value={method}
                     onChange={(e) => setMethod(e.target.value as col.Method)}
                   >
+                    <option value="" disabled>
+                      Ödeme yöntemi seçin
+                    </option>
                     {col.METHODS.map((m) => (
                       <option key={m} value={m}>
                         {methodNames[m]}
@@ -632,10 +738,17 @@ export function BusinessSales({
                 </label>
                 <button
                   type="button"
-                  disabled={busy || !amount.trim()}
-                  onClick={prepareCollection}
+                  disabled={busy || !method || !amount.trim()}
+                  onClick={() => prepareCollection()}
                 >
                   Tahsilatı hazırla
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !method}
+                  onClick={() => prepareCollection(true)}
+                >
+                  Kalan tutarın tamamını hazırla
                 </button>
               </>
             )}
@@ -849,6 +962,19 @@ export function BusinessSales({
           {products?.nextCursor &&
             btn("Daha fazla ürün", () => loadProducts(true))}
           {products && (
+            <label>
+              Adisyon indirimi (%)
+              <input
+                disabled={busy}
+                inputMode="numeric"
+                placeholder="İsteğe bağlı"
+                maxLength={2}
+                value={discount}
+                onChange={(event) => setDiscount(event.target.value)}
+              />
+            </label>
+          )}
+          {products && (
             <button type="button" disabled={busy} onClick={prepareTicket}>
               Adisyonu hazırla
             </button>
@@ -880,7 +1006,15 @@ export function BusinessSales({
               <p key={p.productId}>
                 {products?.products.find((x) => x.productId === p.productId)
                   ?.label ?? p.productId}{" "}
-                · {p.quantity} × {money(p.expectedUnitAmountMinor)}
+                · {p.quantity} ×{" "}
+                {money(
+                  t.discountedUnit(
+                    p.expectedUnitAmountMinor,
+                    draft.command.kind === "ticket"
+                      ? draft.command.discountPercent
+                      : undefined,
+                  ),
+                )}
               </p>
             ))}
           {draft.command.kind === "return" && (
@@ -941,5 +1075,110 @@ export function BusinessSales({
         </article>
       )}
     </section>
+  );
+}
+
+function Correction({
+  api,
+  scope,
+  row,
+  busy,
+  run,
+  writable,
+  refresh,
+}: {
+  api: MvpApiClient;
+  scope: col.CollectionScope;
+  row: col.PaymentRow;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  writable: boolean;
+  refresh: () => Promise<void>;
+}) {
+  const [reason, setReason] = useState("");
+  const [history, setHistory] = useState<col.CorrectionHistory | null>(null);
+  const [editing, setEditing] = useState(false);
+  const locked = useRef(false);
+  const button = (label: string, action: () => void, disabled = false) => (
+    <button type="button" disabled={busy || disabled} onClick={action}>
+      {label}
+    </button>
+  );
+  function load() {
+    void run(async () => {
+      const page = await col.readCorrections(
+        api,
+        scope,
+        row,
+        history?.items.at(-1)?.revision,
+      );
+      setHistory({
+        ...page,
+        items: [...(history?.items ?? []), ...page.items],
+      });
+    });
+  }
+  function save(method: col.Method) {
+    if (locked.current || !writable || busy) return;
+    locked.current = true;
+    void run(async () => {
+      try {
+        await col.correctTender(api, scope, row, method, reason);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401))
+          await refresh();
+        throw error;
+      }
+      await refresh();
+    }).finally(() => {
+      locked.current = false;
+    });
+  }
+  return (
+    <div>
+      {row.revision && (!history || history.hasMore)
+        ? button(history ? "Daha eski düzeltmeler" : "Düzeltme geçmişi", load)
+        : null}
+      {history?.items.map((item) => (
+        <p key={item.revision}>
+          {new Date(item.createdAt).toLocaleString("tr-TR")} · {item.actorId} ·{" "}
+          {methodNames[item.priorMethod]} → {methodNames[item.method]} ·{" "}
+          {item.reason}
+        </p>
+      ))}
+      {writable &&
+        (!editing ? (
+          button("Yöntemi düzelt", () => setEditing(true))
+        ) : (
+          <div>
+            <p>
+              Yalnızca kayıt yöntemi değişir. Yeni tahsilat veya iade yapılmaz.
+              Nakit için ilk işlemin kasası açık olmalı.
+            </p>
+            <label>
+              Düzeltme nedeni
+              <input
+                disabled={busy}
+                value={reason}
+                maxLength={300}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            {col.METHODS.filter((m) => m !== row.method).map((m) => (
+              <div key={m}>
+                {button(
+                  methodNames[m] + " olarak kaydet",
+                  () => save(m),
+                  reason.trim().length < 3,
+                )}
+              </div>
+            ))}
+            {button("Vazgeç", () => {
+              setReason("");
+              setEditing(false);
+            })}
+          </div>
+        ))}
+    </div>
   );
 }

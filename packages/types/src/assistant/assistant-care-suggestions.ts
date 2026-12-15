@@ -4,12 +4,16 @@ export type CareSuggestion =
       kind: "maintenance";
       windowStart: string;
       windowEnd: string;
+      serviceId?: string;
       expiresAt: string;
     };
 function record(v: unknown): Record<string, unknown> | null {
   return v !== null && typeof v === "object" && !Array.isArray(v)
     ? (v as Record<string, unknown>)
     : null;
+}
+function validServiceId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 }
 function timestamp(v: unknown): v is string {
   return (
@@ -39,8 +43,7 @@ export function careSuggestions(input: unknown, now: number): CareSuggestion[] {
     if (!v) continue;
     if (
       row.predictionType === "NEXT_LIKELY_SERVICE" &&
-      typeof v.serviceId === "string" &&
-      /^[A-Za-z0-9_-]{1,64}$/.test(v.serviceId)
+      validServiceId(v.serviceId)
     ) {
       result.push({
         kind: "service",
@@ -60,6 +63,7 @@ export function careSuggestions(input: unknown, now: number): CareSuggestion[] {
         kind: "maintenance",
         windowStart: v.windowStart,
         windowEnd: v.windowEnd,
+        ...(validServiceId(v.serviceId) ? { serviceId: v.serviceId } : {}),
         expiresAt: row.expiresAt,
       });
       seen.add(row.predictionType);

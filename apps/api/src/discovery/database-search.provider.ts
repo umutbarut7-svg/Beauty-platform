@@ -11,6 +11,7 @@ interface DatabaseBusinessRow {
   description: string | null;
   logoUrl: string | null;
   city: string | null;
+  timezone: string;
   district: string | null;
   latitude: unknown | null;
   longitude: unknown | null;
@@ -39,6 +40,7 @@ interface DatabaseBusinessRow {
     _count: { appointments: number };
   }[];
   reviews: { rating: number }[];
+  discoveryRatingsHidden: boolean;
 }
 @Injectable()
 export class DatabaseSearchProvider implements SearchProvider {
@@ -303,6 +305,7 @@ export class DatabaseSearchProvider implements SearchProvider {
         description: true,
         logoUrl: true,
         city: true,
+        timezone: true,
         district: true,
         latitude: true,
         longitude: true,
@@ -353,6 +356,7 @@ export class DatabaseSearchProvider implements SearchProvider {
             },
           },
         },
+        discoveryRatingsHidden: true,
         reviews: { select: { rating: true } },
       },
     });
@@ -363,6 +367,7 @@ export class DatabaseSearchProvider implements SearchProvider {
         slug: r.slug,
         description: r.description,
         logoUrl: r.logoUrl,
+        timezone: r.timezone,
         city: r.city ?? r.locations[0]?.city ?? null,
         district: r.district ?? r.locations[0]?.district ?? null,
         latitude: r.latitude === null ? null : Number(r.latitude),
@@ -392,7 +397,7 @@ export class DatabaseSearchProvider implements SearchProvider {
           serviceIds: services.map((service) => service.serviceId),
           completedAppointments: _count.appointments,
         })),
-        ratings: r.reviews.map((x) => x.rating),
+        ratings: r.discoveryRatingsHidden ? [] : r.reviews.map((x) => x.rating),
         nextAvailabilityAt: null,
         availableStaffIds: [],
       }))

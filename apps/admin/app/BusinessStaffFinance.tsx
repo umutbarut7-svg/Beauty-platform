@@ -1,4 +1,5 @@
 "use client";
+import { useFirstRead, Bars } from "./DailyBoard";
 import { useState } from "react";
 import {
   staffFinance as s,
@@ -15,15 +16,12 @@ type Props = {
   writable: boolean;
   onPrepare: (command: r.StaffRecoveryCommand) => void;
 };
-const money = (n: string, currency: string) =>
-  currency === "TRY"
-    ? formatMinorUnits(n, currency)
-    : n + " " + currency + " (alt birim)";
+const money = (n: string, currency: string) => formatMinorUnits(n, currency);
 export function BusinessStaffFinance({
   api,
   businessId,
   timezone,
-  busy,
+  busy: parentBusy,
   run,
   writable,
   onPrepare,
@@ -72,7 +70,7 @@ export function BusinessStaffFinance({
   async function loadHistory(more = false) {
     if (!staffId || (more && !history?.nextCursor)) return;
     const prior = more ? history : null;
-    resetDetails();
+    if (!more) resetDetails();
     const next = await s.readEarnings(
       api,
       businessId,
@@ -82,12 +80,11 @@ export function BusinessStaffFinance({
     if (prior && prior.currency !== next.currency)
       throw new Error("Staff currency changed");
     const seen = new Set(prior?.items.map((x) => x.id) ?? []);
+    if (next.items.some((x) => seen.has(x.id)))
+      throw new Error("Hakediş listesi değişti. Yenileyin.");
     setHistory({
       ...next,
-      items: [
-        ...(prior?.items ?? []),
-        ...next.items.filter((x) => !seen.has(x.id)),
-      ],
+      items: [...(prior?.items ?? []), ...next.items],
       candidates: prior?.candidates ?? next.candidates,
     });
   }
@@ -103,9 +100,19 @@ export function BusinessStaffFinance({
       );
     }
   }
+  const initial = useFirstRead(() => loadReport());
+  const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Personel finans yönetimi">
-      <h3>Personel kazançları ve komisyon</h3>
+      {initial === "failed" && !report && (
+        <p role="alert">
+          Personel raporu alınamadı. Bağlantıyı kontrol edip tekrar deneyin.
+        </p>
+      )}
+      {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
+      <h3 id="business-earnings" tabIndex={-1}>
+        Personel kazançları ve komisyon
+      </h3>
       <p>
         Tahmini komisyon, kesinleşmiş hakediş ve gerçek ödeme farklı
         kayıtlardır. İşlem kaydından sonra güncel raporu tekrar yükleyin.
@@ -124,15 +131,27 @@ export function BusinessStaffFinance({
           }}
         />
       </label>
-      {btn("Personel raporunu yükle", loadReport)}
+      {btn(month ? "Seçili ayı göster" : "Raporu yenile", loadReport)}
       {notice && <p role="status">{notice}</p>}
       {report && (
         <>
           <p>
-            {report.month} · {report.timezone}
+            {new Date(report.month + "-01T12:00:00Z").toLocaleDateString(
+              "tr-TR",
+              { month: "long", year: "numeric", timeZone: "UTC" },
+            )}
           </p>
           {!report.canManage && <p>Yalnızca görüntüleme yetkisi.</p>}
           {!report.rows.length && <p>Personel kaydı yok.</p>}
+          {report.rows.length > 0 && (
+            <Bars
+              title="Tamamlanan hizmetler · ilk 5"
+              rows={[...report.rows]
+                .sort((a, b) => b.completed - a.completed)
+                .slice(0, 5)
+                .map((x) => ({ label: x.name, value: String(x.completed) }))}
+            />
+          )}
           {report.rows.map((x) => (
             <article key={x.staffId}>
               <h4>
@@ -143,7 +162,10 @@ export function BusinessStaffFinance({
                 {x.completed} tamamlanan hizmet · Oran:{" "}
                 {x.currentRate === null
                   ? "Tanımlı değil"
-                  : "%" + (x.currentRate / 100).toFixed(2)}
+                  : "%" +
+                    (x.currentRate / 100).toLocaleString("tr-TR", {
+                      minimumFractionDigits: 2,
+                    })}
               </p>
               {x.totals.map((t) => (
                 <p key={t.currency}>
@@ -179,7 +201,7 @@ export function BusinessStaffFinance({
         <article>
           <h4>{staff.name} · Hakediş geçmişi</h4>
           {btn("Hakedişleri yükle", () => loadHistory())}
-          {!writable && (
+          {report?.canManage && !writable && (
             <p>
               Yeni kayıt için ortak satış kurtarma durumunun açık olması
               gerekir. Bekleyen işlem veya taslak varsa önce onu çözün.
