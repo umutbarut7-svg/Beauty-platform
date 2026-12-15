@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
@@ -94,7 +94,10 @@ export function AppointmentMaterials({
     setSelected(null);
     setQuantity("");
   }
+  const submitting = useRef(false);
   async function submit(payload: AppointmentConsumptionInput) {
+    if (submitting.current) return;
+    submitting.current = true;
     setPending(payload);
     try {
       const result = await recordAppointmentMaterials(
@@ -112,6 +115,7 @@ export function AppointmentMaterials({
         "Sarf kaydedildi ve tüm ürünlerin stoğu birlikte güncellendi.",
       );
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
       if (
         error instanceof ApiError &&
         [400, 403, 404, 409].includes(error.status)
@@ -133,9 +137,33 @@ export function AppointmentMaterials({
         );
         return;
       }
+      // A lost response may hide a committed receipt. Never replay the write.
+      try {
+        const saved = await readAppointmentMaterials(
+          api,
+          businessId,
+          appointmentId,
+        );
+        if (saved) {
+          setReceipt(saved);
+          setPending(null);
+          setLines([]);
+          setReview(false);
+          setReason("");
+          setMessage(
+            "Randevunun kayıtlı sarf fişi bulundu. Tekrar göndermeden listedeki ürün ve miktarları kontrol et.",
+          );
+          return;
+        }
+      } catch (lookupError) {
+        if (lookupError instanceof ApiError && lookupError.status === 401)
+          throw lookupError;
+      }
       setMessage(
         "Kayıt sonucu doğrulanamadı. Liste korundu; kayıt durumunu kontrol et veya aynı listeyi tekrar gönder.",
       );
+    } finally {
+      submitting.current = false;
     }
   }
   return (
