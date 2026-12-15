@@ -55,6 +55,8 @@ Pilot ölçümlerinde süre, örnek sayısı, başlangıç değeri ve sonuç bir
 
 Web ve masaüstü müşteri kabulünde, güncel eşleşmesi bulunan kayıtlı bir hizmet talebiyle başlayın. Randevu seçenekleri aynı oturumda ve doğru işletme ile hizmet için açılır. Tek uygun konum ve uzman olduğunda ilk saatler otomatik yüklenir. Saati seçip talebi onaylayın ve oluşan kaydın Hesabım bölümünde göründüğünü doğrulayın. Yanlış şube veya işletmenin yerel takviminde farklı bir gün içeren teklif gösterilmez. Kampanya izni yalnız kampanya bağlantısından gelen akışta verilebilir.
 
+İşletme kabulünde tamamlanan randevudan adisyonu açın. iPhone aynı eylemle kayıtlı adisyonu, kalan tutarı ve işletme hesabının finansal kurtarma durumunu alır. Bekleyen işlem veya doğrulanamayan kurtarma durumu yeni yazmayı kapalı tutar. iPhone ve webde tam kalan tutarı veya bir kısmını hazırlayın. Önizlemede ödeme yöntemi ve tutarı doğrulayıp kaydı ayrıca onaylayın. Sarfı açtığınızda kayıtlı fiş varsa onu, ilk kayıtsa ilgili işletmenin ürünlerini görün. Stok düşümünü yalnız sarf onayından sonra kontrol edin.
+
 | Başarı göstergesi    | Ölçüm                                                                                                                                                                 |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Müşteri memnuniyeti  | Gönüllü kısa memnuniyet yanıtlarının puanı ve yanıt sayısı                                                                                                            |

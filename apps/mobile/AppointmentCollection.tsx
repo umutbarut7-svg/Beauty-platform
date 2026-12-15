@@ -12,6 +12,7 @@ import type { TicketDraft } from "./sales-ticket";
 import {
   METHODS,
   readAppointmentCollection,
+  readAppointmentCheckout,
   type CollectionSnapshot,
   type CollectionCommand,
   type Method,
@@ -36,16 +37,50 @@ const names: Record<Method, string> = {
 export function AppointmentCollection(props: Props) {
   if (!props.authScopeKey.trim()) return null;
   return (
-    <SalesRecoveryGate {...props}>
-      <Panel
-        key={JSON.stringify([
-          props.authScopeKey,
-          props.businessId,
-          props.retail ? "retail" : "appointment",
-          props.appointmentId,
-        ])}
-        {...props}
-      />
+    <Checkout
+      key={JSON.stringify([
+        props.authScopeKey,
+        props.businessId,
+        props.retail,
+        props.appointmentId,
+      ])}
+      {...props}
+    />
+  );
+}
+
+function Checkout(props: Props) {
+  const palette = useOrzellPalette();
+  const [entry, setEntry] = useState<Awaited<
+    ReturnType<typeof readAppointmentCheckout>
+  > | null>(null);
+  if (!props.retail && !entry)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        disabled={props.busy}
+        onPress={() =>
+          void props.run(async () => {
+            setEntry(
+              await readAppointmentCheckout(
+                props.api,
+                {
+                  businessId: props.businessId,
+                  appointmentId: props.appointmentId,
+                },
+                props.authScopeKey,
+              ),
+            );
+          })
+        }
+        style={{ paddingVertical: 8 }}
+      >
+        <Text style={{ color: palette.lavender }}>Adisyon ve tahsilatı aç</Text>
+      </Pressable>
+    );
+  return (
+    <SalesRecoveryGate {...props} initialJournal={entry?.journal}>
+      <Panel {...props} initialCollection={entry?.collection} />
     </SalesRecoveryGate>
   );
 }
@@ -60,7 +95,8 @@ function Panel({
   returnStore,
   busy,
   run,
-}: Props) {
+  initialCollection,
+}: Props & { initialCollection?: CollectionSnapshot }) {
   const palette = useOrzellPalette();
   const recoveryAccess = useSalesRecoveryAccess();
   const writable = recoveryAccess?.writable === true;
@@ -74,7 +110,9 @@ function Panel({
       : [authScopeKey, businessId, appointmentId],
   );
   const ticketPending = () => !retail && ticketStore.has(scopeKey);
-  const [data, setData] = useState<CollectionSnapshot | null>(null);
+  const initialData =
+    recoveryAccess?.revision === 0 ? (initialCollection ?? null) : null;
+  const [data, setData] = useState<CollectionSnapshot | null>(initialData);
   const [returnRevision, setReturnRevision] = useState(0);
   // Revision updates visibility; write guards always read the current map.
   void returnRevision;
@@ -91,7 +129,7 @@ function Panel({
   const epoch = useRef(0),
     locked = useRef(false);
   useEffect(() => {
-    setData(null);
+    setData(initialData);
     setDraft(null);
     setAmount("");
     setMessage("");
@@ -100,7 +138,7 @@ function Panel({
       epoch.current++;
       locked.current = false;
     };
-  }, [api, pendingStore, scopeKey]);
+  }, [api, initialData, pendingStore, scopeKey]);
   async function refresh() {
     if (locked.current) return;
     locked.current = true;
@@ -114,7 +152,7 @@ function Panel({
       if (current === epoch.current) locked.current = false;
     }
   }
-  function prepare() {
+  function prepare(full = false) {
     if (
       !writable ||
       !data ||
@@ -126,7 +164,8 @@ function Panel({
     )
       return;
     try {
-      const amountMinor = tryMinor(amount, true);
+      const amountMinor = full ? data.remainingMinor : tryMinor(amount, true);
+      if (BigInt(amountMinor) <= 0n) return;
       if (BigInt(amountMinor) > BigInt(data.remainingMinor))
         throw new Error("Tutar kalan tahsilatı aşamaz.");
       // A fresh key is created for each explicitly prepared, distinct payment.
@@ -331,7 +370,8 @@ function Panel({
                     borderColor: palette.border,
                   }}
                 />
-                {link("Tahsilatı hazırla", prepare)}
+                {link("Tahsilatı hazırla", () => prepare())}
+                {link("Kalan tutarın tamamını hazırla", () => prepare(true))}
               </>
             )
           )}

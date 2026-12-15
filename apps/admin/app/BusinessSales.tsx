@@ -320,11 +320,12 @@ export function BusinessSales({
       );
     }
   }
-  function prepareCollection() {
+  function prepareCollection(full = false) {
     if (!writable || draft || !scope || !data || data.currency !== "TRY")
       return;
     try {
-      const value = c.tryMinor(amount, true);
+      const value = full ? data.remainingMinor : c.tryMinor(amount, true);
+      if (BigInt(value) <= 0n) return;
       if (BigInt(value) > BigInt(data.remainingMinor))
         throw new Error("Tutar kalan tahsilatı aşamaz.");
       setDraft({
@@ -685,9 +686,16 @@ export function BusinessSales({
                 <button
                   type="button"
                   disabled={busy || !amount.trim()}
-                  onClick={prepareCollection}
+                  onClick={() => prepareCollection()}
                 >
                   Tahsilatı hazırla
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => prepareCollection(true)}
+                >
+                  Kalan tutarın tamamını hazırla
                 </button>
               </>
             )}

@@ -15,7 +15,12 @@ import {
   cancelSalesRecovery,
   type SalesCommand,
 } from "./sales-recovery";
-type Access = { scope: string; writable: boolean; invalidate: () => void };
+type Access = {
+  scope: string;
+  writable: boolean;
+  revision: number;
+  invalidate: () => void;
+};
 const Context = createContext<Access | null>(null);
 export function useSalesRecoveryAccess() {
   return useContext(Context);
@@ -27,6 +32,7 @@ type Props = {
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   children: ReactNode;
+  initialJournal?: Awaited<ReturnType<typeof readSalesRecovery>> | null;
 };
 export function SalesRecoveryGate(props: Props) {
   const parent = useContext(Context);
@@ -126,23 +132,31 @@ function describe(c: SalesCommand) {
     c.reason
   );
 }
-function Gate({ api, authScopeKey, businessId, busy, run, children }: Props) {
+function Gate({
+  api,
+  authScopeKey,
+  businessId,
+  busy,
+  run,
+  children,
+  initialJournal = null,
+}: Props) {
   const palette = useOrzellPalette();
   const [journal, setJournal] = useState<Awaited<
     ReturnType<typeof readSalesRecovery>
-  > | null>(null);
+  > | null>(initialJournal);
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
   const epoch = useRef(0),
     locked = useRef(false);
   useEffect(() => {
-    setJournal(null);
+    setJournal(initialJournal);
     setMessage("");
     return () => {
       epoch.current++;
       locked.current = false;
     };
-  }, [api]);
+  }, [api, initialJournal]);
   function invalidate() {
     epoch.current++;
     setRevision((n) => n + 1);
@@ -248,6 +262,7 @@ function Gate({ api, authScopeKey, businessId, busy, run, children }: Props) {
           scope: JSON.stringify([authScopeKey, businessId]),
           writable:
             !!journal && !journal.pending && !journal.blockedByOtherDomain,
+          revision,
           invalidate,
         }}
       >

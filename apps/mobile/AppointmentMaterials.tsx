@@ -2,13 +2,13 @@ import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
+  businessInventory,
   readAppointmentMaterials,
   recordAppointmentMaterials,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
   type CatalogProduct,
   type MvpApiClient,
-  type ProductPage,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { unitLabel } from "./ProductInventory";
@@ -71,10 +71,14 @@ export function AppointmentMaterials({
       setMessage(
         "Henüz kayıt görünmüyor. Aynı listeyle yeniden kontrol edebilir veya tekrar gönderebilirsin.",
       );
+    else if (!products.length) await loadProducts();
   }
   async function loadProducts(more = false) {
-    const result = await api.request<ProductPage<CatalogProduct>>(
-      `/businesses/${businessId}/products${more && cursor ? `?after=${encodeURIComponent(cursor)}` : ""}`,
+    if (more && !cursor) return;
+    const result = await businessInventory.readProducts(
+      api,
+      businessId,
+      more ? (cursor ?? undefined) : undefined,
     );
     setProducts((old) =>
       more
@@ -146,7 +150,12 @@ export function AppointmentMaterials({
           {message}
         </Text>
       )}
-      {button("Randevu sarf kaydını yükle", read)}
+      {button(
+        loaded
+          ? "Randevu sarf kaydını yenile"
+          : "Sarf ve stok seçeneklerini aç",
+        read,
+      )}
       {loaded && receipt && (
         <View style={styles.card}>
           <Text style={styles.heading}>Kayıtlı sarf</Text>
@@ -184,7 +193,7 @@ export function AppointmentMaterials({
       )}
       {loaded && !receipt && !pending && (
         <>
-          {button("Sarf için güncel ürünleri yükle", () => loadProducts())}
+          {button("Sarf ürünlerini yenile", () => loadProducts())}
           {!review && (
             <>
               {products
