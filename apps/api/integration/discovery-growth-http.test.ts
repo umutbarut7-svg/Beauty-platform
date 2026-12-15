@@ -10,6 +10,7 @@ import {
   businessGrowth,
   businessCustomers,
   customerDemand,
+  customerPanel,
   discoveryCategories,
   type DiscoverySearchResponse,
   MvpApiClient,
@@ -696,6 +697,46 @@ it("connects published service discovery, consented demand and observed growth m
     );
     await expect(foreign.request(list)).rejects.toMatchObject({ status: 403 });
 
+    vi.stubEnv("STAGE33_MVP_ENABLED", "true");
+    const url =
+      "/mvp/v1/customer/businesses/" +
+      business.id +
+      "/appointments/" +
+      receipt.id +
+      "/staff-rating";
+    const rate = (client: MvpApiClient, score = 5, staffId = staff.id) =>
+      client.request(url, "POST", { score, staffId });
+    await expect(rate(customer)).rejects.toMatchObject({ status: 409 });
+    await db.appointment.update({
+      where: { id: receipt.id },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    });
+    await expect(rate(stranger)).rejects.toMatchObject({ status: 409 });
+    await expect(rate(customer, 4, "wrong")).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(rate(customer, 6)).rejects.toMatchObject({ status: 400 });
+    const scores = await Promise.all([rate(customer), rate(customer)]);
+    expect(scores[0]).toEqual(scores[1]);
+    expect(scores[0]).toMatchObject({
+      appointmentId: receipt.id,
+      score: 5,
+      staffId: staff.id,
+    });
+    await expect(rate(customer, 1)).rejects.toMatchObject({ status: 409 });
+    const history = await customerPanel.readOwnBookings(customer, account.id);
+    expect(history.items.find((x) => x.id === receipt.id)).toMatchObject({
+      staffScore: 5,
+      staffId: staff.id,
+    });
+    const rated = await anonymous.request<DiscoverySearchResponse>(
+      "/discovery/professionals?professionalId=" + staff.id,
+    );
+    expect(
+      rated.items
+        .find((x) => x.businessId === business.id)
+        ?.professionals.find((x) => x.id === staff.id)?.staffRating,
+    ).toEqual({ average: 5, count: 1 });
     await db.business.update({
       where: { id: business.id },
       data: { isPublic: false },

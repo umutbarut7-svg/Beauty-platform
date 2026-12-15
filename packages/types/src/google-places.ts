@@ -39,6 +39,7 @@ export type GoogleRating = {
 export function parseGoogleRating(raw: unknown): GoogleRating | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
   const { average, count, writeUrl } = raw as Partial<GoogleRating>;
+  if (average === undefined) return;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
     return;
   if (
