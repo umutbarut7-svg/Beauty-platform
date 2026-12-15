@@ -119,7 +119,7 @@ function Panel({
   const returnPending = () =>
     !!data?.ticket &&
     returnStore.has(JSON.stringify([authScopeKey, businessId, data.ticket.id]));
-  const [method, setMethod] = useState<Method>("CASH");
+  const [method, setMethod] = useState<Method | null>(null);
   const [amount, setAmount] = useState("");
   const [draft, setDraft] = useState<CollectionCommand | null>(null);
   const [uncertain, setUncertain] = useState<CollectionCommand | null>(
@@ -132,6 +132,7 @@ function Panel({
     setData(initialData);
     setDraft(null);
     setAmount("");
+    setMethod(null);
     setMessage("");
     setUncertain(pendingStore.get(scopeKey) ?? null);
     return () => {
@@ -145,6 +146,8 @@ function Panel({
     const current = ++epoch.current;
     setData(null);
     setDraft(null);
+    setMethod(null);
+    setAmount("");
     try {
       const next = await readAppointmentCollection(api, scope);
       if (current === epoch.current) {
@@ -156,6 +159,7 @@ function Panel({
     }
   }
   function prepare(full = false) {
+    if (!method) return;
     if (
       !writable ||
       !data ||
@@ -175,6 +179,7 @@ function Panel({
       const requestId =
         "collection-" + Date.now() + "-" + Math.random().toString(36).slice(2);
       setDraft({ method, amountMinor, requestId });
+      setMethod(null);
       setMessage("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Tutar geçersiz.");
@@ -346,6 +351,7 @@ function Panel({
             !returnPending() &&
             BigInt(data.remainingMinor) > 0n && (
               <>
+                <Text>Ödeme yöntemi seçin</Text>
                 <View
                   style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
                 >
@@ -381,8 +387,14 @@ function Panel({
                     borderColor: palette.border,
                   }}
                 />
-                {link("Tahsilatı hazırla", () => prepare())}
-                {link("Kalan tutarın tamamını hazırla", () => prepare(true))}
+                {method && (
+                  <>
+                    {link("Tahsilatı hazırla", () => prepare())}
+                    {link("Kalan tutarın tamamını hazırla", () =>
+                      prepare(true),
+                    )}
+                  </>
+                )}
               </>
             )
           )}

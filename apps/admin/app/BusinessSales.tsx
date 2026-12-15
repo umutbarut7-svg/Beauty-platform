@@ -144,7 +144,7 @@ export function BusinessSales({
     > | null>(null),
     [customer, setCustomer] = useState<t.SaleCustomer | null>(null);
   const [amount, setAmount] = useState(""),
-    [method, setMethod] = useState<col.Method>("CASH");
+    [method, setMethod] = useState<col.Method | "">("");
   const [draft, setDraft] = useState<{
     requestId: string;
     command: r.SalesCommand;
@@ -215,6 +215,7 @@ export function BusinessSales({
     setCounts({});
     setDraft(null);
     setAmount("");
+    setMethod("");
     setCustomers(null);
     setCustomer(null);
     setSearch("");
@@ -321,6 +322,7 @@ export function BusinessSales({
     }
   }
   function prepareCollection(full = false) {
+    if (!method) return;
     if (!writable || draft || !scope || !data || data.currency !== "TRY")
       return;
     try {
@@ -338,6 +340,7 @@ export function BusinessSales({
           amountMinor: value,
         }),
       });
+      setMethod("");
       setNotice("");
     } catch (error) {
       setNotice(
@@ -357,6 +360,7 @@ export function BusinessSales({
     const ticketId = data.ticket.id;
     clearReturn();
     setAmount("");
+    setMethod("");
     setNotice("");
     setEvidence(await tr.readRefundEvidence(api, scope, ticketId));
   }
@@ -427,6 +431,7 @@ export function BusinessSales({
     setProducts(null);
     setCounts({});
     setAmount("");
+    setMethod("");
     setNotice(
       "Sonuç belirsizse yeni finansal işlem oluşturmayın. Fiziksel ödemeyi tekrarlamayın; sunucu kayıtlarını yenileyin.",
     );
@@ -612,6 +617,8 @@ export function BusinessSales({
           clearReturn();
           setData(null);
           setDraft(null);
+          setMethod("");
+          setAmount("");
           setData(await col.readAppointmentCollection(api, scope));
         })}
       {data && (
@@ -666,6 +673,9 @@ export function BusinessSales({
                     value={method}
                     onChange={(e) => setMethod(e.target.value as col.Method)}
                   >
+                    <option value="" disabled>
+                      Ödeme yöntemi seçin
+                    </option>
                     {col.METHODS.map((m) => (
                       <option key={m} value={m}>
                         {methodNames[m]}
@@ -685,14 +695,14 @@ export function BusinessSales({
                 </label>
                 <button
                   type="button"
-                  disabled={busy || !amount.trim()}
+                  disabled={busy || !method || !amount.trim()}
                   onClick={() => prepareCollection()}
                 >
                   Tahsilatı hazırla
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !method}
                   onClick={() => prepareCollection(true)}
                 >
                   Kalan tutarın tamamını hazırla
