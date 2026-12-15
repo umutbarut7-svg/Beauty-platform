@@ -273,13 +273,16 @@ describe("customer result demand", () => {
     });
     match.mockResolvedValue({ meta: { noMatch: true }, items: [] });
     await demands.check(user, "demand");
-    expect(match).toHaveBeenCalledWith({
-      source: "TEXT",
-      service: "saç bakımı",
-      city: "istanbul",
-      entityType: "SERVICE",
-      limit: 10,
-    });
+    expect(match).toHaveBeenCalledWith(
+      {
+        source: "TEXT",
+        service: "saç bakımı",
+        city: "istanbul",
+        entityType: "SERVICE",
+        limit: 10,
+      },
+      true,
+    );
   });
   it("removes only an owned demand and its direct demand signals", async () => {
     const { demands, store, signals } = setup();
