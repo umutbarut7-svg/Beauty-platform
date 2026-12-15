@@ -1,4 +1,5 @@
 "use client";
+import { useFirstRead, Glyph } from "./DailyBoard";
 
 import { PurchaseReceipt } from "./PurchaseReceipt";
 import { useEffect, useRef, useState } from "react";
@@ -55,7 +56,7 @@ function append<T extends { id: string }>(
 export function BusinessB2B({
   api,
   businessId,
-  busy,
+  busy: parentBusy,
   run,
   restockQuery,
 }: Props) {
@@ -241,8 +242,15 @@ export function BusinessB2B({
     setListed(next?.isListed ?? false);
   }
 
+  const initial = useFirstRead(() => readQuotes("BUYER"));
+  const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Tedarikçiler ve teklifler">
+      {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
+      <div className="oz-kicker">
+        <Glyph name="bag" />
+        Satın alma
+      </div>
       <h3 id="business-suppliers-heading" tabIndex={-1}>
         Tedarikçiler ve teklifler
       </h3>
@@ -251,6 +259,33 @@ export function BusinessB2B({
         oluşturmaz.
       </p>
       {notice && <p role="status">{notice}</p>}
+      {quotes && (
+        <div className="oz-directory">
+          {[
+            [
+              "Yanıt bekleyen",
+              quotes.items.filter((q) => q.status === "REQUESTED").length,
+            ],
+            [
+              "Fiyat gelen",
+              quotes.items.filter(
+                (q) => q.status === "QUOTED" && !q.orderRecordedAt,
+              ).length,
+            ],
+            ["Sipariş", quotes.items.filter((q) => q.orderRecordedAt).length],
+          ].map(([label, count]) => (
+            <article key={label}>
+              <small>
+                {side === "BUYER" ? "Alımlarım" : "Gelen talepler"}
+                {quotes.nextCursor ? " · yüklenenler" : ""}
+              </small>
+              <h4>
+                {count} · {label}
+              </h4>
+            </article>
+          ))}
+        </div>
+      )}
       <h4>Tedarikçi bul</h4>
       <form
         onSubmit={(event) => {
@@ -299,8 +334,13 @@ export function BusinessB2B({
           {products?.items.map((item) => (
             <div key={item.id}>
               <p>
-                {item.name} · {item.sku} · {item.price} {item.currency} /{" "}
-                {units[item.unit]}
+                {item.name} · {item.sku} ·{" "}
+                {new Intl.NumberFormat("tr-TR", {
+                  style: "currency",
+                  currency: item.currency,
+                  maximumFractionDigits: 4,
+                }).format(Number(item.price))}{" "}
+                / {units[item.unit]}
               </p>
               <button
                 type="button"
@@ -365,9 +405,9 @@ export function BusinessB2B({
         </p>
       )}
       {quotes?.items.map((item) => (
-        <div key={item.id}>
+        <div className="oz-guide" key={item.id}>
           <p>
-            {item.productName} · {item.quantity} {units[item.unit]} ·{" "}
+            <b>{item.productName}</b> · {item.quantity} {units[item.unit]} ·{" "}
             {item.orderRecordedAt ? "Sipariş · " : ""}
             {statuses[item.status]} · {item.buyer.name} → {item.supplier.name}
           </p>

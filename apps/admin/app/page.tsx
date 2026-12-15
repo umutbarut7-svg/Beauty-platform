@@ -6,6 +6,7 @@ import {
   readBusinesses,
   type Business,
 } from "./business-contract";
+import { DailyBoard, Glyph } from "./DailyBoard";
 import { BusinessConnections } from "./BusinessConnections";
 import type { SaleAppointmentEntry } from "./BusinessSales";
 import { BusinessFinance } from "./BusinessFinance";
@@ -23,6 +24,7 @@ import { BusinessGrowth } from "./BusinessGrowth";
 import styles from "./business-workspace.module.css";
 
 const workspaceAreas = [
+  { id: "today", label: "Bugün", simple: true },
   { id: "appointments", label: "Randevu ve takvim", simple: true },
   { id: "customers", label: "Müşteriler", simple: true },
   { id: "finance", label: "Kasa ve finans", simple: true },
@@ -37,8 +39,8 @@ type WorkspaceMode = "simple" | "professional";
 function workspaceFor(business: Business | null) {
   return {
     business,
-    area: "appointments" as WorkspaceArea,
-    visitedAreas: new Set<WorkspaceArea>(["appointments"]),
+    area: "today" as WorkspaceArea,
+    visitedAreas: new Set<WorkspaceArea>(["today"]),
   };
 }
 
@@ -358,7 +360,7 @@ export default function HomePage() {
                         visitArea("management", "business-stock-heading")
                       }
                     >
-                      <span aria-hidden="true">▦</span> Stok
+                      <Glyph name="box" /> Stok
                     </button>
                   )}
                   {selected.canManageSchedule && (
@@ -367,7 +369,7 @@ export default function HomePage() {
                       disabled={busy}
                       onClick={() => visitArea("suppliers", "business-quotes")}
                     >
-                      <span aria-hidden="true">▤</span> Teklif ve sipariş
+                      <Glyph name="bag" /> Teklif ve sipariş
                     </button>
                   )}
                   <button
@@ -375,7 +377,7 @@ export default function HomePage() {
                     disabled={busy}
                     onClick={() => visitArea("growth", "business-assistants")}
                   >
-                    <span aria-hidden="true">✧</span> Asistanlar
+                    <Glyph name="spark" /> Asistanlar
                   </button>
                 </nav>
                 <nav className={styles.areas} aria-label="İşletme bölümleri">
@@ -394,6 +396,21 @@ export default function HomePage() {
                         aria-controls={`workspace-${item.id}`}
                         onClick={() => visitArea(item.id)}
                       >
+                        <Glyph
+                          name={
+                            (
+                              {
+                                today: "home",
+                                appointments: "calendar",
+                                customers: "people",
+                                finance: "wallet",
+                                management: "box",
+                                suppliers: "bag",
+                                growth: "spark",
+                              } as const
+                            )[item.id]
+                          }
+                        />{" "}
                         {item.label}
                       </button>
                     ))}
@@ -457,6 +474,21 @@ export default function HomePage() {
                 <a className={styles.menuLink} href="#business-menu">
                   <span aria-hidden="true">↑</span> İşletme menüsü
                 </a>
+                <WorkspacePanel
+                  id="today"
+                  area={area}
+                  visitedAreas={visitedAreas}
+                >
+                  {area === "today" && (
+                    <DailyBoard
+                      api={api}
+                      b={selected}
+                      busy={busy}
+                      role={user.role}
+                      open={visitArea}
+                    />
+                  )}
+                </WorkspacePanel>
                 <WorkspacePanel
                   id="appointments"
                   area={area}

@@ -384,3 +384,4 @@ export {
   assistantServiceMatches,
   askAssistantServiceMatch,
 } from "./assistant/assistant-service-match.js";
+export * from "./daily-workspace.js";

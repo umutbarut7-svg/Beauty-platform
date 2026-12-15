@@ -241,3 +241,188 @@ button[aria-pressed="true"] {
     transition: none !important;
   }
 }
+
+.oz-board {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.oz-board h2,
+.oz-board h3,
+.oz-bars {
+  margin: 0;
+}
+.oz-head,
+.oz-bars > div > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.oz-head small,
+.oz-bars figcaption,
+.oz-kicker {
+  letter-spacing: 0.1em;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 700;
+}
+.oz-head h2 {
+  font:
+    500 2.6rem Georgia,
+    serif;
+  letter-spacing: -0.04em;
+}
+.oz-metrics,
+.oz-pair,
+.oz-directory {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.oz-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+.oz-board .oz-metrics button,
+.oz-pair article,
+.oz-bars,
+.oz-directory article,
+.oz-guide {
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--text);
+  padding: clamp(16px, 1.5vw, 24px);
+  box-shadow: var(--panel-shadow);
+  margin: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.oz-board .oz-metrics button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  justify-content: flex-start;
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.45;
+  min-height: 164px;
+}
+.oz-board .oz-metrics button:hover,
+.oz-directory article:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+.oz-board .oz-metrics .oz-feature {
+  background:
+    radial-gradient(ellipse at top right, #936fa5, transparent 74%),
+    linear-gradient(118deg, #291937, #523267);
+  color: #fff8ef;
+  border-color: #82599a;
+}
+.oz-metrics strong {
+  display: block;
+  font-size: clamp(1.3rem, 1.65vw, 2rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.oz-metrics button > span:first-child,
+.oz-pair h3,
+nav button:has(svg),
+.oz-kicker {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.oz-pair .oz-advice,
+.oz-guide {
+  background: linear-gradient(125deg, var(--raised), var(--surface) 80%);
+  line-height: 1.6;
+}
+.oz-pair article > button {
+  margin-top: 20px;
+}
+.oz-visit {
+  display: flex;
+  gap: 12px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.oz-visit time {
+  color: var(--accent);
+  background: var(--raised);
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+.oz-visit span {
+  margin-left: auto;
+  color: var(--muted);
+}
+.oz-bars {
+  display: grid;
+  gap: 14px;
+  margin-block: 16px;
+  font-size: 0.9rem;
+}
+.oz-track {
+  display: block;
+  height: 8px;
+  background: var(--raised);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.oz-track i {
+  display: block;
+  background: linear-gradient(90deg, #785093, #b989cb);
+  height: 100%;
+  border-radius: inherit;
+}
+.oz-bars > div:nth-child(3) i {
+  background: linear-gradient(90deg, #a65f60, #d8a887);
+}
+.oz-bars > div:nth-child(4) i {
+  background: #9978ba;
+}
+.oz-directory {
+  margin-block: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+.oz-directory article h4 {
+  margin: 0;
+}
+.oz-guide {
+  margin-bottom: 16px;
+}
+.oz-guide button {
+  text-align: left;
+  margin: 4px;
+  border-radius: 14px;
+}
+.oz-guide button:disabled {
+  opacity: 0.65;
+}
+.oz-initial {
+  float: right;
+  padding: 10px 15px;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--raised);
+  font-weight: 700;
+}
+.oz-question {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: 18px 18px 3px 18px;
+  margin-left: auto;
+  width: fit-content;
+  padding: 12px 18px;
+}

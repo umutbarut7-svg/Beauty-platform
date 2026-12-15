@@ -46,6 +46,8 @@ export async function runCostedProviderCall(
     // Persist the actual spend first, but never present a result outside the
     // admitted token ceilings. No second provider request follows an overage.
     settled = true;
+    if (response.error != null)
+      throw new ServiceUnavailableException("AI_PROVIDER_UNAVAILABLE");
     if (input > context.maxInputTokens || output > context.maxOutputTokens)
       throw new ServiceUnavailableException("AI_PROVIDER_USAGE_BOUND_EXCEEDED");
     return response;

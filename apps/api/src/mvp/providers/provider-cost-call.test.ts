@@ -128,3 +128,20 @@ it("keeps an impossible zero-input usage receipt on hold", async () => {
   expect(budget.settle).not.toHaveBeenCalled();
   expect(budget.markUnknown).toHaveBeenCalledOnce();
 });
+it("accounts for confirmed usage but withholds contradictory success payloads", async () => {
+  const { budget } = fixture();
+  await expect(
+    runCostedProviderCall(
+      budget,
+      context,
+      async () => ({
+        model: "fixture",
+        error: { message: "private" },
+        usage: { prompt_tokens: 8, total_tokens: 8 },
+      }),
+      "embeddings",
+    ),
+  ).rejects.toThrow("AI_PROVIDER_UNAVAILABLE");
+  expect(budget.settle).toHaveBeenCalledWith("OPENAI", "hold", 8n, 0n);
+  expect(budget.markUnknown).not.toHaveBeenCalled();
+});

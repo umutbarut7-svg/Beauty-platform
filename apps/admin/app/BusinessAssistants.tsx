@@ -186,6 +186,15 @@ function Result({
   }
   return <p>Sonuç bu ekranda desteklenmiyor.</p>;
 }
+const questions = new Map([
+  ["Gelirimi artır", "Gelirimi nasıl artırabilirim?"],
+  ["Müşteri kazanımı", "Yeni müşterilere nasıl ulaşabilirim?"],
+  ["Gelir ve gider tahmini", "Gelir ve giderlerim nasıl görünüyor?"],
+  ["Düşük stoktaki ürünler", "Hangi ürünleri sipariş etmeliyim?"],
+  ["Boş saat kapasite", "Hangi saatlerim boş?"],
+  ["İşletme analizi", "İşletmem nasıl gidiyor?"],
+  ["Hizmet talebi", "En çok hangi hizmetler talep ediliyor?"],
+]);
 function Panel({
   api,
   businessId,
@@ -197,10 +206,12 @@ function Panel({
   const [response, setResponse] = useState<AssistantResponse | null>(null),
     [failed, setFailed] = useState(false),
     [notice, setNotice] = useState("");
+  const [last, setLast] = useState("");
   const blocked = !assistantCanSubmitQuestion(response);
   async function ask(prompt: string) {
     if (failed || blocked || !assistantPrompts[kind].includes(prompt)) return;
     try {
+      setLast(questions.get(prompt) ?? prompt);
       const client = createAssistantClient(api, businessId);
       const active = assistantCanAsk(response) ? response : null;
       const session = active ?? (await client.start(kind));
@@ -218,15 +229,15 @@ function Panel({
     }
   }
   return (
-    <article>
+    <article className="oz-guide">
       <h4>
         {kind === "BUSINESS_GROWTH"
           ? "İşletme AI asistanı"
           : "Profesyonel AI asistanı"}
       </h4>
       <p>
-        Mevcut kayıtlara dayalı bilgi. Bu ekran işlem onaylamaz, rezervasyon
-        veya kampanya başlatmaz.
+        Bugün neyi inceleyelim? Bir soru seç. Yanıtı kayıtlarına göre
+        hazırlayacağım. İşlem başlatmam.
       </p>
       {!blocked &&
         !failed &&
@@ -237,9 +248,10 @@ function Panel({
             disabled={busy}
             onClick={() => void run(() => ask(prompt))}
           >
-            {prompt}
+            {questions.get(prompt) ?? prompt}
           </button>
         ))}
+      {last && <p className="oz-question">{last}</p>}
       {notice && <p role="alert">{notice}</p>}
       {response && !failed && (
         <div role="status">

@@ -1,4 +1,5 @@
 "use client";
+import { useFirstRead, Bars, localDay } from "./DailyBoard";
 import { useState } from "react";
 import { FinanceIntegrity } from "./FinanceIntegrity";
 import { AICostOverview } from "./AICostOverview";
@@ -29,11 +30,7 @@ type Props = {
   run: (action: () => Promise<void>) => Promise<void>;
 };
 const money = (v: string | null | undefined, currency: string) =>
-  v == null
-    ? "—"
-    : currency === "TRY"
-      ? formatMinorUnits(v, currency)
-      : v + " " + currency + " (alt birim)";
+  v == null ? "—" : formatMinorUnits(v, currency);
 const tenderName = (v: string | null) =>
   v === "CASH"
     ? "Nakit"
@@ -119,24 +116,43 @@ export function BusinessFinance({
       ],
     });
   }
+  const initial = useFirstRead(() =>
+    financialReconciliation
+      .readRevenueSummary(api, businessId)
+      .then(setSummary),
+  );
   return (
     <div className="finance-grid">
       <section>
         <h3>Son 30 günlük gelir</h3>
+        {initial === "reading" && (
+          <p role="status">Gelir özeti hazırlanıyor…</p>
+        )}
         <p>
           Kayıtlı finans hareketleri; banka bakiyesi veya işletme kârı değildir.
         </p>
-        {btn("Gelir özetini yükle", async () => {
-          setSummary(null);
-          setSummary(
-            await financialReconciliation.readRevenueSummary(api, businessId),
-          );
-        })}
+        {initial !== "reading" &&
+          btn(
+            summary ? "Özeti yenile" : "Gelir özetini tekrar al",
+            async () => {
+              setSummary(null);
+              setSummary(
+                await financialReconciliation.readRevenueSummary(
+                  api,
+                  businessId,
+                ),
+              );
+            },
+          )}
         {summary && (
           <>
             <p>
-              {summary.start} – {summary.endExclusive} (bitiş hariç) ·{" "}
-              {summary.timezone}
+              {localDay(summary.start)} –{" "}
+              {localDay(
+                new Date(Date.parse(summary.endExclusive) - 86400000)
+                  .toISOString()
+                  .slice(0, 10),
+              )}
             </p>
             {!summary.fullHistoryPossible && (
               <p>İşletme geçmişi 30 günü kapsamıyor.</p>
@@ -144,6 +160,21 @@ export function BusinessFinance({
             {!summary.totals.length && <p>Finans kaydı yok.</p>}
             {summary.totals.map((t) => (
               <dl key={t.currency}>
+                <dd>
+                  <Bars
+                    title={"Tahsilat ve kesintiler · " + t.currency}
+                    rows={[
+                      ["Tahsilat", t.grossRevenueMinor],
+                      ["İade", t.refundsMinor],
+                      ["Komisyon", t.commissionMinor],
+                      ["Platform", t.platformFeeMinor],
+                    ].map(([label, value]) => ({
+                      label: label!,
+                      value: value!,
+                      display: money(value!, t.currency),
+                    }))}
+                  />
+                </dd>
                 <dt>Brüt tahsilat</dt>
                 <dd>{money(t.grossRevenueMinor, t.currency)}</dd>
                 <dt>İadeler</dt>

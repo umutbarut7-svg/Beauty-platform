@@ -1,3 +1,5 @@
+import { CustomerHome, BusinessHome, PassportIntro } from "./StudioHome";
+import { StudioIcon } from "./StudioIcon";
 import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState } from "react";
@@ -1096,12 +1098,20 @@ export default function App() {
                 {!catalog ? (
                   <>
                     <View style={styles.hero}>
-                      <Text style={styles.eyebrow}>KENDİNE ZAMAN AYIR</Text>
-                      <Text style={styles.title}>Sana iyi geleni keşfet.</Text>
-                      <Text style={styles.body}>
-                        İşletmeleri incele, hizmetini seç ve sana uygun saati
-                        bul.
-                      </Text>
+                      {user.role === "CUSTOMER" &&
+                      !matches.length &&
+                      !discoveryQuery.trim() ? (
+                        <CustomerHome
+                          key={user.id}
+                          api={api}
+                          actor={user.id}
+                          busy={busy}
+                          onOpen={navigate}
+                          onBook={openSharedBooking}
+                        />
+                      ) : (
+                        <Text style={styles.title}>Hizmetleri keşfet</Text>
+                      )}
                     </View>
                     {discoveryMode === "smart" && (
                       <Text style={styles.body}>
@@ -1848,23 +1858,13 @@ export default function App() {
             )}
             {mode === "customer" && screen === "passport" && (
               <>
-                <View style={styles.hero}>
-                  <Text style={styles.eyebrow}>SENİN BAKIM GEÇMİŞİN</Text>
-                  <Text style={styles.title}>Bakımım</Text>
-                  <Text style={styles.body}>
-                    Tamamlanan deneyimlerin ve kaydedilmiş sonuçların burada.
-                  </Text>
-                </View>
-                {button(
-                  "Bakım geçmişimi yenile",
-                  async () => {
-                    setRefresh((value) => value + 1);
-                  },
-                  true,
-                )}
+                <PassportIntro
+                  count={passport.length}
+                  more={!!passportCursor}
+                />
                 {passportReady && !loading && !passport.length && (
                   <View style={styles.empty}>
-                    <Text style={styles.emptyMark}>✧</Text>
+                    <StudioIcon name="passport" size={34} />
                     <Text style={styles.heading}>Hikâyen burada birikecek</Text>
                     <Text style={styles.body}>
                       İşletmenin kaydettiği sonuç ve senin memnuniyet bildirimin
@@ -1948,13 +1948,27 @@ export default function App() {
             )}
             {mode === "business" && screen === "workspace" && (
               <>
-                <View style={styles.hero}>
-                  <Text style={styles.eyebrow}>ORZELL İŞLETME</Text>
-                  <Text style={styles.title}>İşletmene hoş geldin.</Text>
-                  <Text style={styles.body}>
-                    Ekibini, hizmetlerini ve randevularını tek yerden yönet.
-                  </Text>
-                </View>
+                {business?.timezone ? (
+                  <>
+                    <Text style={styles.title}>{business.name}</Text>
+                    <BusinessHome
+                      key={JSON.stringify([
+                        user.id,
+                        business.id,
+                        business.canReadFinance,
+                        business.canManageSchedule,
+                        business.canManageAppointments,
+                      ])}
+                      api={api}
+                      b={business}
+                      role={user.role}
+                      busy={busy}
+                      open={openWorkspaceDestination}
+                    />
+                  </>
+                ) : (
+                  <Text style={styles.title}>İşletmem</Text>
+                )}
                 {!singleBusiness && (
                   <View style={styles.card}>
                     <Text style={styles.heading}>İşletmeni seç</Text>
@@ -1994,7 +2008,9 @@ export default function App() {
                 {business && (
                   <>
                     <View style={styles.card}>
-                      <Text style={styles.heading}>{business.name}</Text>
+                      {!business.timezone && (
+                        <Text style={styles.heading}>{business.name}</Text>
+                      )}
                       <Text style={styles.small}>
                         {business.isVerified
                           ? "Doğrulanmış işletme"
@@ -3030,14 +3046,7 @@ export default function App() {
               onPress={() => navigate(tab.screen)}
               style={[styles.tab, activeTab === tab.screen && styles.activeTab]}
             >
-              <Text
-                style={[
-                  styles.tabMark,
-                  activeTab === tab.screen && styles.activeTabText,
-                ]}
-              >
-                {tab.mark}
-              </Text>
+              <StudioIcon name={tab.screen} />
               <Text
                 style={[
                   styles.tabLabel,

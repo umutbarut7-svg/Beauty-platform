@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports, @typescript-eslint/no-explicit-any */
+import { readCapacity } from "./daily-capacity.js";
 import {
   BadRequestException,
   ForbiddenException,
@@ -23,6 +24,10 @@ export class BusinessIntelligenceService {
     @Inject(PRISMA_SERVICE) private readonly db: PrismaService,
     private readonly engine: BusinessIntelligenceEngine,
   ) {}
+  async capacity(u: AuthenticatedUser, b: string) {
+    await this.authorize(u, b);
+    return readCapacity(this.db, b);
+  }
   async overview(u: AuthenticatedUser, b: string) {
     await this.authorize(u, b);
     const p = await this.db.businessIntelligenceProfile.findUnique({

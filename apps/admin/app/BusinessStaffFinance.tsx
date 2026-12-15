@@ -1,4 +1,5 @@
 "use client";
+import { useFirstRead, Bars } from "./DailyBoard";
 import { useState } from "react";
 import {
   staffFinance as s,
@@ -15,15 +16,12 @@ type Props = {
   writable: boolean;
   onPrepare: (command: r.StaffRecoveryCommand) => void;
 };
-const money = (n: string, currency: string) =>
-  currency === "TRY"
-    ? formatMinorUnits(n, currency)
-    : n + " " + currency + " (alt birim)";
+const money = (n: string, currency: string) => formatMinorUnits(n, currency);
 export function BusinessStaffFinance({
   api,
   businessId,
   timezone,
-  busy,
+  busy: parentBusy,
   run,
   writable,
   onPrepare,
@@ -102,8 +100,11 @@ export function BusinessStaffFinance({
       );
     }
   }
+  const initial = useFirstRead(() => loadReport());
+  const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Personel finans yönetimi">
+      {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
       <h3 id="business-earnings" tabIndex={-1}>
         Personel kazançları ve komisyon
       </h3>
@@ -125,15 +126,27 @@ export function BusinessStaffFinance({
           }}
         />
       </label>
-      {btn("Personel raporunu yükle", loadReport)}
+      {btn(month ? "Seçili ayı göster" : "Raporu yenile", loadReport)}
       {notice && <p role="status">{notice}</p>}
       {report && (
         <>
           <p>
-            {report.month} · {report.timezone}
+            {new Date(report.month + "-01T12:00:00Z").toLocaleDateString(
+              "tr-TR",
+              { month: "long", year: "numeric", timeZone: "UTC" },
+            )}
           </p>
           {!report.canManage && <p>Yalnızca görüntüleme yetkisi.</p>}
           {!report.rows.length && <p>Personel kaydı yok.</p>}
+          {report.rows.length > 0 && (
+            <Bars
+              title="Tamamlanan hizmetler · ilk 5"
+              rows={[...report.rows]
+                .sort((a, b) => b.completed - a.completed)
+                .slice(0, 5)
+                .map((x) => ({ label: x.name, value: String(x.completed) }))}
+            />
+          )}
           {report.rows.map((x) => (
             <article key={x.staffId}>
               <h4>
@@ -144,7 +157,10 @@ export function BusinessStaffFinance({
                 {x.completed} tamamlanan hizmet · Oran:{" "}
                 {x.currentRate === null
                   ? "Tanımlı değil"
-                  : "%" + (x.currentRate / 100).toFixed(2)}
+                  : "%" +
+                    (x.currentRate / 100).toLocaleString("tr-TR", {
+                      minimumFractionDigits: 2,
+                    })}
               </p>
               {x.totals.map((t) => (
                 <p key={t.currency}>

@@ -42,7 +42,9 @@ export class MvpApiClient {
       throw new Error("API bağlantısı HTTPS kullanmalıdır.");
     this.baseUrl = baseUrl.replace(/\/$/, "");
   }
+  private pendingReads = new Map<string, Promise<unknown>>();
   clear() {
+    this.pendingReads.clear();
     this.accessToken = "";
     this.refreshToken = "";
     this.generation++;
@@ -67,6 +69,34 @@ export class MvpApiClient {
       await this.request("/auth/logout", "POST", { refreshToken });
   }
   async request<T>(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    options?: { multipart?: boolean; timeoutMs?: number },
+  ): Promise<T> {
+    if (
+      method !== "GET" ||
+      body !== undefined ||
+      options ||
+      !/^\/(?:businesses\/[A-Za-z0-9_-]+\/(?:intelligence\/(?:daily-capacity|recommendations)|financial\/(?:daily-close|revenue-summary)|appointments\/day|products)|mvp\/v1\/customer\/bookings)(?:\?|$)/.test(
+        path,
+      )
+    ) {
+      if (method !== "GET") this.pendingReads.clear();
+      return this.perform<T>(path, method, body, options);
+    }
+    const existing = this.pendingReads.get(path);
+    if (existing) return existing as Promise<T>;
+    const request = this.perform<T>(path, method, body, options);
+    this.pendingReads.set(path, request);
+    try {
+      return await request;
+    } finally {
+      if (this.pendingReads.get(path) === request)
+        this.pendingReads.delete(path);
+    }
+  }
+  private async perform<T>(
     path: string,
     method = "GET",
     body?: unknown,

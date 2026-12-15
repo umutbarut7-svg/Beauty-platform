@@ -1,4 +1,5 @@
 "use client";
+import { useFirstRead, Bars } from "./DailyBoard";
 import { useState } from "react";
 import {
   businessInventory as inventory,
@@ -36,7 +37,7 @@ export function BusinessInventory({
   businessId,
   timezone,
   onRestock,
-  busy,
+  busy: parentBusy,
   run,
 }: Props) {
   const [page, setPage] = useState<Awaited<
@@ -150,8 +151,11 @@ export function BusinessInventory({
     setImportNotice(items.length + " ürün kaydedildi.");
     await load();
   }
+  const initial = useFirstRead(() => load(false, false));
+  const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Ürün ve stok yönetimi">
+      {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
       <h3 id="business-stock-heading" tabIndex={-1}>
         Ürünler ve stok
       </h3>
@@ -159,7 +163,7 @@ export function BusinessInventory({
         Ürün bilgilerini ve hareket geçmişini işletme kapsamında yönetin. Stok
         giriş ve çıkışlarını mevcut miktar ve işlem geçmişine göre onaylayın.
       </p>
-      {btn("Ürünleri ve stokları yükle", async () => {
+      {btn(lowOnly ? "Tüm ürünler" : "Stokları yenile", async () => {
         setNotice("");
         await load(false, false);
       })}
@@ -352,6 +356,34 @@ export function BusinessInventory({
                 "Henüz ürün yok. İlk ürününüzü ekleyebilir veya toplu kayıt yapabilirsiniz."
               )}
             </div>
+          )}
+          {page.items.length > 0 && (
+            <Bars
+              title={
+                "Stok dağılımı · " +
+                page.items.length +
+                " ürün" +
+                (page.nextCursor ? " (yüklenenler)" : "")
+              }
+              rows={["Eşiğin üstünde", "Kritik", "Tükendi", "Pasif"].map(
+                (label, i) => ({
+                  label,
+                  value: String(
+                    page.items.filter(
+                      (p) =>
+                        (!p.isActive
+                          ? 3
+                          : scaled(p.stockQuantity) === 0n
+                            ? 2
+                            : scaled(p.stockQuantity) <=
+                                scaled(p.lowStockThreshold)
+                              ? 1
+                              : 0) === i,
+                    ).length,
+                  ),
+                }),
+              )}
+            />
           )}
           {page.items.map((p) => (
             <article key={p.id}>
