@@ -29,6 +29,7 @@ import { MonetizationEngine } from "./monetization-engine.service.js";
 import { forecastCalendar } from "./forecast-calendar.js";
 import { describeCreditGrant } from "./grant-credit-balance.js";
 import type {
+  TenderCorrectionDto,
   AppointmentTender,
   TicketProductDto,
   RetailTicketDto,
@@ -359,7 +360,13 @@ export class MonetizationService {
       }
       await this.lockChargeRefund(tx, businessId, input.originalEntryId);
       await this.assertRefundAmount(tx, original, input.amountMinor);
-      const record = await this.writeRefund(tx, user, original, input);
+      const effective =
+        original.sourceType === "APPOINTMENT"
+          ? await tx.effectiveLedgerEntry.findFirstOrThrow({
+              where: { businessId, id: original.id },
+            })
+          : original;
+      const record = await this.writeRefund(tx, user, effective, input);
       await this.audit.record(
         {
           businessId,
@@ -500,7 +507,7 @@ export class MonetizationService {
         const scope = this.appointmentChargeScope(businessId, saleId, retail);
         const [{ currency, total }, charges, paid] = await Promise.all([
           this.collectionValue(tx, businessId, saleId, retail),
-          tx.financialLedgerEntry.findMany({
+          tx.effectiveLedgerEntry.findMany({
             where: { ...scope, tenderMethod: { not: null } },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 51,
@@ -727,7 +734,7 @@ export class MonetizationService {
             businessId,
             allocation.originalEntryId,
           );
-          const original = await tx.financialLedgerEntry.findFirst({
+          const original = await tx.effectiveLedgerEntry.findFirst({
             where: {
               ...this.appointmentChargeScope(businessId, saleId, retail),
               id: allocation.originalEntryId,
@@ -976,7 +983,7 @@ export class MonetizationService {
           `SELECT COALESCE(SUM("amountMinor"::numeric) FILTER (WHERE type='CHARGE' AND "tenderMethod"::text=$3),0)::text AS collected,
                 COALESCE(SUM("amountMinor"::numeric) FILTER (WHERE type='REFUND' AND "tenderMethod"::text=$3),0)::text AS refunded,
                 COUNT(*) FILTER (WHERE "tenderMethod" IS NULL)::text AS "unknownCount"
-         FROM "FinancialLedgerEntry" WHERE "businessId"=$1 AND currency=$2
+         FROM "EffectiveLedgerEntry" WHERE "businessId"=$1 AND currency=$2
            AND "createdAt">=$4 AND "createdAt"<$5 AND type IN ('CHARGE','REFUND')`,
           businessId,
           input.currency,
@@ -1778,7 +1785,7 @@ export class MonetizationService {
   private async expectedCash(tx: PrismaService, shift: CashShift) {
     const scope = { businessId: shift.businessId, currency: shift.currency };
     const [totals, movements] = await Promise.all([
-      tx.financialLedgerEntry.groupBy({
+      tx.effectiveLedgerEntry.groupBy({
         by: ["type"],
         where: {
           ...scope,
@@ -1787,13 +1794,7 @@ export class MonetizationService {
           type: { in: ["CHARGE", "REFUND"] },
         },
         _sum: { amountMinor: true },
-      }) as Promise<
-        Array<
-          Pick<FinancialLedgerEntry, "type"> & {
-            _sum: { amountMinor: bigint | null };
-          }
-        >
-      >,
+      }),
       tx.cashDrawerMovement.groupBy({
         by: ["direction"],
         where: { ...scope, shiftId: shift.id },
@@ -1865,7 +1866,7 @@ export class MonetizationService {
           staffAccruals,
           staffPayments,
         ] = await Promise.all([
-          tx.financialLedgerEntry.findMany({
+          tx.effectiveLedgerEntry.findMany({
             where: { businessId, createdAt: period },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             take: maxRows + 1,
@@ -2078,7 +2079,7 @@ export class MonetizationService {
         const where = { businessId, createdAt: period };
         const [entries, drawer, discounts, tickets, shifts, personnel] =
           await Promise.all([
-            tx.financialLedgerEntry.groupBy({
+            tx.effectiveLedgerEntry.groupBy({
               by: ["currency", "type", "tenderMethod", "actorId"],
               where: {
                 ...where,
@@ -2087,14 +2088,7 @@ export class MonetizationService {
                 },
               },
               _sum: { amountMinor: true },
-            }) as Promise<
-              Array<
-                Pick<
-                  FinancialLedgerEntry,
-                  "currency" | "type" | "tenderMethod" | "actorId"
-                > & { _sum: { amountMinor: bigint | null } }
-              >
-            >,
+            }),
             tx.cashDrawerMovement.groupBy({
               by: ["currency", "direction", "actorId"],
               where,
@@ -2299,6 +2293,181 @@ export class MonetizationService {
     };
   }
 
+  async tenderHistory(
+    user: AuthenticatedUser,
+    businessId: string,
+    entryId: string,
+    before?: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    if (
+      before !== undefined &&
+      (!/^[1-9][0-9]{0,9}$/.test(before) || Number(before) > 2147483647)
+    )
+      throw new BadRequestException("Invalid revision");
+    const rows = await this.db.tenderCorrection.findMany({
+      where: {
+        businessId,
+        entryId,
+        ...(before ? { revision: { lt: Number(before) } } : {}),
+      },
+      orderBy: { revision: "desc" },
+      take: 21,
+      select: {
+        actorId: true,
+        priorMethod: true,
+        method: true,
+        reason: true,
+        revision: true,
+        createdAt: true,
+      },
+    });
+    return {
+      businessId,
+      entryId,
+      items: rows.slice(0, 20),
+      hasMore: rows.length > 20,
+    };
+  }
+  async correctTender(
+    user: AuthenticatedUser,
+    businessId: string,
+    entryId: string,
+    input: TenderCorrectionDto,
+  ) {
+    const reason = input.reason.trim();
+    if (reason.length < 3 || input.priorMethod === input.method)
+      throw new BadRequestException(
+        "A different method and a reason are required",
+      );
+    return this.db.$transaction(
+      async (tx: PrismaService) => {
+        await this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "financial:manage",
+          tx,
+        );
+        await this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "member:manage",
+          tx,
+        );
+        await tx.$queryRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+          JSON.stringify(["external-tender-links", businessId]),
+        );
+        await this.lockCollection(tx, businessId, input.saleId, input.retail);
+        await this.lockChargeRefund(tx, businessId, entryId);
+        const row = await tx.effectiveLedgerEntry.findFirst({
+          where: {
+            businessId,
+            id: entryId,
+            type: "CHARGE",
+            currency: "TRY",
+            sourceId: input.saleId,
+            sourceType: input.retail ? "RETAIL_TICKET" : "APPOINTMENT",
+            reason: input.retail
+              ? "MANUAL_RETAIL_COLLECTION"
+              : "MANUAL_APPOINTMENT_COLLECTION",
+          },
+        });
+        if (!row) throw new NotFoundException("Manual collection not found");
+        if (row.amountMinor.toString() !== input.amountMinor)
+          throw new ConflictException("Amount changed");
+        const receipt = {
+          businessId,
+          entryId,
+          requestId: input.requestId,
+          priorMethod: input.priorMethod,
+          method: input.method,
+          revision: input.revision + 1,
+          amountMinor: input.amountMinor,
+          currency: "TRY",
+        };
+        const previous = await tx.tenderCorrection.findUnique({
+          where: {
+            businessId_requestId: { businessId, requestId: input.requestId },
+          },
+        });
+        if (previous) {
+          if (
+            previous.entryId !== entryId ||
+            previous.actorId !== user.id ||
+            previous.revision !== receipt.revision ||
+            previous.method !== input.method ||
+            previous.priorMethod !== input.priorMethod ||
+            previous.reason !== reason
+          )
+            throw new ConflictException("Correction request already used");
+          return receipt;
+        }
+        if (
+          row.tenderRevision !== input.revision ||
+          row.tenderMethod !== input.priorMethod ||
+          (await tx.refundRecord.findFirst({
+            where: { businessId, originalEntryId: entryId },
+          })) ||
+          (await tx.externalTenderLink.findFirst({
+            where: { businessId, ledgerEntryId: entryId, status: "ACTIVE" },
+          }))
+        )
+          throw new ConflictException(
+            "Check current tender, refunds and statement links",
+          );
+        let shiftId: string | null = null;
+        if (input.method === "CASH" || input.priorMethod === "CASH") {
+          shiftId = await this.lockOpenCashShift(tx, businessId, row.currency);
+          const shift = await tx.cashShift.findUniqueOrThrow({
+            where: { id: shiftId, businessId },
+          });
+          if (
+            shift.openedAt > row.createdAt ||
+            shift.closedAt ||
+            (input.priorMethod === "CASH" &&
+              (row.cashShiftId !== shiftId ||
+                row.amountMinor > (await this.expectedCash(tx, shift))))
+          )
+            throw new ConflictException(
+              "Original shift closed or insufficient drawer cash",
+            );
+        }
+        await tx.tenderCorrection.create({
+          data: {
+            businessId,
+            entryId,
+            reason,
+            shiftId,
+            currency: row.currency,
+            actorId: user.id,
+            requestId: input.requestId,
+            revision: receipt.revision,
+            priorMethod: input.priorMethod,
+            method: input.method,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            businessId,
+            actorId: user.id,
+            actorType: "USER",
+            action: "financial.tender_corrected",
+            resourceType: "FinancialLedgerEntry",
+            resourceId: entryId,
+            result: "SUCCEEDED",
+            metadata: { ...receipt, shiftId },
+          },
+        });
+        return receipt;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
   async appointmentCollection(
     user: AuthenticatedUser,
     businessId: string,
@@ -2319,7 +2488,7 @@ export class MonetizationService {
       async (tx: PrismaService) => {
         const [sale, entries, paid] = await Promise.all([
           this.collectionValue(tx, businessId, appointmentId, retail),
-          tx.financialLedgerEntry.findMany({
+          tx.effectiveLedgerEntry.findMany({
             where,
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 50,
@@ -2340,8 +2509,11 @@ export class MonetizationService {
       ...(retail ? { ticketId: appointmentId } : { appointmentId }),
       currency,
       remainingMinor: (remaining > 0n ? remaining : 0n).toString(),
-      items: entries.map((entry: FinancialLedgerEntry) =>
-        this.collectionReceipt(entry),
+      items: entries.map(
+        (entry: FinancialLedgerEntry & { tenderRevision: number }) => ({
+          ...this.collectionReceipt(entry),
+          ...(entry.tenderRevision ? { revision: entry.tenderRevision } : {}),
+        }),
       ),
     };
   }

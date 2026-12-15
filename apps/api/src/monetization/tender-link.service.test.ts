@@ -57,6 +57,7 @@ function fixture() {
     },
     externalTenderLink: links,
     financialLedgerEntry: ledger,
+    effectiveLedgerEntry: ledger,
     auditLog: { create: audit },
     $queryRawUnsafe: vi.fn(),
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),

@@ -43,6 +43,9 @@ function fixture() {
         .fn()
         .mockImplementation(({ data }) => ({ id: "usage", ...data })),
     },
+    get effectiveLedgerEntry() {
+      return db.financialLedgerEntry;
+    },
     financialLedgerEntry: {
       findFirst: vi.fn().mockResolvedValue(charge),
       create: vi.fn().mockImplementation(({ data }) => ({

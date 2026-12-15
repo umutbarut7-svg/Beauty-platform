@@ -1,5 +1,6 @@
 "use client";
 import { InvoiceHandoff } from "./InvoiceHandoff";
+import { ApiError } from "@beauty-platform/types";
 import { useEffect, useRef, useState } from "react";
 import { BusinessStaffFinance } from "./BusinessStaffFinance";
 import {
@@ -654,11 +655,28 @@ export function BusinessSales({
             />
           )}
           <h4>Son tahsilatlar (iade hariç)</h4>
-          {data.items.map((x) => (
-            <p key={x.id}>
-              {x.method ? methodNames[x.method] : "Bilinmiyor"} ·{" "}
-              {money(x.amountMinor, data.currency)}
-            </p>
+          {data.items.map((row) => (
+            <div key={row.id + ":" + (row.revision ?? 0)}>
+              <p>
+                {row.method ? methodNames[row.method] : "Yöntem bilinmiyor"} ·{" "}
+                {money(row.amountMinor, data.currency)}
+              </p>
+              {scope && row.method && data.currency === "TRY" && (
+                <Correction
+                  api={api}
+                  scope={scope}
+                  row={row}
+                  busy={busy}
+                  run={run}
+                  writable={writable && !draft && !evidence}
+                  refresh={async () => {
+                    clearReturn();
+                    setData(null);
+                    setData(await col.readAppointmentCollection(api, scope));
+                  }}
+                />
+              )}
+            </div>
           ))}
           {writable &&
             !draft &&
@@ -1011,5 +1029,110 @@ export function BusinessSales({
         </article>
       )}
     </section>
+  );
+}
+
+function Correction({
+  api,
+  scope,
+  row,
+  busy,
+  run,
+  writable,
+  refresh,
+}: {
+  api: MvpApiClient;
+  scope: col.CollectionScope;
+  row: col.PaymentRow;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  writable: boolean;
+  refresh: () => Promise<void>;
+}) {
+  const [reason, setReason] = useState("");
+  const [history, setHistory] = useState<col.CorrectionHistory | null>(null);
+  const [editing, setEditing] = useState(false);
+  const locked = useRef(false);
+  const button = (label: string, action: () => void, disabled = false) => (
+    <button type="button" disabled={busy || disabled} onClick={action}>
+      {label}
+    </button>
+  );
+  function load() {
+    void run(async () => {
+      const page = await col.readCorrections(
+        api,
+        scope,
+        row,
+        history?.items.at(-1)?.revision,
+      );
+      setHistory({
+        ...page,
+        items: [...(history?.items ?? []), ...page.items],
+      });
+    });
+  }
+  function save(method: col.Method) {
+    if (locked.current || !writable || busy) return;
+    locked.current = true;
+    void run(async () => {
+      try {
+        await col.correctTender(api, scope, row, method, reason);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401))
+          await refresh();
+        throw error;
+      }
+      await refresh();
+    }).finally(() => {
+      locked.current = false;
+    });
+  }
+  return (
+    <div>
+      {row.revision && (!history || history.hasMore)
+        ? button(history ? "Daha eski düzeltmeler" : "Düzeltme geçmişi", load)
+        : null}
+      {history?.items.map((item) => (
+        <p key={item.revision}>
+          {new Date(item.createdAt).toLocaleString("tr-TR")} · {item.actorId} ·{" "}
+          {methodNames[item.priorMethod]} → {methodNames[item.method]} ·{" "}
+          {item.reason}
+        </p>
+      ))}
+      {writable &&
+        (!editing ? (
+          button("Yöntemi düzelt", () => setEditing(true))
+        ) : (
+          <div>
+            <p>
+              Yalnızca kayıt yöntemi değişir. Yeni tahsilat veya iade yapılmaz.
+              Nakit için ilk işlemin kasası açık olmalı.
+            </p>
+            <label>
+              Düzeltme nedeni
+              <input
+                disabled={busy}
+                value={reason}
+                maxLength={300}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            {col.METHODS.filter((m) => m !== row.method).map((m) => (
+              <div key={m}>
+                {button(
+                  methodNames[m] + " olarak kaydet",
+                  () => save(m),
+                  reason.trim().length < 3,
+                )}
+              </div>
+            ))}
+            {button("Vazgeç", () => {
+              setReason("");
+              setEditing(false);
+            })}
+          </div>
+        ))}
+    </div>
   );
 }

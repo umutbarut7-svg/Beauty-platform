@@ -14,6 +14,7 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import {
   ForecastDto,
   ExternalTenderComparisonDto,
+  TenderCorrectionDto,
   AppointmentCollectionDto,
   AppointmentTicketDto,
   RetailTicketDto,
@@ -96,6 +97,25 @@ export class MonetizationController {
     @Body() dto: ExternalTenderComparisonDto,
   ) {
     return this.service.externalTenderComparison(user, businessId, dto);
+  }
+  @Post("collections/:entryId/corrections")
+  correctTender(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("entryId", ResourceIdPipe) entryId: string,
+    @Body() dto: TenderCorrectionDto,
+  ) {
+    return this.service.correctTender(user, businessId, entryId, dto);
+  }
+  @Get("collections/:entryId/corrections")
+  @Header("Cache-Control", "private, no-store")
+  tenderHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("entryId", ResourceIdPipe) entryId: string,
+    @Query("before") before?: string,
+  ) {
+    return this.service.tenderHistory(user, businessId, entryId, before);
   }
   @Get("cash-shift") cashShift(
     @CurrentUser() user: AuthenticatedUser,

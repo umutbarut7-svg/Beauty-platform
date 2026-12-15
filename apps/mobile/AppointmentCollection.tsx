@@ -1,6 +1,11 @@
+import { ApiError } from "@beauty-platform/types";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  appointmentCollection as col,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitSalesRecovery } from "./sales-recovery";
@@ -336,10 +341,29 @@ function Panel({
           )}
           <Text>Son tahsilat kayıtları (iade hariç)</Text>
           {data.items.map((row) => (
-            <Text key={row.id}>
-              {row.method ? names[row.method] : "Yöntem bilinmiyor"} ·{" "}
-              {money(row.amountMinor, data.currency)}
-            </Text>
+            <View key={row.id + ":" + (row.revision ?? 0)}>
+              <Text>
+                {row.method ? names[row.method] : "Yöntem bilinmiyor"} ·{" "}
+                {money(row.amountMinor, data.currency)}
+              </Text>
+              {scope && row.method && data.currency === "TRY" && (
+                <Correction
+                  api={api}
+                  scope={scope}
+                  row={row}
+                  busy={busy}
+                  run={run}
+                  writable={
+                    writable &&
+                    !draft &&
+                    !uncertain &&
+                    !ticketPending() &&
+                    !returnPending()
+                  }
+                  refresh={refresh}
+                />
+              )}
+            </View>
           ))}
           {data.currency !== "TRY" ? (
             <Text>Bu para biriminde manuel tahsilat henüz etkin değil.</Text>
@@ -429,6 +453,121 @@ function Panel({
           )}
         </>
       )}
+    </View>
+  );
+}
+
+function Correction({
+  api,
+  scope,
+  row,
+  busy,
+  run,
+  writable,
+  refresh,
+}: {
+  api: MvpApiClient;
+  scope: col.CollectionScope;
+  row: col.PaymentRow;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  writable: boolean;
+  refresh: () => Promise<void>;
+}) {
+  const palette = useOrzellPalette();
+  const [reason, setReason] = useState("");
+  const [history, setHistory] = useState<col.CorrectionHistory | null>(null);
+  const [editing, setEditing] = useState(false);
+  const locked = useRef(false);
+  const button = (label: string, action: () => void, disabled = false) => (
+    <Pressable
+      accessibilityRole="button"
+      disabled={busy || disabled}
+      onPress={action}
+      style={{ paddingVertical: 12, opacity: busy || disabled ? 0.5 : 1 }}
+    >
+      <Text>{label}</Text>
+    </Pressable>
+  );
+  function load() {
+    void run(async () => {
+      const page = await col.readCorrections(
+        api,
+        scope,
+        row,
+        history?.items.at(-1)?.revision,
+      );
+      setHistory({
+        ...page,
+        items: [...(history?.items ?? []), ...page.items],
+      });
+    });
+  }
+  function save(method: col.Method) {
+    if (locked.current || !writable || busy) return;
+    locked.current = true;
+    void run(async () => {
+      try {
+        await col.correctTender(api, scope, row, method, reason);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401))
+          await refresh();
+        throw error;
+      }
+      await refresh();
+    }).finally(() => {
+      locked.current = false;
+    });
+  }
+  return (
+    <View>
+      {row.revision && (!history || history.hasMore)
+        ? button(history ? "Daha eski düzeltmeler" : "Düzeltme geçmişi", load)
+        : null}
+      {history?.items.map((item) => (
+        <Text key={item.revision}>
+          {new Date(item.createdAt).toLocaleString("tr-TR")} · {item.actorId} ·{" "}
+          {names[item.priorMethod]} → {names[item.method]} · {item.reason}
+        </Text>
+      ))}
+      {writable &&
+        (!editing ? (
+          button("Yöntemi düzelt", () => setEditing(true))
+        ) : (
+          <View>
+            <Text>
+              Yalnızca kayıt yöntemi değişir. Yeni tahsilat veya iade yapılmaz.
+              Nakit için ilk işlemin kasası açık olmalı.
+            </Text>
+            <TextInput
+              accessibilityLabel="Düzeltme nedeni"
+              placeholder="Düzeltme nedeni"
+              value={reason}
+              maxLength={300}
+              editable={!busy}
+              onChangeText={setReason}
+              style={{
+                color: palette.text,
+                borderColor: palette.border,
+                borderWidth: 1,
+                padding: 10,
+              }}
+            />
+            {col.METHODS.filter((m) => m !== row.method).map((m) => (
+              <View key={m}>
+                {button(
+                  names[m] + " olarak kaydet",
+                  () => save(m),
+                  reason.trim().length < 3,
+                )}
+              </View>
+            ))}
+            {button("Vazgeç", () => {
+              setReason("");
+              setEditing(false);
+            })}
+          </View>
+        ))}
     </View>
   );
 }

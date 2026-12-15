@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  previewFeatures = ["views"]
+  provider        = "prisma-client-js"
 }
 
 datasource db {
@@ -5043,4 +5044,41 @@ model PublicContentReport {
   reporter       User                   @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
 
   @@index([businessId, reviewedAt, createdAt])
+}
+
+model TenderCorrection {
+  businessId  String
+  entryId     String
+  revision    Int
+  requestId   String
+  actorId     String
+  reason      String
+  priorMethod LedgerTenderMethod
+  method      LedgerTenderMethod
+  shiftId     String?
+  currency    String             @db.Char(3)
+  createdAt   DateTime           @default(now())
+
+  @@id([businessId, entryId, revision])
+  @@unique([businessId, requestId])
+}
+
+view EffectiveLedgerEntry {
+  id             String                   @unique
+  businessId     String
+  type           FinancialLedgerEntryType
+  amountMinor    BigInt
+  currency       String                   @db.Char(3)
+  revenueStream  String?
+  sourceType     String
+  sourceId       String
+  idempotencyKey String
+  reason         String
+  actorId        String?
+  correlationId  String?
+  reversalOfId   String?
+  createdAt      DateTime
+  tenderMethod   LedgerTenderMethod?
+  cashShiftId    String?
+  tenderRevision Int
 }

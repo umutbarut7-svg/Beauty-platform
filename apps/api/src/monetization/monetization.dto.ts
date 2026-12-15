@@ -63,6 +63,16 @@ export class CashDrawerMovementDto {
 
 export const appointmentTenders = ["CASH", "POS", "BANK_TRANSFER"] as const;
 export type AppointmentTender = (typeof appointmentTenders)[number];
+export class TenderCorrectionDto {
+  @Matches(ID) requestId!: string;
+  @Matches(ID) saleId!: string;
+  @IsBoolean() retail!: boolean;
+  @IsInt() @Min(0) @Max(2147483646) revision!: number;
+  @IsIn(appointmentTenders) priorMethod!: AppointmentTender;
+  @IsIn(appointmentTenders) method!: AppointmentTender;
+  @Matches(/^[1-9]\d{0,17}$/) amountMinor!: string;
+  @IsString() @MaxLength(300) reason!: string;
+}
 export class AppointmentCollectionDto {
   @IsIn(appointmentTenders) method!: AppointmentTender;
   @IsOptional() @IsString() @Matches(/^[1-9]\d{0,17}$/) amountMinor?: string;
