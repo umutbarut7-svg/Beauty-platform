@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
-import { Button, Linking, Switch, View } from "react-native";
+import { Linking, Switch, View } from "react-native";
 import { AppText as Text } from "./ui";
 
 type Props = {
@@ -20,7 +21,7 @@ export default function TiktokDirectPreview({
   const reviewLabel = "Bu TikTok yayını için açılan videoyu inceledim";
   return (
     <View>
-      <Button
+      <ActionButton
         title="Onaylanacak videoyu tarayıcıda aç"
         disabled={busy}
         onPress={() =>

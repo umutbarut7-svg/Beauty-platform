@@ -1,4 +1,5 @@
-import { Button, TextInput, View } from "react-native";
+import { ActionButton } from "./ActionButton";
+import { TextInput, View } from "react-native";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { useRef, useState } from "react";
 import {
@@ -83,7 +84,7 @@ export function AdDrafts({
       <Text>
         Taslak ORZELL’de kaydedilir. Pilot doğrulama ayrıca onay ister.
       </Text>
-      <Button
+      <ActionButton
         title="Hizmet ve taslakları getir"
         disabled={busy}
         onPress={() => void run(load)}
@@ -91,7 +92,7 @@ export function AdDrafts({
       {services && (
         <>
           {(["META", "GOOGLE_ADS"] as const).map((channel) => (
-            <Button
+            <ActionButton
               key={channel}
               title={
                 (channel === "META" ? "Meta" : "Google Ads") +
@@ -102,7 +103,7 @@ export function AdDrafts({
             />
           ))}
           {services.map((item) => (
-            <Button
+            <ActionButton
               key={item.id}
               title={item.name + (form.serviceId === item.id ? " ✓" : "")}
               disabled={busy}
@@ -123,7 +124,7 @@ export function AdDrafts({
               onChangeText={(value) => setForm({ ...form, [key]: value })}
             />
           ))}
-          <Button
+          <ActionButton
             title="Taslağı kaydet"
             disabled={!valid}
             onPress={() => void run(save)}

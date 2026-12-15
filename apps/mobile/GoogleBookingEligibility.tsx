@@ -1,4 +1,5 @@
-import { Button } from "react-native";
+import { ActionButton } from "./ActionButton";
+
 import { AppText as Text } from "./ui";
 import { useRef, useState } from "react";
 import {
@@ -71,7 +72,7 @@ export function GoogleBookingEligibility({
     });
   return (
     <>
-      <Button
+      <ActionButton
         disabled={busy}
         onPress={() => void check()}
         title={locationName + " · Google rezervasyon bağlantısı uygunluğu"}
@@ -90,7 +91,7 @@ export function GoogleBookingEligibility({
       {eligibility?.appointment && eligibility.appointmentLinkPilotEnabled && (
         <>
           {!services && (
-            <Button
+            <ActionButton
               title="Randevu bağlantısı için hizmet seç"
               disabled={busy}
               onPress={() => void load()}
@@ -101,7 +102,7 @@ export function GoogleBookingEligibility({
           )}
           {!submitted &&
             services?.map((item) => (
-              <Button
+              <ActionButton
                 key={item.id}
                 title={item.name}
                 disabled={busy}
@@ -114,7 +115,7 @@ export function GoogleBookingEligibility({
                 {selected.name} hizmetinin ORZELL rezervasyon bağlantısı{" "}
                 {locationName} için Google’a gönderilecek.
               </Text>
-              <Button
+              <ActionButton
                 title="Pilot randevu bağlantısını onayla"
                 disabled={busy}
                 onPress={() => void approve()}

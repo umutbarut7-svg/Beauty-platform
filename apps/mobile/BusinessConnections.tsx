@@ -1,3 +1,4 @@
+import { ActionButton } from "./ActionButton";
 import { WhatsappInbox } from "./WhatsappInbox";
 import { useState } from "react";
 import { AnalyticsConnection } from "./AnalyticsConnection";
@@ -6,7 +7,7 @@ import { GoogleReviews } from "./GoogleReviews";
 import { CalendarConnection } from "./CalendarConnection";
 import { ExternalConnection } from "./ExternalConnection";
 import { ProviderPublish } from "./ProviderPublish";
-import { Button, Linking, View } from "react-native";
+import { Linking, View } from "react-native";
 import {
   businessConnections,
   providerConnections as provider,
@@ -107,7 +108,7 @@ export function BusinessConnections({
   return (
     <View style={{ gap: 12 }}>
       <Text accessibilityRole="header">ORZELL ONE bağlantıları</Text>
-      <Button
+      <ActionButton
         title={
           connections ? "Bağlantı listesini yenile" : "Bağlantıları göster"
         }
@@ -129,13 +130,13 @@ export function BusinessConnections({
           {provider.googleConnectionLabels[google]}
         </Text>
       )}
-      <Button
+      <ActionButton
         title="Google yetkisini kontrol et"
         disabled={busy}
         onPress={() => void run(refreshGoogle)}
       />
       {google === "DISCONNECTED" && (
-        <Button
+        <ActionButton
           title="Google yetkilendirmesini aç"
           disabled={busy}
           onPress={() =>
@@ -148,7 +149,7 @@ export function BusinessConnections({
         />
       )}
       {google === "CONNECTED" && (
-        <Button
+        <ActionButton
           title={
             confirmDisconnect
               ? "ORZELL yetki kaydını kaldırmayı onayla"
@@ -162,7 +163,7 @@ export function BusinessConnections({
         />
       )}
       {confirmDisconnect && (
-        <Button
+        <ActionButton
           title="Vazgeç"
           disabled={busy}
           onPress={() => setConfirmDisconnect(false)}
@@ -170,13 +171,13 @@ export function BusinessConnections({
       )}
       {google === "CONNECTED" && (
         <>
-          <Button
+          <ActionButton
             title="Google işletme hesaplarını getir"
             disabled={busy}
             onPress={() => void run(() => loadAccounts())}
           />
           {accounts?.items.map((item) => (
-            <Button
+            <ActionButton
               key={item.id}
               title={item.name + " konumları"}
               disabled={busy}
@@ -184,7 +185,7 @@ export function BusinessConnections({
             />
           ))}
           {accounts?.nextPageToken && (
-            <Button
+            <ActionButton
               title="Daha fazla hesap"
               disabled={busy}
               onPress={() =>
@@ -199,7 +200,7 @@ export function BusinessConnections({
           ))}
           {locations?.items.length === 0 && <Text>Konum bulunamadı.</Text>}
           {locations?.nextPageToken && (
-            <Button
+            <ActionButton
               title="Daha fazla konum"
               disabled={busy}
               onPress={() =>
@@ -223,7 +224,7 @@ export function BusinessConnections({
         />
       )}
       <PlacesConnection
-        key={businessId}
+        key={"PlacesConnection:" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
@@ -247,7 +248,7 @@ export function BusinessConnections({
         />
       )}
       <AnalyticsConnection
-        key={businessId}
+        key={"AnalyticsConnection:" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
@@ -281,14 +282,14 @@ export function BusinessConnections({
         busy={busy}
         run={run}
       />
-      <Button
+      <ActionButton
         title="WhatsApp işletme hesabını kontrol et"
         disabled={busy}
         onPress={() => void run(refreshWhatsapp)}
       />
       {whatsapp && <Text>WhatsApp Business · {whatsapp.name}</Text>}
       <WhatsappInbox
-        key={businessId}
+        key={"WhatsappInbox:" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
@@ -298,7 +299,7 @@ export function BusinessConnections({
         <>
           {connections.workflows.map((workflow) => (
             <View key={workflow.id}>
-              <Button
+              <ActionButton
                 title={workflow.label}
                 disabled={busy}
                 onPress={() => onOpen(workflow.destination)}

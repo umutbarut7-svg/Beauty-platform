@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { TiktokDirect } from "./TiktokDirect";
-import { Button, Linking, View } from "react-native";
+import { Linking, View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
 import {
@@ -161,7 +162,7 @@ export function ExternalConnection({
     }
   }
   const action = (label: string, onPress: () => void) => (
-    <Button title={label} disabled={busy} onPress={onPress} />
+    <ActionButton title={label} disabled={busy} onPress={onPress} />
   );
   return (
     <View style={{ gap: 8 }}>
@@ -195,7 +196,7 @@ export function ExternalConnection({
       {confirm && action("Vazgeç", () => setConfirm(false))}
       {status === "CONNECTED" && kind === "GOOGLE_ADS" && (
         <>
-          <Button
+          <ActionButton
             title="Erişilebilir Google Ads hesaplarını getir"
             disabled={busy}
             onPress={() =>

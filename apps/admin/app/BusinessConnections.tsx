@@ -245,7 +245,7 @@ export function BusinessConnections({
         />
       )}
       <PlacesConnection
-        key={businessId}
+        key={"PlacesConnection:" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
@@ -269,7 +269,7 @@ export function BusinessConnections({
         />
       )}
       <AnalyticsConnection
-        key={businessId}
+        key={"AnalyticsConnection:" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}
@@ -312,7 +312,7 @@ export function BusinessConnections({
       </button>
       {whatsapp && <p>WhatsApp Business · {whatsapp.name}</p>}
       <WhatsappInbox
-        key={businessId}
+        key={"WhatsappInbox:" + businessId}
         api={api}
         businessId={businessId}
         busy={busy}

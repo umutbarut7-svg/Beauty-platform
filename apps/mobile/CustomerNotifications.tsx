@@ -1,53 +1,14 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import {
   markCustomerNotificationRead,
   readCustomerNotifications,
   type CustomerNotificationPage,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text, useOrzellPalette } from "./ui";
+import { AppText as Text } from "./ui";
 
-function NotificationAction({
-  title,
-  accessibilityLabel,
-  disabled,
-  onPress,
-}: {
-  title: string;
-  accessibilityLabel?: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const palette = useOrzellPalette();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? title}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: 48,
-        justifyContent: "center",
-        padding: 12,
-        borderRadius: 12,
-        backgroundColor: palette.raised,
-        opacity: disabled ? 0.55 : pressed ? 0.78 : 1,
-      })}
-    >
-      <Text
-        style={{
-          fontWeight: "600",
-          textAlign: "center",
-          color: palette.lavender,
-        }}
-      >
-        {title}
-      </Text>
-    </Pressable>
-  );
-}
 export function CustomerNotifications({
   api,
   busy,
@@ -71,7 +32,7 @@ export function CustomerNotifications({
   return (
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header">Bildirimler</Text>
-      <NotificationAction
+      <ActionButton
         title={page ? "Bildirimleri yenile" : "Bildirimleri göster"}
         disabled={busy}
         onPress={() => void run(() => load())}
@@ -91,7 +52,7 @@ export function CustomerNotifications({
                 {new Date(item.createdAt).toLocaleString("tr-TR")}
               </Text>
               {!item.readAt && (
-                <NotificationAction
+                <ActionButton
                   title="Okundu işaretle"
                   accessibilityLabel={`${item.subject || item.business.name} bildirimini okundu işaretle`}
                   disabled={busy}
@@ -121,7 +82,7 @@ export function CustomerNotifications({
             </View>
           ))}
           {page.nextCursor && (
-            <NotificationAction
+            <ActionButton
               title="Daha eski bildirimler"
               disabled={busy}
               onPress={() => void run(() => load(page.nextCursor ?? undefined))}

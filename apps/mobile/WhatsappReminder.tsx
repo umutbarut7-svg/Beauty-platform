@@ -1,6 +1,7 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
 import { providerConnections, type MvpApiClient } from "@beauty-platform/types";
-import { Button, View } from "react-native";
+import { View } from "react-native";
 import { AppText as Text } from "./ui";
 
 export function WhatsappReminder({
@@ -36,7 +37,7 @@ export function WhatsappReminder({
     setAttempted(true);
   }
   const action = (label: string, handler: () => void) => (
-    <Button title={label} disabled={busy} onPress={handler} />
+    <ActionButton title={label} disabled={busy} onPress={handler} />
   );
   return (
     <View>

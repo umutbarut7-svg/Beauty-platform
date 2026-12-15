@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
-import { Button, Linking, View } from "react-native";
+import { Linking, View } from "react-native";
 import { googlePlaces, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text } from "./ui";
 
@@ -18,7 +19,7 @@ export function PlacesConnection({
   return (
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header">Google Maps</Text>
-      <Button
+      <ActionButton
         title="Pilot konumunu doğrula"
         disabled={busy}
         onPress={() =>
@@ -31,7 +32,7 @@ export function PlacesConnection({
         }
       />
       {mapsUrl && (
-        <Button
+        <ActionButton
           title="Google Maps’te aç"
           disabled={busy}
           onPress={() => void run(() => Linking.openURL(mapsUrl))}

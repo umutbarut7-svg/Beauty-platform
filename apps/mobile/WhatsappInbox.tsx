@@ -1,4 +1,5 @@
-import { Button, View } from "react-native";
+import { ActionButton } from "./ActionButton";
+import { View } from "react-native";
 import { AppText as Text } from "./ui";
 import { useState } from "react";
 import {
@@ -19,7 +20,7 @@ export function WhatsappInbox({ api, businessId, busy, run }: Props) {
     setItems(await whatsapp.readInbox(api, businessId));
   }
   const action = (title: string, fn: () => Promise<void>) => (
-    <Button title={title} disabled={busy} onPress={() => void run(fn)} />
+    <ActionButton title={title} disabled={busy} onPress={() => void run(fn)} />
   );
   return (
     <View style={{ gap: 8 }}>

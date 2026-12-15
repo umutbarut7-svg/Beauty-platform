@@ -1,5 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { useState } from "react";
-import { Button, View } from "react-native";
+import { View } from "react-native";
 import {
   businessInventory,
   formatMinorUnits,
@@ -28,7 +29,7 @@ export function ServiceContribution({
         Son 30 günde tamamlanan hizmetlerin tahsilatı, iadesi, sarf maliyeti ve
         personel komisyonu. Genel giderler katkıya dahil değildir.
       </Text>
-      <Button
+      <ActionButton
         title="Hizmet katkısını yükle"
         disabled={busy}
         onPress={() =>
@@ -94,7 +95,7 @@ export function ServiceContribution({
         );
       })}
       {report?.hasMore && (
-        <Button
+        <ActionButton
           title="Daha fazla hizmet göster"
           disabled={busy}
           onPress={() =>

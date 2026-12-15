@@ -1,4 +1,5 @@
-import { Button, View } from "react-native";
+import { ActionButton } from "./ActionButton";
+import { View } from "react-native";
 import { AppText as Text } from "./ui";
 import { beautyContextView } from "./beauty-assistant-results";
 import { careSuggestions } from "./assistant-care-suggestions";
@@ -97,7 +98,7 @@ export function CustomerAssistantResult({
           )}
           {item.serviceId && <Text>{name(item.serviceId)}</Text>}
           {item.serviceId && (
-            <Button
+            <ActionButton
               title="Önerilen hizmetin randevu seçeneklerini gör"
               disabled={busy}
               onPress={() => {
