@@ -54,7 +54,7 @@ export class CustomerBookingQuoteDto {
   @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
   endsAt!: string;
 }
-class RequestedProductDto {
+export class RequestedProductDto {
   @IsString() @Matches(ID) productId!: string;
   @IsInt() @Min(1) @Max(99) quantity!: number;
   @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;

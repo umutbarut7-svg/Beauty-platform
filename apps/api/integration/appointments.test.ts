@@ -236,6 +236,7 @@ it("creates, reschedules and cancels appointments under PostgreSQL transaction l
       db.appointment.create({
         data: {
           ...withoutId,
+          requestedProducts: withoutId.requestedProducts ?? undefined,
           customerId: null,
           businessCustomerId: null,
           startsAt: rescheduledAt,

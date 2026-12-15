@@ -12,6 +12,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { serviceExtras } from "../appointments/booking-basket.js";
 import { AppointmentsService } from "../appointments/appointments.service.js";
 import { AvailabilityService } from "../appointments/availability.service.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -129,9 +130,50 @@ export class SharedBookingService {
     if (!published.locations.some((location) => location.id === locationId))
       throw new NotFoundException("Shared booking is unavailable");
   }
+  private async basketPublication(
+    input: SharedAvailabilityQueryDto | SharedCreateBookingDto,
+    extras: string[],
+    db: PrismaService,
+  ) {
+    const main = await this.published.resolve(input, db);
+    this.atLocation(main, input.locationId);
+    for (const serviceId of extras) {
+      const target = {
+        businessId: input.businessId,
+        serviceId,
+        professionalId: input.professionalId,
+      };
+      this.enabled(target);
+      const offer = await this.published.resolve(target, db);
+      this.atLocation(offer, input.locationId);
+      if (!offer.professionals.some((s) => s.id === input.professionalId))
+        throw new NotFoundException("Professional unavailable");
+    }
+    const extra = await serviceExtras(
+      db,
+      input.businessId,
+      input.professionalId,
+      input.serviceId,
+      extras,
+      main.service.currency,
+    );
+    return {
+      ...main,
+      professionals: main.professionals
+        .filter((s) => s.id === input.professionalId)
+        .map((s) => ({
+          ...s,
+          price: extra.amount.plus(s.price).toFixed(2),
+          durationMinutes: s.durationMinutes + extra.minutes,
+        })),
+    };
+  }
   async quote(query: SharedAvailabilityQueryDto) {
     this.enabled(query);
-    const published = await this.published.resolve(query);
+    const extras = query.extra?.split(",") ?? [];
+    const published = extras.length
+      ? await this.basketPublication(query, extras, this.db)
+      : await this.published.resolve(query);
     this.atLocation(published, query.locationId);
     const slots = await this.availability.calculate({
       businessId: query.businessId,
@@ -139,11 +181,15 @@ export class SharedBookingService {
       staffMemberId: query.professionalId,
       locationId: query.locationId,
       date: query.date,
+      ...(extras.length ? { additionalServiceIds: extras } : {}),
     });
     return { published, slots, locationId: query.locationId, date: query.date };
   }
   async book(user: AuthenticatedUser, input: SharedCreateBookingDto) {
     this.enabled(input);
+    const extras = input.additionalServiceIds ?? [];
+    const products = input.requestedProducts ?? [];
+    const hasBasket = extras.length > 0 || products.length > 0;
     const scope = {
       businessId: input.businessId,
       actorId: user.id,
@@ -160,6 +206,19 @@ export class SharedBookingService {
         minor(input.expectedPrice).toString(),
         input.expectedCurrency,
         input.expectedDurationMinutes,
+        ...(hasBasket
+          ? [
+              [
+                "basket",
+                extras,
+                products.map((p) => [
+                  p.productId,
+                  p.quantity,
+                  minor(p.price).toString(),
+                ]),
+              ],
+            ]
+          : []),
         ...(input.campaignReference
           ? [digest(input.campaignReference), input.campaignConsent]
           : []),
@@ -196,8 +255,23 @@ export class SharedBookingService {
             locationId: input.locationId,
             startsAt: input.startsAt,
             bookForSelf: true,
+            ...(hasBasket
+              ? { additionalServiceIds: extras, requestedProducts: products }
+              : {}),
           },
           {
+            ...(hasBasket
+              ? {
+                  basketQuote: {
+                    price: input.expectedPrice,
+                    currency: input.expectedCurrency,
+                    endsAt: new Date(
+                      Date.parse(input.startsAt) +
+                        input.expectedDurationMinutes * 60000,
+                    ).toISOString(),
+                  },
+                }
+              : {}),
             prepare: async (tx) => {
               this.enabled(input);
               await tx.$queryRawUnsafe(
@@ -229,7 +303,9 @@ export class SharedBookingService {
                 select: { id: true },
               });
               reservationId = reservation.id;
-              const current = await this.published.resolve(input, tx);
+              const current = extras.length
+                ? await this.basketPublication(input, extras, tx)
+                : await this.published.resolve(input, tx);
               this.atLocation(current, input.locationId);
               const staff = current.professionals.find(
                 (item) => item.id === input.professionalId,

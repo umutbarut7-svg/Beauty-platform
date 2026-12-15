@@ -1,4 +1,11 @@
+import { Type } from "class-transformer";
+import { RequestedProductDto } from "../appointments/appointment.dto.js";
 import {
+  IsArray,
+  ArrayUnique,
+  ArrayMaxSize,
+  IsObject,
+  ValidateNested,
   IsDateString,
   IsInt,
   IsString,
@@ -17,12 +24,30 @@ export class SharedBookingTargetDto {
   @IsString() @Matches(ID) locationId!: string;
 }
 export class SharedAvailabilityQueryDto extends SharedBookingTargetDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{1,64}(?:,[A-Za-z0-9_-]{1,64}){0,2}$/)
+  extra?: string;
   @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   @IsDateString({ strict: true })
   date!: string;
 }
 export class SharedCreateBookingDto extends SharedBookingTargetDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayMaxSize(3)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(ID, { each: true })
+  additionalServiceIds?: string[];
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => RequestedProductDto)
+  requestedProducts?: RequestedProductDto[];
   @IsUUID("4") idempotencyKey!: string;
   @ValidateIf(
     (o) => o.campaignReference !== undefined || o.campaignConsent !== undefined,

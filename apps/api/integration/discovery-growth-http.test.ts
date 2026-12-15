@@ -737,6 +737,112 @@ it("connects published service discovery, consented demand and observed growth m
         .find((x) => x.businessId === business.id)
         ?.professionals.find((x) => x.id === staff.id)?.staffRating,
     ).toEqual({ average: 5, count: 1 });
+    // The web pilot is scoped per published service. A basket may not widen it.
+    const addon = await db.service.create({
+      data: {
+        businessId: business.id,
+        categoryId: service.categoryId,
+        name: "CI Finish",
+        slug: "ci-finish",
+        price: "50",
+        durationMinutes: 30,
+        currency: "TRY",
+      },
+    });
+    await db.staffProfileService.create({
+      data: {
+        businessId: business.id,
+        staffId: staff.id,
+        serviceId: addon.id,
+        customPrice: "25.50",
+        customDurationMinutes: 15,
+      },
+    });
+    const combinedUrl = availability + "&extra=" + addon.id;
+    await expect(customer.request(combinedUrl)).rejects.toMatchObject({
+      status: 404,
+    });
+    vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "true");
+    vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+    await expect(
+      customer.request(availability + "&extra=" + otherService.id),
+    ).rejects.toMatchObject({ status: 404 });
+    const product = await db.catalogProduct.create({
+      data: {
+        businessId: business.id,
+        sku: "pilot",
+        name: "Care",
+        price: "14.50",
+        currency: "TRY",
+        unit: "UNIT",
+        stockQuantity: "215",
+        lowStockThreshold: "180",
+        isPublic: true,
+      },
+    });
+    const combined = await customer.request<{
+      slots: { startsAt: string; endsAt: string }[];
+    }>(combinedUrl);
+    const nextSlot = combined.slots.at(-1)!;
+    expect(Date.parse(nextSlot.endsAt) - Date.parse(nextSlot.startsAt)).toBe(
+      45 * 60000,
+    );
+    const basket = {
+      ...bookingInput,
+      startsAt: nextSlot.startsAt,
+      idempotencyKey: randomUUID(),
+      additionalServiceIds: [addon.id],
+      requestedProducts: [
+        { productId: product.id, price: "14.50", quantity: 2 },
+      ],
+      expectedPrice: "125.50",
+      expectedDurationMinutes: 45,
+    };
+    await expect(
+      customer.request(bookingEndpoint, "POST", {
+        ...basket,
+        expectedPrice: "100",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const booked = await customer.request<{ id: string }>(
+      bookingEndpoint,
+      "POST",
+      basket,
+    );
+    expect(await customer.request(bookingEndpoint, "POST", basket)).toEqual(
+      booked,
+    );
+    await expect(
+      customer.request(bookingEndpoint, "POST", {
+        ...basket,
+        requestedProducts: [],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const stored = await db.appointment.findUniqueOrThrow({
+      where: { id: booked.id },
+    });
+    expect(stored.additionalServiceIds).toEqual([addon.id]);
+    expect(stored.price.toFixed(2)).toBe("125.50");
+    expect(stored.requestedProducts).toEqual([
+      { ...basket.requestedProducts[0], name: product.name, currency: "TRY" },
+    ]);
+    expect(
+      await db.appointment.count({
+        where: {
+          businessId: business.id,
+          startsAt: new Date(nextSlot.startsAt),
+          staffId: staff.id,
+        },
+      }),
+    ).toBe(1);
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: product.id } })
+      ).stockQuantity.toString(),
+    ).toBe("215");
+    expect(
+      await db.inventoryMovement.count({ where: { appointmentId: booked.id } }),
+    ).toBe(0);
     await db.business.update({
       where: { id: business.id },
       data: { isPublic: false },

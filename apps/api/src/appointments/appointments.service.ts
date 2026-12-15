@@ -501,6 +501,7 @@ export class AppointmentsService {
     businessId: string,
     dto: CreateAppointmentDto,
     publicBooking?: {
+      basketQuote?: CreateAppointmentDto["confirmedQuote"];
       prepare(database: PrismaService): Promise<string | null>;
       complete(database: PrismaService, appointmentId: string): Promise<void>;
     },
@@ -512,7 +513,8 @@ export class AppointmentsService {
     if (managerBooking && (!actor.manages || publicBooking || dto.bookForSelf))
       throw new ForbiddenException("Manager booking access denied");
     const extras = dto.additionalServiceIds ?? [];
-    if ((extras.length || dto.requestedProducts?.length) && !dto.confirmedQuote)
+    const checkedQuote = dto.confirmedQuote ?? publicBooking?.basketQuote;
+    if ((extras.length || dto.requestedProducts?.length) && !checkedQuote)
       throw new BadRequestException("Confirm the basket quote first");
     if (publicBooking && !dto.bookForSelf)
       throw new ForbiddenException("Shared booking requires self-booking");
@@ -659,7 +661,7 @@ export class AppointmentsService {
             select: { timezone: true, isPublic: true },
           });
           if (!business) throw new NotFoundException("Business not found");
-          if (dto.confirmedQuote && !business.isPublic)
+          if (checkedQuote && !business.isPublic)
             throw new ConflictException(
               "The selected offer is no longer public",
             );
@@ -782,12 +784,11 @@ export class AppointmentsService {
               )
             : undefined;
           if (
-            dto.confirmedQuote &&
+            checkedQuote &&
             (slot.staffId !== dto.staffMemberId ||
-              Date.parse(slot.endsAt) !==
-                Date.parse(dto.confirmedQuote.endsAt) ||
-              !new Prisma.Decimal(price).equals(dto.confirmedQuote.price) ||
-              assignment.service.currency !== dto.confirmedQuote.currency)
+              Date.parse(slot.endsAt) !== Date.parse(checkedQuote.endsAt) ||
+              !new Prisma.Decimal(price).equals(checkedQuote.price) ||
+              assignment.service.currency !== checkedQuote.currency)
           )
             throw new ConflictException(
               "Booking price or duration changed; review again",

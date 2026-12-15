@@ -1,6 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {
+  bookingBasket,
+  type MvpCatalog,
+  type PublicProduct,
+  type ProductPage,
   ApiError,
   MvpApiClient,
   campaignLinks,
@@ -37,6 +41,13 @@ export function SharedBooking({
     () => existingSession?.api ?? new MvpApiClient(apiBase),
   );
   const [signedIn, setSignedIn] = useState(!!existingSession);
+  const [catalog, setCatalog] = useState<MvpCatalog | null>(null);
+  const [extras, setExtras] = useState<string[]>([]);
+  const [goods, setGoods] = useState<PublicProduct[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [products, setProducts] = useState<bookingBasket.RequestedProduct[]>(
+    [],
+  );
   const [measure, setMeasure] = useState(false);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -72,6 +83,7 @@ export function SharedBooking({
       if (error instanceof ApiError && error.status === 401) {
         api.clear();
         existingSession?.onExpired();
+        clearBasket();
         setSignedIn(false);
         setReceipts([]);
         clearQuote();
@@ -86,12 +98,55 @@ export function SharedBooking({
       setBusy(false);
     }
   }
+  function clearBasket() {
+    setCatalog(null);
+    setGoods([]);
+    setCursor(null);
+    setProducts([]);
+    setExtras([]);
+    clearQuote();
+  }
+  async function readGoods(after?: string) {
+    const page = await api.request<ProductPage<PublicProduct>>(
+      "/mvp/v1/catalog/" +
+        target.businessId +
+        "/products" +
+        (after ? "?after=" + encodeURIComponent(after) : ""),
+    );
+    if (after && page.nextCursor === after) throw new Error("Invalid cursor");
+    setGoods((old) =>
+      after
+        ? [...old, ...page.items.filter((p) => !old.some((x) => p.id === x.id))]
+        : page.items,
+    );
+    setCursor(page.nextCursor);
+  }
+  const fee = published.service.currency;
+  const choices =
+    catalog?.services.filter(
+      (s) => s.id !== target.serviceId && s.currency === fee,
+    ) ?? [];
+  function supports(id: string, ids: string[]) {
+    if (!ids.length) return true;
+    return (
+      catalog?.staff.some(
+        (s) =>
+          s.id === id &&
+          (!locationId ||
+            s.locations?.some((l) => l.locationId === locationId)) &&
+          [target.serviceId, ...ids].every((service) =>
+            s.services.some((x) => x.serviceId === service),
+          ),
+      ) ?? false
+    );
+  }
   async function loadQuote(selection: typeof initialSelection) {
     clearQuote();
     const params = new URLSearchParams({
       businessId: target.businessId,
       serviceId: target.serviceId,
       ...selection,
+      ...(extras.length ? { extra: extras.join(",") } : {}),
     });
     const next = parseSharedQuote(
       await api.request<unknown>(
@@ -207,6 +262,7 @@ export function SharedBooking({
                   try {
                     await api.logout();
                   } finally {
+                    clearBasket();
                     setSignedIn(false);
                     setReceipts([]);
                     clearQuote();
@@ -216,6 +272,159 @@ export function SharedBooking({
             >
               Çıkış yap
             </button>
+          )}
+          {!catalog ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const data = await api.request<MvpCatalog>(
+                    "/mvp/v1/catalog/" + target.businessId,
+                  );
+                  if (
+                    data.id !== target.businessId ||
+                    !data.services.some(
+                      (x) => x.id === target.serviceId && x.currency === fee,
+                    )
+                  )
+                    throw new Error("Invalid catalog");
+                  setCatalog(data);
+                })
+              }
+            >
+              Hizmet veya ürün ekle
+            </button>
+          ) : (
+            <fieldset
+              disabled={busy}
+              style={{
+                borderRadius: 18,
+                border: "1px solid var(--border)",
+                padding: 16,
+              }}
+            >
+              <legend>Sepetim · {published.service.name}</legend>
+              {choices.map((s) => (
+                <label
+                  key={s.id}
+                  style={{
+                    display: "flex",
+                    gap: 8,
+                    alignItems: "center",
+                    minHeight: 44,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={extras.includes(s.id)}
+                    disabled={
+                      !extras.includes(s.id) &&
+                      (extras.length >= 3 ||
+                        !published.professionals.some((p) =>
+                          supports(p.id, [...extras, s.id]),
+                        ))
+                    }
+                    onChange={(e) => {
+                      const ids = e.target.checked
+                        ? [...extras, s.id]
+                        : extras.filter((id) => id !== s.id);
+                      setExtras(ids);
+                      clearQuote();
+                      if (!supports(professionalId, ids))
+                        setProfessionalId(
+                          published.professionals.find((p) =>
+                            supports(p.id, ids),
+                          )?.id ?? "",
+                        );
+                    }}
+                  />
+                  {s.name} · {s.price} {fee} · {s.durationMinutes} dk
+                </label>
+              ))}
+              {catalog.inventoryAvailable && !goods.length && (
+                <button
+                  type="button"
+                  onClick={() => void run(() => readGoods())}
+                >
+                  Ürünleri göster
+                </button>
+              )}
+              {goods
+                .filter(
+                  (p) =>
+                    p.unit === "UNIT" &&
+                    p.currency === fee &&
+                    p.availability === "IN_STOCK",
+                )
+                .map((p) => {
+                  const q =
+                    products.find((l) => l.productId === p.id)?.quantity ?? 0;
+                  return (
+                    <label key={p.id}>
+                      {p.name} · {p.price} {fee} / adet
+                      <input
+                        type="number"
+                        min={0}
+                        max={99}
+                        step={1}
+                        value={q}
+                        disabled={!q && products.length >= 20}
+                        onChange={(e) => {
+                          const quantity = Number(e.target.value);
+                          if (
+                            !Number.isInteger(quantity) ||
+                            quantity < 0 ||
+                            quantity > 99
+                          )
+                            return;
+                          const rest = products.filter(
+                            (l) => l.productId !== p.id,
+                          );
+                          setProducts(
+                            quantity
+                              ? [
+                                  ...rest,
+                                  {
+                                    productId: p.id,
+                                    name: p.name,
+                                    price: p.price,
+                                    currency: fee,
+                                    quantity,
+                                  },
+                                ]
+                              : rest,
+                          );
+                          clearQuote();
+                        }}
+                      />
+                    </label>
+                  );
+                })}
+              {cursor && (
+                <button
+                  type="button"
+                  onClick={() => void run(() => readGoods(cursor))}
+                >
+                  Diğer ürünler
+                </button>
+              )}
+              <p>
+                Katalog toplamı ·{" "}
+                {bookingBasket.total(
+                  [
+                    published.service,
+                    ...choices.filter((s) => extras.includes(s.id)),
+                    ...products,
+                  ],
+                  fee,
+                )}{" "}
+                {fee}. Uzman seçimiyle kesin hizmet bedeli ve süre güncellenir.
+              </p>
+              <button type="button" onClick={clearBasket}>
+                Tek hizmete dön
+              </button>
+            </fieldset>
           )}
           <form
             onSubmit={(event) => {
@@ -232,6 +441,8 @@ export function SharedBooking({
                 value={locationId}
                 onChange={(e) => {
                   setLocationId(e.target.value);
+                  if (extras.length && !target.professionalId)
+                    setProfessionalId("");
                   clearQuote();
                 }}
               >
@@ -257,7 +468,11 @@ export function SharedBooking({
               >
                 <option value="">Uzman seçin</option>
                 {published.professionals.map((staff) => (
-                  <option key={staff.id} value={staff.id}>
+                  <option
+                    key={staff.id}
+                    value={staff.id}
+                    disabled={!supports(staff.id, extras)}
+                  >
                     {staff.displayName}
                   </option>
                 ))}
@@ -277,7 +492,10 @@ export function SharedBooking({
               />
             </label>
             <p>Saatler {timezone} saat dilimindedir.</p>
-            <button type="submit" disabled={busy}>
+            <button
+              type="submit"
+              disabled={busy || !supports(professionalId, extras)}
+            >
               Uygun saatleri göster
             </button>
           </form>
@@ -323,11 +541,26 @@ export function SharedBooking({
               {selectedSlot && selectedStaff && (
                 <>
                   <p>
-                    {quote.published.service.name} · {selectedStaff.displayName}{" "}
-                    · {time(selectedSlot.startsAt)} · {selectedStaff.price}{" "}
+                    {[
+                      quote.published.service.name,
+                      ...choices
+                        .filter((s) => extras.includes(s.id))
+                        .map((s) => s.name),
+                    ].join(" + ")}{" "}
+                    · {selectedStaff.displayName} ·{" "}
+                    {time(selectedSlot.startsAt)} · {selectedStaff.price}{" "}
                     {quote.published.service.currency} ·{" "}
                     {selectedStaff.durationMinutes} dakika
                   </p>
+                  {products.length > 0 && (
+                    <p>
+                      {products
+                        .map((p) => p.name + " × " + p.quantity)
+                        .join(", ")}{" "}
+                      · Teslimde ayrıca {bookingBasket.total(products, fee)}{" "}
+                      {fee}. Stok ayrılmaz.
+                    </p>
+                  )}
                   {campaignReference && (
                     <label>
                       <input
@@ -356,6 +589,20 @@ export function SharedBooking({
                           professionalId,
                           locationId,
                           startsAt: selectedSlot.startsAt,
+                          ...(extras.length
+                            ? { additionalServiceIds: extras }
+                            : {}),
+                          ...(products.length
+                            ? {
+                                requestedProducts: products.map(
+                                  ({ productId, quantity, price }) => ({
+                                    productId,
+                                    quantity,
+                                    price,
+                                  }),
+                                ),
+                              }
+                            : {}),
                           expectedPrice: selectedStaff.price,
                           expectedCurrency: quote.published.service.currency,
                           expectedDurationMinutes:
@@ -391,6 +638,7 @@ export function SharedBooking({
                         setMessage(
                           "Randevu talebiniz alındı. İşletme onayı bekleniyor.",
                         );
+                        clearBasket();
                         await existingSession?.onBookingsChanged();
                       })
                     }
