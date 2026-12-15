@@ -3050,6 +3050,7 @@ export class MonetizationService {
                 currency: true,
                 price: true,
                 serviceId: true,
+                bookingLabel: true,
                 businessCustomerId: true,
                 service: { select: { name: true } },
               },
@@ -3078,7 +3079,7 @@ export class MonetizationService {
           position: 1,
           kind: "SERVICE",
           referenceId: appointment.serviceId,
-          label: appointment.service.name,
+          label: appointment.bookingLabel ?? appointment.service.name,
           quantity: 1,
           unitAmountMinor: await this.appointmentAmount(tx, appointment),
         };

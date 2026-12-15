@@ -1,3 +1,4 @@
+import { productSelection, type RequestedProduct } from "./booking-basket.js";
 import { parseGoogleRating, type GoogleRating } from "./google-places.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import { object, resourceId } from "./finance/financial-cash.js";
@@ -17,6 +18,7 @@ const revision = (v: unknown): v is string =>
 const status = (v: unknown): v is AppointmentStatus =>
   APPOINTMENT_STATUSES.some((s) => s === v);
 export type OwnBooking = HistoricalService & {
+  requestedProducts?: RequestedProduct[];
   staffName?: string;
   staffScore?: number | null;
   googleRating?: GoogleRating;
@@ -80,6 +82,7 @@ export function parseOwnBookings(raw: unknown, actorId: string) {
         ? { staffName: x.staffName, staffScore: x.staffScore }
         : {};
     return {
+      ...productSelection(x.requestedProducts),
       ...expert,
       ...(googleRating ? { googleRating } : {}),
       ...(x.status === "COMPLETED" ? readHistoricalService(x) : {}),

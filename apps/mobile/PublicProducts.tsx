@@ -9,11 +9,15 @@ import { AppText as Text, formatPrice, createThemedStyles } from "./ui";
 export function PublicProducts({
   api,
   businessId,
+  add,
+  currency,
   busy,
   run,
 }: {
   api: MvpApiClient;
   businessId: string;
+  add?: (item: PublicProduct) => void;
+  currency?: string;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -69,6 +73,19 @@ export function PublicProducts({
           <Text style={styles.body}>
             {item.availability === "IN_STOCK" ? "Stokta mevcut" : "Stokta yok"}
           </Text>
+          {add &&
+            item.unit === "UNIT" &&
+            item.currency === currency &&
+            item.availability === "IN_STOCK" && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => add(item)}
+                style={styles.button}
+              >
+                <Text style={styles.action}>Sepete ekle · {item.name}</Text>
+              </Pressable>
+            )}
         </View>
       ))}
       {!!cursor && button("Daha fazla ürün göster", true)}

@@ -459,6 +459,12 @@ export function CustomerPanel({
                   <h3>
                     {b.serviceName} · {b.businessName}
                   </h3>
+                  {b.requestedProducts?.map((p) => (
+                    <p key={p.productId}>
+                      Ürün talebi · {p.name} × {p.quantity} · Teslimde ayrıca
+                      ödenir
+                    </p>
+                  ))}
                   <p>
                     {new Date(b.startsAt).toLocaleString("tr-TR", {
                       timeZone: b.timezone,

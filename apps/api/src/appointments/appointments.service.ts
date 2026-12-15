@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
+import { productRequests, serviceExtras } from "./booking-basket.js";
 import { Prisma } from "@prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -61,8 +62,10 @@ export class AppointmentsService {
     staffMemberId: string | undefined,
     date: string,
     locationId?: string,
+    additionalServiceIds?: string[],
   ) {
     return this.availability.calculate({
+      ...(additionalServiceIds ? { additionalServiceIds } : {}),
       businessId,
       serviceId,
       staffMemberId,
@@ -143,6 +146,8 @@ export class AppointmentsService {
         updatedAt: true,
         price: true,
         currency: true,
+        bookingLabel: true,
+        requestedProducts: true,
         service: { select: { name: true } },
         location: { select: { id: true, name: true } },
         staff: { select: { id: true, displayName: true } },
@@ -153,7 +158,13 @@ export class AppointmentsService {
       businessId,
       day,
       timezone: business.timezone,
-      items: rows.slice(0, 50),
+      items: rows
+        .slice(0, 50)
+        .map((row: { bookingLabel?: string | null; id: string }) =>
+          row.bookingLabel
+            ? { ...row, service: { name: row.bookingLabel } }
+            : row,
+        ),
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
@@ -500,6 +511,9 @@ export class AppointmentsService {
       throw new ForbiddenException("Staff cannot create customer appointments");
     if (managerBooking && (!actor.manages || publicBooking || dto.bookForSelf))
       throw new ForbiddenException("Manager booking access denied");
+    const extras = dto.additionalServiceIds ?? [];
+    if ((extras.length || dto.requestedProducts?.length) && !dto.confirmedQuote)
+      throw new BadRequestException("Confirm the basket quote first");
     if (publicBooking && !dto.bookForSelf)
       throw new ForbiddenException("Shared booking requires self-booking");
     if (
@@ -666,6 +680,7 @@ export class AppointmentsService {
             {
               businessId,
               serviceId: dto.serviceId,
+              ...(extras.length ? { additionalServiceIds: extras } : {}),
               staffMemberId: dto.staffMemberId,
               locationId: dto.locationId,
               date,
@@ -729,7 +744,43 @@ export class AppointmentsService {
             throw new ConflictException(
               "Staff service assignment is unavailable",
             );
-          const price = assignment.customPrice ?? assignment.service.price;
+          for (const id of extras)
+            await this.categories?.validateBooking(
+              businessId,
+              id,
+              slot.staffId,
+              {},
+            );
+          const add = extras.length
+            ? await serviceExtras(
+                tx,
+                businessId,
+                slot.staffId,
+                dto.serviceId,
+                extras,
+                assignment.service.currency,
+              )
+            : null;
+          const basePrice = assignment.customPrice ?? assignment.service.price;
+          const price = add ? add.amount.plus(basePrice) : basePrice;
+          if (add && price.gt("9999999999.99"))
+            throw new BadRequestException("Booking total out of range");
+          const basket = add
+            ? {
+                additionalServiceIds: extras,
+                bookingLabel: [assignment.service.name, ...add.names].join(
+                  " + ",
+                ),
+              }
+            : {};
+          const requested = dto.requestedProducts?.length
+            ? await productRequests(
+                tx,
+                businessId,
+                assignment.service.currency,
+                dto.requestedProducts,
+              )
+            : undefined;
           if (
             dto.confirmedQuote &&
             (slot.staffId !== dto.staffMemberId ||
@@ -768,6 +819,8 @@ export class AppointmentsService {
               businessId,
               customerId,
               businessCustomerId,
+              ...basket,
+              ...(requested ? { requestedProducts: requested } : {}),
               staffId: staff.id,
               staffMemberId: member?.id,
               serviceId: dto.serviceId,
@@ -966,6 +1019,14 @@ export class AppointmentsService {
     if (!actor.manages && appointment.staffMemberId !== actor.membership?.id)
       throw new ForbiddenException(
         "Staff can only update their own appointments",
+      );
+    if (
+      reschedules &&
+      (appointment.additionalServiceIds?.length ||
+        appointment.requestedProducts)
+    )
+      throw new ConflictException(
+        "Use confirmed rescheduling for basket appointments",
       );
     if (!reschedules)
       return this.prisma.appointment.update({
@@ -1192,6 +1253,9 @@ export class AppointmentsService {
       staffMemberId: staffId,
       locationId,
       serviceId: row.serviceId,
+      ...(row.additionalServiceIds?.length
+        ? { additionalServiceIds: row.additionalServiceIds }
+        : {}),
       date: day,
       excludeAppointmentId: appointmentId,
     });
@@ -1269,6 +1333,9 @@ export class AppointmentsService {
               staffMemberId: staffId,
               locationId,
               serviceId: row.serviceId,
+              ...(row.additionalServiceIds?.length
+                ? { additionalServiceIds: row.additionalServiceIds }
+                : {}),
               date: start.setZone(timezone).toFormat("yyyy-MM-dd"),
               excludeAppointmentId: appointmentId,
             },

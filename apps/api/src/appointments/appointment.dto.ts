@@ -1,5 +1,8 @@
 import { Type } from "class-transformer";
 import {
+  IsInt,
+  Min,
+  Max,
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
@@ -35,6 +38,10 @@ const DAYS = [
 ] as const;
 
 export class AvailabilityQueryDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{1,64}(?:,[A-Za-z0-9_-]{1,64}){0,2}$/)
+  extra?: string;
   @IsString() @Matches(ID) locationId!: string;
   @IsString() @Matches(ID) serviceId!: string;
   @IsOptional() @IsString() @Matches(ID) staffMemberId?: string;
@@ -47,7 +54,26 @@ export class CustomerBookingQuoteDto {
   @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
   endsAt!: string;
 }
+class RequestedProductDto {
+  @IsString() @Matches(ID) productId!: string;
+  @IsInt() @Min(1) @Max(99) quantity!: number;
+  @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;
+}
 export class CreateAppointmentDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayMaxSize(3)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(ID, { each: true })
+  additionalServiceIds?: string[];
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => RequestedProductDto)
+  requestedProducts?: RequestedProductDto[];
   @IsString() @Matches(ID) locationId!: string;
   @IsString() @Matches(ID) serviceId!: string;
   @IsString() @Matches(ID) staffMemberId!: string;

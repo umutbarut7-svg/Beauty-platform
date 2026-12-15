@@ -262,6 +262,12 @@ export function BusinessAppointments({
                     <p>
                       Randevu bedeli: {item.price} {item.currency}
                     </p>
+                    {item.requestedProducts?.map((p) => (
+                      <p key={p.productId}>
+                        Ürün talebi · {p.name} × {p.quantity} · Birim {p.price}{" "}
+                        {p.currency} · Yalnız teslimde adisyona ekle
+                      </p>
+                    ))}
                     {canManageOperations &&
                       item.status === "CONFIRMED" &&
                       Date.parse(item.startsAt) > Date.now() &&

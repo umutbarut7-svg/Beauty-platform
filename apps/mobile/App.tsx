@@ -31,6 +31,7 @@ import {
   customerDemand,
   customerPanel,
   discoveryCategories,
+  bookingBasket,
   storefront,
   serviceMatch,
   type MvpBooking,
@@ -169,6 +170,8 @@ const transitions: Record<string, string[]> = {
 };
 type DiscoveryCategoryFilter = discoveryCategories.DiscoveryCategoryFilter;
 type MobileBooking = MvpBooking & {
+  bookingLabel?: string | null;
+  requestedProducts?: bookingBasket.RequestedProduct[] | null;
   own?: customerPanel.OwnBooking;
   endsAt?: string;
   updatedAt?: string;
@@ -304,6 +307,16 @@ export default function App() {
   const [preferredStaffId, setPreferredStaffId] = useState("");
   const [searched, setSearched] = useState(false);
   const [catalog, setCatalog] = useState<MvpCatalog | null>(null);
+  const [extraIds, setExtraIds] = useState<string[]>([]);
+  const [products, setProducts] = useState<bookingBasket.RequestedProduct[]>(
+    [],
+  );
+  const [adding, setAdding] = useState(false);
+  function resetBasket() {
+    setExtraIds([]);
+    setProducts([]);
+    setAdding(false);
+  }
   const [serviceId, setServiceId] = useState("");
   const [locationId, setLocationId] = useState("");
   const [staffId, setStaffId] = useState("");
@@ -365,6 +378,7 @@ export default function App() {
     setInsightSection("cash");
     setName("");
     setCreatingBusiness(false);
+    resetBasket();
     setServiceId("");
     setLocationId("");
     setStaffId("");
@@ -748,6 +762,7 @@ export default function App() {
       locationId: string;
       staffId: string;
       date: string;
+      extra?: string[];
     },
   ) {
     setAvailabilityNotice("");
@@ -763,17 +778,30 @@ export default function App() {
       setAvailabilityNotice(dateError);
       return;
     }
+    if (selection.extra?.length && !selection.staffId) {
+      setAvailabilityNotice(
+        "Sepetteki tüm hizmetler için ortak bir uzman seç.",
+      );
+      return;
+    }
     const eligibleStaffIds = staffForBooking(
       currentCatalog,
       selection.serviceId,
       selection.locationId,
     )
-      .filter(({ id }) => !selection.staffId || id === selection.staffId)
+      .filter(
+        ({ id, services }) =>
+          (!selection.staffId || id === selection.staffId) &&
+          selection.extra?.every((extra) =>
+            services.some((s) => s.serviceId === extra),
+          ) !== false,
+      )
       .map(({ id }) => id);
     const query = new URLSearchParams({
       locationId: selection.locationId,
       serviceId: selection.serviceId,
       date: selection.date,
+      ...(selection.extra?.length ? { extra: selection.extra.join(",") } : {}),
       ...(selection.staffId ? { staffMemberId: selection.staffId } : {}),
     });
     try {
@@ -781,6 +809,15 @@ export default function App() {
         `/businesses/${currentCatalog.id}/availability?${query}`,
       );
       const available = readQuotedBookingSlots(value, eligibleStaffIds);
+      if (
+        available.some(
+          (s) =>
+            s.quote.currency !==
+            currentCatalog.services.find((x) => x.id === selection.serviceId)
+              ?.currency,
+        )
+      )
+        throw new Error("Para birimi değişti. Kataloğu yenile.");
       setSlots(available);
       if (!available.length) {
         setEmptyQuote(
@@ -822,6 +859,7 @@ export default function App() {
     setDemandDraft("");
     setSlots([]);
     setPendingSlot(null);
+    resetBasket();
     setServiceId("");
     setStaffId("");
     setLocationId("");
@@ -1034,6 +1072,20 @@ export default function App() {
   const selectedService = catalog?.services.find(
     (service) => service.id === serviceId,
   );
+  const serviceBasket =
+    selectedService && catalog
+      ? [
+          selectedService,
+          ...extraIds.flatMap((id) =>
+            catalog.services.filter((s) => s.id === id),
+          ),
+        ]
+      : [];
+  const basketStaff = catalog
+    ? staffForBooking(catalog, serviceId, locationId).filter((s) =>
+        extraIds.every((id) => s.services.some((x) => x.serviceId === id)),
+      )
+    : [];
   const quotedSelection = JSON.stringify([
     catalog?.id,
     serviceId,
@@ -1630,12 +1682,151 @@ export default function App() {
                           Bu işletmenin henüz rezervasyona açık hizmeti yok.
                         </Text>
                       )}
+                      {selectedService && (
+                        <View style={styles.card}>
+                          <Text style={styles.heading}>Sepetim</Text>
+                          {serviceBasket.map((s) => (
+                            <View key={s.id}>
+                              <Text style={styles.body}>
+                                {s.name} · {s.durationMinutes} dk ·{" "}
+                                {formatPrice(s.price, s.currency)}
+                              </Text>
+                              {s.id !== serviceId &&
+                                button(
+                                  s.name + " hizmetini çıkar",
+                                  async () => {
+                                    setExtraIds(
+                                      extraIds.filter((id) => id !== s.id),
+                                    );
+                                    setSlots([]);
+                                    setPendingSlot(null);
+                                  },
+                                  true,
+                                )}
+                            </View>
+                          ))}
+                          {products.map((p) => (
+                            <View key={p.productId}>
+                              <Text style={styles.body}>
+                                {p.name} · {p.quantity} ×{" "}
+                                {formatPrice(p.price, p.currency)} ·{" "}
+                                {formatPrice(
+                                  bookingBasket.total([p], p.currency),
+                                  p.currency,
+                                )}
+                              </Text>
+                              {button(
+                                p.name + " − 1",
+                                async () => {
+                                  setProducts(
+                                    products.flatMap((x) =>
+                                      x !== p
+                                        ? [x]
+                                        : p.quantity === 1
+                                          ? []
+                                          : [
+                                              {
+                                                ...p,
+                                                quantity: p.quantity - 1,
+                                              },
+                                            ],
+                                    ),
+                                  );
+                                  setPendingSlot(null);
+                                },
+                                true,
+                              )}
+                            </View>
+                          ))}
+                          <Text style={styles.price}>
+                            Katalog toplamı ·{" "}
+                            {formatPrice(
+                              bookingBasket.total(
+                                [...serviceBasket, ...products],
+                                selectedService.currency,
+                              ),
+                              selectedService.currency,
+                            )}{" "}
+                            ·{" "}
+                            {serviceBasket.reduce(
+                              (n, s) => n + s.durationMinutes,
+                              0,
+                            )}{" "}
+                            dk
+                          </Text>
+                          <Text style={styles.small}>
+                            Kesin hizmet bedeli ve süre uzman seçimiyle
+                            güncellenir. Ürünler teslimde ayrıca ödenir.
+                          </Text>
+                          {extraIds.length < 3 &&
+                            button(
+                              adding ? "Eklemeden vazgeç" : "Başka hizmet ekle",
+                              async () => setAdding(!adding),
+                              true,
+                            )}
+                          {adding && (
+                            <Text style={styles.badge}>
+                              Aşağıdan ek hizmeti seç.
+                            </Text>
+                          )}
+                          {button(
+                            "Sepeti temizle",
+                            async () => {
+                              resetBasket();
+                              setServiceId("");
+                              setSlots([]);
+                              setPendingSlot(null);
+                            },
+                            true,
+                          )}
+                        </View>
+                      )}
                       <ServiceMenu
                         key={catalog.id}
                         services={catalog.services}
                         selected={serviceId}
                         busy={busy}
                         onSelect={(service) => {
+                          if (adding && selectedService) {
+                            if (
+                              service.currency !== selectedService.currency ||
+                              service.id === serviceId ||
+                              extraIds.includes(service.id)
+                            ) {
+                              setNotice(
+                                "Aynı para biriminde farklı bir hizmet seç.",
+                              );
+                              return;
+                            }
+                            const ids = [...extraIds, service.id];
+                            if (ids.length > 3) return;
+                            const eligible = staffForBooking(
+                              catalog,
+                              serviceId,
+                              locationId,
+                            ).filter((s) =>
+                              ids.every((id) =>
+                                s.services.some((x) => x.serviceId === id),
+                              ),
+                            );
+                            if (!eligible.length) {
+                              setNotice(
+                                "Bu hizmetler için ortak uzman yok. Şubeyi veya hizmeti değiştir.",
+                              );
+                              return;
+                            }
+                            setExtraIds(ids);
+                            setAdding(false);
+                            setStaffId(
+                              eligible.find((s) => s.id === staffId)?.id ??
+                                eligible[0]!.id,
+                            );
+                            setSlots([]);
+                            setPendingSlot(null);
+                            setAvailabilityNotice("");
+                            return;
+                          }
+                          if (serviceId !== service.id) resetBasket();
                           setServiceId(service.id);
                           setStaffId(
                             preferredStaffForBooking(
@@ -1745,6 +1936,45 @@ export default function App() {
                     {catalog.inventoryAvailable && (
                       <View style={styles.card}>
                         <PublicProducts
+                          currency={selectedService?.currency}
+                          add={
+                            selectedService
+                              ? (item) => {
+                                  const current = products.find(
+                                    (x) => x.productId === item.id,
+                                  );
+                                  if (
+                                    (current && current.price !== item.price) ||
+                                    (!current && products.length >= 20) ||
+                                    current?.quantity === 99
+                                  ) {
+                                    setNotice(
+                                      "Ürün fiyatını veya sepet miktarını kontrol et.",
+                                    );
+                                    return;
+                                  }
+                                  setProducts(
+                                    current
+                                      ? products.map((p) =>
+                                          p === current
+                                            ? { ...p, quantity: p.quantity + 1 }
+                                            : p,
+                                        )
+                                      : [
+                                          ...products,
+                                          {
+                                            productId: item.id,
+                                            quantity: 1,
+                                            name: item.name,
+                                            price: item.price,
+                                            currency: item.currency,
+                                          },
+                                        ],
+                                  );
+                                  setPendingSlot(null);
+                                }
+                              : undefined
+                          }
                           key={catalog.id}
                           api={api}
                           businessId={catalog.id}
@@ -1764,12 +1994,14 @@ export default function App() {
                             async () => {
                               setLocationId(location.id);
                               setStaffId(
-                                preferredStaffForBooking(
-                                  catalog,
-                                  serviceId,
-                                  location.id,
-                                  preferredStaffId,
-                                ),
+                                extraIds.length
+                                  ? ""
+                                  : preferredStaffForBooking(
+                                      catalog,
+                                      serviceId,
+                                      location.id,
+                                      preferredStaffId,
+                                    ),
                               );
                               setAvailabilityNotice("");
                               setSlots([]);
@@ -1783,8 +2015,7 @@ export default function App() {
                           <Text style={styles.small}>Önce şubeni seç.</Text>
                         )}
                         {locationId &&
-                          !staffForBooking(catalog, serviceId, locationId)
-                            .length &&
+                          !basketStaff.length &&
                           (hasUnknownStaffLocations(catalog, serviceId) ? (
                             <>
                               <Text style={styles.body}>
@@ -1804,158 +2035,156 @@ export default function App() {
                             </Text>
                           ))}
                         {locationId &&
-                          staffForBooking(catalog, serviceId, locationId).map(
-                            (staff) =>
-                              button(
-                                `${staff.displayName}${staffId === staff.id ? " ✓" : ""}`,
-                                async () => {
-                                  setStaffId(staff.id);
-                                  setPreferredStaffId(staff.id);
-                                  setAvailabilityNotice("");
-                                  setSlots([]);
-                                  setPendingSlot(null);
-                                },
-                                staffId !== staff.id,
-                              ),
+                          basketStaff.map((staff) =>
+                            button(
+                              `${staff.displayName}${staffId === staff.id ? " ✓" : ""}`,
+                              async () => {
+                                setStaffId(staff.id);
+                                setPreferredStaffId(staff.id);
+                                setAvailabilityNotice("");
+                                setSlots([]);
+                                setPendingSlot(null);
+                              },
+                              staffId !== staff.id,
+                            ),
                           )}
                       </View>
                     )}
-                    {serviceId &&
-                      locationId &&
-                      staffForBooking(catalog, serviceId, locationId).length >
-                        0 && (
-                        <View style={styles.card}>
-                          <Text style={styles.step}>03 · ZAMANIN</Text>
-                          <ScrollView
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={styles.dateRow}
-                          >
-                            {Array.from({ length: 7 }, (_, index) =>
-                              todayIso(index, catalog.timezone),
-                            ).map((value) => (
-                              <Pressable
-                                key={value}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Tarih seç: ${value}`}
-                                accessibilityState={{
-                                  selected: date === value,
-                                }}
-                                disabled={busy}
-                                onPress={() => {
-                                  setDate(value);
-                                  setAvailabilityNotice("");
-                                  setSlots([]);
-                                  setPendingSlot(null);
-                                }}
-                                style={[
-                                  styles.dateChip,
-                                  date === value && styles.choiceSelected,
-                                ]}
-                              >
-                                <Text style={styles.fieldLabel}>
-                                  {new Date(
-                                    `${value}T12:00:00`,
-                                  ).toLocaleDateString("tr-TR", {
-                                    day: "numeric",
-                                    month: "short",
-                                  })}
-                                </Text>
-                                <Text style={styles.small}>
-                                  {new Date(
-                                    `${value}T12:00:00`,
-                                  ).toLocaleDateString("tr-TR", {
-                                    weekday: "short",
-                                  })}
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </ScrollView>
-                          {input("Başka tarih (YYYY-MM-DD)", date, (value) => {
-                            setDate(value);
-                            setAvailabilityNotice("");
-                            setSlots([]);
-                            setPendingSlot(null);
-                          })}
-                          {button("Müsait saatleri bul", () =>
-                            loadQuotedSlots(catalog, {
-                              serviceId,
-                              locationId,
-                              staffId,
-                              date,
-                            }),
-                          )}
-                          {availabilityNotice ? (
-                            <Text
-                              accessibilityLiveRegion="polite"
-                              style={styles.notice}
+                    {serviceId && locationId && basketStaff.length > 0 && (
+                      <View style={styles.card}>
+                        <Text style={styles.step}>03 · ZAMANIN</Text>
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.dateRow}
+                        >
+                          {Array.from({ length: 7 }, (_, index) =>
+                            todayIso(index, catalog.timezone),
+                          ).map((value) => (
+                            <Pressable
+                              key={value}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Tarih seç: ${value}`}
+                              accessibilityState={{
+                                selected: date === value,
+                              }}
+                              disabled={busy}
+                              onPress={() => {
+                                setDate(value);
+                                setAvailabilityNotice("");
+                                setSlots([]);
+                                setPendingSlot(null);
+                              }}
+                              style={[
+                                styles.dateChip,
+                                date === value && styles.choiceSelected,
+                              ]}
                             >
-                              {availabilityNotice}
-                            </Text>
-                          ) : null}
-                          {user.role === "CUSTOMER" &&
-                            availabilityNotice &&
-                            emptyQuote === quotedSelection &&
-                            selectedService &&
-                            (demandDraft === emptyQuote ? (
-                              <CustomerDemandRequests
-                                key={demandDraft}
-                                api={api}
-                                busy={busy}
-                                run={run}
-                                onCheck={checkSavedDemand}
-                                initialService={selectedService.name.slice(
-                                  0,
-                                  120,
+                              <Text style={styles.fieldLabel}>
+                                {new Date(
+                                  `${value}T12:00:00`,
+                                ).toLocaleDateString("tr-TR", {
+                                  day: "numeric",
+                                  month: "short",
+                                })}
+                              </Text>
+                              <Text style={styles.small}>
+                                {new Date(
+                                  `${value}T12:00:00`,
+                                ).toLocaleDateString("tr-TR", {
+                                  weekday: "short",
+                                })}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+                        {input("Başka tarih (YYYY-MM-DD)", date, (value) => {
+                          setDate(value);
+                          setAvailabilityNotice("");
+                          setSlots([]);
+                          setPendingSlot(null);
+                        })}
+                        {button("Müsait saatleri bul", () =>
+                          loadQuotedSlots(catalog, {
+                            serviceId,
+                            extra: extraIds,
+                            locationId,
+                            staffId,
+                            date,
+                          }),
+                        )}
+                        {availabilityNotice ? (
+                          <Text
+                            accessibilityLiveRegion="polite"
+                            style={styles.notice}
+                          >
+                            {availabilityNotice}
+                          </Text>
+                        ) : null}
+                        {user.role === "CUSTOMER" &&
+                          availabilityNotice &&
+                          emptyQuote === quotedSelection &&
+                          selectedService &&
+                          (demandDraft === emptyQuote ? (
+                            <CustomerDemandRequests
+                              key={demandDraft}
+                              api={api}
+                              busy={busy}
+                              run={run}
+                              onCheck={checkSavedDemand}
+                              initialService={selectedService.name.slice(
+                                0,
+                                120,
+                              )}
+                              initialCity={catalog.locations
+                                .find(({ id }) => id === locationId)
+                                ?.city?.slice(0, 100)}
+                            />
+                          ) : (
+                            button(
+                              "Müsait saatler için hizmet talebi oluştur",
+                              async () => setDemandDraft(emptyQuote),
+                              true,
+                            )
+                          ))}
+                        <View style={styles.row}>
+                          {slots.map((slot) => (
+                            <Pressable
+                              key={`${slot.startsAt}-${slot.staffId}`}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Saat seç: ${dateLabel(slot.startsAt, catalog.timezone)}, ${formatPrice(slot.quote.price, slot.quote.currency)}`}
+                              accessibilityState={{
+                                selected: pendingSlot === slot,
+                              }}
+                              disabled={busy}
+                              onPress={() => setPendingSlot(slot)}
+                              style={[
+                                styles.timeChip,
+                                pendingSlot === slot && styles.choiceSelected,
+                              ]}
+                            >
+                              <Text style={styles.fieldLabel}>
+                                {new Date(slot.startsAt).toLocaleTimeString(
+                                  "tr-TR",
+                                  {
+                                    timeZone: catalog.timezone,
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  },
                                 )}
-                                initialCity={catalog.locations
-                                  .find(({ id }) => id === locationId)
-                                  ?.city?.slice(0, 100)}
-                              />
-                            ) : (
-                              button(
-                                "Müsait saatler için hizmet talebi oluştur",
-                                async () => setDemandDraft(emptyQuote),
-                                true,
-                              )
-                            ))}
-                          <View style={styles.row}>
-                            {slots.map((slot) => (
-                              <Pressable
-                                key={`${slot.startsAt}-${slot.staffId}`}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Saat seç: ${dateLabel(slot.startsAt, catalog.timezone)}, ${formatPrice(slot.quote.price, slot.quote.currency)}`}
-                                accessibilityState={{
-                                  selected: pendingSlot === slot,
-                                }}
-                                disabled={busy}
-                                onPress={() => setPendingSlot(slot)}
-                                style={[
-                                  styles.timeChip,
-                                  pendingSlot === slot && styles.choiceSelected,
-                                ]}
-                              >
-                                <Text style={styles.fieldLabel}>
-                                  {new Date(slot.startsAt).toLocaleTimeString(
-                                    "tr-TR",
-                                    {
-                                      timeZone: catalog.timezone,
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    },
-                                  )}
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </View>
+                              </Text>
+                            </Pressable>
+                          ))}
                         </View>
-                      )}
+                      </View>
+                    )}
                     {pendingSlot && selectedService && (
                       <View style={styles.confirmCard}>
                         <Text style={styles.eyebrow}>SON BİR KONTROL</Text>
                         <Text style={styles.heading}>Randevun hazır</Text>
                         <Text style={styles.body}>
-                          {selectedService.name} · {catalog.name}
+                          {serviceBasket.map((s) => s.name).join(" + ")} ·{" "}
+                          {catalog.name}
                         </Text>
                         <Text style={styles.body}>
                           {catalog.staff.find(
@@ -1977,6 +2206,20 @@ export default function App() {
                           )}
                         </Text>
                         <Text style={styles.small}>
+                          {products.length > 0 &&
+                            "Ürün talebi · " +
+                              products
+                                .map((p) => p.name + " × " + p.quantity)
+                                .join(", ") +
+                              " · Teslimde ayrıca " +
+                              formatPrice(
+                                bookingBasket.total(
+                                  products,
+                                  pendingSlot.quote.currency,
+                                ),
+                                pendingSlot.quote.currency,
+                              ) +
+                              ". "}
                           Onayladığında randevu talebin işletmeye iletilir. Bu
                           adımda ödeme alınmaz.
                         </Text>
@@ -1990,6 +2233,20 @@ export default function App() {
                                 locationId,
                                 serviceId,
                                 staffMemberId: pendingSlot.staffId,
+                                ...(extraIds.length
+                                  ? { additionalServiceIds: extraIds }
+                                  : {}),
+                                ...(products.length
+                                  ? {
+                                      requestedProducts: products.map(
+                                        ({ productId, quantity, price }) => ({
+                                          productId,
+                                          quantity,
+                                          price,
+                                        }),
+                                      ),
+                                    }
+                                  : {}),
                                 bookForSelf: true,
                                 startsAt: pendingSlot.startsAt,
                                 confirmedQuote: {
@@ -2874,7 +3131,9 @@ export default function App() {
                       <Text style={styles.badge}>
                         {statusLabels[item.status] ?? "Durum bilgisi alınamadı"}
                       </Text>
-                      <Text style={styles.heading}>{item.service.name}</Text>
+                      <Text style={styles.heading}>
+                        {item.bookingLabel ?? item.service.name}
+                      </Text>
                       <Text style={styles.body}>
                         {dateLabel(item.startsAt)}
                       </Text>
@@ -2904,7 +3163,15 @@ export default function App() {
                         true,
                       )}
                     <Text style={styles.step}>RANDEVU DETAYI</Text>
-                    <Text style={styles.heading}>{selected.service.name}</Text>
+                    <Text style={styles.heading}>
+                      {selected.bookingLabel ?? selected.service.name}
+                    </Text>
+                    {selected.requestedProducts?.map((p) => (
+                      <Text key={p.productId} style={styles.body}>
+                        Ürün talebi · {p.name} × {p.quantity} · Teslimde ayrıca
+                        ödenir
+                      </Text>
+                    ))}
                     <Text style={styles.body}>
                       {dateLabel(selected.startsAt)} ·{" "}
                       {statusLabels[selected.status]}

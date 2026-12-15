@@ -236,6 +236,8 @@ export class MvpService {
       currency: true,
       business: { select: { name: true, timezone: true } },
       serviceId: true,
+      bookingLabel: true,
+      requestedProducts: true,
       staffId: true,
       staff: { select: { displayName: true } },
       staffRating: { select: { score: true, staffId: true } },
@@ -309,7 +311,10 @@ export class MvpService {
               }
             : {}),
           ...row,
-          ...(row.status === "COMPLETED" ? { serviceId, staffId } : {}),
+          ...(row.bookingLabel ? { service: { name: row.bookingLabel } } : {}),
+          ...(row.status === "COMPLETED" && !row.bookingLabel
+            ? { serviceId, staffId }
+            : {}),
         }),
       ),
       nextCursor: rows.length > 50 ? items.at(-1)!.id : null,
@@ -610,6 +615,7 @@ export class MvpService {
           select: {
             startsAt: true,
             completedAt: true,
+            bookingLabel: true,
             materialMovements: {
               where: {
                 direction: "OUT",
@@ -639,13 +645,23 @@ export class MvpService {
       take: 51,
     });
     const items = rows.slice(0, 50).map(({ appointment, ...row }) => {
-      const { materialMovements, ...visit } = appointment ?? {};
+      const { materialMovements, bookingLabel, ...visit } = appointment ?? {};
       const products = inventoryEnabled()
         ? passportProducts(row.appointmentId, materialMovements ?? [])
         : [];
       return {
         ...row,
-        appointment: { ...visit, ...(products.length ? { products } : {}) },
+        appointment: {
+          ...visit,
+          ...(bookingLabel
+            ? {
+                service: { name: bookingLabel },
+                serviceId: undefined,
+                staffId: undefined,
+              }
+            : {}),
+          ...(products.length ? { products } : {}),
+        },
       };
     });
     return {

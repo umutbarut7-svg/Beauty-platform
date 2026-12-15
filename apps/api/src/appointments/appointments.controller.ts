@@ -48,6 +48,7 @@ export class AppointmentsController {
       query.staffMemberId,
       query.date,
       query.locationId,
+      ...(query.extra ? [query.extra.split(",")] : []),
     );
   }
   @Get("appointments") list(
