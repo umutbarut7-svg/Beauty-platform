@@ -302,7 +302,7 @@ it("accepts campaign booking consent, withdrawal and referral redemption through
       where: { id: accepted.id },
     });
     const previous = new Date(booked.createdAt.getTime() - 86_400_000);
-    await db.appointment.create({
+    const history = await db.appointment.create({
       data: {
         businessId,
         customerId: booked.customerId,
@@ -435,7 +435,13 @@ it("accepts campaign booking consent, withdrawal and referral redemption through
     expect(
       await db.growthCampaignBooking.count({ where: { businessId } }),
     ).toBe(0);
-    expect(await db.appointment.count({ where: { businessId } })).toBe(2);
+    const preservedBookings = await db.appointment.findMany({
+      where: { businessId },
+      select: { id: true },
+    });
+    expect(preservedBookings.map(({ id }) => id).sort()).toEqual(
+      [accepted.id, plain.id, history.id].sort(),
+    );
     vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "true");
     expect(
       await campaignLinks.readCampaignSummary(manager, businessId),

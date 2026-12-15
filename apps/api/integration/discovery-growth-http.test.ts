@@ -559,6 +559,7 @@ it("connects published service discovery, consented demand and observed growth m
     const blocking = await db.appointment.create({
       data: {
         businessId: business.id,
+        businessCustomerId: first.id,
         serviceId: service.id,
         staffId: staff.id,
         locationId: location.id,
@@ -581,10 +582,13 @@ it("connects published service discovery, consented demand and observed growth m
       },
     });
     expect(await customerDemand.checkDemand(customer, demand)).toEqual([]);
-    await db.appointment.update({
-      where: { id: blocking.id },
-      data: { status: "CANCELLED" },
-    });
+    expect(
+      await manager.request(
+        `/businesses/${business.id}/appointments/${blocking.id}/cancel`,
+        "POST",
+        { reason: "Synthetic demand acceptance" },
+      ),
+    ).toMatchObject({ id: blocking.id, status: "CANCELLED" });
     expect(await customerDemand.checkDemand(customer, demand)).toEqual([
       expect.objectContaining({ businessId: business.id }),
     ]);
