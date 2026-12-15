@@ -481,6 +481,15 @@ export function BusinessSales({
     if (target) setData(await col.readAppointmentCollection(api, target));
     setNotice(success);
   }
+  const selectedVisit =
+    mode === "appointment" && scope && !scope.retail
+      ? [appointmentEntry?.appointment, ...(appointments?.items ?? [])].find(
+          (x) =>
+            x?.businessId === businessId &&
+            x.id === scope.appointmentId &&
+            x.status === "COMPLETED",
+        )
+      : undefined;
   const subtotal = products
     ? t.productSubtotal(products.products, counts, discount)
     : null;
@@ -973,6 +982,30 @@ export function BusinessSales({
               : "Satılabilir ürünleri yükle",
             () => loadProducts(),
           )}
+          {selectedVisit?.requestedProducts?.map((line) => {
+            const offer = t.requestedDelivery(line, products?.products ?? []);
+            return (
+              <p key={line.productId}>
+                Talep · {line.name} × {line.quantity}{" "}
+                {offer.quantity ? (
+                  <button
+                    disabled={busy}
+                    type="button"
+                    onClick={() =>
+                      setCounts((old) => ({
+                        ...old,
+                        [line.productId]: offer.quantity!,
+                      }))
+                    }
+                  >
+                    Teslim edilen {line.quantity} adedi taslağa al
+                  </button>
+                ) : (
+                  offer.notice
+                )}
+              </p>
+            );
+          })}
           {products && !products.products.length && !products.nextCursor && (
             <p>Satılabilir ürün yok.</p>
           )}

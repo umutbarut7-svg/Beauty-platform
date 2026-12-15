@@ -3,6 +3,7 @@ import { Pressable, TextInput, View } from "react-native";
 import {
   salesTicket,
   formatMinorUnits,
+  type bookingBasket,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -20,6 +21,7 @@ import {
   type SaleCustomer,
 } from "./sales-ticket";
 type Props = {
+  requestedProducts?: bookingBasket.RequestedProduct[] | null;
   api: MvpApiClient;
   authScopeKey: string;
   businessId: string;
@@ -46,6 +48,7 @@ export function SalesTicket(props: Props) {
   );
 }
 function Panel({
+  requestedProducts,
   api,
   authScopeKey,
   businessId,
@@ -414,6 +417,36 @@ function Panel({
               : "Satılabilir ürünleri yükle",
             () => void run(() => load()),
           )}
+          {appointmentId &&
+            requestedProducts?.map((line) => {
+              const offer = salesTicket.requestedDelivery(line, products);
+              return (
+                <View key={line.productId} style={{ gap: 4 }}>
+                  <Text>
+                    Talep · {line.name} × {line.quantity}
+                  </Text>
+                  {offer.quantity ? (
+                    <Pressable
+                      disabled={busy || !writable}
+                      accessibilityRole="button"
+                      onPress={() =>
+                        setCounts((old) => ({
+                          ...old,
+                          [line.productId]: offer.quantity!,
+                        }))
+                      }
+                      style={{ paddingVertical: 12 }}
+                    >
+                      <Text style={{ color: palette.lavender }}>
+                        Teslim edilen {line.quantity} adedi taslağa al
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Text>{offer.notice}</Text>
+                  )}
+                </View>
+              );
+            })}
           {loaded && !products.length && (
             <Text>Satılabilir TRY birim ürünü bulunamadı.</Text>
           )}

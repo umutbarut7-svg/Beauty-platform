@@ -4,6 +4,7 @@ import { Pressable, TextInput, View } from "react-native";
 import {
   appointmentCollection as col,
   formatMinorUnits,
+  type bookingBasket,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -23,6 +24,7 @@ import {
   type Method,
 } from "./appointment-collection";
 type Props = {
+  requestedProducts?: bookingBasket.RequestedProduct[] | null;
   api: MvpApiClient;
   authScopeKey: string;
   businessId: string;
@@ -90,6 +92,7 @@ function Checkout(props: Props) {
   );
 }
 function Panel({
+  requestedProducts,
   api,
   authScopeKey,
   businessId,
@@ -290,6 +293,7 @@ function Panel({
                 authScopeKey={authScopeKey}
                 businessId={businessId}
                 appointmentId={appointmentId}
+                requestedProducts={requestedProducts}
                 pendingStore={ticketStore}
                 busy={busy}
                 run={run}

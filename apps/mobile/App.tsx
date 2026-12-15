@@ -3387,6 +3387,7 @@ export default function App() {
                           authScopeKey={user.id}
                           businessId={business.id}
                           appointmentId={selected.id}
+                          requestedProducts={selected.requestedProducts}
                           pendingStore={pendingCollections.current}
                           ticketStore={pendingTickets.current}
                           returnStore={pendingReturns.current}
@@ -3399,6 +3400,10 @@ export default function App() {
                       business.id === selected.businessId &&
                       selected.status === "COMPLETED" && (
                         <AppointmentMaterials
+                          onRestock={(query) => {
+                            setRestock({ businessId: business.id, query });
+                            navigate("b2b");
+                          }}
                           key={`${selected.businessId}:${selected.id}`}
                           api={api}
                           businessId={selected.businessId}

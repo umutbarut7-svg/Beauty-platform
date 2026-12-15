@@ -15,6 +15,7 @@ import { unitLabel } from "./ProductInventory";
 type CatalogProduct = businessInventory.ScopedProduct;
 type DraftLine = { product: CatalogProduct; quantity: string };
 export function AppointmentMaterials({
+  onRestock,
   api,
   businessId,
   appointmentId,
@@ -24,6 +25,7 @@ export function AppointmentMaterials({
   api: MvpApiClient;
   businessId: string;
   appointmentId: string;
+  onRestock?: (query: string) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -199,6 +201,26 @@ export function AppointmentMaterials({
               {unitLabel[item.unit]} · İşlem sonrası: {item.quantityAfter}
             </Text>
           ))}
+          {onRestock &&
+            receipt.items.map((item) => {
+              const product = products.find((x) => x.id === item.productId);
+              if (
+                !product ||
+                Number(item.quantityAfter) > Number(product.lowStockThreshold)
+              )
+                return null;
+              return (
+                <View key={item.productId}>
+                  <Text style={styles.body}>
+                    Sarf sonrası kritik stok · {item.quantityAfter}{" "}
+                    {unitLabel[item.unit]}
+                  </Text>
+                  {button(item.productName + " için tedarikçi bul", async () =>
+                    onRestock(item.productName),
+                  )}
+                </View>
+              );
+            })}
           <Text style={styles.body}>{receipt.reason}</Text>
           <Text style={styles.body}>
             Bu liste yeniden stok düşürmez. Bir düzeltme gerekiyorsa ürünün stok

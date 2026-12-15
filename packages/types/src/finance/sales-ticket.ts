@@ -1,5 +1,36 @@
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId, minor, tryMinor } from "./financial-cash.js";
+import type { RequestedProduct } from "../booking-basket.js";
+
+// A request is advisory. Always start from a live, scoped sale quote and
+// replace the draft count, never increment it on a repeated tap.
+export function requestedDelivery(
+  line: RequestedProduct,
+  products: readonly ProductQuote[],
+) {
+  const product = products.find((p) => p.productId === line.productId);
+  if (!product)
+    return {
+      notice: "Güncel satış ürününü yükleyin ve stok durumunu kontrol edin.",
+    };
+  if (
+    line.currency !== "TRY" ||
+    product.label !== line.name ||
+    tryMinor(line.price) !== product.unitAmountMinor
+  )
+    return {
+      notice:
+        "Ad veya fiyat değişti. Müşteriyle teyit edip güncel ürünü seçin.",
+    };
+  try {
+    const confirmed = selectProduct(product, String(line.quantity));
+    return { quantity: String(confirmed.quantity) };
+  } catch {
+    return {
+      notice: "İstenen miktar stokta yok. Teslim edilen adedi elle girin.",
+    };
+  }
+}
 export type ProductQuote = {
   productId: string;
   label: string;

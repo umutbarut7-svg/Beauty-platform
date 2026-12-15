@@ -770,7 +770,7 @@ it("connects published service discovery, consented demand and observed growth m
     const product = await db.catalogProduct.create({
       data: {
         businessId: business.id,
-        sku: "pilot",
+        sku: "PILOT",
         name: "Care",
         price: "14.50",
         currency: "TRY",
