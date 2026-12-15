@@ -68,6 +68,7 @@ export class AppointmentsService {
       staffMemberId,
       date,
       locationId,
+      includeQuote: true,
     });
   }
 
@@ -501,6 +502,13 @@ export class AppointmentsService {
       throw new ForbiddenException("Manager booking access denied");
     if (publicBooking && !dto.bookForSelf)
       throw new ForbiddenException("Shared booking requires self-booking");
+    if (
+      dto.confirmedQuote &&
+      (!dto.bookForSelf || publicBooking || managerBooking)
+    )
+      throw new BadRequestException(
+        "Customer quotes require direct self-booking",
+      );
     const customerId =
       managerBooking?.accountKind === "CRM_ONLY"
         ? null
@@ -634,9 +642,13 @@ export class AppointmentsService {
           }
           const business = await tx.business.findUnique({
             where: { id: businessId },
-            select: { timezone: true },
+            select: { timezone: true, isPublic: true },
           });
           if (!business) throw new NotFoundException("Business not found");
+          if (dto.confirmedQuote && !business.isPublic)
+            throw new ConflictException(
+              "The selected offer is no longer public",
+            );
           const globalizationContext =
             await this.globalization?.resolveForBookingIfConfigured(
               businessId,
@@ -717,14 +729,24 @@ export class AppointmentsService {
             throw new ConflictException(
               "Staff service assignment is unavailable",
             );
+          const price = assignment.customPrice ?? assignment.service.price;
+          if (
+            dto.confirmedQuote &&
+            (slot.staffId !== dto.staffMemberId ||
+              Date.parse(slot.endsAt) !==
+                Date.parse(dto.confirmedQuote.endsAt) ||
+              !new Prisma.Decimal(price).equals(dto.confirmedQuote.price) ||
+              assignment.service.currency !== dto.confirmedQuote.currency)
+          )
+            throw new ConflictException(
+              "Booking price or duration changed; review again",
+            );
           if (managerBooking) {
             if (
               !profileAssignment ||
               slot.staffId !== dto.staffMemberId ||
               Date.parse(slot.endsAt) !== Date.parse(managerBooking.endsAt) ||
-              !(assignment.customPrice ?? assignment.service.price).equals(
-                new Prisma.Decimal(managerBooking.price),
-              ) ||
+              !price.equals(new Prisma.Decimal(managerBooking.price)) ||
               assignment.service.currency !== managerBooking.currency
             )
               throw new ConflictException(
@@ -758,7 +780,7 @@ export class AppointmentsService {
                 actor.manages && !dto.bookForSelf
                   ? dto.internalNote
                   : undefined,
-              price: assignment.customPrice ?? assignment.service.price,
+              price,
               currency: assignment.service.currency,
             },
             include: this.includes(),

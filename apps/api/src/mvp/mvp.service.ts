@@ -92,6 +92,7 @@ export class MvpService {
         id: true,
         name: true,
         isVerified: true,
+        timezone: true,
         services: {
           where: { isActive: true, isBookable: true },
           select: {

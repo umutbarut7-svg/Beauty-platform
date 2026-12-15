@@ -12,6 +12,7 @@ import {
   Equals,
   Matches,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
 import { CreateBusinessCustomerDto } from "../customers/customer.dto.js";
@@ -39,6 +40,13 @@ export class AvailabilityQueryDto {
   @IsOptional() @IsString() @Matches(ID) staffMemberId?: string;
   @IsString() @Matches(DATE) @IsDateString({ strict: true }) date!: string;
 }
+export class CustomerBookingQuoteDto {
+  @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;
+  @IsString() @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsDateString({ strict: true })
+  @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
+  endsAt!: string;
+}
 export class CreateAppointmentDto {
   @IsString() @Matches(ID) locationId!: string;
   @IsString() @Matches(ID) serviceId!: string;
@@ -47,6 +55,11 @@ export class CreateAppointmentDto {
   @Matches(/(?:Z|[+-]\d{2}:\d{2})$/)
   startsAt!: string;
   @IsOptional() @IsBoolean() bookForSelf?: boolean;
+  @ValidateIf((dto: CreateAppointmentDto) => dto.confirmedQuote !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => CustomerBookingQuoteDto)
+  confirmedQuote?: CustomerBookingQuoteDto;
   @IsOptional() @IsString() @Matches(ID) customerId?: string;
   @IsOptional() @IsString() @MaxLength(1000) customerNote?: string;
   @IsOptional() @IsString() @MaxLength(1000) internalNote?: string;

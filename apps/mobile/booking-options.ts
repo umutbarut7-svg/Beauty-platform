@@ -1,5 +1,50 @@
 import type { MvpCatalog, OrzellShareTarget } from "@beauty-platform/types";
 
+export type CustomerBookingSlot = {
+  startsAt: string;
+  endsAt: string;
+  staffId: string;
+  quote: { price: string; currency: string };
+};
+
+export function readQuotedBookingSlots(
+  value: unknown,
+  eligibleStaffIds: readonly string[],
+): CustomerBookingSlot[] {
+  if (!Array.isArray(value)) throw new Error("Invalid booking availability");
+  const eligible = new Set(eligibleStaffIds);
+  const seen = new Set<string>();
+  return value.map((item: Partial<CustomerBookingSlot> | null) => {
+    const startsAt = item?.startsAt;
+    const endsAt = item?.endsAt;
+    const staffId = item?.staffId;
+    const quote = item?.quote;
+    if (
+      typeof startsAt !== "string" ||
+      typeof endsAt !== "string" ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/.test(startsAt) ||
+      !/(?:Z|[+-]\d{2}:\d{2})$/.test(endsAt) ||
+      !(Date.parse(endsAt) > Date.parse(startsAt)) ||
+      typeof staffId !== "string" ||
+      !eligible.has(staffId) ||
+      typeof quote?.price !== "string" ||
+      !/^\d{1,10}(?:\.\d{1,2})?$/.test(quote.price) ||
+      typeof quote.currency !== "string" ||
+      !/^[A-Z]{3}$/.test(quote.currency)
+    )
+      throw new Error("Booking quote could not be verified");
+    const key = `${Date.parse(startsAt)}:${staffId}`;
+    if (seen.has(key)) throw new Error("Duplicate booking slot");
+    seen.add(key);
+    return {
+      startsAt,
+      endsAt,
+      staffId,
+      quote: { price: quote.price, currency: quote.currency },
+    };
+  });
+}
+
 export function staffForBooking(
   catalog: MvpCatalog,
   serviceId: string,
@@ -44,6 +89,29 @@ export function preferredStaffForBooking(
       ({ id }) => id === preferredStaffId,
     )?.id ?? ""
   );
+}
+
+export function initialBookingSelection(
+  catalog: MvpCatalog,
+  serviceId: string,
+  preferredStaffId = "",
+) {
+  const options = catalog.locations.flatMap((location) =>
+    staffForBooking(catalog, serviceId, location.id)
+      .filter((staff) => !preferredStaffId || staff.id === preferredStaffId)
+      .map((staff) => ({ locationId: location.id, staffId: staff.id })),
+  );
+  if (options.length === 1) return options[0]!;
+  const eligibleLocations = new Set(options.map((option) => option.locationId));
+  return {
+    locationId:
+      eligibleLocations.size === 1
+        ? options[0]!.locationId
+        : catalog.locations.length === 1
+          ? catalog.locations[0]!.id
+          : "",
+    staffId: "",
+  };
 }
 
 export function hasUnknownStaffLocations(

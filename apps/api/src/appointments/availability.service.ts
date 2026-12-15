@@ -25,11 +25,13 @@ export interface AvailabilityRequest {
   date: string;
   locationId?: string;
   excludeAppointmentId?: string;
+  includeQuote?: boolean;
 }
 export interface AvailabilitySlot {
   startsAt: string;
   endsAt: string;
   staffId?: string;
+  quote?: { price: string; currency: string };
 }
 
 @Injectable()
@@ -46,6 +48,7 @@ export class AvailabilityService {
       select: {
         timezone: true,
         status: true,
+        isPublic: true,
         settings: {
           select: { bookingEnabled: true, appointmentIntervalMinutes: true },
         },
@@ -73,6 +76,8 @@ export class AvailabilityService {
       },
       select: {
         id: true,
+        price: true,
+        currency: true,
         durationMinutes: true,
         bufferBeforeMinutes: true,
         bufferAfterMinutes: true,
@@ -153,7 +158,7 @@ export class AvailabilityService {
         serviceId: input.serviceId,
         isActive: true,
       },
-      select: { customDurationMinutes: true },
+      select: { customDurationMinutes: true, customPrice: true },
     });
     const memberAssignment = member
       ? await database.staffService.findFirst({
@@ -163,7 +168,7 @@ export class AvailabilityService {
             serviceId: input.serviceId,
             isActive: true,
           },
-          select: { customDurationMinutes: true },
+          select: { customDurationMinutes: true, customPrice: true },
         })
       : null;
     const assignment = profileAssignment ?? memberAssignment;
@@ -197,6 +202,13 @@ export class AvailabilityService {
       assignment.customDurationMinutes ?? service.durationMinutes;
     if (!Number.isInteger(duration) || duration <= 0)
       throw new BadRequestException("Invalid appointment duration");
+    const quote =
+      input.includeQuote && business.isPublic
+        ? {
+            price: String(assignment.customPrice ?? service.price),
+            currency: service.currency,
+          }
+        : undefined;
 
     const dayOfWeek = DAY_NAMES[day.weekday - 1];
     const [businessHours, staffHours] = await Promise.all([
@@ -340,6 +352,7 @@ export class AvailabilityService {
             startsAt: cursor.toUTC().toISO()!,
             endsAt: actualEnd.toUTC().toISO()!,
             staffId: profile.id,
+            ...(quote && { quote }),
           });
         }
       }

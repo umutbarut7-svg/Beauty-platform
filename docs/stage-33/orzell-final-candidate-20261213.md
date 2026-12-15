@@ -36,6 +36,8 @@ TestFlight 1241 ve ORZELL Acceptance 218 Build 1/2 önceki referanslardır. Acce
 
 İzole API ve sentetik müşteri/işletme ile soğuk açılış, oturum, keşif ve paylaşılan bağlantı, rezervasyon ve iptal, işletme tarafında randevu/CRM/stok, sentetik tahsilat ve tek mutabakat, bakım geçmişi ve fotoğraf izin akışı, açık/koyu tema, ardından yeniden açılışta kalıcılık gözlenir. Her sonuç için PASS, FAIL veya BLOCKED durumuyla cihaz modeli, işletim sistemi, imzalı build, aday SHA'sı, izole API ve kanıt bağlantısı kaydedilir. Canlı sağlayıcı ve gerçek müşteri verisi ayrı pilot koşullarına bağlıdır. Önceki sürümlerin başarılı gözlemleri kendi sürümüne bağlı kalır. [Kabul ve yayın kapıları](https://github.com/umutbarut7-svg/Beauty-platform/issues/24)
 
+Akıllı eşleştirme veya Bakım Asistanı sonucunda tek uygun şube ve uzman bulunan bir sentetik hizmet kullanın. Uzman fiyatı ve süresi katalog değerlerinden farklı olsun. Öneriyi açın, uygun saati seçin ve onaylayın. Ekrandaki tutar, para birimi ve süreyi işletmenin randevu ve CRM kaydıyla eşleştirin. İkinci senaryoda onaydan önce uzman fiyatını değiştirin. Yeni seçimi müşteri onaylayana kadar randevu ve CRM kaydının oluşmadığını doğrulayın. İşletme ile cihaz farklı saat dilimlerindeyse tarih ve saatleri işletme takvimine göre kontrol edin.
+
 ## Ürün ve deneyim kabul ölçütleri
 
 [Kalıcı ürün direktifini](../../infra/production/INITIAL-LAUNCH.md#kalıcı-ürün-ve-teknoloji-direktifi) birleşik adayın tek kabul oturumunda uygulayın. Her yolculuğu aday SHA, platform ve özellik bayraklarıyla ilişkilendirin. Önceki başarılı ve etkilenmemiş kanıtı yeniden kullanın.

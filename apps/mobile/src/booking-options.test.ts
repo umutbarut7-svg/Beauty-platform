@@ -3,8 +3,10 @@ import type { MvpCatalog } from "@beauty-platform/types";
 import {
   canBookSharedSelection,
   hasUnknownStaffLocations,
+  initialBookingSelection,
   locationLabel,
   preferredStaffForBooking,
+  readQuotedBookingSlots,
   staffForBooking,
 } from "../booking-options";
 
@@ -40,6 +42,35 @@ const catalog: MvpCatalog = {
 };
 
 describe("booking branch and service eligibility", () => {
+  it("prefills the only viable branch and professional without inventing an assignment", () => {
+    expect(initialBookingSelection(catalog, "hair")).toEqual({
+      locationId: "branch-second",
+      staffId: "assigned",
+    });
+    expect(initialBookingSelection(catalog, "hair", "unassigned")).toEqual({
+      locationId: "",
+      staffId: "",
+    });
+  });
+  it("accepts quoted slots only for eligible staff and rejects missing or conflicting terms", () => {
+    const slot = {
+      staffId: "assigned",
+      startsAt: "2030-01-07T10:00:00Z",
+      endsAt: "2030-01-07T10:45:00Z",
+      quote: { price: "125.50", currency: "TRY" },
+    };
+    expect(readQuotedBookingSlots([slot], ["assigned"])).toEqual([slot]);
+    expect(() => readQuotedBookingSlots([slot], ["unassigned"])).toThrow();
+    expect(() =>
+      readQuotedBookingSlots([{ ...slot, quote: undefined }], ["assigned"]),
+    ).toThrow();
+    expect(() =>
+      readQuotedBookingSlots(
+        [slot, { ...slot, startsAt: "2030-01-07T13:00:00+03:00" }],
+        ["assigned"],
+      ),
+    ).toThrow();
+  });
   it("requires the exact shared service and professional in a current eligible branch", () => {
     const target = {
       businessId: "business",

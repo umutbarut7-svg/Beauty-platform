@@ -116,6 +116,7 @@ export interface MvpCatalog {
   inventoryAvailable?: boolean;
   id: string;
   name: string;
+  timezone?: string;
   isVerified: boolean;
   services: Array<{
     id: string;

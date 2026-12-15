@@ -30,9 +30,12 @@ import {
 import {
   canBookSharedSelection,
   hasUnknownStaffLocations,
+  initialBookingSelection,
   locationLabel,
   preferredStaffForBooking,
+  readQuotedBookingSlots,
   staffForBooking,
+  type CustomerBookingSlot,
 } from "./booking-options";
 import {
   connectionDestination,
@@ -125,7 +128,6 @@ type Business = {
   description?: string;
   timezone?: string;
 };
-type Slot = { startsAt: string; staffId: string };
 const discoveryModes = {
   service: { path: "services", label: "Hizmet" },
   business: { path: "businesses", label: "İşletme" },
@@ -186,8 +188,9 @@ function businessLabel(b: Business, values: Business[], selectedId?: string) {
   }
   return `${b.name}${suffix}${selectedId === b.id ? " · Seçili ✓" : ""}`;
 }
-const dateLabel = (value: string) =>
+const dateLabel = (value: string, timeZone?: string) =>
   new Date(value).toLocaleString("tr-TR", {
+    timeZone,
     day: "numeric",
     month: "long",
     hour: "2-digit",
@@ -230,8 +233,10 @@ export default function App() {
   const [staffId, setStaffId] = useState("");
   const [date, setDate] = useState(todayIso());
   const [availabilityNotice, setAvailabilityNotice] = useState("");
-  const [slots, setSlots] = useState<Slot[]>([]);
-  const [pendingSlot, setPendingSlot] = useState<Slot | null>(null);
+  const [slots, setSlots] = useState<CustomerBookingSlot[]>([]);
+  const [pendingSlot, setPendingSlot] = useState<CustomerBookingSlot | null>(
+    null,
+  );
   const [bookings, setBookings] = useState<MobileBooking[]>([]);
   const [bookingCursor, setBookingCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<MobileBooking | null>(null);
@@ -586,11 +591,64 @@ export default function App() {
     setSearched(true);
     setScreen("discover");
   }
+  async function loadQuotedSlots(
+    currentCatalog: MvpCatalog,
+    selection: {
+      serviceId: string;
+      locationId: string;
+      staffId: string;
+      date: string;
+    },
+  ) {
+    setAvailabilityNotice("");
+    setSlots([]);
+    setPendingSlot(null);
+    const dateError = bookingDateError(
+      selection.date,
+      todayIso(0, currentCatalog.timezone),
+    );
+    if (dateError) {
+      setAvailabilityNotice(dateError);
+      return;
+    }
+    const eligibleStaffIds = staffForBooking(
+      currentCatalog,
+      selection.serviceId,
+      selection.locationId,
+    )
+      .filter(({ id }) => !selection.staffId || id === selection.staffId)
+      .map(({ id }) => id);
+    const query = new URLSearchParams({
+      locationId: selection.locationId,
+      serviceId: selection.serviceId,
+      date: selection.date,
+      ...(selection.staffId ? { staffMemberId: selection.staffId } : {}),
+    });
+    try {
+      const value = await api.request<unknown>(
+        `/businesses/${currentCatalog.id}/availability?${query}`,
+      );
+      const available = readQuotedBookingSlots(value, eligibleStaffIds);
+      setSlots(available);
+      if (!available.length)
+        setAvailabilityNotice(
+          "Bu tarih için müsait saat bulunamadı. Başka bir gün veya şube seçebilirsin.",
+        );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      setAvailabilityNotice(
+        error instanceof ApiError && error.status === 404
+          ? "Seçilen şube, hizmet ve profesyonel birlikte rezervasyona açık değil."
+          : "Güncel saat ve fiyat bilgisi alınamadı. Yeniden deneyebilirsin.",
+      );
+    }
+  }
   async function choose(
     b: Pick<Business, "id">,
     recommendedServiceId?: string,
     recommendedStaffId?: string,
     verifiedCatalog?: MvpCatalog,
+    showAvailability = false,
   ) {
     const value =
       verifiedCatalog ??
@@ -614,23 +672,33 @@ export default function App() {
       : expertServices.length === 1
         ? expertServices[0]
         : undefined;
-    const branch =
-      value.locations.length === 1 ? value.locations[0] : undefined;
-    setPreferredStaffId(expertServices.length ? (expert?.id ?? "") : "");
+    const preferred = expertServices.length ? (expert?.id ?? "") : "";
+    const selection = service
+      ? initialBookingSelection(value, service.id, recommendedStaffId)
+      : {
+          locationId:
+            value.locations.length === 1 ? value.locations[0]!.id : "",
+          staffId: "",
+        };
+    setPreferredStaffId(preferred || selection.staffId);
     if (recommendedServiceId && !service)
       setNotice("Bu hizmet artık rezervasyona açık değil.");
     if (recommendedStaffId && !expertServices.length)
       setNotice("Bu uzmanın şu anda rezervasyona açık bir hizmeti yok.");
     if (service) setServiceId(service.id);
-    if (branch) {
-      setLocationId(branch.id);
-      if (service && expert)
-        setStaffId(
-          preferredStaffForBooking(value, service.id, branch.id, expert.id),
-        );
-    }
+    setLocationId(selection.locationId);
+    setStaffId(selection.staffId);
     setCatalog(value);
     setScreen("discover");
+    const today = todayIso(0, value.timezone);
+    setDate(today);
+    if (showAvailability && service && selection.staffId) {
+      await loadQuotedSlots(value, {
+        ...selection,
+        serviceId: service.id,
+        date: today,
+      });
+    }
   }
   async function openPublishedService(
     target: OrzellShareTarget,
@@ -663,6 +731,7 @@ export default function App() {
       target.serviceId,
       target.professionalId,
       catalog,
+      true,
     );
   }
   async function openSharedBooking(target: OrzellShareTarget) {
@@ -1123,26 +1192,21 @@ export default function App() {
                               {button(
                                 `${service.name} · ${formatPrice(service.price, service.currency)}`,
                                 async () => {
-                                  if (discoveryMode === "smart") {
-                                    const publication =
-                                      await serviceMatch.readMatchPublication(
+                                  if (discoveryMode === "smart")
+                                    return openPublishedService(
+                                      {
+                                        businessId: item.businessId,
+                                        serviceId: service.id,
+                                      },
+                                      serviceMatch.readMatchPublication(
                                         api,
                                         {
                                           ...item,
                                           services: [...item.services],
                                         },
                                         service.id,
-                                      );
-                                    if (
-                                      !publication.locations.length ||
-                                      !publication.professionals.length
-                                    ) {
-                                      setNotice(
-                                        "Bu hizmet için güncel rezervasyon seçeneği bulunamadı.",
-                                      );
-                                      return;
-                                    }
-                                  }
+                                      ),
+                                    );
                                   await choose(
                                     { id: item.businessId },
                                     service.id,
@@ -1439,7 +1503,7 @@ export default function App() {
                             contentContainerStyle={styles.dateRow}
                           >
                             {Array.from({ length: 7 }, (_, index) =>
-                              todayIso(index),
+                              todayIso(index, catalog.timezone),
                             ).map((value) => (
                               <Pressable
                                 key={value}
@@ -1484,43 +1548,14 @@ export default function App() {
                             setSlots([]);
                             setPendingSlot(null);
                           })}
-                          {button("Müsait saatleri bul", async () => {
-                            setAvailabilityNotice("");
-                            setSlots([]);
-                            setPendingSlot(null);
-                            const dateError = bookingDateError(date);
-                            if (dateError) {
-                              setAvailabilityNotice(dateError);
-                              setNotice(dateError);
-                              return;
-                            }
-                            const query = new URLSearchParams({
-                              locationId,
+                          {button("Müsait saatleri bul", () =>
+                            loadQuotedSlots(catalog, {
                               serviceId,
+                              locationId,
+                              staffId,
                               date,
-                              ...(staffId ? { staffMemberId: staffId } : {}),
-                            });
-                            try {
-                              const value = await api.request<Slot[]>(
-                                `/businesses/${catalog.id}/availability?${query}`,
-                              );
-                              setSlots(value);
-                              if (!value.length)
-                                setAvailabilityNotice(
-                                  "Bu tarih için müsait saat bulunamadı. Başka bir gün veya şube seçebilirsin.",
-                                );
-                            } catch (error) {
-                              setAvailabilityNotice(
-                                error instanceof ApiError &&
-                                  error.status === 404
-                                  ? "Seçilen şube, hizmet ve profesyonel birlikte rezervasyona açık değil. Başka bir şube veya profesyonel seçebilirsin."
-                                  : error instanceof ApiError
-                                    ? error.message
-                                    : "Müsait saatler yüklenemedi. Yeniden deneyebilirsin.",
-                              );
-                              throw error;
-                            }
-                          })}
+                            }),
+                          )}
                           {availabilityNotice ? (
                             <Text
                               accessibilityLiveRegion="polite"
@@ -1534,7 +1569,7 @@ export default function App() {
                               <Pressable
                                 key={`${slot.startsAt}-${slot.staffId}`}
                                 accessibilityRole="button"
-                                accessibilityLabel={`Saat seç: ${new Date(slot.startsAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}`}
+                                accessibilityLabel={`Saat seç: ${dateLabel(slot.startsAt, catalog.timezone)}, ${formatPrice(slot.quote.price, slot.quote.currency)}`}
                                 accessibilityState={{
                                   selected: pendingSlot === slot,
                                 }}
@@ -1548,7 +1583,11 @@ export default function App() {
                                 <Text style={styles.fieldLabel}>
                                   {new Date(slot.startsAt).toLocaleTimeString(
                                     "tr-TR",
-                                    { hour: "2-digit", minute: "2-digit" },
+                                    {
+                                      timeZone: catalog.timezone,
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    },
                                   )}
                                 </Text>
                               </Pressable>
@@ -1570,12 +1609,16 @@ export default function App() {
                             "Profesyonel bilgisi işletme tarafından doğrulanır"}
                         </Text>
                         <Text style={styles.fieldLabel}>
-                          {dateLabel(pendingSlot.startsAt)}
+                          {dateLabel(pendingSlot.startsAt, catalog.timezone)} ·{" "}
+                          {(Date.parse(pendingSlot.endsAt) -
+                            Date.parse(pendingSlot.startsAt)) /
+                            60000}{" "}
+                          dakika
                         </Text>
                         <Text style={styles.price}>
                           {formatPrice(
-                            selectedService.price,
-                            selectedService.currency,
+                            pendingSlot.quote.price,
+                            pendingSlot.quote.currency,
                           )}
                         </Text>
                         <Text style={styles.small}>
@@ -1583,17 +1626,36 @@ export default function App() {
                           adımda ödeme alınmaz.
                         </Text>
                         {button("Randevuyu onayla", async () => {
-                          const created = await api.request<MvpBooking>(
-                            `/businesses/${catalog.id}/appointments`,
-                            "POST",
-                            {
-                              locationId,
-                              serviceId,
-                              staffMemberId: pendingSlot.staffId,
-                              bookForSelf: true,
-                              startsAt: pendingSlot.startsAt,
-                            },
-                          );
+                          let created: MvpBooking;
+                          try {
+                            created = await api.request<MvpBooking>(
+                              `/businesses/${catalog.id}/appointments`,
+                              "POST",
+                              {
+                                locationId,
+                                serviceId,
+                                staffMemberId: pendingSlot.staffId,
+                                bookForSelf: true,
+                                startsAt: pendingSlot.startsAt,
+                                confirmedQuote: {
+                                  ...pendingSlot.quote,
+                                  endsAt: pendingSlot.endsAt,
+                                },
+                              },
+                            );
+                          } catch (error) {
+                            if (
+                              !(error instanceof ApiError) ||
+                              error.status !== 409
+                            )
+                              throw error;
+                            setPendingSlot(null);
+                            setSlots([]);
+                            setAvailabilityNotice(
+                              "Saat, fiyat veya süre değişti. Güncel seçenekleri yeniden açıp onayla.",
+                            );
+                            return;
+                          }
                           setAvailabilityNotice("");
                           setSlots([]);
                           setPendingSlot(null);
