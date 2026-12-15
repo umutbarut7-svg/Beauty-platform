@@ -1,3 +1,4 @@
+import { parseGoogleRating, type GoogleRating } from "./google-places.js";
 import { hasAsciiControlCharacters } from "./control-characters.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import { object, resourceId } from "./finance/financial-cash.js";
@@ -48,6 +49,7 @@ export type MatchService = {
   durationMinutes: number;
 };
 export type ServiceMatch = {
+  googleRating?: GoogleRating;
   businessId: string;
   name: string;
   verified: boolean;
@@ -117,7 +119,9 @@ export function parseServiceMatches(raw: unknown, input: ServiceMatchInput) {
         durationMinutes: s.durationMinutes,
       };
     });
+    const googleRating = parseGoogleRating(x.googleRating);
     return {
+      ...(googleRating ? { googleRating } : {}),
       businessId: x.businessId,
       name: x.name,
       verified: x.verified,

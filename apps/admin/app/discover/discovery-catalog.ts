@@ -34,7 +34,16 @@ export async function readCatalogMatches(
   );
   return {
     items: result.items.map(
-      ({ businessId, name, verified, city, services, professionals }) => ({
+      ({
+        businessId,
+        name,
+        verified,
+        city,
+        services,
+        professionals,
+        googleRating,
+      }) => ({
+        ...(googleRating ? { googleRating } : {}),
         businessId,
         name,
         verified,

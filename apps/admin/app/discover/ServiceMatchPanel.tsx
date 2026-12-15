@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {
+  customerPanel,
+  googlePlaces,
   MvpApiClient,
   type discoveryCategories,
   serviceMatch as m,
@@ -15,7 +17,11 @@ import { DiscoverySectorPicker } from "./DiscoverySectorPicker";
 
 type SearchMode = "service" | CatalogSearchMode;
 type DiscoveryMatch = m.ServiceMatch & {
-  professionals?: { id: string; displayName: string }[];
+  professionals?: {
+    id: string;
+    displayName: string;
+    staffRating?: { average: number; count: number };
+  }[];
 };
 
 const searchModes = [
@@ -29,6 +35,20 @@ const labels: Record<SearchMode, string> = {
   professional: "Uzman adı",
 };
 
+function GoogleScore({ value }: { value: unknown }) {
+  const score = googlePlaces.parseGoogleRating(value);
+  if (!score) return null;
+  return (
+    <div className="discovery-google-score">
+      <span>{googlePlaces.googleRatingLabel(score)}</span>
+      {score.writeUrl && (
+        <a href={score.writeUrl} target="_blank" rel="noopener noreferrer">
+          Google’da değerlendir ↗
+        </a>
+      )}
+    </div>
+  );
+}
 export function ServiceMatchPanel({
   apiBase,
   customerEnabled,
@@ -268,13 +288,17 @@ export function ServiceMatchPanel({
         {results?.items.map((b) => (
           <article className="discovery-result" key={b.businessId}>
             <h2>{b.name}</h2>
+            <GoogleScore value={b.googleRating} />
             <p>
               {b.city ?? "Şehir bilgisi yok"} ·{" "}
               {b.verified ? "İşletme doğrulanmış" : "İşletme doğrulaması yok"}
             </p>
             {mode === "professional" &&
               b.professionals?.map((professional) => (
-                <p key={professional.id}>{professional.displayName}</p>
+                <p key={professional.id}>
+                  {professional.displayName}{" "}
+                  {customerPanel.staffRatingLabel(professional.staffRating)}
+                </p>
               ))}
             {b.services.length === 0 && (
               <p>Rezervasyona açık hizmet bulunamadı.</p>

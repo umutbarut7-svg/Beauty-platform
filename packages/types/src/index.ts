@@ -1,3 +1,4 @@
+import type { GoogleRating } from "./google-places.js";
 /** A lightweight response shared by platform health checks. */
 export interface HealthStatus {
   readonly service: string;
@@ -177,6 +178,7 @@ export interface PublicBusinessSummary {
     displayName: string;
     title: string | null;
     completedAppointments: number;
+    staffRating?: { average: number; count: number };
     expertiseScore: number | null;
   }>;
   rating: { average: number; count: number } | null;
@@ -188,6 +190,7 @@ export interface PublicBusinessSummary {
   resultProbability: number | null;
 }
 export interface DiscoverySearchResult extends PublicBusinessSummary {
+  googleRating?: GoogleRating;
   ranking: { score: number; matchedSignals: readonly string[] };
 }
 export interface DiscoverySearchResponse {

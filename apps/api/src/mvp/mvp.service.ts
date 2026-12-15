@@ -10,6 +10,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { googleRatingFor } from "../discovery/google-rating.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import { randomUUID } from "node:crypto";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -20,6 +21,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import type {
   ResultDto,
+  StaffRatingDto,
   SatisfactionDto,
   OwnCancellationDto,
 } from "./mvp.dto.js";
@@ -165,6 +167,39 @@ export class MvpService {
         })),
     };
   }
+  async rateStaff(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    input: StaffRatingDto,
+  ) {
+    this.enabled();
+    if (user.role !== "CUSTOMER")
+      throw new ForbiddenException("Customer account required");
+    if (!Number.isInteger(input.score) || input.score < 1 || input.score > 5)
+      throw new BadRequestException("Invalid score");
+    // Scope and assignment are checked at insertion time. Retries cannot change a score.
+    const rows = await this.db.$queryRaw<{ score: number }[]>`
+      INSERT INTO "StaffRating" ("appointmentId","businessId","staffId","score")
+      SELECT a.id,a."businessId",a."staffId",${input.score}::integer
+      FROM "Appointment" a JOIN "Customer" c ON c.id=a."customerId"
+      JOIN "Staff" s ON s.id=a."staffId" AND s."businessId"=a."businessId"
+      WHERE a.id=${appointmentId} AND a."businessId"=${businessId}
+        AND a."staffId"=${input.staffId} AND c."userId"=${user.id}
+        AND a.status='COMPLETED' AND s."userId" IS DISTINCT FROM c."userId"
+      FOR UPDATE OF a
+      ON CONFLICT ("appointmentId") DO UPDATE SET score="StaffRating".score
+      WHERE "StaffRating".score=EXCLUDED.score AND "StaffRating"."staffId"=EXCLUDED."staffId"
+      RETURNING score`;
+    if (!rows.length)
+      throw new ConflictException("Rating unavailable or already recorded");
+    return {
+      appointmentId,
+      businessId,
+      staffId: input.staffId,
+      score: rows[0]!.score,
+    };
+  }
   async ownBookings(user: AuthenticatedUser, after?: string) {
     this.enabled();
     if (user.role !== "CUSTOMER")
@@ -195,6 +230,9 @@ export class MvpService {
       business: { select: { name: true, timezone: true } },
       serviceId: true,
       staffId: true,
+      staff: { select: { displayName: true } },
+      staffRating: { select: { score: true, staffId: true } },
+      locationId: true,
       service: { select: { name: true } },
       location: { select: { name: true } },
     } as const;
@@ -217,12 +255,56 @@ export class MvpService {
     const items: Array<
       Prisma.AppointmentGetPayload<{ select: typeof select }>
     > = rows.slice(0, 50);
+    const pilot = items.find(
+      (x) =>
+        x.status === "COMPLETED" &&
+        x.businessId === process.env.ORZELL_GOOGLE_PLACES_PILOT_BUSINESS_ID &&
+        x.locationId &&
+        x.locationId === process.env.ORZELL_GOOGLE_PUBLIC_RATING_LOCATION_ID,
+    );
+    const branch =
+      pilot && process.env.ORZELL_GOOGLE_PUBLIC_RATING_ENABLED === "true"
+        ? await this.db.business.findFirst({
+            where: { id: pilot.businessId, status: "ACTIVE" },
+            select: {
+              discoveryRatingsHidden: true,
+              locations: {
+                where: { isActive: true },
+                take: 2,
+                select: { id: true },
+              },
+            },
+          })
+        : null;
+    const google =
+      pilot && branch
+        ? await googleRatingFor({
+            id: pilot.businessId,
+            locations: branch.locations,
+            ratingsHidden: branch.discoveryRatingsHidden,
+          })
+        : {};
     return {
       actorId: user.id,
-      items: items.map(({ serviceId, staffId, ...row }) => ({
-        ...row,
-        ...(row.status === "COMPLETED" ? { serviceId, staffId } : {}),
-      })),
+      items: items.map(
+        ({ serviceId, staffId, staff, staffRating, locationId, ...row }) => ({
+          ...(pilot &&
+          row.status === "COMPLETED" &&
+          row.businessId === pilot.businessId &&
+          locationId === pilot.locationId
+            ? google
+            : {}),
+          ...(row.status === "COMPLETED" && staffId && staff
+            ? {
+                staffName: staff.displayName,
+                staffScore:
+                  staffRating?.staffId === staffId ? staffRating.score : null,
+              }
+            : {}),
+          ...row,
+          ...(row.status === "COMPLETED" ? { serviceId, staffId } : {}),
+        }),
+      ),
       nextCursor: rows.length > 50 ? items.at(-1)!.id : null,
     };
   }

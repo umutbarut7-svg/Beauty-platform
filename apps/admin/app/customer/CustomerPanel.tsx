@@ -9,6 +9,7 @@ import { LaunchInterestPanel } from "./LaunchInterestPanel";
 import {
   ApiError,
   MvpApiClient,
+  googlePlaces,
   campaignLinks,
   customerPanel as c,
   customerAssistant,
@@ -20,6 +21,72 @@ import {
   type OrzellShareTarget,
   type MvpResult,
 } from "@beauty-platform/types";
+function VisitRating({
+  booking,
+  busy,
+  submit,
+}: {
+  booking: c.OwnBooking;
+  busy: boolean;
+  submit: (score: number) => void;
+}) {
+  const [score, pick] = useState(0);
+  const google = booking.googleRating;
+  return (
+    <>
+      {google && (
+        <p>
+          {googlePlaces.googleRatingLabel(google)}{" "}
+          {google.writeUrl && (
+            <a href={google.writeUrl} target="_blank" rel="noopener noreferrer">
+              Google’da değerlendir ↗
+            </a>
+          )}
+        </p>
+      )}
+      {booking.staffName && booking.staffId && (
+        <div>
+          <strong>{booking.staffName} · Uzman değerlendirmesi</strong>
+          {booking.staffScore ? (
+            <p>Puanınız: {booking.staffScore}/5</p>
+          ) : (
+            <>
+              <div style={{ display: "flex", flexWrap: "wrap" }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    type="button"
+                    key={n}
+                    disabled={busy}
+                    aria-pressed={score === n}
+                    aria-label={n + " yıldız"}
+                    onClick={() => pick(n)}
+                    style={{
+                      minWidth: 44,
+                      minHeight: 44,
+                      fontSize: 24,
+                      padding: 4,
+                    }}
+                  >
+                    {n <= score ? "★" : "☆"}
+                  </button>
+                ))}
+              </div>
+              {score > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => submit(score)}
+                >
+                  Uzman puanını gönder · {score}/5
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
 const labels = {
   PENDING: "İşletme onayı bekleniyor",
   CONFIRMED: "Onaylandı",
@@ -452,6 +519,31 @@ export function CustomerPanel({
                       "Kampanya ölçüm bağlantısı kaldırıldı veya mevcut değildi.",
                     );
                   })}
+                  {b.status === "COMPLETED" && (
+                    <VisitRating
+                      key={actor + b.id}
+                      busy={busy}
+                      booking={b}
+                      submit={(score) =>
+                        void run(async () => {
+                          const staffScore = await c.rateStaff(api, b, score);
+                          setBookings((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  items: prev.items.map((item) =>
+                                    item.id === b.id &&
+                                    item.businessId === b.businessId
+                                      ? { ...item, staffScore }
+                                      : item,
+                                  ),
+                                }
+                              : prev,
+                          );
+                        })
+                      }
+                    />
+                  )}
                   {b.status === "COMPLETED" &&
                     rebook(historicalBookingTarget(b.businessId, b))}
                   {b.status === "COMPLETED" &&

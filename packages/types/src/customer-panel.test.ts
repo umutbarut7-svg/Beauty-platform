@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   parseOwnBookings,
+  rateStaff,
   cancelOwnBooking,
   readOwnResult,
 } from "./customer-panel.js";
@@ -146,4 +147,47 @@ describe("own customer records", () => {
     });
     await expect(readOwnResult({ request }, "u", b)).rejects.toThrow("scope");
   });
+});
+
+it("binds one staff score to its completed visit and rejects mismatched receipts", async () => {
+  const visit = parseOwnBookings(
+    {
+      ...raw,
+      items: [
+        {
+          ...row,
+          status: "COMPLETED",
+          serviceId: "svc",
+          staffId: "s",
+          staffName: "Umut",
+          staffScore: null,
+        },
+      ],
+    },
+    "u",
+  ).items[0]!;
+  const receipt = {
+    appointmentId: "a",
+    businessId: "b",
+    staffId: "s",
+    score: 4,
+  };
+  const request = vi.fn().mockResolvedValue(receipt);
+  for (const invalid of [0, 6, 2.5])
+    await expect(rateStaff({ request }, visit, invalid)).rejects.toThrow();
+  await expect(
+    rateStaff({ request }, { ...visit, status: "CANCELLED" }, 4),
+  ).rejects.toThrow();
+  await expect(
+    rateStaff({ request }, { ...visit, staffScore: 3 }, 4),
+  ).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  expect(await rateStaff({ request }, visit, 4)).toBe(4);
+  expect(request).toHaveBeenCalledWith(
+    "/mvp/v1/customer/businesses/b/appointments/a/staff-rating",
+    "POST",
+    { staffId: "s", score: 4 },
+  );
+  request.mockResolvedValue({ ...receipt, staffId: "wrong" });
+  await expect(rateStaff({ request }, visit, 4)).rejects.toThrow();
 });

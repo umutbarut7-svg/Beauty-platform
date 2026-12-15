@@ -360,6 +360,29 @@ export class DatabaseSearchProvider implements SearchProvider {
         reviews: { select: { rating: true } },
       },
     });
+    const ids = rows.flatMap((r) =>
+      r.discoveryRatingsHidden ? [] : r.staff.map((s) => s.id),
+    );
+    const averages = ids.length
+      ? await this.db.$queryRaw<
+          {
+            businessId: string;
+            staffId: string;
+            average: number;
+            count: number;
+          }[]
+        >`
+SELECT r."businessId",r."staffId",avg(r.score)::float8 AS average,count(*)::integer AS count
+FROM "StaffRating" r JOIN "Appointment" a ON a.id=r."appointmentId" AND a."businessId"=r."businessId" AND a."staffId"=r."staffId"
+WHERE r."staffId"=ANY(${ids}::text[]) AND a.status='COMPLETED'
+GROUP BY r."businessId",r."staffId"`
+      : [];
+    const scores = new Map(
+      averages.map(({ businessId, staffId, average, count }) => [
+        JSON.stringify([businessId, staffId]),
+        { average, count },
+      ]),
+    );
     return rows
       .map((r) => ({
         id: r.id,
@@ -394,9 +417,13 @@ export class DatabaseSearchProvider implements SearchProvider {
           .map((s) => ({ ...s, price: String(s.price) })),
         staff: r.staff.map(({ services, _count, ...staff }) => ({
           ...staff,
+          staffRating: r.discoveryRatingsHidden
+            ? undefined
+            : scores.get(JSON.stringify([r.id, staff.id])),
           serviceIds: services.map((service) => service.serviceId),
           completedAppointments: _count.appointments,
         })),
+        ratingsHidden: r.discoveryRatingsHidden,
         ratings: r.discoveryRatingsHidden ? [] : r.reviews.map((x) => x.rating),
         nextAvailabilityAt: null,
         availableStaffIds: [],

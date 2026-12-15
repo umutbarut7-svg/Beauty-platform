@@ -1290,6 +1290,7 @@ model Location {
 }
 
 model Staff {
+  ratings                StaffRating[]
   id                     String                              @id @default(cuid())
   businessId             String
   userId                 String?
@@ -1473,6 +1474,7 @@ model StaffTimeOff {
 }
 
 model Appointment {
+  staffRating           StaffRating?
   id                    String                     @id @default(cuid())
   businessId            String
   customerId            String?
@@ -1544,6 +1546,19 @@ model AppointmentStatusHistory {
   changedBy     User               @relation(fields: [changedById], references: [id], onDelete: Restrict)
 
   @@index([businessId, appointmentId, changedAt, id])
+}
+
+model StaffRating {
+  appointmentId String      @id
+  businessId    String
+  staffId       String
+  score         Int
+  createdAt     DateTime    @default(now())
+  appointment   Appointment @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Cascade)
+  staff         Staff       @relation(fields: [businessId, staffId], references: [businessId, id], onDelete: Cascade)
+
+  @@unique([businessId, appointmentId])
+  @@index([businessId, staffId])
 }
 
 model Review {

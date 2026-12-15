@@ -29,3 +29,41 @@ export async function verifyGooglePlace(
   if (place.mapsUrl !== url.href) throw new Error("Invalid Google Maps URL");
   return { mapsUrl: url.href };
 }
+
+export type GoogleRating = {
+  average: number | null;
+  count: number;
+  writeUrl: string | null;
+};
+
+export function parseGoogleRating(raw: unknown): GoogleRating | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const { average, count, writeUrl } = raw as Partial<GoogleRating>;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
+    return;
+  if (
+    average === null
+      ? count !== 0
+      : typeof average !== "number" ||
+        !Number.isFinite(average) ||
+        average < 1 ||
+        average > 5 ||
+        !count
+  )
+    return;
+  const safe =
+    typeof writeUrl === "string" &&
+    writeUrl.length <= 2048 &&
+    /^https:\/\/www\.google\.com\/maps\/place\/[^\s?#\\]*\/data=![\w!:.%-]+$/.test(
+      writeUrl,
+    ) &&
+    !writeUrl.includes("..");
+  if (average === null && !safe) return;
+  return { average, count, writeUrl: safe ? writeUrl : null };
+}
+
+export function googleRatingLabel(value: GoogleRating) {
+  return value.average === null
+    ? "Google Maps · Henüz puan yok"
+    : `Google Maps ★ ${value.average.toFixed(1).replace(".", ",")} (${value.count})`;
+}

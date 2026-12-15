@@ -4,6 +4,7 @@ import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState } from "react";
 import {
+  Linking,
   ActivityIndicator,
   Pressable,
   ScrollView,
@@ -13,6 +14,7 @@ import {
   View,
 } from "react-native";
 import {
+  googlePlaces,
   ApiError,
   type businessInventory,
   MvpApiClient,
@@ -149,7 +151,9 @@ type MobileDiscoveryMatch = Pick<
   DiscoverySearchResponse["items"][number],
   "businessId" | "name" | "verified" | "city" | "services" | "professionals"
 > &
-  Partial<Pick<DiscoverySearchResponse["items"][number], "rating">>;
+  Partial<
+    Pick<DiscoverySearchResponse["items"][number], "rating" | "googleRating">
+  >;
 const transitions: Record<string, string[]> = {
   PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
   CONFIRMED: ["CHECKED_IN", "CANCELLED", "NO_SHOW"],
@@ -165,6 +169,59 @@ type MobileBooking = MvpBooking & {
   locationId?: string | null;
 };
 
+function StaffStars({
+  booking,
+  busy,
+  submit,
+}: {
+  booking: customerPanel.OwnBooking;
+  busy: boolean;
+  submit: (score: number) => void;
+}) {
+  const [score, pick] = useState(0);
+  if (!booking.staffName || !booking.staffId) return null;
+  return (
+    <View style={{ gap: 8 }}>
+      <Text>{booking.staffName} · Uzman değerlendirmesi</Text>
+      {booking.staffScore ? (
+        <Text>Puanınız: {booking.staffScore}/5</Text>
+      ) : (
+        <>
+          <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <Pressable
+                key={n}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: n === score }}
+                accessibilityLabel={n + " yıldız"}
+                disabled={busy}
+                onPress={() => pick(n)}
+                style={{
+                  minWidth: 44,
+                  minHeight: 46,
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontSize: 26 }}>{n <= score ? "★" : "☆"}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {score > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => submit(score)}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text>Uzman puanını gönder · {score}/5</Text>
+            </Pressable>
+          )}
+        </>
+      )}
+    </View>
+  );
+}
 function asMobileBooking(own: customerPanel.OwnBooking): MobileBooking {
   return { ...own, own, service: { name: own.serviceName } };
 }
@@ -475,6 +532,54 @@ export default function App() {
     }
     return value;
   };
+  function reviewVisit(booking: customerPanel.OwnBooking) {
+    return (
+      <>
+        {googleScore(booking.googleRating)}
+        <StaffStars
+          key={booking.id}
+          booking={booking}
+          busy={busy}
+          submit={(score) =>
+            void run(async () => {
+              const staffScore = await customerPanel.rateStaff(
+                api,
+                booking,
+                score,
+              );
+              const update = (item: MobileBooking) =>
+                item.own?.id === booking.id &&
+                item.own.businessId === booking.businessId
+                  ? asMobileBooking({ ...item.own, staffScore })
+                  : item;
+              setSelected((item) => (item ? update(item) : item));
+              setBookings((items) => items.map(update));
+            })
+          }
+        />
+      </>
+    );
+  }
+  function googleScore(value: unknown) {
+    const score = googlePlaces.parseGoogleRating(value);
+    if (!score) return null;
+    const url = score.writeUrl;
+    return (
+      <View style={styles.row}>
+        <Text style={styles.small}>
+          {googlePlaces.googleRatingLabel(score)}
+        </Text>
+        {url &&
+          button(
+            "Google’da değerlendir ↗",
+            async () => {
+              await Linking.openURL(url);
+            },
+            true,
+          )}
+      </View>
+    );
+  }
   const button = (
     label: string,
     action: () => Promise<void>,
@@ -1352,6 +1457,13 @@ export default function App() {
                         {discoveryMode === "professional" &&
                           item.professionals.map((expert) => (
                             <View key={expert.id}>
+                              {expert.staffRating && (
+                                <Text style={styles.small}>
+                                  {customerPanel.staffRatingLabel(
+                                    expert.staffRating,
+                                  )}
+                                </Text>
+                              )}
                               {button(
                                 expert.displayName,
                                 () =>
@@ -1367,12 +1479,7 @@ export default function App() {
                         {button(`${item.name} hizmetlerini gör`, () =>
                           choose({ id: item.businessId }),
                         )}
-                        {item.rating && (
-                          <Text style={styles.small}>
-                            Puan: {item.rating.average.toFixed(1)} ·{" "}
-                            {item.rating.count} değerlendirme
-                          </Text>
-                        )}
+                        {googleScore(item.googleRating)}
                         <PublicContentReport
                           api={api}
                           businessId={item.businessId}
@@ -2711,6 +2818,9 @@ export default function App() {
                           true,
                         )
                       ))}
+                    {mode === "customer" &&
+                      selected.own?.status === "COMPLETED" &&
+                      reviewVisit(selected.own)}
                     {mode === "customer" &&
                       selected.own?.status === "COMPLETED" &&
                       rebook(

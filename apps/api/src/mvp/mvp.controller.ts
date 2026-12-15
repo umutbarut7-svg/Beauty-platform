@@ -12,7 +12,12 @@ import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { MvpService } from "./mvp.service.js";
-import { ResultDto, SatisfactionDto, OwnCancellationDto } from "./mvp.dto.js";
+import {
+  ResultDto,
+  StaffRatingDto,
+  SatisfactionDto,
+  OwnCancellationDto,
+} from "./mvp.dto.js";
 @Controller("mvp/v1")
 export class MvpController {
   constructor(private readonly service: MvpService) {}
@@ -24,7 +29,21 @@ export class MvpController {
   ownAssistantBusinesses(@CurrentUser() user: AuthenticatedUser) {
     return this.service.ownAssistantBusinesses(user);
   }
-  @Get("customer/bookings") ownBookings(
+  @Post(
+    "customer/businesses/:businessId/appointments/:appointmentId/staff-rating",
+  )
+  @Header("Cache-Control", "no-store")
+  rateStaff(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() input: StaffRatingDto,
+  ) {
+    return this.service.rateStaff(user, businessId, appointmentId, input);
+  }
+  @Header("Cache-Control", "no-store")
+  @Get("customer/bookings")
+  ownBookings(
     @CurrentUser() user: AuthenticatedUser,
     @Query("after") after?: string,
   ) {

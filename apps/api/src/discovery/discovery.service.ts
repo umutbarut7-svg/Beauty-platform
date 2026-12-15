@@ -6,6 +6,7 @@ import type {
 } from "@beauty-platform/types";
 import { DatabaseSearchProvider } from "./database-search.provider.js";
 import type { DiscoverySearchQueryDto } from "./discovery.dto.js";
+import { googleRatingFor } from "./google-rating.js";
 import { RankingService } from "./ranking.service.js";
 import { normalizeSearchText } from "./search-normalization.js";
 import {
@@ -105,6 +106,7 @@ export class DiscoveryService {
     }
     const items: DiscoverySearchResult[] = await Promise.all(
       page.map(async (x) => ({
+        ...(await googleRatingFor(x.candidate)),
         businessId: x.candidate.id,
         name: x.candidate.name,
         slug: x.candidate.slug,
@@ -124,6 +126,7 @@ export class DiscoveryService {
             id: staff.id,
             displayName: staff.displayName,
             title: staff.title,
+            ...(staff.staffRating ? { staffRating: staff.staffRating } : {}),
             completedAppointments: staff.completedAppointments,
             expertiseScore: x.expertiseByStaff[staff.id] ?? null,
           })),

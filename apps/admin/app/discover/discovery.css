@@ -178,3 +178,19 @@
     margin: 0;
   }
 }
+
+.discovery-google-score {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.discovery-google-score a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  padding-inline: 0.8rem;
+  border: 1px solid currentColor;
+  border-radius: 2rem;
+}
