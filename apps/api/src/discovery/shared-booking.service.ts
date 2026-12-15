@@ -273,6 +273,8 @@ export class SharedBookingService {
                 }
               : {}),
             prepare: async (tx) => {
+              reservationId = undefined;
+              campaignId = undefined;
               this.enabled(input);
               await tx.$queryRawUnsafe(
                 "SELECT pg_advisory_xact_lock(hashtext($1))::text",

@@ -916,12 +916,18 @@ export class AppointmentsService {
           /userCustomerId|BusinessCustomer_booking_profile_key/.test(
             String(prismaError.meta?.target),
           );
+        // P2034 is a rolled-back transaction, not an ambiguous commit.
+        // Reacquire both locks and revalidate the persisted key, quote and slot.
         if (
-          !publicBooking &&
           attempt < 2 &&
-          (identityRace || prismaError?.code === "P2034")
-        )
+          ((!publicBooking && identityRace) || prismaError?.code === "P2034")
+        ) {
+          if (publicBooking)
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, 20 * (attempt + 1)),
+            );
           continue;
+        }
         if (identityRace)
           throw new ConflictException(
             "Customer profile was created concurrently",

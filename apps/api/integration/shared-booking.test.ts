@@ -559,7 +559,13 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       request("POST", "/discovery/shared-service/bookings", userId, input),
       request("POST", "/discovery/shared-service/bookings", userId, input),
     ]);
-    expect(results.map((result) => result.statusCode)).toEqual([201, 201]);
+    expect(
+      results.map((result) => result.statusCode),
+      results
+        .filter((r) => r.statusCode !== 201)
+        .map((r) => r.body)
+        .join(" "),
+    ).toEqual([201, 201]);
     expect(results[0]!.json().id).toBe(results[1]!.json().id);
     expect(await db.appointment.count({ where: { businessId } })).toBe(2);
     expect(
@@ -674,6 +680,30 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     ).toBe(0);
     expect(await db.appointment.findUnique({ where: { id } })).not.toBeNull();
     vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "false");
+  });
+  it("rechecks the same key after a serialization abort inside a shared booking", async () => {
+    const input = body();
+    const before = await db.appointment.count({ where: { businessId } });
+    const calculate = vi
+      .spyOn(app!.get<AvailabilityService>(AvailabilityService), "calculate")
+      .mockRejectedValueOnce(
+        Object.assign(new Error("serialization abort"), { code: "P2034" }),
+      );
+    try {
+      const send = () =>
+        request("POST", "/discovery/shared-service/bookings", userId, input);
+      const first = await send();
+      expect(first.statusCode, first.body).toBe(201);
+      expect(calculate.mock.calls.length).toBeGreaterThanOrEqual(2);
+      const replay = await send();
+      expect(replay.statusCode).toBe(201);
+      expect(replay.json().id).toBe(first.json().id);
+      expect(await db.appointment.count({ where: { businessId } })).toBe(
+        before + 1,
+      );
+    } finally {
+      calculate.mockRestore();
+    }
   });
   it("keeps the web write flow disabled independently of public discovery", async () => {
     vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "false");
