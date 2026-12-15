@@ -13,12 +13,15 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
+import { InventoryService } from "../inventory/inventory.service.js";
+import type { PurchaseDeliveryDto } from "../inventory/inventory.dto.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import type {
   B2BPageDto,
   QuotePageDto,
   QuoteReplyDto,
   QuoteRequestDto,
+  RecordPurchaseDto,
   SupplierProfileDto,
 } from "./b2b.dto.js";
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -27,6 +30,12 @@ const supplierWhere = {
   status: "ACTIVE" as const,
   supplierProfile: { isListed: true },
 };
+const productMatch = (query: string) => ({
+  OR: [
+    { sku: { equals: query, mode: "insensitive" as const } },
+    { name: { contains: query, mode: "insensitive" as const } },
+  ],
+});
 const quoteSelect = {
   id: true,
   buyerBusinessId: true,
@@ -47,11 +56,18 @@ const quoteSelect = {
   buyer: { select: { name: true } },
   supplier: { select: { name: true } },
 } as const;
+const buyerQuoteSelect = {
+  ...quoteSelect,
+  stockProductId: true,
+  orderRecordedAt: true,
+  receivedQuantity: true,
+} as const;
 @Injectable()
 export class B2BService {
   constructor(
     @Inject(PRISMA_SERVICE) private readonly db: PrismaService,
     private readonly permissions: PermissionsService,
+    private readonly inventory: InventoryService,
   ) {}
   private async access(
     user: AuthenticatedUser,
@@ -146,6 +162,17 @@ export class B2BService {
       where: {
         ...supplierWhere,
         NOT: { id: businessId },
+        ...(page.productQuery?.trim()
+          ? {
+              catalogProducts: {
+                some: {
+                  isActive: true,
+                  b2bAvailable: true,
+                  ...productMatch(page.productQuery.trim()),
+                },
+              },
+            }
+          : {}),
         ...(page.after ? { id: { gt: page.after } } : {}),
         ...(page.query?.trim()
           ? { name: { contains: page.query.trim(), mode: "insensitive" } }
@@ -185,6 +212,9 @@ export class B2BService {
         businessId: supplierId,
         isActive: true,
         b2bAvailable: true,
+        ...(page.productQuery?.trim()
+          ? productMatch(page.productQuery.trim())
+          : {}),
         ...(page.after ? { id: { gt: page.after } } : {}),
       },
       select: {
@@ -306,7 +336,7 @@ export class B2BService {
           : { supplierBusinessId: businessId }),
         ...(page.after ? { id: { gt: page.after } } : {}),
       },
-      select: quoteSelect,
+      select: page.side === "BUYER" ? buyerQuoteSelect : quoteSelect,
       orderBy: { id: "asc" },
       take: 51,
     });
@@ -315,6 +345,129 @@ export class B2BService {
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
+  async stockProducts(
+    user: AuthenticatedUser,
+    businessId: string,
+    quoteId: string,
+    page: B2BPageDto,
+  ) {
+    await this.access(user, businessId);
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "inventory:read",
+    );
+    const quote = await this.db.b2BQuoteRequest.findFirst({
+      where: { id: quoteId, buyerBusinessId: businessId, status: "QUOTED" },
+      select: { sku: true, unit: true },
+    });
+    if (!quote) throw new NotFoundException("Quote not found");
+    const rows = await this.db.catalogProduct.findMany({
+      where: {
+        businessId,
+        unit: quote.unit,
+        isActive: true,
+        ...productMatch(page.query?.trim() || quote.sku),
+      },
+      select: { id: true, sku: true, name: true, unit: true },
+      take: 20,
+      orderBy: [{ sku: "asc" }, { id: "asc" }],
+    });
+    return { businessId, quoteId, items: rows };
+  }
+
+  async recordPurchase(
+    user: AuthenticatedUser,
+    businessId: string,
+    quoteId: string,
+    dto: RecordPurchaseDto,
+  ) {
+    await this.access(user, businessId, true);
+    if (dto.alreadyAgreed !== true)
+      throw new BadRequestException("Confirm the supplier agreement first");
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "b2b:manage",
+        tx,
+      );
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "inventory:manage",
+        tx,
+      );
+      const scope = { id: quoteId, buyerBusinessId: businessId };
+      const quote = await tx.b2BQuoteRequest.findFirst({
+        where: scope,
+        select: buyerQuoteSelect,
+      });
+      if (!quote) throw new NotFoundException("Quote not found");
+      if (
+        quote.status !== "QUOTED" ||
+        !quote.quotedUnitPrice ||
+        !quote.currency
+      )
+        throw new ConflictException("An answered quote is required");
+      if (quote.orderRecordedAt && quote.stockProductId === dto.stockProductId)
+        return quote;
+      const product = await tx.catalogProduct.findFirst({
+        where: {
+          businessId,
+          id: dto.stockProductId,
+          unit: quote.unit,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      if (!product)
+        throw new NotFoundException(
+          "Active stock product with matching unit not found",
+        );
+      const updated = await tx.b2BQuoteRequest.updateMany({
+        where: {
+          ...scope,
+          revision: dto.expectedRevision,
+          status: "QUOTED",
+          orderRecordedAt: null,
+        },
+        data: {
+          stockProductId: product.id,
+          orderRecordedAt: new Date(),
+          revision: { increment: 1 },
+        },
+      });
+      if (updated.count !== 1)
+        throw new ConflictException("Quote changed; reload before recording");
+      await tx.auditLog.create({
+        data: {
+          businessId,
+          actorId: user.id,
+          actorType: "USER",
+          action: "B2B_PURCHASE_RECORDED",
+          resourceType: "B2BQuoteRequest",
+          resourceId: quoteId,
+          result: "SUCCEEDED",
+        },
+      });
+      return tx.b2BQuoteRequest.findFirstOrThrow({
+        where: scope,
+        select: buyerQuoteSelect,
+      });
+    });
+  }
+
+  async receivePurchase(
+    user: AuthenticatedUser,
+    businessId: string,
+    quoteId: string,
+    dto: PurchaseDeliveryDto,
+  ) {
+    await this.access(user, businessId, true);
+    return this.inventory.receivePurchase(user, businessId, quoteId, dto);
+  }
+
   async reply(
     user: AuthenticatedUser,
     businessId: string,
@@ -385,6 +538,7 @@ export class B2BService {
           ...scope,
           revision,
           status: { in: ["REQUESTED", "QUOTED"] },
+          receivedQuantity: 0,
         },
         data: { status: "CANCELLED", revision: { increment: 1 } },
       });
@@ -393,7 +547,7 @@ export class B2BService {
       await this.auditQuote(tx, user, businessId, quoteId, "CANCELLED");
       return tx.b2BQuoteRequest.findFirstOrThrow({
         where: scope,
-        select: quoteSelect,
+        select: buyerQuoteSelect,
       });
     });
   }

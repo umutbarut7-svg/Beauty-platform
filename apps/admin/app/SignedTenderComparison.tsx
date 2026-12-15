@@ -10,12 +10,19 @@ type Props = {
   businessId: string;
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
+  initialDay?: string;
 };
 const money = (v: string | null) =>
   v === null ? "—" : formatMinorUnits(v, "TRY");
-export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
+export function SignedTenderComparison({
+  api,
+  businessId,
+  busy,
+  run,
+  initialDay = "",
+}: Props) {
   const [methods, setMethods] = useState<s.TenderMethod[] | null>(null),
-    [day, setDay] = useState(""),
+    [day, setDay] = useState(initialDay),
     [method, setMethod] = useState<s.TenderMethod>("POS"),
     [json, setJson] = useState("");
   const [result, setResult] = useState<Awaited<
@@ -27,7 +34,9 @@ export function SignedTenderComparison({ api, businessId, busy, run }: Props) {
     useState<Awaited<ReturnType<typeof s.readTokenxFiscalParameters>>>();
   return (
     <section aria-label="İmzalı finans kanıtı">
-      <h3>İmzalı ekstre toplamlarının karşılaştırılması</h3>
+      <h3 id="business-signed-tender" tabIndex={-1}>
+        İmzalı ekstre toplamlarının karşılaştırılması
+      </h3>
       <p>
         Yalnızca önceden yapılandırılmış imzalayıcıya ait, kişisel veri
         içermeyen imzalı toplam özeti. Banka bağlantısı veya ödeme talimatı

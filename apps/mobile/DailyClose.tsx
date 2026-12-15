@@ -63,6 +63,7 @@ function Panel({ api, businessId, busy, run }: Props) {
       if (current === epoch.current) locked.current = false;
     }
   }
+  const reportDay = report?.day ?? day.trim();
   return (
     <View style={{ gap: 10 }}>
       <Text style={{ fontSize: 18, fontWeight: "600" }}>
@@ -198,17 +199,20 @@ function Panel({ api, businessId, busy, run }: Props) {
           ))}
         </>
       )}
-      {/^\d{4}-\d{2}-\d{2}$/.test(day.trim()) ? (
+      {/^\d{4}-\d{2}-\d{2}$/.test(reportDay) ? (
         <SignedTenderComparison
-          key={day.trim()}
+          key={reportDay}
           api={api}
           businessId={businessId}
-          day={day.trim()}
+          day={reportDay}
           busy={busy}
           run={run}
         />
       ) : (
-        <Text>İmzalı ekstre karşılaştırması için rapor tarihi gir.</Text>
+        <Text>
+          İmzalı ekstrelere bakmak için bir iş günü seç veya bugünün raporunu
+          yükle.
+        </Text>
       )}
       <Text>
         Bu rapor banka/POS ekstresi ile eşleştirilmiş mutabakat veya işletme

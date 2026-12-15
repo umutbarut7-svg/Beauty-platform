@@ -1513,10 +1513,11 @@ model Appointment {
   notifications         Notification[]
   conversation          Conversation?
 
-  campaignBooking GrowthCampaignBooking?
-  beautyJobResult BeautyJobResult?
-  ticket          AppointmentTicket?
-  staffEarning    StaffEarning?
+  materialMovements InventoryMovement[]
+  campaignBooking   GrowthCampaignBooking?
+  beautyJobResult   BeautyJobResult?
+  ticket            AppointmentTicket?
+  staffEarning      StaffEarning?
 
   @@unique([businessId, id])
   @@index([businessId, startsAt, status])
@@ -4386,6 +4387,7 @@ enum InventoryDirection {
 model CatalogProduct {
   b2bAvailable      Boolean             @default(false)
   b2bQuotes         B2BQuoteRequest[]
+  b2bStockOrders    B2BQuoteRequest[]   @relation("B2BBuyerStock")
   id                String              @id @default(cuid())
   businessId        String
   sku               String
@@ -4397,6 +4399,8 @@ model CatalogProduct {
   unit              InventoryUnit
   stockQuantity     Decimal             @default(0) @db.Decimal(15, 3)
   lowStockThreshold Decimal             @default(0) @db.Decimal(15, 3)
+  unitCost          Decimal?            @db.Decimal(16, 6)
+  costCurrency      String?             @db.Char(3)
   isActive          Boolean             @default(true)
   isPublic          Boolean             @default(false)
   revision          Int                 @default(0)
@@ -4434,14 +4438,20 @@ model InventoryMovement {
   direction     InventoryDirection
   quantity      Decimal            @db.Decimal(15, 3)
   quantityAfter Decimal            @db.Decimal(15, 3)
+  appointmentId String?
+  unitCost      Decimal?           @db.Decimal(16, 6)
+  costCurrency  String?            @db.Char(3)
   reason        String
   createdAt     DateTime           @default(now())
   business      Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
   product       CatalogProduct     @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
   operation     InventoryOperation @relation(fields: [businessId, operationId], references: [businessId, id], onDelete: Restrict)
 
+  appointment Appointment? @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
+
   @@unique([businessId, operationId])
   @@index([businessId, productId, createdAt])
+  @@index([businessId, appointmentId])
 }
 
 enum B2BQuoteStatus {
@@ -4475,6 +4485,9 @@ model B2BQuoteRequest {
   supplierNote       String?
   status             B2BQuoteStatus @default(REQUESTED)
   quotedUnitPrice    Decimal?       @db.Decimal(12, 2)
+  stockProductId     String?
+  orderRecordedAt    DateTime?
+  receivedQuantity   Decimal        @default(0) @db.Decimal(15, 3)
   currency           String?        @db.Char(3)
   requestedBy        String
   respondedBy        String?
@@ -4486,6 +4499,8 @@ model B2BQuoteRequest {
   buyer              Business       @relation("B2BBuyer", fields: [buyerBusinessId], references: [id], onDelete: Restrict)
   supplier           Business       @relation("B2BSupplier", fields: [supplierBusinessId], references: [id], onDelete: Restrict)
   product            CatalogProduct @relation(fields: [supplierBusinessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  stockProduct CatalogProduct? @relation("B2BBuyerStock", fields: [buyerBusinessId, stockProductId], references: [businessId, id], onDelete: Restrict)
 
   @@unique([buyerBusinessId, keyHash])
   @@index([buyerBusinessId, createdAt])

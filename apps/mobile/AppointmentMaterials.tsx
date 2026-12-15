@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
   businessInventory,
@@ -112,7 +112,9 @@ export function AppointmentMaterials({
       setReview(false);
       setReason("");
       setMessage(
-        "Sarf kaydedildi ve tüm ürünlerin stoğu birlikte güncellendi.",
+        result.noMaterials
+          ? "Bu hizmette ürün kullanılmadığı kaydedildi."
+          : "Sarf kaydedildi ve tüm ürünlerin stoğu birlikte güncellendi.",
       );
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;
@@ -222,6 +224,28 @@ export function AppointmentMaterials({
       {loaded && !receipt && !pending && (
         <>
           {button("Sarf ürünlerini yenile", () => loadProducts())}
+          {!review &&
+            !lines.length &&
+            button("Ürün kullanılmadı", async () => {
+              Alert.alert(
+                "Ürün kullanılmadı",
+                "Bu hizmeti sarf olmadan kaydetmek istiyor musun?",
+                [
+                  { text: "Vazgeç", style: "cancel" },
+                  {
+                    text: "Onayla",
+                    onPress: () =>
+                      void run(() =>
+                        submit({
+                          noMaterials: true,
+                          reason: "Bu hizmette ürün kullanılmadı.",
+                          items: [],
+                        }),
+                      ),
+                  },
+                ],
+              );
+            })}
           {!review && (
             <>
               {products

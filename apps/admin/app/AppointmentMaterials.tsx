@@ -146,7 +146,11 @@ export function AppointmentMaterials({
       )}
       {receipt ? (
         <div role="status">
-          <p>Sarf kaydedildi. Stok düşümü tamamlandı.</p>
+          <p>
+            {receipt.noMaterials
+              ? "Bu hizmette ürün kullanılmadığı kaydedildi."
+              : "Sarf kaydedildi. Stok düşümü tamamlandı."}
+          </p>
           <ul>
             {receipt.items.map((line) => (
               <li key={line.productId}>
@@ -189,7 +193,9 @@ export function AppointmentMaterials({
             disabled={busy}
             onClick={() => void run(() => save(review))}
           >
-            Sarfı onayla ve stoktan düş
+            {review.noMaterials
+              ? "Ürün kullanılmadığını onayla"
+              : "Sarfı onayla ve stoktan düş"}
           </button>
           <button type="button" disabled={busy} onClick={() => setReview(null)}>
             Listeyi düzenle
@@ -198,6 +204,21 @@ export function AppointmentMaterials({
       ) : (
         opened && (
           <>
+            <button
+              type="button"
+              disabled={
+                busy || Object.values(amounts).some((value) => value.trim())
+              }
+              onClick={() =>
+                setReview({
+                  noMaterials: true,
+                  reason: "Bu hizmette ürün kullanılmadı.",
+                  items: [],
+                })
+              }
+            >
+              Ürün kullanılmadı
+            </button>
             {!products && (
               <button
                 type="button"

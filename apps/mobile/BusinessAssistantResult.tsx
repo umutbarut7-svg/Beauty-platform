@@ -53,6 +53,15 @@ export function BusinessAssistantResult({ kind, result, onOpen, busy }: Props) {
             {businessAssistantDestinationLabels[overview.destination]}
           </Text>
         </Pressable>
+        {kind === "financial.forecast_summary" && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => onOpen("contribution")}
+          >
+            <Text>{businessAssistantDestinationLabels.contribution}</Text>
+          </Pressable>
+        )}
       </View>
     );
   }

@@ -1,5 +1,10 @@
 export type BusinessAssistantDestination =
-  "appointments" | "customers" | "recovery" | "inventory" | "finance";
+  | "appointments"
+  | "customers"
+  | "recovery"
+  | "inventory"
+  | "finance"
+  | "contribution";
 
 export const businessAssistantDestinationLabels: Record<
   BusinessAssistantDestination,
@@ -8,6 +13,7 @@ export const businessAssistantDestinationLabels: Record<
   appointments: "Randevuları aç",
   customers: "Müşterileri aç",
   recovery: "Geri kazanım adaylarına git",
+  contribution: "Hizmet katkısını incele",
   inventory: "Ürün ve stok kayıtlarını aç",
   finance: "Finansal tahmini aç",
 };
@@ -46,14 +52,21 @@ export function businessOperationsResult(tool: OperationsTool, value: unknown) {
         !Number.isFinite(row.quantity) ||
         row.quantity < 0 ||
         row.quantity >= 1e12 ||
-        (row.unit === "UNIT" && !Number.isInteger(row.quantity))
+        (row.unit === "UNIT" && !Number.isInteger(row.quantity)) ||
+        (row.minimumShortfall !== undefined &&
+          (typeof row.minimumShortfall !== "string" ||
+            !/^\d{1,12}(?:\.\d{1,3})?$/.test(row.minimumShortfall)))
       )
         return null;
-      rows.push(
+      const stock =
         row.quantity === 0
-          ? `${row.name} · Stok tükendi`
-          : `${row.name} · ${row.quantity.toLocaleString("tr-TR", { maximumFractionDigits: 3 })} ${units[row.unit]}`,
-      );
+          ? "Stok tükendi"
+          : `${row.quantity.toLocaleString("tr-TR", { maximumFractionDigits: 3 })} ${units[row.unit]}`;
+      const shortfall =
+        typeof row.minimumShortfall === "string" && row.minimumShortfall !== "0"
+          ? ` · Stok eşiğine ${row.minimumShortfall.replace(".", ",")} ${units[row.unit]} eksik`
+          : "";
+      rows.push(`${row.name} · ${stock}${shortfall}`);
     }
     return {
       title: "Stok eşiğine ulaşan ürünler",

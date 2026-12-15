@@ -1,0 +1,514 @@
+import { randomUUID } from "node:crypto";
+import { ValidationPipe } from "@nestjs/common";
+import {
+  FastifyAdapter,
+  type NestFastifyApplication,
+} from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
+import { PrismaClient } from "@prisma/client";
+import {
+  businessInventory,
+  MvpApiClient,
+  recordAppointmentMaterials,
+  type B2BQuote,
+} from "@beauty-platform/types";
+import { hash } from "bcryptjs";
+import { afterAll, expect, it, vi } from "vitest";
+import { AppModule } from "../src/app.module.js";
+
+const databaseUrl = process.env.STAGE32_TEST_DATABASE_URL;
+if (
+  databaseUrl !==
+    "postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public" ||
+  process.env.DATABASE_URL !== databaseUrl
+)
+  throw new Error("Stock acceptance requires disposable CI PostgreSQL");
+
+const db = new PrismaClient({ datasourceUrl: databaseUrl });
+afterAll(() => db.$disconnect());
+
+it("links internal B2B purchases, atomic deliveries and frozen service costs across tenant boundaries", async () => {
+  const key = randomUUID();
+  const password = randomUUID();
+  const passwordHash = await hash(password, 12);
+  async function tenant(prefix: string) {
+    const owner = await db.user.create({
+      data: {
+        email: `${prefix}-${key}@example.test`,
+        passwordHash,
+        role: "BUSINESS_OWNER",
+      },
+    });
+    const business = await db.business.create({
+      data: {
+        name: prefix,
+        slug: `${prefix}-${key}`,
+        timezone: "UTC",
+        isPublic: true,
+      },
+    });
+    await db.businessMember.create({
+      data: {
+        businessId: business.id,
+        userId: owner.id,
+        role: "BUSINESS_OWNER",
+      },
+    });
+    return { owner, businessId: business.id };
+  }
+  const [buyer, supplier] = await Promise.all([
+    tenant("stock-buyer"),
+    tenant("stock-supplier"),
+  ]);
+  const { businessId } = buyer;
+  await db.supplierProfile.create({
+    data: {
+      businessId: supplier.businessId,
+      kind: "WHOLESALER",
+      description: "Synthetic",
+      isListed: true,
+    },
+  });
+  const local = await db.catalogProduct.create({
+    data: {
+      businessId,
+      sku: "care",
+      name: "Care concentrate",
+      price: "75",
+      currency: "TRY",
+      unit: "UNIT",
+      stockQuantity: 4,
+      lowStockThreshold: 5,
+    },
+  });
+  const source = await db.catalogProduct.create({
+    data: {
+      businessId: supplier.businessId,
+      sku: local.sku,
+      name: local.name,
+      price: "4",
+      currency: "TRY",
+      unit: "UNIT",
+      b2bAvailable: true,
+    },
+  });
+  const category = await db.serviceCategory.create({
+    data: { businessId, name: "Care", slug: "care" },
+  });
+  const service = await db.service.create({
+    data: {
+      businessId,
+      categoryId: category.id,
+      name: "Care",
+      slug: "care",
+      durationMinutes: 30,
+      price: "100",
+      currency: "TRY",
+    },
+  });
+  const staff = await db.staff.create({
+    data: {
+      businessId,
+      firstName: "CI",
+      lastName: "Staff",
+      displayName: "CI Staff",
+    },
+  });
+  const customer = await db.businessCustomer.create({
+    data: { businessId, firstName: "CI" },
+  });
+  const completedAt = new Date(Date.now() - 60 * 60 * 1000);
+  const appointment = await db.appointment.create({
+    data: {
+      businessId,
+      businessCustomerId: customer.id,
+      serviceId: service.id,
+      staffId: staff.id,
+      status: "COMPLETED",
+      startsAt: new Date(completedAt.getTime() - 1_800_000),
+      endsAt: completedAt,
+      completedAt,
+      price: "100",
+      currency: "TRY",
+    },
+  });
+  const rate = await db.staffCommissionRate.create({
+    data: {
+      businessId,
+      staffId: staff.id,
+      reason: "Synthetic commission configuration",
+      actorId: buyer.owner.id,
+      basisPoints: 2000,
+      requestId: randomUUID(),
+      effectiveAt: new Date(completedAt.getTime() - 86_400_000),
+    },
+  });
+  await db.staffEarning.create({
+    data: {
+      id: randomUUID(),
+      businessId,
+      staffId: staff.id,
+      appointmentId: appointment.id,
+      rateId: rate.id,
+      basisPoints: 2000,
+      serviceMinor: 10000n,
+      amountMinor: 2000n,
+      currency: "TRY",
+      actorId: buyer.owner.id,
+      reason: "Synthetic earned commission",
+    },
+  });
+  const charge = await db.financialLedgerEntry.create({
+    data: {
+      businessId,
+      type: "CHARGE",
+      amountMinor: 10000n,
+      currency: "TRY",
+      sourceType: "APPOINTMENT",
+      sourceId: appointment.id,
+      idempotencyKey: randomUUID(),
+      reason: "Synthetic collection",
+    },
+  });
+  const refund = await db.financialLedgerEntry.create({
+    data: {
+      businessId,
+      type: "REFUND",
+      amountMinor: 500n,
+      currency: "TRY",
+      sourceType: "APPOINTMENT",
+      sourceId: appointment.id,
+      reversalOfId: charge.id,
+      idempotencyKey: randomUUID(),
+      reason: "Synthetic refund",
+    },
+  });
+  await db.refundRecord.create({
+    data: {
+      businessId,
+      originalEntryId: charge.id,
+      ledgerEntryId: refund.id,
+      amountMinor: 500n,
+      currency: "TRY",
+      actorId: buyer.owner.id,
+      idempotencyKey: randomUUID(),
+      reason: "Synthetic refund",
+    },
+  });
+
+  vi.stubEnv("NODE_ENV", "test");
+  vi.stubEnv("JWT_ACCESS_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_REFRESH_SECRET", randomUUID() + randomUUID());
+  vi.stubEnv("JWT_ACCESS_TTL", "15m");
+  vi.stubEnv("JWT_REFRESH_TTL", "30d");
+  vi.stubEnv("MVP_REDIS_ENABLED", "false");
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  vi.stubEnv("MVP_B2B_ENABLED", "true");
+  let app: NestFastifyApplication | undefined;
+  try {
+    const module = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = module.createNestApplication<NestFastifyApplication>(
+      new FastifyAdapter(),
+    );
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.listen(0, "127.0.0.1");
+    const client = new MvpApiClient(await app.getUrl());
+    const vendor = new MvpApiClient(await app.getUrl());
+    await Promise.all([
+      client.signIn("login", buyer.owner.email, password),
+      vendor.signIn("login", supplier.owner.email, password),
+    ]);
+    const buyerScope = `/businesses/${businessId}/b2b`;
+    const vendorScope = `/businesses/${supplier.businessId}/b2b`;
+    const listed = await client.request<{ items: { id: string }[] }>(
+      buyerScope + "/suppliers?productQuery=Care+concentrate",
+    );
+    expect(listed.items).toContainEqual(
+      expect.objectContaining({ id: supplier.businessId }),
+    );
+    expect(
+      (
+        await businessInventory.readProducts(
+          client,
+          businessId,
+          undefined,
+          true,
+        )
+      ).items.map(({ id }) => id),
+    ).toEqual([local.id]);
+    const quote = await client.request<B2BQuote>(
+      buyerScope + "/quotes",
+      "POST",
+      {
+        supplierBusinessId: supplier.businessId,
+        productId: source.id,
+        quantity: "10",
+        note: "",
+        idempotencyKey: randomUUID(),
+      },
+    );
+    const offered = await vendor.request<B2BQuote>(
+      vendorScope + `/quotes/${quote.id}/reply`,
+      "POST",
+      {
+        expectedRevision: quote.revision,
+        action: "QUOTE",
+        unitPrice: "3",
+        currency: "TRY",
+        note: "",
+      },
+    );
+    const path = buyerScope + "/quotes/" + quote.id;
+    const purchase = {
+      expectedRevision: offered.revision,
+      stockProductId: local.id,
+      alreadyAgreed: true,
+    };
+    await expect(
+      client.request(path + "/purchase", "POST", {
+        ...purchase,
+        stockProductId: source.id,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    const ordered = await client.request<B2BQuote>(
+      path + "/purchase",
+      "POST",
+      purchase,
+    );
+    expect(await client.request(path + "/purchase", "POST", purchase)).toEqual(
+      ordered,
+    );
+    expect(
+      await db.catalogProduct.findUnique({ where: { id: local.id } }),
+    ).toMatchObject({ stockQuantity: local.stockQuantity });
+
+    const input = {
+      expectedRevision: ordered.revision,
+      quantity: "4",
+      idempotencyKey: randomUUID(),
+    };
+    await expect(
+      vendor.request(
+        vendorScope + `/quotes/${quote.id}/receipts`,
+        "POST",
+        input,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    const receipt = await client.request(path + "/receipts", "POST", input);
+    expect(receipt).toMatchObject({
+      businessId,
+      productId: local.id,
+      quantityAfter: "8",
+      receivedQuantity: "4",
+    });
+    expect(await client.request(path + "/receipts", "POST", input)).toEqual(
+      receipt,
+    );
+    await expect(
+      client.request(path + "/receipts", "POST", { ...input, quantity: "5" }),
+    ).rejects.toMatchObject({ status: 409 });
+    const final = {
+      expectedRevision: ordered.revision + 1,
+      quantity: "6",
+      idempotencyKey: randomUUID(),
+    };
+    await expect(
+      client.request(path + "/receipts", "POST", { ...final, quantity: "7" }),
+    ).rejects.toMatchObject({ status: 400 });
+    const concurrent = await Promise.allSettled([
+      client.request(path + "/receipts", "POST", final),
+      client.request(path + "/receipts", "POST", {
+        ...final,
+        idempotencyKey: randomUUID(),
+      }),
+    ]);
+    expect(
+      concurrent.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(concurrent).toContainEqual(
+      expect.objectContaining({
+        status: "rejected",
+        reason: expect.objectContaining({ status: 409 }),
+      }),
+    );
+    const movements = await businessInventory.readMovements(
+      client,
+      businessId,
+      local.id,
+    );
+    expect(movements.items).toHaveLength(2);
+    expect(
+      movements.items.map(({ purchaseQuoteId }) => purchaseQuoteId),
+    ).toEqual([quote.id, quote.id]);
+    expect(
+      (
+        await businessInventory.readProducts(
+          client,
+          businessId,
+          undefined,
+          true,
+        )
+      ).items,
+    ).toEqual([]);
+
+    const cost = await businessInventory.readProductCost(
+      client,
+      businessId,
+      local.id,
+    );
+    await businessInventory.saveProductCost(
+      client,
+      businessId,
+      cost,
+      "1.5",
+      "TRY",
+    );
+    await expect(
+      businessInventory.readProductCost(vendor, businessId, local.id),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      (await businessInventory.readServiceContribution(client, businessId))
+        .items,
+    ).toContainEqual(
+      expect.objectContaining({
+        serviceId: service.id,
+        contribution: null,
+        missingMaterials: "1",
+      }),
+    );
+    await recordAppointmentMaterials(client, businessId, appointment.id, {
+      reason: "Synthetic consumption",
+      items: [{ productId: local.id, quantity: "2" }],
+    });
+    await businessInventory.saveProductCost(
+      client,
+      businessId,
+      await businessInventory.readProductCost(client, businessId, local.id),
+      "2.5",
+      "TRY",
+    );
+    expect(
+      (await businessInventory.readServiceContribution(client, businessId))
+        .items,
+    ).toEqual([
+      expect.objectContaining({
+        serviceId: service.id,
+        collected: "10000",
+        refunded: "500",
+        materials: "300",
+        commission: "2000",
+        contribution: "7200",
+      }),
+    ]);
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: local.id } })
+      ).stockQuantity.toString(),
+    ).toBe("12");
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: source.id } })
+      ).stockQuantity.toString(),
+    ).toBe("0");
+    const mixedService = await db.service.create({
+      data: {
+        businessId,
+        categoryId: category.id,
+        name: "Mixed care",
+        slug: "mixed-care",
+        durationMinutes: 30,
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    const mixed = await db.appointment.create({
+      data: {
+        businessId,
+        businessCustomerId: customer.id,
+        serviceId: mixedService.id,
+        status: "COMPLETED",
+        startsAt: appointment.startsAt,
+        endsAt: completedAt,
+        completedAt,
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    await db.appointmentTicket.create({
+      data: {
+        businessId,
+        appointmentId: mixed.id,
+        currency: "TRY",
+        createdById: buyer.owner.id,
+        lines: {
+          create: [
+            {
+              position: 1,
+              kind: "SERVICE",
+              referenceId: mixedService.id,
+              label: mixedService.name,
+              quantity: 1,
+              unitAmountMinor: 10000n,
+            },
+            {
+              position: 2,
+              kind: "PRODUCT",
+              referenceId: local.id,
+              label: local.name,
+              quantity: 1,
+              unitAmountMinor: 2000n,
+            },
+          ],
+        },
+      },
+    });
+    async function collectPart() {
+      await db.financialLedgerEntry.create({
+        data: {
+          businessId,
+          type: "CHARGE",
+          amountMinor: 6000n,
+          currency: "TRY",
+          sourceType: "APPOINTMENT",
+          sourceId: mixed.id,
+          idempotencyKey: randomUUID(),
+          reason: "Synthetic combined collection",
+        },
+      });
+    }
+    const readMixed = async () =>
+      (
+        await businessInventory.readServiceContribution(client, businessId)
+      ).items.find((row) => row.serviceId === mixedService.id);
+    await collectPart();
+    expect(await readMixed()).toMatchObject({
+      collected: "0",
+      missingCollection: "1",
+      contribution: null,
+    });
+    await collectPart();
+    await recordAppointmentMaterials(client, businessId, mixed.id, {
+      reason: "No materials",
+      noMaterials: true,
+      items: [],
+    });
+    expect(await readMixed()).toMatchObject({
+      collected: "10000",
+      missingCollection: "0",
+      materials: "0",
+      missingCommission: "1",
+      contribution: null,
+    });
+  } finally {
+    await app?.close();
+    vi.unstubAllEnvs();
+  }
+});

@@ -10,6 +10,7 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   timezone: string;
+  onRestock: (query: string) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -34,6 +35,7 @@ export function BusinessInventory({
   api,
   businessId,
   timezone,
+  onRestock,
   busy,
   run,
 }: Props) {
@@ -43,6 +45,12 @@ export function BusinessInventory({
   const [selected, setSelected] = useState<inventory.ScopedProduct | null>(
     null,
   );
+  const [lowOnly, setLowOnly] = useState(false);
+  const [cost, setCost] = useState<{
+    product: inventory.ProductCost;
+    amount: string;
+    currency: string;
+  } | null>(null);
   const [edit, setEdit] = useState<inventory.ProductEdit | null>(null);
   const [notice, setNotice] = useState("");
   const [stockDraft, setStockDraft] = useState<inventory.StockDraft | null>(
@@ -64,7 +72,9 @@ export function BusinessInventory({
       {title}
     </button>
   );
-  async function load(more = false) {
+  async function load(more = false, lowStock = lowOnly) {
+    setLowOnly(lowStock);
+    setCost(null);
     if (more && !page?.nextCursor) return;
     const prior = more ? page : null;
     setPage(null);
@@ -76,6 +86,7 @@ export function BusinessInventory({
       api,
       businessId,
       prior?.nextCursor ?? undefined,
+      lowStock,
     );
     const seen = new Set(prior?.items.map((p) => p.id) ?? []);
     setPage({
@@ -150,8 +161,9 @@ export function BusinessInventory({
       </p>
       {btn("Ürünleri ve stokları yükle", async () => {
         setNotice("");
-        await load();
+        await load(false, false);
       })}
+      {btn("Eksilen stokları göster", () => load(false, true))}
       {notice && <p role="status">{notice}</p>}
       {pending && (
         <article>
@@ -338,6 +350,90 @@ export function BusinessInventory({
                       : "Stok mevcut"}{" "}
                 · {p.isPublic ? "Müşteriye açık" : "İşletmeye özel"}
               </p>
+              {p.isActive &&
+                scaled(p.stockQuantity) <= scaled(p.lowStockThreshold) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onRestock(p.name)}
+                  >
+                    Bu ürün için tedarikçi bul
+                  </button>
+                )}
+              {btn("Birim maliyetini aç", async () => {
+                setCost(null);
+                const product = await inventory.readProductCost(
+                  api,
+                  businessId,
+                  p.id,
+                );
+                setCost({
+                  product,
+                  amount: product.unitCost ?? "",
+                  currency: product.costCurrency ?? product.currency,
+                });
+              })}
+              {cost?.product.id === p.id && (
+                <div>
+                  <label>
+                    Birim alış maliyeti ({units[p.unit]})
+                    <input
+                      inputMode="decimal"
+                      value={cost.amount}
+                      maxLength={17}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setCost({ ...cost, amount: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Maliyet para birimi
+                    <input
+                      value={cost.currency}
+                      maxLength={3}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setCost({
+                          ...cost,
+                          currency: e.target.value.toUpperCase(),
+                        })
+                      }
+                    />
+                  </label>
+                  {btn("Birim maliyetini kaydet", async () => {
+                    const product = await inventory.saveProductCost(
+                      api,
+                      businessId,
+                      cost.product,
+                      cost.amount.trim().replace(",", "."),
+                      cost.currency,
+                    );
+                    setCost({
+                      product,
+                      amount: product.unitCost ?? "",
+                      currency: product.costCurrency ?? product.currency,
+                    });
+                    setSelected((selected) =>
+                      selected?.id === p.id
+                        ? { ...selected, revision: product.revision }
+                        : selected,
+                    );
+                    setPage(
+                      (prior) =>
+                        prior && {
+                          ...prior,
+                          items: prior.items.map((item) =>
+                            item.id === p.id
+                              ? { ...item, revision: product.revision }
+                              : item,
+                          ),
+                        },
+                    );
+                    setNotice("İleriye dönük birim maliyeti kaydedildi.");
+                  })}
+                </div>
+              )}
               <button
                 type="button"
                 aria-pressed={selected?.id === p.id}

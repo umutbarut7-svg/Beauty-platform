@@ -17,6 +17,7 @@ import {
   AppointmentConsumptionDto,
   ImportProductsDto,
   ProductPageDto,
+  ProductCostDto,
   StockMovementDto,
   UpdateProductDto,
 } from "./inventory.dto.js";
@@ -28,7 +29,12 @@ export class InventoryController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() page: ProductPageDto,
   ) {
-    return this.inventory.list(user, businessId, page.after);
+    return this.inventory.list(
+      user,
+      businessId,
+      page.after,
+      page.lowStock === "true",
+    );
   }
   @Post("import") importProducts(
     @CurrentUser() user: AuthenticatedUser,
@@ -43,6 +49,33 @@ export class InventoryController {
     @Body() dto: ImportProductsDto,
   ) {
     return this.inventory.importProducts(user, businessId, dto, true);
+  }
+  @Get("service-contribution")
+  @Header("Cache-Control", "private, no-store")
+  serviceContribution(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.inventory.serviceContribution(user, businessId);
+  }
+  @Get(":productId/cost")
+  @Header("Cache-Control", "private, no-store")
+  productCost(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("productId", ResourceIdPipe) productId: string,
+  ) {
+    return this.inventory.productCost(user, businessId, productId);
+  }
+  @Patch(":productId/cost")
+  @Header("Cache-Control", "private, no-store")
+  setProductCost(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("productId", ResourceIdPipe) productId: string,
+    @Body() dto: ProductCostDto,
+  ) {
+    return this.inventory.setProductCost(user, businessId, productId, dto);
   }
   @Patch(":productId") update(
     @CurrentUser() user: AuthenticatedUser,

@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("B2B common gate and role boundary", () => {
   it("requires both inventory and B2B rollout without querying absent models", async () => {
     const auth = { assertBusinessAccess: vi.fn() };
-    const service = new B2BService({} as never, auth as never);
+    const service = new B2BService({} as never, auth as never, {} as never);
     for (const flags of [
       ["false", "true"],
       ["true", "false"],
@@ -75,6 +75,7 @@ describe("B2B quote audit", () => {
       {
         assertBusinessAccess: vi.fn(),
       } as never,
+      {} as never,
     );
     return { svc, quotes, audit };
   }

@@ -9,6 +9,7 @@ import {
   Post,
   Query,
 } from "@nestjs/common";
+import { PurchaseDeliveryDto } from "../inventory/inventory.dto.js";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -19,6 +20,7 @@ import {
   QuotePageDto,
   QuoteReplyDto,
   QuoteRequestDto,
+  RecordPurchaseDto,
   SupplierProfileDto,
 } from "./b2b.dto.js";
 @Controller("businesses/:businessId/b2b")
@@ -69,6 +71,36 @@ export class B2BController {
     @Query() p: QuotePageDto,
   ) {
     return this.b2b.quotes(u, b, p);
+  }
+  @Get("quotes/:quoteId/stock-products")
+  @Header("Cache-Control", "private, no-store")
+  stockProducts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("quoteId", ResourceIdPipe) quoteId: string,
+    @Query() page: B2BPageDto,
+  ) {
+    return this.b2b.stockProducts(user, businessId, quoteId, page);
+  }
+  @Post("quotes/:quoteId/purchase")
+  @Header("Cache-Control", "private, no-store")
+  recordPurchase(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("quoteId", ResourceIdPipe) quoteId: string,
+    @Body() dto: RecordPurchaseDto,
+  ) {
+    return this.b2b.recordPurchase(user, businessId, quoteId, dto);
+  }
+  @Post("quotes/:quoteId/receipts")
+  @Header("Cache-Control", "private, no-store")
+  receivePurchase(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("quoteId", ResourceIdPipe) quoteId: string,
+    @Body() dto: PurchaseDeliveryDto,
+  ) {
+    return this.b2b.receivePurchase(user, businessId, quoteId, dto);
   }
   @Post("quotes/:quoteId/reply")
   @Header("Cache-Control", "private, no-store")

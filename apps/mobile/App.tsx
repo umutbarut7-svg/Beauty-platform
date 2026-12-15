@@ -88,6 +88,7 @@ import { FinanceIntegrity } from "./FinanceIntegrity";
 import { AICostOverview } from "./AICostOverview";
 import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
+import { ServiceContribution } from "./ServiceContribution";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
 import { DailyClose } from "./DailyClose";
@@ -257,6 +258,10 @@ export default function App() {
   const passportEpoch = useRef(0);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [business, setBusiness] = useState<Business | null>(null);
+  const [restock, setRestock] = useState<{
+    businessId: string;
+    query: string;
+  }>();
   const [creatingBusiness, setCreatingBusiness] = useState(false);
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
@@ -314,6 +319,7 @@ export default function App() {
     setPassportReady(false);
     setBusinesses([]);
     setBusiness(null);
+    setRestock(undefined);
     setRevenue(null);
     setIntent("");
     setTarget("");
@@ -2012,7 +2018,15 @@ export default function App() {
                 )}
                 <Text style={styles.title}>{business.name}</Text>
                 <BusinessB2B
-                  onOpenInventory={() => navigate("inventory")}
+                  restockQuery={
+                    restock?.businessId === business.id
+                      ? restock.query
+                      : undefined
+                  }
+                  onOpenInventory={() => {
+                    setRestock(undefined);
+                    navigate("inventory");
+                  }}
                   onShowQuote={() =>
                     workspaceScroll.current?.scrollTo({ y: 0 })
                   }
@@ -2086,6 +2100,10 @@ export default function App() {
                 </View>
                 <View style={styles.card}>
                   <ProductInventory
+                    onRestock={(query) => {
+                      setRestock({ businessId: business.id, query });
+                      setScreen("b2b");
+                    }}
                     key={JSON.stringify([user.id, business.id])}
                     api={api}
                     businessId={business.id}
@@ -2301,6 +2319,17 @@ export default function App() {
                         />
                       </View>
                     </NavigationPane>
+                    <NavigationPane visible={insightSection === "contribution"}>
+                      <View style={styles.card}>
+                        <ServiceContribution
+                          key={JSON.stringify([user.id, business.id])}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                    </NavigationPane>
                     <NavigationPane visible={insightSection === "growth"}>
                       <View style={styles.card}>
                         <FinancialForecast
@@ -2346,8 +2375,15 @@ export default function App() {
                                 result={value}
                                 busy={busy}
                                 onOpen={(destination) => {
-                                  if (destination === "finance") {
-                                    setInsightSection("growth");
+                                  if (
+                                    destination === "finance" ||
+                                    destination === "contribution"
+                                  ) {
+                                    setInsightSection(
+                                      destination === "contribution"
+                                        ? "contribution"
+                                        : "growth",
+                                    );
                                     workspaceScroll.current?.scrollTo({ y: 0 });
                                     return;
                                   }

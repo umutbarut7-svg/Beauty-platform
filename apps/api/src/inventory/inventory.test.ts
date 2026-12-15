@@ -39,6 +39,7 @@ describe("inventory rollout and permissions", () => {
         name: `Ürün ${index}`,
         unit: "ML",
         stockQuantity: new Prisma.Decimal("0.125"),
+        lowStockThreshold: new Prisma.Decimal("1"),
         price: "123.45",
       })),
     );
@@ -71,6 +72,7 @@ describe("inventory rollout and permissions", () => {
       name: "Ürün 0",
       unit: "ML",
       quantity: 0.125,
+      minimumShortfall: "0.875",
     });
     vi.stubEnv("MVP_INVENTORY_ENABLED", "false");
     await expect(service.lowStockOverview(user, "salon-a")).rejects.toThrow(

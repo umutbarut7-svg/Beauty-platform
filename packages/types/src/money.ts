@@ -2,12 +2,19 @@
 export function formatMinorUnits(
   value: string | undefined,
   currency: string | undefined,
+  minorUnit?: number,
 ) {
   if (!value || !currency || !/^-?\d+$/.test(value)) return "—";
   try {
     const formatter = new Intl.NumberFormat("tr-TR", {
       style: "currency",
       currency,
+      ...(minorUnit === undefined
+        ? {}
+        : {
+            minimumFractionDigits: minorUnit,
+            maximumFractionDigits: minorUnit,
+          }),
     });
     const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
     const amount = BigInt(value);

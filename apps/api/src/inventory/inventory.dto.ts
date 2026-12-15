@@ -19,6 +19,7 @@ import {
 
 const MONEY = /^\d{1,10}(?:\.\d{1,2})?$/;
 export class ProductPageDto {
+  @IsOptional() @IsIn(["true"]) lowStock?: "true";
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) after?: string;
 }
 export const QUANTITY = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/;
@@ -62,14 +63,26 @@ export class StockMovementDto {
   @IsString() @MinLength(1) @MaxLength(200) reason!: string;
 }
 
+export class ProductCostDto {
+  @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
+  @IsString() @Matches(/^\d{1,10}(?:\.\d{1,6})?$/) unitCost!: string;
+  @IsISO4217CurrencyCode() currency!: string;
+}
+
+export class PurchaseDeliveryDto {
+  @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
+  @IsString() @Matches(QUANTITY) quantity!: string;
+  @IsString() @Matches(/^[A-Za-z0-9._:-]{8,128}$/) idempotencyKey!: string;
+}
+
 export class AppointmentMaterialInput {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
   @IsString() @Matches(QUANTITY) quantity!: string;
 }
 export class AppointmentConsumptionDto {
+  @IsOptional() @IsBoolean() noMaterials?: boolean;
   @IsString() @MinLength(1) @MaxLength(200) reason!: string;
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => AppointmentMaterialInput)

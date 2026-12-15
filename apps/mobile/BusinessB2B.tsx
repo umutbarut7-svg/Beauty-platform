@@ -1,3 +1,4 @@
+import { PurchaseReceipt } from "./PurchaseReceipt";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
@@ -40,12 +41,14 @@ export function BusinessB2B({
   run,
   onShowQuote,
   onOpenInventory,
+  restockQuery,
 }: {
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
   onShowQuote: () => void;
   onOpenInventory: () => void;
+  restockQuery?: string;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
   const styles = useStyles();
@@ -53,7 +56,7 @@ export function BusinessB2B({
   const [section, setSection] = useState<"catalog" | "quotes" | "profile">(
     "catalog",
   );
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(restockQuery ?? "");
   const [suppliers, setSuppliers] = useState<B2BSupplier[]>([]);
   const [supplierCursor, setSupplierCursor] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
@@ -158,7 +161,7 @@ export function BusinessB2B({
   }
   async function search(more = false) {
     const page = await api.request<ProductPage<B2BSupplier>>(
-      `${base}/suppliers?query=${encodeURIComponent(query.trim())}${more && supplierCursor ? `&after=${encodeURIComponent(supplierCursor)}` : ""}`,
+      `${base}/suppliers?${restockQuery ? "productQuery" : "query"}=${encodeURIComponent(query.trim())}${more && supplierCursor ? `&after=${encodeURIComponent(supplierCursor)}` : ""}`,
     );
     setSuppliers(
       more
@@ -181,8 +184,11 @@ export function BusinessB2B({
     }
   }
   async function loadProducts(selected: B2BSupplier, more = false) {
+    const params = new URLSearchParams();
+    if (more && productCursor) params.set("after", productCursor);
+    if (restockQuery) params.set("productQuery", query.trim());
     const page = await api.request<ProductPage<B2BProduct>>(
-      `${base}/suppliers/${selected.id}/products${more && productCursor ? `?after=${encodeURIComponent(productCursor)}` : ""}`,
+      `${base}/suppliers/${selected.id}/products?${params}`,
     );
     setSupplier(selected);
     setProducts(
@@ -240,7 +246,9 @@ export function BusinessB2B({
           <View style={styles.card}>
             <Text style={styles.heading}>Tedarikçi bul</Text>
             {field(
-              "Tedarikçi veya marka ara",
+              restockQuery
+                ? "Ürün adı veya stok kodu"
+                : "Tedarikçi veya marka ara",
               query,
               (value) => {
                 setQuery(value);
@@ -415,24 +423,42 @@ export function BusinessB2B({
                   {units[quote.unit]}
                 </Text>
               )}
+              {quoteSide === "BUYER" && quote.status === "QUOTED" && (
+                <PurchaseReceipt
+                  key={quote.id + ":" + quote.revision}
+                  api={api}
+                  businessId={businessId}
+                  quote={quote}
+                  run={run}
+                  button={button}
+                  field={field}
+                  onSaved={(saved) => showReceipt(saved, "BUYER")}
+                />
+              )}
               {quoteSide === "BUYER" &&
+                Number(quote.receivedQuantity ?? 0) === 0 &&
                 ["REQUESTED", "QUOTED"].includes(quote.status) &&
-                button("Teklif talebini iptal et", async () => {
-                  const receipt = await api.request<B2BQuote>(
-                    `${base}/quotes/${quote.id}/cancel`,
-                    "POST",
-                    {
-                      expectedRevision: quote.revision,
-                    },
-                  );
-                  verifyB2BQuoteReceipt(receipt, businessId, "BUYER", {
-                    id: quote.id,
-                    revision: quote.revision + 1,
-                    status: "CANCELLED",
-                  });
-                  showReceipt(receipt, "BUYER");
-                  setMessage("Teklif talebi iptal edildi.");
-                })}
+                button(
+                  quote.orderRecordedAt
+                    ? "Sipariş kaydını iptal et"
+                    : "Teklif talebini iptal et",
+                  async () => {
+                    const receipt = await api.request<B2BQuote>(
+                      `${base}/quotes/${quote.id}/cancel`,
+                      "POST",
+                      {
+                        expectedRevision: quote.revision,
+                      },
+                    );
+                    verifyB2BQuoteReceipt(receipt, businessId, "BUYER", {
+                      id: quote.id,
+                      revision: quote.revision + 1,
+                      status: "CANCELLED",
+                    });
+                    showReceipt(receipt, "BUYER");
+                    setMessage("Teklif talebi iptal edildi.");
+                  },
+                )}
               {quoteSide === "SUPPLIER" && quote.status === "REQUESTED" && (
                 <>
                   {field(

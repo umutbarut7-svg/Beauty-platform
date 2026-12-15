@@ -36,7 +36,7 @@ function parseReceipt(
     typeof row.createdAt !== "string" ||
     !Number.isFinite(Date.parse(row.createdAt)) ||
     !Array.isArray(row.items) ||
-    row.items.length < 1 ||
+    (row.noMaterials === true) !== (row.items.length === 0) ||
     row.items.length > 50
   )
     throw new Error("Randevu sarf kaydı doğrulanamadı.");
@@ -71,6 +71,7 @@ function parseReceipt(
     serviceName: row.serviceName,
     reason: row.reason,
     createdAt: row.createdAt,
+    ...(row.noMaterials === true ? { noMaterials: true as const } : {}),
     items,
   };
 }
@@ -105,6 +106,7 @@ export async function recordAppointmentMaterials(
   );
   if (
     receipt.reason !== payload.reason.trim() ||
+    (receipt.noMaterials === true) !== (payload.noMaterials === true) ||
     requested.size !== receipt.items.length ||
     receipt.items.some(
       (line) =>

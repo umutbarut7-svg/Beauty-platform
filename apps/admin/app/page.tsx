@@ -89,6 +89,11 @@ export default function HomePage() {
     [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<WorkspaceMode>("simple");
   const [saleEntry, setSaleEntry] = useState<SaleAppointmentEntry>();
+  const [restock, setRestock] = useState<{
+    businessId: string;
+    query: string;
+    revision: number;
+  }>();
   const { business: selected, area, visitedAreas } = workspace;
   const running = useRef(false);
   const focusDestination = useRef<string | null>(null);
@@ -100,6 +105,7 @@ export default function HomePage() {
 
   function selectBusiness(business: Business | null) {
     setSaleEntry(undefined);
+    setRestock(undefined);
     setWorkspace(workspaceFor(business));
   }
 
@@ -419,6 +425,14 @@ export default function HomePage() {
                     run={run}
                   />
                   <BusinessInventory
+                    onRestock={(query) => {
+                      setRestock((prior) => ({
+                        businessId: selected.id,
+                        query,
+                        revision: (prior?.revision ?? 0) + 1,
+                      }));
+                      visitArea("suppliers", "business-suppliers-heading");
+                    }}
                     api={api}
                     businessId={selected.id}
                     timezone={selected.timezone}
@@ -455,6 +469,18 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessB2B
+                    key={
+                      selected.id +
+                      ":" +
+                      (restock?.businessId === selected.id
+                        ? restock.revision
+                        : 0)
+                    }
+                    restockQuery={
+                      restock?.businessId === selected.id
+                        ? restock.query
+                        : undefined
+                    }
                     api={api}
                     businessId={selected.id}
                     busy={busy}
@@ -480,14 +506,18 @@ export default function HomePage() {
                           ? "management"
                           : destination === "recovery"
                             ? "customers"
-                            : destination,
+                            : destination === "contribution"
+                              ? "finance"
+                              : destination,
                         destination === "inventory"
                           ? "business-stock-heading"
                           : destination === "finance"
                             ? "business-forecast-heading"
                             : destination === "recovery"
                               ? "business-recovery-heading"
-                              : undefined,
+                              : destination === "contribution"
+                                ? "business-service-contribution"
+                                : undefined,
                       )
                     }
                     api={api}

@@ -85,13 +85,16 @@ export async function readProducts(
   api: Api,
   businessId: string,
   after?: string,
+  lowStock = false,
 ) {
   if (after !== undefined && !resourceId(after))
     throw new Error("Invalid inventory cursor");
+  const params = new URLSearchParams();
+  if (after) params.set("after", after);
+  if (lowStock) params.set("lowStock", "true");
+  const query = params.toString();
   return page(
-    await api.request<unknown>(
-      base(businessId) + (after ? "?after=" + after : ""),
-    ),
+    await api.request<unknown>(base(businessId) + (query ? "?" + query : "")),
     after,
     (v) => parseProduct(v, businessId),
   );
@@ -118,6 +121,9 @@ export function parseMovement(
     quantityAfter: decimal(r.quantityAfter),
     reason: text(r.reason, 200),
     createdAt: r.createdAt,
+    ...(resourceId(r.purchaseQuoteId)
+      ? { purchaseQuoteId: r.purchaseQuoteId }
+      : {}),
     ...(resourceId(r.appointmentId) && typeof r.serviceName === "string"
       ? {
           appointmentId: r.appointmentId,
@@ -354,4 +360,160 @@ export async function postProductImport(
   if (new Set(items.map((v) => v.id)).size !== items.length)
     throw new Error("Duplicate import receipt");
   return items;
+}
+
+export type ProductCost = {
+  id: string;
+  revision: number;
+  unit: CatalogProduct["unit"];
+  currency: string;
+  unitCost: string | null;
+  costCurrency: string | null;
+};
+const costFormat = /^\d{1,10}(?:\.\d{1,6})?$/;
+function parseProductCost(value: unknown, productId: string): ProductCost {
+  const r = object(value);
+  if (
+    r.id !== productId ||
+    typeof r.revision !== "number" ||
+    !Number.isSafeInteger(r.revision) ||
+    r.revision < 0 ||
+    (r.unit !== "UNIT" && r.unit !== "ML" && r.unit !== "G") ||
+    (r.unitCost !== null &&
+      (typeof r.unitCost !== "string" || !costFormat.test(r.unitCost))) ||
+    (r.unitCost === null) !== (r.costCurrency === null)
+  )
+    throw new Error("Ürün maliyeti doğrulanamadı.");
+  return {
+    id: productId,
+    revision: r.revision,
+    unit: r.unit,
+    currency: currencyCode(r.currency),
+    unitCost: r.unitCost,
+    costCurrency: r.costCurrency === null ? null : currencyCode(r.costCurrency),
+  };
+}
+export async function readProductCost(
+  api: Api,
+  businessId: string,
+  productId: string,
+) {
+  if (!resourceId(productId)) throw new Error("Invalid product scope");
+  return parseProductCost(
+    await api.request(base(businessId) + "/" + productId + "/cost"),
+    productId,
+  );
+}
+export async function saveProductCost(
+  api: Api,
+  businessId: string,
+  product: ProductCost,
+  unitCost: string,
+  currency: string,
+) {
+  if (!resourceId(product.id) || !costFormat.test(unitCost))
+    throw new Error("Geçerli birim maliyeti girin.");
+  const saved = parseProductCost(
+    await api.request(base(businessId) + "/" + product.id + "/cost", "PATCH", {
+      expectedRevision: product.revision,
+      unitCost,
+      currency: currencyCode(currency),
+    }),
+    product.id,
+  );
+  if (
+    saved.revision !== product.revision + 1 ||
+    saved.costCurrency !== currency
+  )
+    throw new Error("Ürün maliyetinin sonucu doğrulanamadı.");
+  return saved;
+}
+
+export async function readServiceContribution(api: Api, businessId: string) {
+  const r = object(
+    await api.request(base(businessId) + "/service-contribution"),
+  );
+  if (
+    r.businessId !== businessId ||
+    typeof r.since !== "string" ||
+    typeof r.until !== "string" ||
+    Date.parse(r.until) - Date.parse(r.since) !== 30 * 86_400_000 ||
+    typeof r.hasMore !== "boolean" ||
+    !Array.isArray(r.items) ||
+    r.items.length > 100
+  )
+    throw new Error("Hizmet katkısı doğrulanamadı.");
+  function amount(value: unknown, signed = false) {
+    if (
+      typeof value !== "string" ||
+      !(signed ? /^-?\d{1,32}$/ : /^\d{1,32}$/).test(value)
+    )
+      throw new Error("Hizmet katkısı tutarı doğrulanamadı.");
+    return value;
+  }
+  const seen = new Set<string>();
+  const items = r.items.map((item) => {
+    const row = object(item);
+    const { serviceId } = row;
+    const currency = currencyCode(row.currency);
+    const { minorUnit } = row;
+    if (
+      minorUnit !== null &&
+      (typeof minorUnit !== "number" ||
+        !Number.isInteger(minorUnit) ||
+        minorUnit < 0 ||
+        minorUnit > 6)
+    )
+      throw new Error("Para birimi hassasiyeti doğrulanamadı.");
+    if (!resourceId(serviceId) || seen.has(serviceId + ":" + currency))
+      throw new Error("Hizmet katkısı kapsamı doğrulanamadı.");
+    seen.add(serviceId + ":" + currency);
+    const collected = amount(row.collectedMinor);
+    const refunded = amount(row.refundedMinor);
+    const materials =
+      row.materialMinor === null ? null : amount(row.materialMinor);
+    const commission =
+      row.commissionMinor === null ? null : amount(row.commissionMinor);
+    const contribution =
+      row.contributionMinor === null
+        ? null
+        : amount(row.contributionMinor, true);
+    const completed = amount(row.completed);
+    const missingCollection = amount(row.missingCollection);
+    const missingMaterials = amount(row.missingMaterials);
+    const missingCommission = amount(row.missingCommission);
+    if (
+      [missingCollection, missingMaterials, missingCommission].some(
+        (count) => BigInt(count) > BigInt(completed),
+      ) ||
+      (contribution !== null &&
+        (materials === null ||
+          commission === null ||
+          [missingCollection, missingMaterials, missingCommission].some(
+            (count) => BigInt(count) !== 0n,
+          ) ||
+          BigInt(contribution) !==
+            BigInt(collected) -
+              BigInt(refunded) -
+              BigInt(materials) -
+              BigInt(commission)))
+    )
+      throw new Error("Hizmet katkısı toplamları doğrulanamadı.");
+    return {
+      serviceId,
+      currency,
+      minorUnit,
+      serviceName: text(row.serviceName, 500),
+      completed,
+      missingCollection,
+      missingMaterials,
+      missingCommission,
+      collected,
+      refunded,
+      materials,
+      commission,
+      contribution,
+    };
+  });
+  return { items, since: r.since, until: r.until, hasMore: r.hasMore };
 }

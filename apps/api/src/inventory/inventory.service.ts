@@ -16,6 +16,8 @@ import type { PrismaService } from "../database/prisma.service.js";
 import type {
   AppointmentConsumptionDto,
   ImportProductsDto,
+  ProductCostDto,
+  PurchaseDeliveryDto,
   StockMovementDto,
   UpdateProductDto,
 } from "./inventory.dto.js";
@@ -23,6 +25,7 @@ import type {
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 import { inventoryEnabled } from "./inventory-policy.js";
+import { readServiceContribution } from "./service-contribution.js";
 const MAX_STOCK = new Prisma.Decimal("999999999999.999");
 const publicSelect = {
   id: true,
@@ -58,10 +61,26 @@ export class InventoryService {
       write ? "inventory:manage" : "inventory:read",
     );
   }
-  async list(user: AuthenticatedUser, businessId: string, after?: string) {
+  async list(
+    user: AuthenticatedUser,
+    businessId: string,
+    after?: string,
+    lowStock = false,
+  ) {
     await this.access(user, businessId);
-    const rows = await this.db.catalogProduct.findMany({
-      where: { businessId, ...(after ? { id: { gt: after } } : {}) },
+    const products = this.db.catalogProduct;
+    const rows = await products.findMany({
+      where: {
+        businessId,
+        ...(after ? { id: { gt: after } } : {}),
+        ...(lowStock
+          ? {
+              isActive: true,
+              stockQuantity: { lte: products.fields.lowStockThreshold },
+            }
+          : {}),
+      },
+      omit: { unitCost: true, costCurrency: true },
       orderBy: { id: "asc" },
       take: 51,
     });
@@ -70,6 +89,99 @@ export class InventoryService {
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
+  async serviceContribution(user: AuthenticatedUser, businessId: string) {
+    this.enabled();
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    const until = new Date();
+    const since = new Date(until.getTime() - 30 * 86_400_000);
+    return readServiceContribution(this.db, businessId, since, until);
+  }
+
+  async productCost(
+    user: AuthenticatedUser,
+    businessId: string,
+    productId: string,
+  ) {
+    await this.access(user, businessId);
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:read",
+    );
+    const product = await this.db.catalogProduct.findFirst({
+      where: { businessId, id: productId },
+      select: {
+        id: true,
+        revision: true,
+        unit: true,
+        currency: true,
+        unitCost: true,
+        costCurrency: true,
+      },
+    });
+    if (!product) throw new NotFoundException("Product not found");
+    return product;
+  }
+
+  async setProductCost(
+    user: AuthenticatedUser,
+    businessId: string,
+    productId: string,
+    dto: ProductCostDto,
+  ) {
+    this.enabled();
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "inventory:manage",
+        tx,
+      );
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "financial:manage",
+        tx,
+      );
+      const updated = await tx.catalogProduct.updateMany({
+        where: { businessId, id: productId, revision: dto.expectedRevision },
+        data: {
+          unitCost: dto.unitCost,
+          costCurrency: dto.currency,
+          revision: { increment: 1 },
+        },
+      });
+      if (updated.count !== 1)
+        throw new ConflictException("Product changed; reload before saving");
+      await tx.auditLog.create({
+        data: {
+          businessId,
+          actorId: user.id,
+          actorType: "USER",
+          action: "INVENTORY_UNIT_COST_SET",
+          resourceType: "CatalogProduct",
+          resourceId: productId,
+          result: "SUCCEEDED",
+        },
+      });
+      return tx.catalogProduct.findFirstOrThrow({
+        where: { businessId, id: productId },
+        select: {
+          id: true,
+          revision: true,
+          unit: true,
+          currency: true,
+          unitCost: true,
+          costCurrency: true,
+        },
+      });
+    });
+  }
+
   async lowStockOverview(user: AuthenticatedUser, businessId: string) {
     await this.access(user, businessId);
     const products = this.db.catalogProduct;
@@ -80,15 +192,23 @@ export class InventoryService {
         stockQuantity: { lte: products.fields.lowStockThreshold },
       },
       orderBy: [{ name: "asc" }, { id: "asc" }],
-      select: { name: true, unit: true, stockQuantity: true },
+      select: {
+        name: true,
+        unit: true,
+        stockQuantity: true,
+        lowStockThreshold: true,
+      },
       take: 21,
     });
     return {
-      products: rows.slice(0, 20).map(({ name, unit, stockQuantity }) => ({
-        name,
-        unit,
-        quantity: stockQuantity.toNumber(),
-      })),
+      products: rows
+        .slice(0, 20)
+        .map(({ name, unit, stockQuantity, lowStockThreshold }) => ({
+          name,
+          unit,
+          quantity: stockQuantity.toNumber(),
+          minimumShortfall: lowStockThreshold.minus(stockQuantity).toString(),
+        })),
       hasMore: rows.length > 20,
     };
   }
@@ -391,6 +511,127 @@ export class InventoryService {
     );
   }
 
+  async receivePurchase(
+    user: AuthenticatedUser,
+    businessId: string,
+    quoteId: string,
+    dto: PurchaseDeliveryDto,
+  ) {
+    this.enabled();
+    const payload = {
+      kind: "B2B_PURCHASE_RECEIPT",
+      purchaseQuoteId: quoteId,
+      expectedRevision: dto.expectedRevision,
+      quantity: new Prisma.Decimal(dto.quantity).toString(),
+    };
+    return this.operation(
+      user,
+      businessId,
+      `purchase-receipt\0${quoteId}\0${dto.idempotencyKey}`,
+      "MOVEMENT",
+      payload,
+      async (tx, operationId) => {
+        const purchase = await tx.b2BQuoteRequest.findFirst({
+          where: { id: quoteId, buyerBusinessId: businessId },
+          select: {
+            orderRecordedAt: true,
+            stockProductId: true,
+            status: true,
+            quantity: true,
+            receivedQuantity: true,
+            revision: true,
+            unit: true,
+          },
+        });
+        if (!purchase?.stockProductId || !purchase.orderRecordedAt)
+          throw new NotFoundException("Purchase record not found");
+        if (
+          purchase.status !== "QUOTED" ||
+          purchase.revision !== dto.expectedRevision
+        )
+          throw new ConflictException(
+            "Purchase changed; reload before receiving",
+          );
+        const quantity = this.quantity(payload.quantity, purchase.unit);
+        if (
+          !quantity.gt(0) ||
+          purchase.receivedQuantity.plus(quantity).gt(purchase.quantity)
+        )
+          throw new BadRequestException(
+            "Delivery quantity exceeds the outstanding purchase",
+          );
+        const product = await tx.catalogProduct.findFirst({
+          where: {
+            businessId,
+            id: purchase.stockProductId,
+            unit: purchase.unit,
+            isActive: true,
+          },
+          select: { id: true, revision: true, stockQuantity: true },
+        });
+        if (!product)
+          throw new ConflictException("Receiving stock product is unavailable");
+        const after = product.stockQuantity.plus(quantity);
+        if (after.gt(MAX_STOCK))
+          throw new ConflictException("Stock limit exceeded");
+        const changed = await tx.catalogProduct.updateMany({
+          where: { businessId, id: product.id, revision: product.revision },
+          data: { stockQuantity: after, revision: { increment: 1 } },
+        });
+        if (changed.count !== 1)
+          throw new ConflictException("Stock changed; reload before receiving");
+        const receivedQuantity = purchase.receivedQuantity.plus(quantity);
+        const updated = await tx.b2BQuoteRequest.updateMany({
+          where: {
+            id: quoteId,
+            buyerBusinessId: businessId,
+            status: "QUOTED",
+            revision: dto.expectedRevision,
+          },
+          data: { receivedQuantity, revision: { increment: 1 } },
+        });
+        if (updated.count !== 1)
+          throw new ConflictException(
+            "Purchase changed; reload before receiving",
+          );
+        const movement = await tx.inventoryMovement.create({
+          data: {
+            businessId,
+            operationId,
+            productId: product.id,
+            direction: "IN",
+            quantity,
+            quantityAfter: after,
+            reason: "B2B ürün teslimatı",
+          },
+        });
+        return {
+          ...payload,
+          businessId,
+          productId: product.id,
+          revision: dto.expectedRevision + 1,
+          movementId: movement.id,
+          receivedQuantity: receivedQuantity.toString(),
+          quantityAfter: after.toString(),
+        };
+      },
+      async (tx) => {
+        await this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "b2b:manage",
+          tx,
+        );
+        await this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "inventory:manage",
+          tx,
+        );
+      },
+    );
+  }
+
   // Internal NUL-separated keys cannot collide with validated manual movement
   // keys. One permanent parent receipt per appointment prevents duplicate use
   // across devices, retries, new client keys and later application sessions.
@@ -461,6 +702,7 @@ export class InventoryService {
     const payload = {
       kind: "APPOINTMENT_CONSUMPTION",
       appointmentId,
+      ...(dto.noMaterials === true ? { noMaterials: true } : {}),
       reason: dto.reason.trim(),
       items: dto.items
         .map((item) => ({
@@ -471,6 +713,7 @@ export class InventoryService {
     };
     if (
       !payload.reason ||
+      (dto.noMaterials === true) !== (payload.items.length === 0) ||
       new Set(payload.items.map((item) => item.productId)).size !==
         payload.items.length
     )
@@ -538,6 +781,9 @@ export class InventoryService {
               productId: product.id,
               operationId: child.id,
               direction: "OUT",
+              appointmentId,
+              unitCost: product.unitCost,
+              costCurrency: product.costCurrency,
               quantity,
               quantityAfter: after,
               reason: payload.reason,
@@ -572,6 +818,7 @@ export class InventoryService {
           appointmentId,
           serviceId: appointment.serviceId,
           serviceName: appointment.service.name,
+          ...(dto.noMaterials === true ? { noMaterials: true } : {}),
           operationId: parentOperationId,
           reason: payload.reason,
           createdAt,
@@ -659,6 +906,10 @@ export class InventoryService {
       > | null;
       return {
         ...movement,
+        ...(snapshot?.kind === "B2B_PURCHASE_RECEIPT" &&
+        typeof snapshot.purchaseQuoteId === "string"
+          ? { purchaseQuoteId: snapshot.purchaseQuoteId }
+          : {}),
         ...(operation.type === "MOVEMENT" &&
         snapshot?.kind === "APPOINTMENT_MATERIAL" &&
         snapshot &&

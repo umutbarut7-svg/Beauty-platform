@@ -8,6 +8,7 @@ import { BusinessCashDesk } from "./BusinessCashDesk";
 import { BusinessSales, type SaleAppointmentEntry } from "./BusinessSales";
 import { SignedTenderComparison } from "./SignedTenderComparison";
 import {
+  businessInventory,
   dailyClose,
   financialReconciliation,
   financialForecast,
@@ -50,6 +51,9 @@ export function BusinessFinance({
 }: Props) {
   const [summary, setSummary] =
     useState<financialReconciliation.RevenueSummary | null>(null);
+  const [contribution, setContribution] = useState<Awaited<
+    ReturnType<typeof businessInventory.readServiceContribution>
+  > | null>(null);
   const [day, setDay] = useState(""),
     [daily, setDaily] = useState<dailyClose.DailyReport | null>(null);
   const [horizon, setHorizon] = useState<financialForecast.ForecastHorizon>(30),
@@ -152,6 +156,60 @@ export function BusinessFinance({
           </>
         )}
       </section>
+      <section>
+        <h3 id="business-service-contribution" tabIndex={-1}>
+          Hizmet katkısı
+        </h3>
+        <p>
+          Son 30 günde tamamlanan hizmetlerin tahsilatı, iadesi, sarf maliyeti
+          ve personel komisyonu.
+        </p>
+        {btn("Hizmet katkısını yükle", async () => {
+          setContribution(null);
+          setContribution(
+            await businessInventory.readServiceContribution(api, businessId),
+          );
+        })}
+        {contribution && !contribution.items.length && (
+          <p>Bu dönemde tamamlanmış hizmet bulunamadı.</p>
+        )}
+        {contribution?.items.map((row) => {
+          const amount = (value: string | null) =>
+            value === null
+              ? "Eksik kayıt"
+              : row.minorUnit === null
+                ? `${value} ${row.currency} alt birim`
+                : formatMinorUnits(value, row.currency, row.minorUnit);
+          return (
+            <article key={row.serviceId + ":" + row.currency}>
+              <h4>
+                {row.serviceName} · {row.completed} hizmet
+              </h4>
+              <dl>
+                <dt>Tahsilat</dt>
+                <dd>{amount(row.collected)}</dd>
+                <dt>İade</dt>
+                <dd>{amount(row.refunded)}</dd>
+                <dt>Sarf</dt>
+                <dd>{amount(row.materials)}</dd>
+                <dt>Personel komisyonu</dt>
+                <dd>{amount(row.commission)}</dd>
+                <dt>Doğrudan katkı</dt>
+                <dd>{amount(row.contribution)}</dd>
+              </dl>
+              {row.contribution === null && (
+                <p>
+                  İncelenecek kayıtlar · Tahsilat {row.missingCollection} · Sarf{" "}
+                  {row.missingMaterials} · Komisyon {row.missingCommission}
+                </p>
+              )}
+            </article>
+          );
+        })}
+        {contribution?.hasMore && (
+          <p>İlk 100 hizmet ve para birimi gösteriliyor.</p>
+        )}
+      </section>
       <AICostOverview
         key={actorId + ":" + businessId}
         api={api}
@@ -214,6 +272,9 @@ export function BusinessFinance({
               {daily.day} · {daily.timezone}
             </p>
             {!daily.totals.length && <p>Bu gün finans kaydı yok.</p>}
+            <a href="#business-signed-tender">
+              Bu günün ekstre karşılaştırmasını aç
+            </a>
             {daily.totals.map((t) => (
               <article key={t.currency}>
                 <h4>{t.currency}</h4>
@@ -402,7 +463,8 @@ export function BusinessFinance({
         run={run}
       />
       <SignedTenderComparison
-        key={actorId + ":" + businessId}
+        key={actorId + ":" + businessId + ":" + (daily?.day ?? "")}
+        initialDay={daily?.day}
         api={api}
         businessId={businessId}
         busy={busy}

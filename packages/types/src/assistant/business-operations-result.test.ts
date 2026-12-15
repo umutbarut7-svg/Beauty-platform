@@ -7,13 +7,21 @@ describe("business operations results", () => {
       businessOperationsResult("inventory.low_stock", {
         hasMore: false,
         products: [
-          { name: "Şampuan", unit: "ML", quantity: 0.125 },
+          {
+            name: "Şampuan",
+            unit: "ML",
+            quantity: 0.125,
+            minimumShortfall: "0.875",
+          },
           { name: "Fırça", unit: "UNIT", quantity: 0 },
         ],
       }),
     ).toMatchObject({
       destination: "inventory",
-      rows: ["Şampuan · 0,125 ml", "Fırça · Stok tükendi"],
+      rows: [
+        "Şampuan · 0,125 ml · Stok eşiğine 0,875 ml eksik",
+        "Fırça · Stok tükendi",
+      ],
     });
   });
   it("keeps currencies separate and distinguishes missing data from a shortfall", () => {

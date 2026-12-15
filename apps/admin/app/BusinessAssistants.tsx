@@ -60,6 +60,15 @@ function Result({
         >
           {businessAssistantDestinationLabels[result.destination]}
         </button>
+        {tool === "financial.forecast_summary" && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onOpen("contribution")}
+          >
+            {businessAssistantDestinationLabels.contribution}
+          </button>
+        )}
       </>
     );
   }
