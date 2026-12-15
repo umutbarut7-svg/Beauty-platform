@@ -157,6 +157,7 @@ export interface DiscoveryIntent extends DiscoverySearchQuery {
   customerId?: string;
   attributes?: Readonly<Record<string, string | number | boolean>>;
 }
+export * as portfolio from "./portfolio.js";
 export * as bookingBasket from "./booking-basket.js";
 export * as storefront from "./storefront.js";
 export interface PublicBusinessSummary {
@@ -182,6 +183,7 @@ export interface PublicBusinessSummary {
     id: string;
     displayName: string;
     title: string | null;
+    portfolioLinks?: string[];
     completedAppointments: number;
     staffRating?: { average: number; count: number };
     expertiseScore: number | null;
@@ -344,6 +346,7 @@ export {
   parsePassportPage,
   appendPassportPage,
   passportServiceName,
+  passportProductNames,
   type PassportEntry,
 } from "./passport-page.js";
 export * as customerPanel from "./customer-panel.js";

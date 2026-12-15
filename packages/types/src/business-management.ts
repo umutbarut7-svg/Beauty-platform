@@ -13,6 +13,8 @@ export type LocationFields = {
 };
 export type Location = RecordId & LocationFields;
 export type StaffFields = {
+  portfolioLinks?: string[];
+  publicationApproved?: boolean;
   firstName: string;
   lastName: string;
   displayName: string;

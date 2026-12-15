@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import {
+  passportProductNames,
   assistantCanAsk,
   customerAssistant as assistant,
   type AssistantResponse,
@@ -226,7 +227,13 @@ function Questions({
                 item.appointmentId,
                 item.startsAt,
               ) ?? "Tamamlanan hizmet"}{" "}
-              · {date(item.startsAt)}
+              · {date(item.startsAt)}{" "}
+              {passportProductNames(
+                entries,
+                selected.businessId,
+                item.appointmentId,
+                item.startsAt,
+              )}
             </Text>
           ))}
         </View>

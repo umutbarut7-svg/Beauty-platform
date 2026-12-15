@@ -132,6 +132,9 @@ export class DiscoveryService {
             id: staff.id,
             displayName: staff.displayName,
             title: staff.title,
+            ...(x.candidate.isVerified && staff.portfolioLinks?.length
+              ? { portfolioLinks: staff.portfolioLinks }
+              : {}),
             ...(staff.staffRating ? { staffRating: staff.staffRating } : {}),
             completedAppointments: staff.completedAppointments,
             expertiseScore: x.expertiseByStaff[staff.id] ?? null,

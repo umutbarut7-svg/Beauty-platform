@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {
+  portfolio,
   storefront,
   customerPanel,
   googlePlaces,
@@ -21,6 +22,8 @@ type DiscoveryMatch = m.ServiceMatch & {
   professionals?: {
     id: string;
     displayName: string;
+    title?: string | null;
+    portfolioLinks?: string[];
     staffRating?: { average: number; count: number };
   }[];
 };
@@ -337,10 +340,58 @@ export function ServiceMatchPanel({
               {b.verified ? "İşletme doğrulanmış" : "İşletme doğrulaması yok"}
             </p>
             {b.professionals?.map((professional) => (
-              <p key={professional.id}>
-                {professional.displayName}{" "}
+              <div key={professional.id}>
+                <strong>{professional.displayName}</strong> {professional.title}{" "}
                 {customerPanel.staffRatingLabel(professional.staffRating)}
-              </p>
+                {!!professional.portfolioLinks?.length && (
+                  <details>
+                    <summary style={{ paddingBlock: 12, cursor: "pointer" }}>
+                      {professional.displayName} · Portföy
+                    </summary>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 12,
+                        overflowX: "auto",
+                        alignItems: "center",
+                      }}
+                    >
+                      {portfolio
+                        .samples(professional.portfolioLinks)
+                        .map(({ url, kind }, i) => (
+                          <a
+                            key={url}
+                            href={url}
+                            rel="noopener noreferrer"
+                            target="_blank"
+                            style={{ minWidth: 120 }}
+                          >
+                            {kind === "Fotoğraf" && (
+                              <img
+                                alt={
+                                  professional.displayName +
+                                  " çalışma " +
+                                  (i + 1)
+                                }
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                src={url}
+                                style={{
+                                  width: 120,
+                                  height: 145,
+                                  objectFit: "cover",
+                                  borderRadius: 16,
+                                  display: "block",
+                                }}
+                              />
+                            )}
+                            {kind} · {i + 1} ↗
+                          </a>
+                        ))}
+                    </div>
+                  </details>
+                )}
+              </div>
             ))}
             {b.services.length === 0 && (
               <p>Rezervasyona açık hizmet bulunamadı.</p>

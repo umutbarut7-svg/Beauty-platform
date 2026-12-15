@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  portfolio,
   businessManagement as m,
   type MvpApiClient,
 } from "@beauty-platform/types";
@@ -41,6 +42,8 @@ export function BusinessManagement({
 }: Props) {
   const [records, setRecords] = useState<Awaited<ReturnType<typeof m.load>>>();
   const [locationId, setLocationId] = useState("");
+  const [links, setLinks] = useState("");
+  const [consent, setConsent] = useState(false);
   const [staffId, setStaffId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [serviceId, setServiceId] = useState("");
@@ -422,6 +425,8 @@ export function BusinessManagement({
                     },
                   );
                   setStaffId(row.id);
+                  setLinks(row.portfolioLinks?.join("\n") ?? "");
+                  setConsent(false);
                 }),
               );
             }}
@@ -437,6 +442,8 @@ export function BusinessManagement({
               (id) => {
                 const row = records.staff.find((item) => item.id === id);
                 setStaffId(id);
+                setLinks(row?.portfolioLinks?.join("\n") ?? "");
+                setConsent(false);
                 setAssignmentId("");
                 setStaff(
                   row
@@ -513,6 +520,51 @@ export function BusinessManagement({
             </button>
           </form>
 
+          {selectedStaff && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(() =>
+                  save(async () => {
+                    await m.patchStaff(
+                      api,
+                      businessId,
+                      selectedStaff.id,
+                      portfolio.publication(links, consent),
+                    );
+                    setConsent(false);
+                  }),
+                );
+              }}
+            >
+              <h4>{selectedStaff.displayName} · Portföy</h4>
+              <label>
+                Herkese açık fotoğraf, Instagram gönderisi, TikTok veya YouTube
+                Shorts · Her satıra bir bağlantı
+                <textarea
+                  rows={4}
+                  disabled={busy}
+                  value={links}
+                  onChange={(e) => {
+                    setLinks(e.target.value);
+                    setConsent(false);
+                  }}
+                />
+              </label>
+              {flag(
+                "Uzmanın ve görsellerde yer alan kişilerin herkese açık yayın iznini doğruladım",
+                consent,
+                setConsent,
+              )}
+              <p>
+                En fazla 6 bağlantı. Yalnız doğrulanmış işletmenin herkese açık
+                profilinde gösterilir.
+              </p>
+              <button disabled={busy || (!!links.trim() && !consent)}>
+                {links.trim() ? "Portföyü kaydet" : "Portföyü kaldır"}
+              </button>
+            </form>
+          )}
           {selectedStaff && (
             <section aria-label="Personel hizmetleri">
               <h4>Personel hizmetleri</h4>

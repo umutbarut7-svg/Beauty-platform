@@ -14,22 +14,20 @@ it("rejects duplicate services and limits each visit to four distinct services",
   expect(() => validateExtras("s", ["a", "b", "c", "d"])).toThrow();
 });
 it("uses staff pricing, buffers and duration only for matching assignments", async () => {
-  const findMany = vi
-    .fn()
-    .mockResolvedValue([
-      {
-        serviceId: "b",
-        customPrice: new Prisma.Decimal("12.35"),
-        customDurationMinutes: 15,
-        service: {
-          name: "Care",
-          bufferBeforeMinutes: 5,
-          bufferAfterMinutes: 10,
-          price: "20",
-          durationMinutes: 30,
-        },
+  const findMany = vi.fn().mockResolvedValue([
+    {
+      serviceId: "b",
+      customPrice: new Prisma.Decimal("12.35"),
+      customDurationMinutes: 15,
+      service: {
+        name: "Care",
+        bufferBeforeMinutes: 5,
+        bufferAfterMinutes: 10,
+        price: "20",
+        durationMinutes: 30,
       },
-    ]);
+    },
+  ]);
   const db = { staffProfileService: { findMany } } as never;
   const add = await serviceExtras(db, "tenant", "staff", "a", ["b"], "TRY");
   expect(add.minutes).toBe(30);
@@ -49,16 +47,14 @@ it("uses staff pricing, buffers and duration only for matching assignments", asy
   ).rejects.toThrow();
 });
 it("does not reserve stock and refuses disabled, unavailable, repriced and duplicate products", async () => {
-  const findMany = vi
-    .fn()
-    .mockResolvedValue([
-      {
-        id: "p",
-        name: "Gold",
-        price: new Prisma.Decimal("10"),
-        stockQuantity: new Prisma.Decimal("2"),
-      },
-    ]);
+  const findMany = vi.fn().mockResolvedValue([
+    {
+      id: "p",
+      name: "Gold",
+      price: new Prisma.Decimal("10"),
+      stockQuantity: new Prisma.Decimal("2"),
+    },
+  ]);
   const db = { catalogProduct: { findMany } } as never;
   const line = { productId: "p", quantity: 2, price: "10.00" };
   const read = (lines: (typeof line)[]) =>

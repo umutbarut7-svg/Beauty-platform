@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
+import { portfolio } from "@beauty-platform/types";
 import type { Prisma } from "@prisma/client";
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -240,7 +242,30 @@ export class BusinessesService {
   ) {
     await this.authorize(user, businessId, "staff:update");
     await this.getScoped("staff", businessId, id);
-    const { locationIds, userId, ...data } = dto;
+    const {
+      locationIds,
+      userId,
+      portfolioLinks,
+      publicationApproved,
+      ...data
+    } = dto;
+    if (
+      portfolioLinks?.length &&
+      (publicationApproved !== true ||
+        portfolioLinks.some((link) => !portfolio.sample(link)))
+    )
+      throw new BadRequestException("Invalid or unapproved portfolio");
+    if (userId !== undefined && portfolioLinks?.length)
+      throw new BadRequestException("Confirm the profile before publishing");
+    const links = userId !== undefined ? [] : portfolioLinks;
+    const publication =
+      links === undefined
+        ? {}
+        : {
+            portfolioLinks: links,
+            portfolioApprovedAt: links.length ? new Date() : null,
+            portfolioApprovedBy: links.length ? user.id : null,
+          };
     if (locationIds) await this.assertLocations(businessId, locationIds);
     if (userId) await this.assertStaffUser(businessId, userId);
     return this.prisma.$transaction(async (tx: PrismaService) => {
@@ -258,7 +283,11 @@ export class BusinessesService {
       }
       return tx.staff.update({
         where: { id },
-        data: { ...data, ...(userId !== undefined ? { userId } : {}) },
+        data: {
+          ...data,
+          ...publication,
+          ...(userId !== undefined ? { userId } : {}),
+        },
         include: { locations: true },
       });
     });

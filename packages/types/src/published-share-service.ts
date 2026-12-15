@@ -88,6 +88,7 @@ export function parsePublishedShareService(
 }
 
 export type HistoricalService = {
+  combinedVisit?: true;
   serviceId?: string;
   staffId?: string | null;
 };
@@ -106,7 +107,13 @@ export function readHistoricalService(
   )
     throw new Error("Invalid historical service");
   return validId(serviceId)
-    ? { serviceId, staffId: staffId as string | null | undefined }
+    ? {
+        ...(value.combinedVisit === true
+          ? { combinedVisit: true as const }
+          : {}),
+        serviceId,
+        staffId: staffId as string | null | undefined,
+      }
     : {};
 }
 
@@ -114,7 +121,7 @@ export function historicalBookingTarget(
   businessId: string,
   selection?: HistoricalService,
 ): OrzellShareTarget | null {
-  if (!selection?.serviceId) return null;
+  if (!selection?.serviceId || selection.combinedVisit) return null;
   return {
     businessId,
     serviceId: selection.serviceId,

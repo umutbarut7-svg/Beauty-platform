@@ -121,7 +121,7 @@ export function appendPassportPage(
   };
 }
 
-export function passportServiceName(
+function passportContext(
   entries: readonly PassportEntry[],
   businessId: string,
   appointmentId: string,
@@ -134,5 +134,15 @@ export function passportServiceName(
       item.appointment &&
       Date.parse(item.appointment.startsAt) === Date.parse(startsAt),
   );
-  return entry?.appointment?.service.name.trim() || null;
+  return entry?.appointment;
+}
+export function passportServiceName(
+  ...args: Parameters<typeof passportContext>
+) {
+  return passportContext(...args)?.service.name.trim() || null;
+}
+export function passportProductNames(
+  ...args: Parameters<typeof passportContext>
+) {
+  return passportContext(...args)?.products?.join(" · ") || null;
 }

@@ -729,6 +729,21 @@ it("connects published service discovery, consented demand and observed growth m
       staffScore: 5,
       staffId: staff.id,
     });
+    const staffPath = "/businesses/" + business.id + "/staff/" + staff.id;
+    const portfolioLinks = ["https://www.instagram.com/p/Example123/"];
+    await expect(
+      manager.request(staffPath, "PATCH", { portfolioLinks }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      foreign.request(staffPath, "PATCH", {
+        portfolioLinks,
+        publicationApproved: true,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await manager.request(staffPath, "PATCH", {
+      portfolioLinks,
+      publicationApproved: true,
+    });
     const rated = await anonymous.request<DiscoverySearchResponse>(
       "/discovery/professionals?professionalId=" + staff.id,
     );
@@ -737,6 +752,20 @@ it("connects published service discovery, consented demand and observed growth m
         .find((x) => x.businessId === business.id)
         ?.professionals.find((x) => x.id === staff.id)?.staffRating,
     ).toEqual({ average: 5, count: 1 });
+    const publicStaff = rated.items
+      .find((x) => x.businessId === business.id)
+      ?.professionals.find((x) => x.id === staff.id);
+    expect(publicStaff?.portfolioLinks).toEqual(portfolioLinks);
+    expect(publicStaff).not.toHaveProperty("portfolioApprovedBy");
+    await manager.request(staffPath, "PATCH", { portfolioLinks: [] });
+    const withdrawn = await anonymous.request<DiscoverySearchResponse>(
+      "/discovery/professionals?professionalId=" + staff.id,
+    );
+    expect(
+      withdrawn.items
+        .find((x) => x.businessId === business.id)
+        ?.professionals.find((x) => x.id === staff.id)?.portfolioLinks,
+    ).toBeUndefined();
     // The web pilot is scoped per published service. A basket may not widen it.
     const addon = await db.service.create({
       data: {

@@ -311,10 +311,10 @@ export class MvpService {
               }
             : {}),
           ...row,
-          ...(row.bookingLabel ? { service: { name: row.bookingLabel } } : {}),
-          ...(row.status === "COMPLETED" && !row.bookingLabel
-            ? { serviceId, staffId }
+          ...(row.bookingLabel
+            ? { combinedVisit: true, service: { name: row.bookingLabel } }
             : {}),
+          ...(row.status === "COMPLETED" ? { serviceId, staffId } : {}),
         }),
       ),
       nextCursor: rows.length > 50 ? items.at(-1)!.id : null,
@@ -656,8 +656,7 @@ export class MvpService {
           ...(bookingLabel
             ? {
                 service: { name: bookingLabel },
-                serviceId: undefined,
-                staffId: undefined,
+                combinedVisit: true,
               }
             : {}),
           ...(products.length ? { products } : {}),

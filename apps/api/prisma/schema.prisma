@@ -1290,6 +1290,9 @@ model Location {
 }
 
 model Staff {
+  portfolioLinks         String[]                            @default([])
+  portfolioApprovedAt    DateTime?
+  portfolioApprovedBy    String?
   ratings                StaffRating[]
   id                     String                              @id @default(cuid())
   businessId             String

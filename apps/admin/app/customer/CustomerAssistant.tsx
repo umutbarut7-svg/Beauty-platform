@@ -8,6 +8,7 @@ import {
   assistantServiceMatches,
   allowedResultTool,
   sharedBookingEnabled,
+  passportProductNames,
   passportServiceName,
   type PassportEntry,
   type OrzellShareTarget,
@@ -272,7 +273,13 @@ export function CustomerAssistant({
                                 x.startsAt,
                               ) ??
                               "Tamamlanan hizmet"}{" "}
-                            · {date(x.startsAt)}
+                            · {date(x.startsAt)}{" "}
+                            {passportProductNames(
+                              passport,
+                              selected.businessId,
+                              x.appointmentId,
+                              x.startsAt,
+                            )}
                           </p>
                         );
                       })}

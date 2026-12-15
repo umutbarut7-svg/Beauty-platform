@@ -2,6 +2,7 @@ import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
+  portfolio,
   businessManagement as m,
   type MvpApiClient,
 } from "@beauty-platform/types";
@@ -45,6 +46,8 @@ export function BusinessSetup({
   const [services, setServices] = useState<m.Service[]>([]);
   const [locationId, setLocationId] = useState("");
   const [categoryId, setCategoryId] = useState("");
+  const [links, setLinks] = useState("");
+  const [consent, setConsent] = useState(false);
   const [staffId, setStaffId] = useState("");
   const [serviceId, setServiceId] = useState("");
   const [locationName, setLocationName] = useState("");
@@ -315,6 +318,8 @@ export function BusinessSetup({
       {staff.map((p) =>
         button(`${p.displayName}${p.id === staffId ? " ✓" : ""}`, async () => {
           setStaffId(p.id);
+          setLinks(p.portfolioLinks?.join("\n") ?? "");
+          setConsent(false);
           setFirstName(p.firstName);
           setLastName(p.lastName);
           setDisplayName(p.displayName);
@@ -333,10 +338,49 @@ export function BusinessSetup({
           locationIds: locationId ? [locationId] : [],
         });
         setStaffId(p.id);
+        setLinks("");
+        setConsent(false);
         await load();
       })}
       {selectedStaff && (
         <>
+          <Text style={styles.heading}>
+            {selectedStaff.displayName} · Portföy
+          </Text>
+          <Text>
+            Doğrulanmış işletme profilinde gösterilecek en fazla 6 fotoğraf veya
+            sosyal gönderi bağlantısı. Her satıra bir HTTPS bağlantısı yaz.
+          </Text>
+          <TextInput
+            style={styles.input}
+            multiline
+            accessibilityLabel="Portföy bağlantıları"
+            editable={!busy}
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={links}
+            onChangeText={(text) => {
+              setLinks(text);
+              setConsent(false);
+            }}
+          />
+          {!!links.trim() &&
+            button(
+              consent
+                ? "Yayın izni doğrulandı ✓"
+                : "Uzmanın ve görseldeki kişilerin yayın iznini doğruluyorum",
+              async () => setConsent(!consent),
+            )}
+          {button(
+            links.trim() ? "Portföyü kaydet" : "Portföyü kaldır",
+            async () => {
+              await updateStaff(
+                selectedStaff,
+                portfolio.publication(links, consent),
+              );
+              setConsent(false);
+            },
+          )}
           {button("Personel profilini kaydet", () =>
             updateStaff(selectedStaff, {
               firstName: firstName.trim(),

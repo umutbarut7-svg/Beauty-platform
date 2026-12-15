@@ -32,6 +32,7 @@ export interface SearchCandidate {
     id: string;
     displayName: string;
     title: string | null;
+    portfolioLinks?: string[];
     serviceIds: string[];
     staffRating?: { average: number; count: number };
     completedAppointments: number;

@@ -37,6 +37,7 @@ interface DatabaseBusinessRow {
     id: string;
     displayName: string;
     title: string | null;
+    portfolioLinks?: string[];
     services: { serviceId: string }[];
     _count: { appointments: number };
   }[];
@@ -349,6 +350,7 @@ export class DatabaseSearchProvider implements SearchProvider {
             id: true,
             displayName: true,
             title: true,
+            portfolioLinks: true,
             services: {
               where: { isActive: true },
               select: { serviceId: true },

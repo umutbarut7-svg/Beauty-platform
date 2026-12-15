@@ -1,3 +1,4 @@
+import { ExpertPortfolio } from "./ExpertPortfolio";
 import { ExpertDay } from "./ExpertDay";
 import { DiscoveryMap } from "./DiscoveryMap";
 import { StudioDock } from "./StudioDock";
@@ -1591,6 +1592,10 @@ export default function App() {
                         )}
                         {item.professionals.map((expert) => (
                           <View key={expert.id}>
+                            <ExpertPortfolio
+                              links={expert.portfolioLinks}
+                              name={expert.displayName}
+                            />
                             {expert.title && (
                               <Text style={styles.small}>{expert.title}</Text>
                             )}
