@@ -61,9 +61,13 @@ export function CustomerHome({
   const s = useStudio();
   const [visits, setVisits] = useState<customerPanel.OwnBooking[]>(),
     [cards, setCards] = useState<Picked[]>([]),
-    [error, setError] = useState(false);
+    [error, setError] = useState(false),
+    [retry, setRetry] = useState(0);
   useEffect(() => {
     let live = true;
+    setVisits(undefined);
+    setCards([]);
+    setError(false);
     void customerPanel
       .readOwnBookings(api, actor)
       .then(async (page) => {
@@ -95,7 +99,7 @@ export function CustomerHome({
     return () => {
       live = false;
     };
-  }, [api, actor]);
+  }, [api, actor, retry]);
   const next = visits
     ?.filter(
       (x) =>
@@ -156,22 +160,25 @@ export function CustomerHome({
           </Pressable>
         ))}
       </View>
-      <StudioTiles
-        busy={busy}
-        items={[
-          ["bookings", "Randevular"],
-          ["passport", "Pasaport"],
-          ["consultation", "Danışmanlık"],
-        ]}
-        open={(route) => {
-          if (
-            route === "bookings" ||
-            route === "passport" ||
-            route === "consultation"
-          )
-            onOpen(route);
-        }}
-      />
+      {!visits && !error && <Text style={s.small}>Randevular yükleniyor…</Text>}
+      {visits && !next && (
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => onOpen("consultation")}
+          style={s.hero}
+        >
+          <Glow />
+          <View style={s.inline}>
+            <StudioIcon name="spark" size={18} color="#ebd7ff" />
+            <Text style={s.eyeline}>KİŞİSEL DANIŞMANLIK</Text>
+          </View>
+          <Text style={s.white}>Görünümünü planla</Text>
+          <Text style={s.whiteSmall}>
+            Sana uygun hizmeti birlikte bulalım →
+          </Text>
+        </Pressable>
+      )}
       {next && (
         <Pressable
           accessibilityRole="button"
@@ -203,10 +210,36 @@ export function CustomerHome({
           </Text>
         </Pressable>
       )}
+      <StudioTiles
+        busy={busy}
+        items={[
+          ["bookings", "Randevular"],
+          ["discover", "Keşfet"],
+          ["passport", "Pasaport"],
+          ["consultation", "Danışmanlık"],
+        ]}
+        open={(route) => {
+          if (
+            route === "bookings" ||
+            route === "discover" ||
+            route === "passport" ||
+            route === "consultation"
+          )
+            onOpen(route);
+        }}
+      />
       {error && (
-        <Text style={s.small}>
-          Randevular alınamadı. Randevularım bölümünden yeniden deneyebilirsin.
-        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          style={s.link}
+          onPress={() => {
+            setError(false);
+            setRetry((n) => n + 1);
+          }}
+        >
+          <Text style={s.action}>Randevular alınamadı · Tekrar dene</Text>
+        </Pressable>
       )}
       {!!cards.length && (
         <>
@@ -259,18 +292,6 @@ export function CustomerHome({
           </ScrollView>
         </>
       )}
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        style={s.link}
-        onPress={() => onOpen("consultation")}
-      >
-        <StudioIcon name="spark" />
-        <View style={{ flex: 1 }}>
-          <Text style={s.action}>Görünümünü planla</Text>
-          <Text style={s.small}>Ne istediğini birlikte netleştirelim.</Text>
-        </View>
-      </Pressable>
     </View>
   );
 }
@@ -370,12 +391,30 @@ export function BusinessHome({
           </View>
         </Pressable>
       )}
-      <View style={s.row}>
+      <View style={s.metrics}>
+        {data?.calendar && (
+          <Pressable
+            style={s.cell}
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => open({ screen: "bookings" })}
+          >
+            <View style={s.inline}>
+              <StudioIcon name="bookings" size={17} />
+              <Text style={s.metricLabel}>Randevu</Text>
+            </View>
+            <Text style={s.heading}>
+              {data.calendar.remaining}
+              {data.calendar.more ? "+" : ""}
+            </Text>
+            <Text style={s.metricLabel}>Gün içinde kalan</Text>
+          </Pressable>
+        )}
         {data && data.capacity !== undefined && (
           <View style={s.cell}>
             <View style={s.inline}>
               <StudioIcon name="chart" size={17} />
-              <Text style={s.small}>Doluluk</Text>
+              <Text style={s.metricLabel}>Doluluk</Text>
             </View>
             <Text style={s.heading}>
               {data.capacity === null ? "Mesai yok" : "%" + data.capacity}
@@ -396,7 +435,7 @@ export function BusinessHome({
           >
             <View style={s.inline}>
               <StudioIcon name="inventory" size={17} />
-              <Text style={s.small}>Kritik stok</Text>
+              <Text style={s.metricLabel}>Kritik stok</Text>
             </View>
             <Text style={s.heading}>{data.stock.count} ürün →</Text>
             <Text numberOfLines={1} style={s.small}>
@@ -658,9 +697,12 @@ const useStudio = createThemedStyles((p) =>
       gap: 14,
       alignItems: "center",
     },
+    metrics: { flexDirection: "row", gap: 7, flexWrap: "wrap" },
+    metricLabel: { color: p.muted, fontSize: 13, flexShrink: 1 },
     cell: {
-      flex: 1,
-      padding: 14,
+      flexGrow: 1,
+      flexBasis: 94,
+      padding: 10,
       borderRadius: 18,
       gap: 6,
       backgroundColor: p.surface,

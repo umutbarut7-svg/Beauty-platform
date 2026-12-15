@@ -23,6 +23,7 @@ export function DiscoveryMap({
   const p = useOrzellPalette();
   const [selected, pick] = useState("");
   const [facet, filter] = useState<storefront.Facet>("all");
+  const [width, measure] = useState(0);
   const pins = storefront.places(items);
   const points = pins.filter(({ row }) => facet === "all" || !!row[facet]);
   const choices = storefront.facets.filter(([key]) => key !== "point");
@@ -56,6 +57,18 @@ export function DiscoveryMap({
     </ScrollView>
   );
   const active = points.find((x) => x.row.businessId === selected) ?? points[0];
+  // Preserve the 2:1 projection. Adjacent pins share a single touch target.
+  const groups: { left: number; top: number; indices: number[] }[] = [];
+  points.forEach(({ left, top }, i) => {
+    const near = groups.find(
+      (g) =>
+        width > 0 &&
+        Math.abs(g.left - left) * width < 4400 &&
+        Math.abs(g.top - top) * width < 8800,
+    );
+    if (near) near.indices.push(i);
+    else groups.push({ left, top, indices: [i] });
+  });
   if (!pins.length) return null;
   if (!active)
     return (
@@ -78,11 +91,12 @@ export function DiscoveryMap({
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <StudioIcon name="discover" size={19} />
         <Text style={{ color: p.lavender, fontWeight: "600" }}>
-          Konum özeti · {points.length} işletme · Kuzey ↑
+          Harita · {points.length} işletme · Kuzey ↑
         </Text>
       </View>
       {header}
       <View
+        onLayout={(e) => measure(e.nativeEvent.layout.width)}
         style={{
           width: "100%",
           aspectRatio: 2,
@@ -111,37 +125,61 @@ export function DiscoveryMap({
             }}
           />
         ))}
-        {points.map(({ row, left, top }, i) => (
-          <Pressable
-            key={row.businessId}
-            accessibilityLabel={row.name}
-            accessibilityRole="button"
-            accessibilityState={{ selected: row === active.row }}
-            onPress={() => pick(row.businessId)}
-            hitSlop={8}
-            style={{
-              position: "absolute",
-              left: `${left}%`,
-              top: `${top}%`,
-              marginTop: -14,
-              marginLeft: -14,
-              width: 28,
-              height: 28,
-              borderRadius: 14,
-              borderWidth: 1,
-              borderColor: p.lavender,
-              backgroundColor: row === active.row ? p.primary : p.raised,
-              justifyContent: "center",
-              alignItems: "center",
-              zIndex: row === active.row ? 2 : 1,
-            }}
-          >
-            <Text style={{ color: row === active.row ? "white" : p.text }}>
-              {i + 1}
-            </Text>
-          </Pressable>
-        ))}
+        {groups.map(({ left, top, indices }) => {
+          const position = indices.findIndex(
+            (i) => points[i]?.row === active.row,
+          );
+          const current = position >= 0;
+          const next = points[indices[(position + 1) % indices.length]!]!.row;
+          const multiple = indices.length > 1;
+          return (
+            <Pressable
+              key={indices[0]}
+              accessibilityLabel={
+                multiple
+                  ? indices.length + " işletme · " + next.name + " konumunu seç"
+                  : next.name
+              }
+              accessibilityRole="button"
+              accessibilityState={{ selected: current }}
+              onPress={() => pick(next.businessId)}
+              hitSlop={6}
+              style={{
+                position: "absolute",
+                left: `${left}%`,
+                top: `${top}%`,
+                marginTop: -16,
+                marginLeft: -16,
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                borderWidth: current ? 2 : 1,
+                borderColor: p.lavender,
+                backgroundColor: current ? p.primary : p.raised,
+                justifyContent: "center",
+                alignItems: "center",
+                zIndex: current ? 2 : 1,
+              }}
+            >
+              <Text
+                style={{
+                  color: current ? "white" : p.text,
+                  fontSize: 13,
+                  fontWeight: "600",
+                }}
+              >
+                {multiple ? "×" + indices.length : indices[0]! + 1}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
+      {groups.length < points.length && (
+        <Text style={{ color: p.muted, fontSize: 13 }}>
+          Aynı bölgede birden fazla işletme var. İşarete dokunarak sıradakini
+          seç.
+        </Text>
+      )}
       <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
         {points.map(({ row }, i) => (
           <Pressable
@@ -150,7 +188,11 @@ export function DiscoveryMap({
             accessibilityState={{ selected: row === active.row }}
             onPress={() => pick(row.businessId)}
             style={{
-              padding: 12,
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 12,
+              borderWidth: 1,
+              borderColor: row === active.row ? p.lavender : p.border,
               borderRadius: 12,
               backgroundColor: row === active.row ? p.raised : p.field,
             }}
@@ -166,15 +208,22 @@ export function DiscoveryMap({
           flexDirection: "row",
           gap: 12,
           alignItems: "center",
-          paddingVertical: 4,
+          padding: 12,
+          borderRadius: 16,
+          backgroundColor: p.field,
+          borderColor: p.border,
+          borderWidth: 1,
         }}
       >
-        {active.row.cover && (
+        {active.row.cover ? (
           <Image
+            key={active.row.cover}
             source={{ uri: active.row.cover }}
             accessible={false}
-            style={{ width: 80, height: 76, borderRadius: 14 }}
+            style={{ width: 68, height: 72, borderRadius: 12 }}
           />
+        ) : (
+          <StudioIcon name="workspace" size={28} />
         )}
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={{ fontWeight: "700", fontSize: 17 }}>
@@ -202,12 +251,16 @@ export function DiscoveryMap({
       <Pressable
         accessibilityRole="button"
         disabled={busy}
-        style={{ padding: 14, borderRadius: 14, backgroundColor: p.primary }}
+        accessibilityLabel={active.row.name + " · Hizmetleri gör"}
+        style={{
+          padding: 14,
+          borderRadius: 14,
+          backgroundColor: p.primary,
+          alignItems: "center",
+        }}
         onPress={() => open(active.row.businessId)}
       >
-        <Text style={{ color: "white" }}>
-          {active.row.name} · Hizmetleri gör ›
-        </Text>
+        <Text style={{ color: "white" }}>Hizmetleri gör ›</Text>
       </Pressable>
     </View>
   );

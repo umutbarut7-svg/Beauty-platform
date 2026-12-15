@@ -113,6 +113,7 @@ export async function readWorkspaceDay(
         .sort((a, c) => Date.parse(a.startsAt) - Date.parse(c.startsAt));
       return {
         more: !!page.nextCursor,
+        remaining: visits.length,
         items: visits.slice(0, 3).map((v) => ({
           id: v.id,
           time: new Date(v.startsAt).toLocaleTimeString("tr-TR", {
