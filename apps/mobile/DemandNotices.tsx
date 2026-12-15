@@ -65,6 +65,7 @@ function Inbox({ api, onCheck, onError }: Props) {
         Talep bildirimlerim
       </Text>
       <Pressable
+        style={{ minHeight: 48, justifyContent: "center" }}
         accessibilityRole="button"
         disabled={busy}
         onPress={() => void action(async () => {})}
@@ -90,6 +91,7 @@ function Inbox({ api, onCheck, onError }: Props) {
           </Text>
           {item.readAt === null && (
             <Pressable
+              style={{ minHeight: 48, justifyContent: "center" }}
               accessibilityRole="button"
               disabled={busy}
               onPress={() =>
@@ -102,6 +104,7 @@ function Inbox({ api, onCheck, onError }: Props) {
             </Pressable>
           )}
           <Pressable
+            style={{ minHeight: 48, justifyContent: "center" }}
             accessibilityRole="button"
             disabled={busy}
             onPress={() =>

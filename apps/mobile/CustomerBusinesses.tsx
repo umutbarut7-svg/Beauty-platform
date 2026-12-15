@@ -32,6 +32,7 @@ export function CustomerBusinesses({
         Bağlı işletmelerim
       </Text>
       <Pressable
+        style={{ minHeight: 48, justifyContent: "center" }}
         accessibilityRole="button"
         disabled={busy}
         onPress={() => void run(refresh)}
@@ -43,6 +44,7 @@ export function CustomerBusinesses({
       {businesses?.length === 0 && <Text>Bağlı işletme bulunamadı.</Text>}
       {businesses?.map((business) => (
         <Pressable
+          style={{ minHeight: 48, justifyContent: "center" }}
           key={business.businessId}
           accessibilityRole="button"
           disabled={busy}

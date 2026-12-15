@@ -927,6 +927,8 @@ export default function App() {
   const resultPath = selected
     ? `/mvp/v1/businesses/${selected.businessId}/appointments/${selected.id}`
     : "";
+  const singleBusiness =
+    !!business && businesses.length === 1 && businesses[0]?.id === business.id;
   const activeTab = tabForScreen(screen);
   function openWorkspaceDestination(route: {
     screen: Screen;
@@ -1953,38 +1955,42 @@ export default function App() {
                     Ekibini, hizmetlerini ve randevularını tek yerden yönet.
                   </Text>
                 </View>
-                <View style={styles.card}>
-                  <Text style={styles.heading}>İşletmeni seç</Text>
-                  {businesses.map((item) =>
-                    button(
-                      businessLabel(item, businesses, business?.id),
+                {!singleBusiness && (
+                  <View style={styles.card}>
+                    <Text style={styles.heading}>İşletmeni seç</Text>
+                    {businesses.map((item) =>
+                      button(
+                        businessLabel(item, businesses, business?.id),
+                        async () => {
+                          setBusiness(item);
+                          setName(item.name);
+                          setBookings([]);
+                          setSelected(null);
+                          setResult(null);
+                          setResultRead("idle");
+                          setSummary("");
+                          setRevenue(null);
+                        },
+                        item.id !== business?.id,
+                      ),
+                    )}
+                    {!loading &&
+                      readFailure !== screen &&
+                      !businesses.length && (
+                        <Text style={styles.body}>
+                          Henüz bir işletmen yok. İlk işletmeni ekleyerek
+                          başlayabilirsin.
+                        </Text>
+                      )}
+                    {button(
+                      "İşletmelerimi yenile",
                       async () => {
-                        setBusiness(item);
-                        setName(item.name);
-                        setBookings([]);
-                        setSelected(null);
-                        setResult(null);
-                        setResultRead("idle");
-                        setSummary("");
-                        setRevenue(null);
+                        setRefresh((value) => value + 1);
                       },
-                      item.id !== business?.id,
-                    ),
-                  )}
-                  {!loading && readFailure !== screen && !businesses.length && (
-                    <Text style={styles.body}>
-                      Henüz bir işletmen yok. İlk işletmeni ekleyerek
-                      başlayabilirsin.
-                    </Text>
-                  )}
-                  {button(
-                    "İşletmelerimi yenile",
-                    async () => {
-                      setRefresh((value) => value + 1);
-                    },
-                    true,
-                  )}
-                </View>
+                      true,
+                    )}
+                  </View>
+                )}
                 {business && (
                   <>
                     <View style={styles.card}>
@@ -2017,6 +2023,14 @@ export default function App() {
                         onOpen={openWorkspaceDestination}
                         busy={busy}
                       />
+                      {singleBusiness &&
+                        button(
+                          "İşletmelerimi yenile",
+                          async () => {
+                            setRefresh((v) => v + 1);
+                          },
+                          true,
+                        )}
                     </View>
                     {showAppointmentMessaging && (
                       <View style={styles.card}>

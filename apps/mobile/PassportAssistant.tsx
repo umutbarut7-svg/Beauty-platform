@@ -274,6 +274,8 @@ const useStyles = createThemedStyles((palette) =>
     section: { gap: 10 },
     heading: { fontSize: 18, fontWeight: "600" },
     action: {
+      minHeight: 48,
+      justifyContent: "center",
       padding: 10,
       borderWidth: 1,
       borderColor: palette.border,

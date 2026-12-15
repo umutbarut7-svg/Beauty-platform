@@ -219,7 +219,7 @@ function Gate({
       accessibilityRole="button"
       disabled={busy}
       onPress={action}
-      style={{ paddingVertical: 8 }}
+      style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
     >
       <Text style={{ color: palette.lavender }}>{label}</Text>
     </Pressable>
@@ -235,7 +235,7 @@ function Gate({
       {!journal && (
         <Text>
           Geçmiş kayıtları görüntüleyebilirsiniz. Yeni satış, tahsilat, iade ve
-          personel kaydı için önce kurtarma durumunu doğrulayın.
+          personel kaydı için önce bekleyen işlemleri kontrol edin.
         </Text>
       )}
       {journal?.blockedByOtherDomain && (

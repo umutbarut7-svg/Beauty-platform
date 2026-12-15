@@ -370,8 +370,14 @@ const useStyles = createThemedStyles((palette) =>
     section: { gap: 10 },
     row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     heading: { fontSize: 17, fontWeight: "600" },
-    button: { padding: 12, borderRadius: 8, backgroundColor: palette.primary },
-    buttonText: { color: "white" },
+    button: {
+      minHeight: 48,
+      justifyContent: "center",
+      padding: 12,
+      borderRadius: 12,
+      backgroundColor: palette.primary,
+    },
+    buttonText: { color: "white", fontWeight: "600", textAlign: "center" },
     input: {
       minHeight: 48,
       padding: 12,
@@ -417,7 +423,7 @@ export function TeamSchedule({
           })
         }
       >
-        <Text>Çalışma saatleri ve izinler</Text>
+        <Text style={styles.buttonText}>Çalışma saatleri ve izinler</Text>
       </Pressable>
       {people?.length === 0 && <Text>Görüntülenebilen personel yok.</Text>}
       {people?.map((person) => (
@@ -429,7 +435,7 @@ export function TeamSchedule({
           accessibilityState={{ selected: plan?.staffId === person.id }}
           onPress={() => void run(() => open(person.id))}
         >
-          <Text>
+          <Text style={styles.buttonText}>
             {person.name}
             {plan?.staffId === person.id ? " ✓" : ""}
           </Text>

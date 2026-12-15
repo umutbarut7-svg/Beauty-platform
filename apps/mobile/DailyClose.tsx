@@ -91,9 +91,11 @@ function Panel({ api, businessId, busy, run }: Props) {
           borderWidth: 1,
           borderColor: palette.border,
           padding: 10,
+          minHeight: 48,
         }}
       />
       <Pressable
+        style={{ minHeight: 48, justifyContent: "center" }}
         accessibilityRole="button"
         disabled={busy}
         onPress={() => void run(load)}

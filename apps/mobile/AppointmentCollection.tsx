@@ -78,7 +78,7 @@ function Checkout(props: Props) {
             );
           })
         }
-        style={{ paddingVertical: 8 }}
+        style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
       >
         <Text style={{ color: palette.lavender }}>Adisyon ve tahsilatı aç</Text>
       </Pressable>
@@ -251,7 +251,7 @@ function Panel({
       accessibilityRole="button"
       disabled={busy}
       onPress={press}
-      style={{ paddingVertical: 8 }}
+      style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
     >
       <Text style={{ color: palette.lavender }}>{label}</Text>
     </Pressable>
