@@ -1,3 +1,4 @@
+import { LocalVenues, type AreaProps } from "./LocalVenues";
 import { useEffect, useState } from "react";
 import { Image, Pressable, View, StyleSheet, ScrollView } from "react-native";
 import {
@@ -57,7 +58,9 @@ export function CustomerHome({
   onBook,
   onSector,
   onMap,
+  area,
 }: {
+  area?: AreaProps;
   actor: string;
   onSector?: (sector: number) => void;
   onMap: () => void;
@@ -305,6 +308,7 @@ export function CustomerHome({
             onOpen(route);
         }}
       />
+      {area && <LocalVenues {...area} busy={busy} />}
       {error && (
         <Pressable
           accessibilityRole="button"

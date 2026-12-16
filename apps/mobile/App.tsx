@@ -1,3 +1,9 @@
+import {
+  localVenues,
+  localQuery,
+  type LocalPage,
+  type LocalVenue,
+} from "./local-venues";
 import { ActionButton } from "./ActionButton";
 import { PassportTimeline } from "./PassportTimeline";
 import { ExpertPortfolio } from "./ExpertPortfolio";
@@ -321,6 +327,8 @@ export default function App() {
     useState<DiscoveryCategoryFilter | null>(null);
   const [matchCity, setMatchCity] = useState("");
   const [verifiedMatchesOnly, setVerifiedMatchesOnly] = useState(true);
+  const [area, setArea] = useState<LocalPage>();
+  const [areaVenue, setAreaVenue] = useState<LocalVenue>();
   const [matches, setMatches] = useState<MobileDiscoveryMatch[]>([]);
   const [discoveryCursor, setDiscoveryCursor] = useState<string | null>(null);
   const [preferredStaffId, setPreferredStaffId] = useState("");
@@ -459,6 +467,8 @@ export default function App() {
     setVerifiedMatchesOnly(true);
     setDiscoveryCursor(null);
     setPreferredStaffId("");
+    setArea(undefined);
+    setAreaVenue(undefined);
     setMatches([]);
     setSearched(false);
     setCatalog(null);
@@ -969,6 +979,7 @@ export default function App() {
     if (service) setServiceId(service.id);
     setLocationId(selection.locationId);
     setStaffId(selection.staffId);
+    setAreaVenue(undefined);
     setCatalog(value);
     setScreen("discover");
     workspaceScroll.current?.scrollTo({ y: 0, animated: false });
@@ -1204,7 +1215,9 @@ export default function App() {
     }
   }
   const venue = catalog
-    ? matches.find((x) => x.businessId === catalog.id)
+    ? areaVenue?.businessId === catalog.id
+      ? areaVenue
+      : matches.find((x) => x.businessId === catalog.id)
     : undefined;
   const selectedService = catalog?.services.find(
     (service) => service.id === serviceId,
@@ -1474,6 +1487,27 @@ export default function App() {
                       {user.role === "CUSTOMER" && (
                         <View style={!home ? { display: "none" } : undefined}>
                           <CustomerHome
+                            area={{
+                              page: area,
+                              find: (city, district) =>
+                                void run(async () => {
+                                  setArea(undefined);
+                                  const result =
+                                    await api.request<DiscoverySearchResponse>(
+                                      localQuery(city, district),
+                                    );
+                                  setArea({
+                                    city,
+                                    district,
+                                    items: localVenues(result.items),
+                                  });
+                                }),
+                              open: (item) =>
+                                void run(async () => {
+                                  await choose({ id: item.businessId });
+                                  setAreaVenue(item);
+                                }),
+                            }}
                             key={user.id}
                             api={api}
                             actor={user.id}
@@ -1873,7 +1907,7 @@ export default function App() {
                 ) : (
                   <>
                     {button(
-                      "Aramaya dön",
+                      areaVenue ? "Bölgeme dön" : "Aramaya dön",
                       async () => {
                         setCatalog(null);
                         setPendingSlot(null);
