@@ -320,6 +320,46 @@ it("uses the full application module for three authenticated assistants and cust
         .filterPublicationByCity(publication, asciiInput.city)
         .locations.map((row) => row.id),
     ).toEqual([branches.find((branch) => branch.city === "İstanbul")?.id]);
+    const kocaeliOnly = await db.staff.create({
+      data: {
+        businessId,
+        firstName: "CI",
+        lastName: "Branch expert",
+        displayName: "Kocaeli expert",
+      },
+    });
+    const istanbulId = branches.find(
+      (branch) => branch.city === "İstanbul",
+    )!.id;
+    await db.staffLocation.create({
+      data: {
+        businessId,
+        staffId: kocaeliOnly.id,
+        locationId: branches.find((branch) => branch.city === "Kocaeli")!.id,
+      },
+    });
+    await db.staffProfileService.create({
+      data: { businessId, staffId: kocaeliOnly.id, serviceId: service.id },
+    });
+    const catalogQuery = new URLSearchParams({
+      businessId,
+      serviceId: service.id,
+      city: asciiInput.city,
+    });
+    const scopedCatalog = "/discovery/shared-service?" + catalogQuery;
+    await expect(customer.request(scopedCatalog)).resolves.toMatchObject({
+      locations: [{ id: istanbulId, city: "İstanbul" }],
+      professionals: [{ id: staff.id }],
+    });
+    await expect(
+      customer.request(scopedCatalog + "&professionalId=" + kocaeliOnly.id),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      customer.request(scopedCatalog + "&professionalId=" + staff.id),
+    ).resolves.toMatchObject({
+      locations: [{ id: istanbulId, city: "İstanbul" }],
+      professionals: [{ id: staff.id }],
+    });
     const outsideSession = await matchClient.start("CUSTOMER_BEAUTY");
     const outside = await matchClient.searchServices(outsideSession.sessionId, {
       ...matchInput,

@@ -6,6 +6,10 @@ import {
   customerPanel,
   googlePlaces,
   MvpApiClient,
+  ApiError,
+  bookingBasket,
+  sharedBookingEnabled,
+  type OrzellShareTarget,
   type discoveryCategories,
   serviceMatch as m,
   type PublishedShareService,
@@ -17,6 +21,7 @@ import {
 
 import { StreetDetail } from "./StreetDetail";
 import { DiscoverySectorPicker } from "./DiscoverySectorPicker";
+import { SharedBooking } from "./service/SharedBooking";
 
 type SearchMode = "service" | CatalogSearchMode;
 type DiscoveryMatch = m.ServiceMatch & {
@@ -59,9 +64,11 @@ function GoogleScore({ value }: { value: unknown }) {
 export function ServiceMatchPanel({
   apiBase,
   customerEnabled,
+  bookingSetting,
 }: {
   apiBase: string;
   customerEnabled: boolean;
+  bookingSetting?: string;
 }) {
   const [api] = useState(() => new MvpApiClient(apiBase)),
     [name, setName] = useState(""),
@@ -79,6 +86,10 @@ export function ServiceMatchPanel({
     } | null>(null),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
+  const [booking, setBooking] = useState<{
+    target: OrzellShareTarget;
+    published: PublishedShareService;
+  } | null>(null);
   const [order, setOrder] = useState<m.ExpertOrder>("default");
   const [category, setCategory] =
     useState<discoveryCategories.DiscoveryCategoryFilter | null>(null);
@@ -90,6 +101,7 @@ export function ServiceMatchPanel({
     setRetry(null);
     setResults(null);
     setSelected(null);
+    setBooking(null);
     setNotice("");
   }
   async function run(fn: () => Promise<void>) {
@@ -112,6 +124,7 @@ export function ServiceMatchPanel({
     const prior = more ? results : null;
     if (more && !prior?.nextCursor) return;
     if (!more) {
+      setBooking(null);
       setSelected(null);
       setResults(null);
     }
@@ -149,6 +162,11 @@ export function ServiceMatchPanel({
   const pins = storefront.places(rows);
   const publication = selected?.publication;
   const offerHeading = useRef<HTMLHeadingElement>(null);
+  const bookingHeading = useRef<HTMLHeadingElement>(null);
+  const selectedCity = city.trim();
+  useEffect(() => {
+    if (booking) bookingHeading.current?.focus();
+  }, [booking]);
   useEffect(() => {
     if (publication) offerHeading.current?.focus();
   }, [publication]);
@@ -477,17 +495,23 @@ export function ServiceMatchPanel({
               </div>
             ))}
             {publication?.business.id === b.businessId && specialists && (
-              <section aria-label="Güncel hizmet" aria-live="polite">
+              <section aria-label="Güncel hizmet">
                 <h3 ref={offerHeading} tabIndex={-1}>
                   {publication.business.name} · {publication.service.name}
                 </h3>
                 {!specialists.length && (
                   <p>
-                    Bu hizmet için aramaya uyan güncel uzman ataması bulunamadı.
+                    {selectedCity
+                      ? "Bu şehirde hizmete uygun güncel uzman bulunamadı."
+                      : "Bu hizmet için aramaya uyan güncel uzman ataması bulunamadı."}
                   </p>
                 )}
                 {!publication.locations.length && (
-                  <p>Aktif konum bulunamadı.</p>
+                  <p>
+                    {selectedCity
+                      ? "Bu şehirde rezervasyona açık şube bulunamadı."
+                      : "Aktif şube bulunamadı."}
+                  </p>
                 )}
                 {specialists.length > 1 && (
                   <label>
@@ -510,22 +534,120 @@ export function ServiceMatchPanel({
                     </select>
                   </label>
                 )}
-                {m.orderExperts(specialists, order).map((p) => (
-                  <p key={p.id}>
-                    {p.displayName} · {p.price} {publication.service.currency} ·{" "}
-                    {p.durationMinutes} dakika{" "}
-                    {publication.locations.length > 0 && (
-                      <a href={m.matchBookingPath(publication, p.id)}>
-                        Hizmet ve randevu seçenekleri
-                      </a>
-                    )}
-                  </p>
-                ))}
-                {specialists.length > 0 && publication.locations.length > 0 && (
-                  <p>
-                    Saat ve konum uygunluğu rezervasyon ekranında kontrol
-                    edilir.
-                  </p>
+                {publication.locations.length > 0 && selectedCity && (
+                  <ul
+                    className="discovery-branches"
+                    aria-label="Rezervasyona açık şubeler"
+                  >
+                    {publication.locations.map((branch) => (
+                      <li key={branch.id}>{branch.name}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="discovery-experts">
+                  {m.orderExperts(specialists, order).map((p) => {
+                    const target = {
+                      businessId: publication.business.id,
+                      serviceId: publication.service.id,
+                      professionalId: p.id,
+                    };
+                    const active = booking?.target.professionalId === p.id;
+                    const canBook =
+                      publication.locations.length > 0 &&
+                      sharedBookingEnabled(bookingSetting, target);
+                    return (
+                      <div className="discovery-expert" key={p.id}>
+                        <span className="oz-monogram" aria-hidden="true">
+                          {p.displayName
+                            .trim()
+                            .slice(0, 1)
+                            .toLocaleUpperCase("tr")}
+                        </span>
+                        <div className="discovery-expert-details">
+                          <strong>{p.displayName}</strong>
+                          <span>
+                            {new Intl.NumberFormat("tr-TR", {
+                              style: "currency",
+                              currency: publication.service.currency,
+                            }).format(Number(p.price))}
+                            {bookingBasket.perUnit(publication.service.measure)
+                              ? " / adet"
+                              : ""}
+                            {" · "}
+                            {p.durationMinutes} dk
+                          </span>
+                        </div>
+                        {selectedCity && canBook && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label={
+                              p.displayName + " ile randevu seçeneklerini aç"
+                            }
+                            aria-expanded={active}
+                            onClick={() => {
+                              if (active) {
+                                bookingHeading.current?.focus();
+                                return;
+                              }
+                              void run(async () => {
+                                setBooking(null);
+                                try {
+                                  const published =
+                                    await m.readMatchPublication(
+                                      api,
+                                      b,
+                                      target.serviceId,
+                                      {
+                                        city: selectedCity,
+                                        professionalId: p.id,
+                                      },
+                                    );
+                                  if (published.locations.length) {
+                                    setBooking({ target, published });
+                                    return;
+                                  }
+                                } catch (error) {
+                                  if (
+                                    !(error instanceof ApiError) ||
+                                    error.status !== 404
+                                  )
+                                    throw error;
+                                }
+                                setNotice(
+                                  "Bu uzmanın seçilen şehirde rezervasyona açık şubesi kalmadı.",
+                                );
+                              });
+                            }}
+                          >
+                            Randevu
+                          </button>
+                        )}
+                        {!selectedCity && publication.locations.length > 0 && (
+                          <a href={m.matchBookingPath(publication, p.id)}>
+                            Hizmet ve randevu seçenekleri
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {booking && (
+                  <section
+                    className="discovery-booking"
+                    aria-labelledby="kesif-randevu"
+                  >
+                    <h3 id="kesif-randevu" ref={bookingHeading} tabIndex={-1}>
+                      {booking.published.professionals[0]?.displayName} ile
+                      randevu
+                    </h3>
+                    <SharedBooking
+                      key={booking.target.professionalId}
+                      apiBase={apiBase}
+                      target={booking.target}
+                      published={booking.published}
+                    />
+                  </section>
                 )}
               </section>
             )}

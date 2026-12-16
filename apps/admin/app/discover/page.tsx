@@ -48,6 +48,7 @@ export default function DiscoverPage() {
         <ServiceMatchPanel
           apiBase={apiBase}
           customerEnabled={process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true"}
+          bookingSetting={process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED}
         />
       ) : (
         <p>Web keşif şu anda kullanılamıyor.</p>

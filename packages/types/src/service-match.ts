@@ -157,21 +157,32 @@ export async function readMatchPublication(
   api: Pick<MvpApiClient, "request">,
   match: ServiceMatch,
   serviceId: string,
+  selection?: { city?: string; professionalId?: string },
 ): Promise<PublishedShareService> {
+  const { city, professionalId } = selection ?? {};
   if (
     !resourceId(match.businessId) ||
     !resourceId(serviceId) ||
+    (professionalId !== undefined && !resourceId(professionalId)) ||
     !match.services.some((s) => s.id === serviceId)
   )
     throw new Error("Invalid match selection");
-  const target = { businessId: match.businessId, serviceId };
+  const target = {
+    businessId: match.businessId,
+    serviceId,
+    ...(professionalId ? { professionalId } : {}),
+  };
   const query = new URLSearchParams(target);
+  const selectedCity = city?.trim();
+  if (selectedCity) query.set("city", selectedCity);
   const published = parsePublishedShareService(
     await api.request<unknown>("/discovery/shared-service?" + query),
     target,
   );
   if (!published) throw new Error("Publication not verified");
-  return published;
+  return selectedCity
+    ? filterPublicationByCity(published, selectedCity)
+    : published;
 }
 export function filterPublicationByCity(
   published: PublishedShareService,

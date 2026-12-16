@@ -346,3 +346,72 @@
   border-radius: 0.85rem;
   font-weight: 600;
 }
+
+.discovery-branches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.discovery-branches li {
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--raised);
+  color: var(--accent);
+}
+
+.discovery-experts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+
+.discovery-expert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.discovery-expert:has([aria-expanded="true"]) {
+  border-color: var(--focus);
+  background: var(--raised);
+}
+
+.discovery-expert-details {
+  display: grid;
+  flex: 1 1 7.75rem;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.discovery-expert-details span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.discovery-expert :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0;
+}
+
+.discovery-result .discovery-booking {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.discovery-booking h3 {
+  scroll-margin-block: 1rem;
+}

@@ -1687,7 +1687,10 @@ export default function App() {
                                             services: [...item.services],
                                           },
                                           service.id,
+                                          { city: matchCity },
                                         ),
+                                      undefined,
+                                      matchCity.trim(),
                                     );
                                   await choose(
                                     { id: item.businessId },
@@ -2533,6 +2536,7 @@ export default function App() {
                                                 api,
                                                 match,
                                                 service.id,
+                                                { city },
                                               ),
                                             undefined,
                                             city,
