@@ -137,3 +137,20 @@ it("groups expert links without hiding existing rows or relaxing unrelated limit
     { title: "Other · 0 yeni · 1 mevcut", items: ["Mevcut · Cut"] },
   ]);
 });
+it("normalizes Turkish phone variants and rejects repeated contact details", () => {
+  const rows = parse(
+    "Müşteriler",
+    "Ad\tSoyad\t0555 000 00 01\t\nBaşka\tKişi\t\tExample@EXAMPLE.TEST",
+  );
+  expect(rows.map((r) => [r.c, r.d])).toEqual([
+    ["+905550000001", ""],
+    ["", "example@example.test"],
+  ]);
+  expect(() =>
+    parse(
+      "Müşteriler",
+      "Ad\tSoyad\t05550000001\t\nBaşka\tKişi\t+905550000001\t",
+    ),
+  ).toThrow(/tekrarlanıyor/);
+  expect(() => parse("Müşteriler", "Ad\tSoyad\t\t")).toThrow();
+});

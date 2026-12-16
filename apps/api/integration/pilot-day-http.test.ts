@@ -579,6 +579,55 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         await db.staffProfileService.count({ where: { businessId } }),
       ).toBe(63);
     }
+    // Existing local-format contact and an unrelated tenant with the same email.
+    const phone = "05550000101";
+    const email = "pilot-import@example.test";
+    await db.businessCustomer.createMany({
+      data: [
+        { businessId, firstName: "Existing", lastName: "Client", phone },
+        {
+          businessId: supplier.businessId,
+          firstName: "Other",
+          lastName: "Client",
+          email,
+        },
+      ],
+    });
+    const customers =
+      "Existing\tClient\t+90 555 000 01 01\t\nNew\tClient\t\t" + email;
+    const previewContacts = () =>
+      salonImport.preview(client, businessId, "Müşteriler", customers);
+    const contacts = await previewContacts();
+    expect(contacts.count).toBe(1);
+    expect(
+      await db.businessCustomer.count({ where: { businessId, email } }),
+    ).toBe(0);
+    await expect(
+      salonImport.preview(visitor, businessId, "Müşteriler", customers),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      salonImport.preview(
+        client,
+        businessId,
+        "Müşteriler",
+        "Different\tClient\t+905550000101\t",
+      ),
+    ).rejects.toThrow(/çakışma/);
+    await salonImport.apply(client, businessId, contacts);
+    expect(
+      await db.businessCustomer.findFirstOrThrow({
+        where: { businessId, email },
+      }),
+    ).toMatchObject({
+      userCustomerId: null,
+      marketingConsent: false,
+      smsConsent: false,
+      emailConsent: false,
+    });
+    expect((await previewContacts()).count).toBe(0);
+    await expect(
+      salonImport.apply(client, businessId, contacts),
+    ).rejects.toMatchObject({ status: 409 });
   } finally {
     await app?.close();
     vi.unstubAllEnvs();

@@ -10,9 +10,9 @@ import {
   BadRequestException,
   ForbiddenException,
 } from "@nestjs/common";
-import { IsString, IsIn, Matches, MaxLength } from "class-validator";
+import { isEmail, IsString, IsIn, Matches, MaxLength } from "class-validator";
 import { createHash } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { salonImport as setup } from "@beauty-platform/types";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -26,6 +26,7 @@ import { ResourceIdPipe } from "./resource-id.pipe.js";
 import { normalizeSlug } from "./slug.js";
 
 const permissions = {
+  Müşteriler: ["customer:read", "customer:manage"],
   Komisyonlar: ["staff:read", "financial:read", "financial:manage"],
   Hizmetler: [
     "service:read",
@@ -95,7 +96,7 @@ export class SalonImportController {
       throw new BadRequestException("Invalid setup rows");
     }
     const where = { businessId };
-    return this.db.$transaction(
+    const result = this.db.$transaction(
       async (tx: Prisma.TransactionClient) => {
         for (const permission of permissions[sheet])
           await this.access.assertBusinessAccess(u, businessId, permission, tx);
@@ -113,7 +114,9 @@ export class SalonImportController {
         )
           throw new ConflictException("Business unavailable for setup");
         const services =
-          sheet === "Personel" || sheet === "Komisyonlar"
+          sheet === "Personel" ||
+          sheet === "Komisyonlar" ||
+          sheet === "Müşteriler"
             ? []
             : await tx.service.findMany({
                 where,
@@ -134,7 +137,7 @@ export class SalonImportController {
                 },
               });
         const staff =
-          sheet === "Hizmetler"
+          sheet === "Hizmetler" || sheet === "Müşteriler"
             ? []
             : await tx.staff.findMany({
                 where,
@@ -163,6 +166,49 @@ export class SalonImportController {
                 select: { name: true, id: true, isActive: true },
               })
             : [];
+        const contacts =
+          sheet === "Müşteriler"
+            ? await tx.businessCustomer.findMany({
+                where: {
+                  businessId,
+                  OR: rows.flatMap(
+                    ({ c, d }): Prisma.BusinessCustomerWhereInput[] => [
+                      ...(c
+                        ? [{ phone: { in: setup.customerPhoneAliases(c) } }]
+                        : []),
+                      ...(d
+                        ? [
+                            {
+                              email: {
+                                equals: d,
+                                mode: Prisma.QueryMode.insensitive,
+                              },
+                            },
+                            {
+                              alternateEmail: {
+                                equals: d,
+                                mode: Prisma.QueryMode.insensitive,
+                              },
+                            },
+                          ]
+                        : []),
+                    ],
+                  ),
+                },
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  phone: true,
+                  email: true,
+                  alternateEmail: true,
+                  archivedAt: true,
+                  mergedIntoId: true,
+                  updatedAt: true,
+                },
+              })
+            : [];
+        const customers: Prisma.BusinessCustomerCreateManyInput[] = [];
         const actions: (() => Promise<void>)[] = [];
         const links: Prisma.StaffProfileServiceCreateManyInput[] = [];
         const refs: string[][] = [];
@@ -170,7 +216,49 @@ export class SalonImportController {
         for (const row of rows) {
           const { a, b, c, d, enabled } = row;
           try {
-            if (sheet === "Komisyonlar") {
+            if (sheet === "Müşteriler") {
+              if (d && !isEmail(d))
+                throw new RowProblem("E-posta biçimini kontrol edin.");
+              const phones = c ? setup.customerPhoneAliases(c) : [];
+              const existing = one(
+                contacts.filter(
+                  (row) =>
+                    (row.phone && phones.includes(row.phone)) ||
+                    (d &&
+                      (row.email?.toLowerCase() === d ||
+                        row.alternateEmail?.toLowerCase() === d)),
+                ),
+                "İletişim bilgisi",
+              );
+              if (
+                existing &&
+                (existing.archivedAt ||
+                  existing.mergedIntoId ||
+                  !same(existing.firstName ?? "", a) ||
+                  !same(existing.lastName ?? "", b) ||
+                  (c &&
+                    (!existing.phone || !phones.includes(existing.phone))) ||
+                  (d && existing.email?.toLowerCase() !== d))
+              )
+                throw new RowProblem(
+                  "Mevcut müşteriyle çakışma var. Müşteri kartını kontrol edin.",
+                );
+              refs.push(
+                existing ? [existing.id, existing.updatedAt.toISOString()] : [],
+              );
+              add.push(!existing);
+              if (!existing)
+                customers.push({
+                  businessId,
+                  firstName: a,
+                  lastName: b,
+                  phone: c || null,
+                  email: d || null,
+                  marketingConsent: false,
+                  smsConsent: false,
+                  emailConsent: false,
+                });
+            } else if (sheet === "Komisyonlar") {
               const person = one(
                 staff.filter((s) => same(s.displayName, a)),
                 "Personel",
@@ -360,7 +448,7 @@ export class SalonImportController {
         }
         const digest = hash([businessId, u.id, sheet, input, refs, add]);
         if (!approved) return { businessId, digest, add };
-        const count = actions.length + links.length;
+        const count = actions.length + links.length + customers.length;
         if (digest !== approved || !count)
           throw new ConflictException("Refresh setup preview");
         if (links.length) {
@@ -368,6 +456,13 @@ export class SalonImportController {
             data: links,
           });
           if (saved.count !== links.length)
+            throw new ConflictException("Refresh setup preview");
+        }
+        if (customers.length) {
+          const saved = await tx.businessCustomer.createMany({
+            data: customers,
+          });
+          if (saved.count !== customers.length)
             throw new ConflictException("Refresh setup preview");
         }
         for (const write of actions) await write();
@@ -385,7 +480,22 @@ export class SalonImportController {
         });
         return { businessId, digest, count };
       },
-      { isolationLevel: "ReadCommitted", timeout: 15000 },
+      {
+        isolationLevel:
+          sheet === "Müşteriler" ? "Serializable" : "ReadCommitted",
+        timeout: 15000,
+      },
     );
+    return result.catch((error: unknown) => {
+      if (
+        sheet === "Müşteriler" &&
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ["P2002", "P2034"].includes(error.code)
+      )
+        throw new ConflictException(
+          "Müşteri kayıtları değişti. Önizlemeyi yenileyin.",
+        );
+      throw error;
+    });
   }
 }

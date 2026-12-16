@@ -15,6 +15,7 @@ export const formats = {
   Personel: "Ad · Soyad · Görünen ad · Şube adı · Rezervasyon kabulü",
   Uzmanlık: "Görünen ad · Hizmet adı",
   Vardiyalar: "Görünen ad · Gün · Başlangıç · Bitiş",
+  Müşteriler: "Ad · Soyad · Telefon · E-posta",
   Komisyonlar: "Görünen ad · Komisyon yüzdesi · Gerekçe",
 };
 export type Sheet = keyof typeof formats;
@@ -32,6 +33,8 @@ export function guidance(sheet: Sheet) {
       "Rezervasyon kabulü için EVET veya HAYIR yazın. Personel eklemek hesap yetkisi vermez.",
     Vardiyalar:
       "Her uzman için haftanın tüm vardiyalarını birlikte girin (Pazartesi, 09:00, 18:00). Vardiyalar kişi kişi kaydedilir.",
+    Müşteriler:
+      "En az bir iletişim bilgisi girin. Telefon veya e-posta boşsa sütununu koruyun. Türkiye numaraları +90 biçimine çevrilir. Aktarım pazarlama izni oluşturmaz.",
     Komisyonlar:
       "Komisyon yüzdesini işaretsiz girin. İlk oran onay anından itibaren geçerlidir.",
   };
@@ -75,6 +78,22 @@ export function modelKey(option: {
     ].map((v) => key(v ?? "")),
   );
 }
+export function customerPhone(value: string) {
+  if (!/^\+?[0-9][0-9 ()-]{5,24}$/.test(value))
+    throw new Error("Telefon biçimini kontrol edin.");
+  const digits = value.replace(/\D/g, "");
+  const tr = digits.match(/^(?:(?:00)?90|0)?([2-5]\d{9})$/);
+  if (tr && (!value.startsWith("+") || digits.startsWith("90")))
+    return "+90" + tr[1];
+  if (value.startsWith("+") && /^[1-9]\d{7,14}$/.test(digits))
+    return "+" + digits;
+  throw new Error("Telefonu Türkiye numarası veya +ülke kodu ile girin.");
+}
+export function customerPhoneAliases(phone: string) {
+  if (!/^\+90[2-5]\d{9}$/.test(phone)) return [phone, phone.slice(1)];
+  const local = phone.slice(3);
+  return [phone, "90" + local, "0090" + local, "0" + local, local];
+}
 export function parse(sheet: Sheet, input: string) {
   const lines = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
   if (
@@ -98,6 +117,42 @@ export function parse(sheet: Sheet, input: string) {
     const fail = (reason: string): never => {
       throw new Error(i + 1 + ". satır · " + reason);
     };
+    if (sheet === "Müşteriler") {
+      if (
+        values.length !== 4 ||
+        !a ||
+        !b ||
+        a.length > 100 ||
+        b.length > 100 ||
+        [a, b].some((v) => /^[-+=@]|\p{Cc}/u.test(v)) ||
+        (!c && !d)
+      )
+        fail("Ad, soyad ve en az bir iletişim bilgisi gerekli.");
+      const phone = c ? customerPhone(c) : "";
+      const email = d.toLowerCase();
+      if (
+        email &&
+        (email.length > 254 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          /^[-+=@]|\p{Cc}/u.test(email))
+      )
+        fail("E-posta biçimini kontrol edin.");
+      for (const contact of [phone, email].filter(Boolean)) {
+        if (seen.has(contact))
+          fail("Telefon veya e-posta tabloda tekrarlanıyor.");
+        seen.add(contact);
+      }
+      return {
+        a,
+        b,
+        c: phone,
+        d: email,
+        enabled: false,
+        option: serviceOption(b, null),
+        serviceName: b,
+        label: [a + " " + b, phone, email].filter(Boolean).join(" · "),
+      };
+    }
     const width = formats[sheet].split(" · ").length;
     const extended = sheet === "Hizmetler" && values.length === width + 5;
     if (
