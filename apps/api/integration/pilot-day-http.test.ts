@@ -9,6 +9,7 @@ import { DateTime } from "luxon";
 import { PrismaClient, type DayOfWeek } from "@prisma/client";
 import {
   businessInventory,
+  businessWeek,
   salonImport,
   MvpApiClient,
   recordAppointmentMaterials,
@@ -217,6 +218,22 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     // From here on all state changes go through the authenticated application.
     const base = "/businesses/" + businessId;
     const financial = base + "/financial";
+    const originalWeek = await businessWeek.read(client, businessId);
+    const proposed = businessWeek.edit(originalWeek, day.weekday - 1, {
+      closeTime: "20:00",
+    });
+    const savedWeek = await businessWeek.save(client, businessId, proposed);
+    expect(savedWeek.hours[day.weekday - 1]).toMatchObject({
+      dayOfWeek,
+      isOpen: true,
+      closeTime: "20:00",
+    });
+    await expect(
+      businessWeek.save(client, businessId, proposed),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await businessWeek.read(client, businessId)).expectedIds).toEqual(
+      savedWeek.expectedIds,
+    );
     const opening = businessInventory.prepareProductImport(
       businessId,
       randomUUID(),

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   bookingBasket,
+  businessWeek as weekPlan,
   salonImport as setup,
   portfolio,
   businessManagement as m,
@@ -11,22 +12,6 @@ import {
 import { ServiceShare } from "./ServiceShare";
 import { PersonnelSchedule } from "./PersonnelSchedule";
 import { ServiceChoice } from "./ServiceChoice";
-type Hour = {
-  dayOfWeek: string;
-  isOpen: boolean;
-  openTime?: string;
-  closeTime?: string;
-};
-const weekdayLabels: Record<string, string> = {
-  MONDAY: "Pazartesi",
-  TUESDAY: "Salı",
-  WEDNESDAY: "Çarşamba",
-  THURSDAY: "Perşembe",
-  FRIDAY: "Cuma",
-  SATURDAY: "Cumartesi",
-  SUNDAY: "Pazar",
-};
-const days = Object.keys(weekdayLabels);
 export function BusinessSetup({
   canManageSchedule,
   api,
@@ -64,10 +49,6 @@ export function BusinessSetup({
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("");
   const [duration, setDuration] = useState("");
-  const [hours, setHours] = useState<Hour[]>([]);
-  const [day, setDay] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
   const [message, setMessage] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
   const [team, setTeam] = useState<Awaited<ReturnType<typeof m.loadTeam>>>();
@@ -636,53 +617,13 @@ export function BusinessSetup({
             run={run}
           />
         )}
-      <Text style={styles.heading}>Çalışma saatleri</Text>
-      <Text>
-        Günü ve saatleri açıkça seçin. Diğer günlerin kayıtları korunur.
-      </Text>
-      {days.map((d) =>
-        button(`${weekdayLabels[d]}${d === day ? " ✓" : ""}`, async () => {
-          setDay(d);
-        }),
-      )}
-      {field("Başlangıç (HH:mm)", start, setStart)}
-      {field("Bitiş (HH:mm)", end, setEnd)}
-      {button("İşletme saatlerini yükle", async () => {
-        setHours(await api.request<Hour[]>(`${path}/working-hours`));
-        setMessage("Saatler yüklendi; kaydetmeden önce kontrol edin.");
-      })}
-      {hours.map((h) => (
-        <Text key={h.dayOfWeek}>
-          {weekdayLabels[h.dayOfWeek] ?? h.dayOfWeek}:{" "}
-          {h.isOpen ? `${h.openTime}–${h.closeTime}` : "Kapalı"}
-        </Text>
-      ))}
-      {hours.length > 0 &&
-        button("Seçilen işletme gününü kaydet", async () => {
-          if (!day) {
-            setMessage("Bir gün seçin.");
-            return;
-          }
-          const next = hours.map((h) =>
-            h.dayOfWeek === day
-              ? {
-                  dayOfWeek: day,
-                  isOpen: true,
-                  openTime: start,
-                  closeTime: end,
-                }
-              : {
-                  dayOfWeek: h.dayOfWeek,
-                  isOpen: h.isOpen,
-                  ...(h.isOpen
-                    ? { openTime: h.openTime, closeTime: h.closeTime }
-                    : {}),
-                },
-          );
-          await api.request(`${path}/working-hours`, "PUT", { hours: next });
-          setHours(next);
-          setMessage("İşletme saatleri kaydedildi.");
-        })}
+      <WeekEditor
+        key={businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       {staffId && (
         <PersonnelSchedule
           canManage={canManageSchedule}
@@ -858,6 +799,178 @@ function SetupImport({
           )}
         </>
       )}
+    </View>
+  );
+}
+
+function WeekEditor({
+  api,
+  businessId,
+  busy,
+  run,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const styles = useStyles(),
+    p = useOrzellPalette();
+  const [week, update] = useState<weekPlan.Week>();
+  const [notice, notify] = useState("");
+  const [confirming, confirm] = useState(false);
+  const current = week?.businessId === businessId ? week : undefined;
+  function change(value: weekPlan.Week) {
+    update(value);
+    confirm(false);
+    notify("");
+  }
+  async function loadWeek() {
+    update(undefined);
+    confirm(false);
+    notify("Saatler yüklenemedi.");
+    change(await weekPlan.read(api, businessId));
+  }
+  async function saveWeek() {
+    if (!current) return;
+    if (!confirming) {
+      confirm(true);
+      return;
+    }
+    confirm(false);
+    update(undefined);
+    notify("Kayıt doğrulanamadı. Haftayı yeniden yükleyin.");
+    change(await weekPlan.save(api, businessId, current));
+    notify("İşletme saatleri kaydedildi.");
+  }
+  const title = confirming ? "Haftayı onayla" : "Değişiklikleri incele";
+
+  return (
+    <View style={{ gap: 10 }}>
+      <Text style={styles.heading}>İşletme saatleri</Text>
+      <Pressable
+        accessibilityRole="button"
+        style={styles.button}
+        disabled={busy}
+        onPress={() => void run(loadWeek)}
+      >
+        <Text style={styles.white}>
+          {current
+            ? "Kayıtlı haftayı yeniden yükle"
+            : "İşletme saatlerini yükle"}
+        </Text>
+      </Pressable>
+      {current && (
+        <>
+          <Text style={{ color: p.muted }}>
+            Genel çalışma saatleri. Uzman vardiyaları ve mevcut randevular
+            değişmez.
+          </Text>
+          {current.hours.map((h, i) => (
+            <View
+              key={h.dayOfWeek}
+              style={{
+                padding: 10,
+                backgroundColor: h.isOpen ? p.raised : p.field,
+                borderRadius: 14,
+                gap: 6,
+              }}
+            >
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityState={{
+                  checked: h.isOpen,
+                  disabled: busy || confirming,
+                }}
+                accessibilityLabel={weekPlan.labels[i]}
+                disabled={busy || confirming}
+                style={{
+                  minHeight: 44,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                }}
+                onPress={() =>
+                  change(weekPlan.edit(current, i, { isOpen: !h.isOpen }))
+                }
+              >
+                <Text style={{ fontWeight: "600" }}>{weekPlan.labels[i]}</Text>
+                <Text style={{ color: p.lavender }}>
+                  {!h.isOpen
+                    ? "Kapalı"
+                    : confirming
+                      ? h.openTime + " – " + h.closeTime
+                      : "Açık ✓"}
+                </Text>
+              </Pressable>
+              {h.isOpen && !confirming && (
+                <>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    {(["openTime", "closeTime"] as const).map((k) => (
+                      <TextInput
+                        key={k}
+                        style={[styles.input, { flex: 1, minHeight: 44 }]}
+                        value={h[k]}
+                        placeholder={k === "openTime" ? "Açılış" : "Kapanış"}
+                        placeholderTextColor={p.muted}
+                        accessibilityLabel={
+                          weekPlan.labels[i] +
+                          (k === "openTime" ? " açılış" : " kapanış")
+                        }
+                        editable={!busy}
+                        maxLength={5}
+                        onChangeText={(value) =>
+                          change(weekPlan.edit(current, i, { [k]: value }))
+                        }
+                      />
+                    ))}
+                  </View>
+                  <Pressable
+                    disabled={busy}
+                    accessibilityRole="button"
+                    style={{ minHeight: 44, justifyContent: "center" }}
+                    onPress={() => {
+                      try {
+                        change(weekPlan.applyToOpen(current, i));
+                      } catch {
+                        notify("Geçerli saat girin. Örnek 09:00 ve 20:00.");
+                      }
+                    }}
+                  >
+                    <Text style={{ color: p.lavender }}>
+                      Açık günlere uygula
+                    </Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          ))}
+          {confirming && (
+            <Pressable
+              style={styles.button}
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => confirm(false)}
+            >
+              <Text style={styles.white}>Düzenlemeye dön</Text>
+            </Pressable>
+          )}
+          {weekPlan.issue(current) ? (
+            <Text>{weekPlan.issue(current)}</Text>
+          ) : (
+            <Pressable
+              style={styles.button}
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => void run(saveWeek)}
+            >
+              <Text style={styles.white}>{title}</Text>
+            </Pressable>
+          )}
+        </>
+      )}
+      {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
     </View>
   );
 }

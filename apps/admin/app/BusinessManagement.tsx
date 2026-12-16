@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   salonImport as setup,
   bookingBasket,
+  businessWeek as weekPlan,
   portfolio,
   businessManagement as m,
   type MvpApiClient,
@@ -172,6 +173,13 @@ export function BusinessManagement({
   return (
     <section aria-label="İşletme kayıtları">
       <h3>İşletme kayıtları</h3>
+      <WeekEditor
+        key={"week:" + businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
       <SetupImport
         key={businessId}
         api={api}
@@ -952,6 +960,145 @@ function SetupImport({
       >
         {title}
       </button>
+    </details>
+  );
+}
+
+function WeekEditor({ api, businessId, busy, run }: Omit<Props, "currency">) {
+  const [week, update] = useState<weekPlan.Week>();
+  const [notice, notify] = useState("");
+  const [confirming, confirm] = useState(false);
+  const current = week?.businessId === businessId ? week : undefined;
+  function change(value: weekPlan.Week) {
+    update(value);
+    confirm(false);
+    notify("");
+  }
+  async function loadWeek() {
+    update(undefined);
+    confirm(false);
+    notify("Saatler yüklenemedi.");
+    change(await weekPlan.read(api, businessId));
+  }
+  async function saveWeek() {
+    if (!current) return;
+    if (!confirming) {
+      confirm(true);
+      return;
+    }
+    confirm(false);
+    update(undefined);
+    notify("Kayıt doğrulanamadı. Haftayı yeniden yükleyin.");
+    change(await weekPlan.save(api, businessId, current));
+    notify("İşletme saatleri kaydedildi.");
+  }
+  const title = confirming ? "Haftayı onayla" : "Değişiklikleri incele";
+
+  return (
+    <details>
+      <summary>İşletme saatleri</summary>
+      <p>
+        Genel çalışma saatleri. Uzman vardiyaları ve mevcut randevular değişmez.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void run(loadWeek)}>
+        {current ? "Kayıtlı haftayı yeniden yükle" : "İşletme saatlerini yükle"}
+      </button>
+      {current && (
+        <>
+          {current.hours.map((h, i) => (
+            <div
+              key={h.dayOfWeek}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 10,
+                marginBlock: 8,
+                padding: 10,
+                borderRadius: 14,
+                background: h.isOpen ? "var(--raised)" : "var(--surface)",
+              }}
+            >
+              <label style={{ minWidth: 145 }}>
+                <input
+                  type="checkbox"
+                  disabled={busy || confirming}
+                  checked={h.isOpen}
+                  onChange={(e) =>
+                    change(
+                      weekPlan.edit(current, i, { isOpen: e.target.checked }),
+                    )
+                  }
+                />
+                {weekPlan.labels[i]} · {h.isOpen ? "Açık" : "Kapalı"}
+              </label>
+              {h.isOpen &&
+                (confirming ? (
+                  <strong>
+                    {h.openTime} – {h.closeTime}
+                  </strong>
+                ) : (
+                  <>
+                    {(["openTime", "closeTime"] as const).map((k) => (
+                      <input
+                        key={k}
+                        type="time"
+                        value={h[k]}
+                        disabled={busy}
+                        style={{ width: 135 }}
+                        aria-label={
+                          weekPlan.labels[i] +
+                          (k === "openTime" ? " açılış" : " kapanış")
+                        }
+                        onChange={(e) =>
+                          change(
+                            weekPlan.edit(current, i, { [k]: e.target.value }),
+                          )
+                        }
+                      />
+                    ))}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        try {
+                          change(weekPlan.applyToOpen(current, i));
+                        } catch {
+                          notify(
+                            "Önce geçerli açılış ve kapanış saatlerini girin.",
+                          );
+                        }
+                      }}
+                    >
+                      Açık günlere uygula
+                    </button>
+                  </>
+                ))}
+            </div>
+          ))}
+          {confirming && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => confirm(false)}
+            >
+              Düzenlemeye dön
+            </button>
+          )}
+          {weekPlan.issue(current) ? (
+            <p>{weekPlan.issue(current)}</p>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(saveWeek)}
+            >
+              {title}
+            </button>
+          )}
+        </>
+      )}
+      {notice && <p role="status">{notice}</p>}
     </details>
   );
 }
