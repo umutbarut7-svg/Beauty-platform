@@ -509,7 +509,7 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       userId,
       { businessId },
     );
-    expect(cancelled.statusCode).toBe(201);
+    expect(cancelled.statusCode, cancelled.body).toBe(201);
     const afterCancellation = await request(
       "POST",
       "/discovery/shared-service/bookings",

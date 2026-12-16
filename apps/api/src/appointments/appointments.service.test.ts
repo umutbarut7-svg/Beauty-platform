@@ -633,6 +633,38 @@ describe("AppointmentsService", () => {
       },
     ]);
   });
+  it("retries a confirmed serialization rollback during cancellation exactly once, preserving history", async () => {
+    const { service, prisma, history } = fixture();
+    const transaction = vi
+      .spyOn(prisma, "$transaction")
+      .mockRejectedValueOnce({ code: "P2034" });
+    await expect(
+      service.cancel(customerUser, "business", "appointment", {
+        reason: "Changed plans",
+      }),
+    ).resolves.toMatchObject({ status: "CANCELLED" });
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(history).toHaveLength(1);
+  });
+  it("does not retry an ambiguous appointment transition timeout or an exhausted rollback", async () => {
+    const { service, prisma, history } = fixture();
+    const transaction = vi
+      .spyOn(prisma, "$transaction")
+      .mockRejectedValue({ code: "P2028" });
+    const cancel = () =>
+      service.cancel(customerUser, "business", "appointment", {});
+    await expect(cancel()).rejects.toMatchObject({ code: "P2028" });
+    expect(transaction).toHaveBeenCalledTimes(1);
+    transaction.mockClear().mockRejectedValue({ code: "P2034" });
+    await expect(cancel()).rejects.toMatchObject({
+      response: {
+        statusCode: 409,
+        code: "APPOINTMENT_TRANSITION_TRANSACTION_CONFLICT",
+      },
+    });
+    expect(transaction).toHaveBeenCalledTimes(3);
+    expect(history).toHaveLength(0);
+  });
   it("does not expose or update lifecycle data across tenants", async () => {
     const current = fixture();
     await expect(

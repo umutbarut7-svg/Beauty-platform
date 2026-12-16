@@ -1114,7 +1114,7 @@ export class AppointmentsService {
       );
 
     try {
-      return await this.retryReschedule(async (attempt) =>
+      return await this.retryAppointmentTransaction(async (attempt) =>
         this.prisma.$transaction(
           async (tx: PrismaService) => {
             await tx.$queryRawUnsafe(
@@ -1369,7 +1369,7 @@ export class AppointmentsService {
     )
       throw new BadRequestException("Invalid reschedule time");
     try {
-      return await this.retryReschedule(async () =>
+      return await this.retryAppointmentTransaction(async () =>
         this.prisma.$transaction(
           async (tx: PrismaService) => {
             await tx.$queryRawUnsafe(
@@ -2287,59 +2287,68 @@ export class AppointmentsService {
     expected?: { status: AppointmentStatus; updatedAt: string },
   ) {
     try {
-      return await this.prisma.$transaction(
-        async (tx: PrismaService) => {
-          await tx.$queryRawUnsafe(
-            APPOINTMENT_LOCK_SQL,
-            `${businessId}:appointment:${appointmentId}`,
-          );
-          const current = await tx.appointment.findFirst({
-            where: { id: appointmentId, businessId },
-          });
-          if (!current) throw new NotFoundException("Appointment not found");
-          await authorize(current, tx);
-          const fromStatus = current.status as AppointmentStatus;
-          if (
-            expected &&
-            (fromStatus !== expected.status ||
-              current.updatedAt?.toISOString() !== expected.updatedAt)
-          )
-            throw new ConflictException(
-              "Appointment changed; refresh before confirming",
-            );
-          if (!canTransitionAppointment(fromStatus, toStatus))
-            throw new ConflictException(
-              `Invalid appointment transition: ${fromStatus} -> ${toStatus}`,
-            );
-          const changedAt = new Date();
-          const updated = await tx.appointment.update({
-            where: { id: appointmentId },
-            data: {
-              status: toStatus,
-              ...timestampForStatus(toStatus, changedAt),
-              ...(toStatus === "CANCELLED"
-                ? {
-                    cancelledById: user.id,
-                    cancellationReason: reason,
-                  }
-                : {}),
+      return await this.retryAppointmentTransaction(
+        async () =>
+          this.prisma.$transaction(
+            async (tx: PrismaService) => {
+              await tx.$queryRawUnsafe(
+                APPOINTMENT_LOCK_SQL,
+                `${businessId}:appointment:${appointmentId}`,
+              );
+              const current = await tx.appointment.findFirst({
+                where: { id: appointmentId, businessId },
+              });
+              if (!current)
+                throw new NotFoundException("Appointment not found");
+              await authorize(current, tx);
+              const fromStatus = current.status as AppointmentStatus;
+              if (
+                expected &&
+                (fromStatus !== expected.status ||
+                  current.updatedAt?.toISOString() !== expected.updatedAt)
+              )
+                throw new ConflictException(
+                  "Appointment changed; refresh before confirming",
+                );
+              if (!canTransitionAppointment(fromStatus, toStatus))
+                throw new ConflictException(
+                  `Invalid appointment transition: ${fromStatus} -> ${toStatus}`,
+                );
+              const changedAt = new Date();
+              const updated = await tx.appointment.update({
+                where: { id: appointmentId },
+                data: {
+                  status: toStatus,
+                  ...timestampForStatus(toStatus, changedAt),
+                  ...(toStatus === "CANCELLED"
+                    ? {
+                        cancelledById: user.id,
+                        cancellationReason: reason,
+                      }
+                    : {}),
+                },
+                include: this.includes(),
+              });
+              await tx.appointmentStatusHistory.create({
+                data: {
+                  businessId,
+                  appointmentId,
+                  fromStatus,
+                  toStatus,
+                  changedAt,
+                  changedById: user.id,
+                  reason,
+                },
+              });
+              return updated;
             },
-            include: this.includes(),
-          });
-          await tx.appointmentStatusHistory.create({
-            data: {
-              businessId,
-              appointmentId,
-              fromStatus,
-              toStatus,
-              changedAt,
-              changedById: user.id,
-              reason,
-            },
-          });
-          return updated;
+            { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
+          ),
+        {
+          code: "APPOINTMENT_TRANSITION_TRANSACTION_CONFLICT",
+          message:
+            "Refresh the appointment before confirming the status change.",
         },
-        { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
       );
     } catch (error) {
       if (this.isOverlapError(error))
@@ -2438,8 +2447,12 @@ export class AppointmentsService {
   }
   // Replay the whole transaction only after a confirmed rollback. A timeout
   // may hide a committed change and must never trigger another write.
-  private async retryReschedule<T>(
+  private async retryAppointmentTransaction<T>(
     run: (attempt: number) => Promise<T>,
+    conflict = {
+      code: "RESCHEDULE_TRANSACTION_CONFLICT",
+      message: "Refresh the appointment before rescheduling.",
+    },
   ): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -2456,8 +2469,7 @@ export class AppointmentsService {
           throw new ConflictException({
             statusCode: 409,
             error: "Conflict",
-            code: "RESCHEDULE_TRANSACTION_CONFLICT",
-            message: "Refresh the appointment before rescheduling.",
+            ...conflict,
           });
         await new Promise<void>((resolve) =>
           setTimeout(resolve, 20 * (attempt + 1)),
