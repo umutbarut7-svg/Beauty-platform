@@ -302,6 +302,7 @@ export function BusinessHome({
   role,
   busy,
   open,
+  openVisit,
 }: Base & {
   b: WorkspaceScope & {
     name: string;
@@ -313,6 +314,12 @@ export function BusinessHome({
   };
   role: string;
   open: (x: { screen: Screen; section?: InsightSection }) => void;
+  openVisit: (
+    appointment: NonNullable<
+      WorkspaceDay["calendar"]
+    >["items"][number]["appointment"],
+    day: string,
+  ) => void;
 }) {
   const s = useStudio(),
     [data, setData] = useState<WorkspaceDay>(),
@@ -460,10 +467,13 @@ export function BusinessHome({
               <Text style={s.metricLabel}>Randevu</Text>
             </View>
             <Text style={s.heading}>
-              {data.calendar.remaining}
+              {data.calendar.counts.all}
               {data.calendar.more ? "+" : ""}
             </Text>
-            <Text style={s.metricLabel}>Gün içinde kalan</Text>
+            <Text style={s.metricLabel}>
+              {data.calendar.remaining}
+              {data.calendar.more ? "+" : ""} gün içinde kalan
+            </Text>
           </Pressable>
         )}
         {data && data.capacity !== undefined && (
@@ -513,15 +523,30 @@ export function BusinessHome({
         }}
       />
       {data?.calendar && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          style={s.card}
-          onPress={() => open({ screen: "bookings" })}
-        >
-          <Text style={s.heading}>Sıradaki randevular →</Text>
+        <View style={s.card}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => open({ screen: "bookings" })}
+            style={{
+              minHeight: 44,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <Text style={s.heading}>Yaklaşan randevular</Text>
+            <Text style={s.action}>Tümü ›</Text>
+          </Pressable>
           {data.calendar.items.map((x) => (
-            <View key={x.id} style={s.agenda}>
+            <Pressable
+              key={x.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${x.customer || x.name} · ${x.time} · Ziyareti aç`}
+              disabled={busy}
+              onPress={() => openVisit(x.appointment, data.day)}
+              style={s.agenda}
+            >
               <StudioIcon name="bookings" size={20} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontWeight: "600" }}>
@@ -538,7 +563,7 @@ export function BusinessHome({
               <View style={s.time}>
                 <Text style={s.action}>{x.time}</Text>
               </View>
-            </View>
+            </Pressable>
           ))}
           {data.calendar.more ? (
             <Text style={s.small}>İlk 50 kayıt · Tümünü gör</Text>
@@ -547,7 +572,7 @@ export function BusinessHome({
               <Text style={s.small}>Bekleyen randevu yok</Text>
             )
           )}
-        </Pressable>
+        </View>
       )}
       {b.canReadFinance && data && data.tip !== undefined && (
         <Pressable

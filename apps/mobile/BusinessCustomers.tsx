@@ -457,10 +457,84 @@ function CustomerCard({
   return (
     <>
       {button("Müşteri listesine dön", async () => back(), true)}
-      <Text style={{ fontSize: 20, fontWeight: "700" }}>
-        {customerLabel(customer)}
-      </Text>
-      {customer.phone && <Text>{customer.phone}</Text>}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          padding: 12,
+          borderWidth: 1,
+          borderColor: palette.border,
+          borderRadius: 16,
+          backgroundColor: palette.field,
+        }}
+      >
+        <View
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: palette.raised,
+          }}
+        >
+          <Text
+            style={{ fontSize: 20, fontWeight: "600", color: palette.lavender }}
+          >
+            {customerLabel(customer)
+              .trim()
+              .slice(0, 1)
+              .toLocaleUpperCase("tr-TR")}
+          </Text>
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontSize: 20, fontWeight: "700" }}>
+            {customerLabel(customer)}
+          </Text>
+          {customer.phone && (
+            <Text style={{ color: palette.muted }}>{customer.phone}</Text>
+          )}
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {[
+          { label: "Tamamlanan", value: String(summary.completedAppointments) },
+          { label: "Yaklaşan", value: String(summary.upcomingAppointments) },
+          ...(summary.lastVisitAt
+            ? [{ label: "Son ziyaret", value: date(summary.lastVisitAt) }]
+            : []),
+          ...(summary.nextAppointmentAt
+            ? [
+                {
+                  label: "Sonraki randevu",
+                  value: date(summary.nextAppointmentAt),
+                },
+              ]
+            : []),
+        ].map((item) => (
+          <View
+            key={item.label}
+            style={{
+              flex: 1,
+              minWidth: 130,
+              borderRadius: 14,
+              backgroundColor: palette.field,
+              borderWidth: 1,
+              borderColor: palette.border,
+              padding: 12,
+              gap: 5,
+            }}
+          >
+            <Text style={{ fontSize: 12, color: palette.muted }}>
+              {item.label}
+            </Text>
+            <Text style={{ fontWeight: "700", color: palette.lavender }}>
+              {item.value}
+            </Text>
+          </View>
+        ))}
+      </View>
       {customer.email && <Text>{customer.email}</Text>}
       {customer.accountEmail && customer.accountEmail !== customer.email && (
         <Text>{customer.accountEmail}</Text>
@@ -589,19 +663,11 @@ function CustomerCard({
       {summary.totalAppointments !== undefined && (
         <Text>Toplam randevu: {summary.totalAppointments}</Text>
       )}
-      <Text>Tamamlanan randevular: {summary.completedAppointments}</Text>
-      <Text>Yaklaşan randevular: {summary.upcomingAppointments}</Text>
-      {summary.lastVisitAt && (
-        <Text>Son ziyaret: {date(summary.lastVisitAt)}</Text>
-      )}
-      {summary.nextAppointmentAt && (
-        <Text>Sonraki randevu: {date(summary.nextAppointmentAt)}</Text>
-      )}
       {summary.completedValuesByCurrency?.map(
         ({ currency, completedAppointmentValue }) =>
           completedAppointmentValue !== null && (
             <Text key={currency}>
-              Tamamlanan randevu tutarı:{" "}
+              Tamamlanan randevu değeri (tahsilat değil):{" "}
               {formatPrice(completedAppointmentValue, currency)}
             </Text>
           ),

@@ -1,5 +1,5 @@
 "use client";
-import { useFirstRead } from "./DailyBoard";
+import { useFirstRead, Glyph, localDay } from "./DailyBoard";
 import { businessToday } from "./business-contract";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { WhatsappReminder } from "./WhatsappReminder";
@@ -8,6 +8,7 @@ import { AppointmentResult, type ResultCommand } from "./AppointmentResult";
 import { ManagerBooking } from "./ManagerBooking";
 import {
   businessAppointments as appointments,
+  businessSchedule,
   nextAppointmentStatuses,
   type AppointmentStatus,
   type InventoryUnit,
@@ -18,6 +19,7 @@ type Props = {
   businessId: string;
   timezone: string;
   canManageOperations: boolean;
+  canManageSchedule: boolean;
   canCollect: boolean;
   onRestock: (query: string, unit: InventoryUnit) => void;
   onOpenSale: (appointment: appointments.DayAppointment) => void;
@@ -44,18 +46,35 @@ export function BusinessAppointments({
   businessId,
   timezone,
   canManageOperations,
+  canManageSchedule,
   canCollect,
   onRestock,
   onOpenSale,
   busy: parentBusy,
   run,
 }: Props) {
-  const initial = useFirstRead(() =>
-    canManageOperations ? load() : Promise.resolve(),
-  );
+  const initial = useFirstRead(async () => {
+    if (canManageOperations) await Promise.all([load(), readRoster()]);
+  });
   const busy = parentBusy || initial === "reading";
   const pendingResults = useRef(new Map<string, ResultCommand>());
   const [columns, setColumns] = useState(true);
+  const [filter, setFilter] = useState<appointments.AgendaFilter>("all");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [staff, setStaff] = useState("");
+  const [roster, setRoster] = useState<
+    Awaited<ReturnType<typeof businessSchedule.listScheduleStaff>>
+  >([]);
+  const [rosterFailed, setRosterFailed] = useState(false);
+  async function readRoster() {
+    if (!canManageSchedule) return;
+    try {
+      setRoster(await businessSchedule.listScheduleStaff(api, businessId));
+      setRosterFailed(false);
+    } catch {
+      setRosterFailed(true);
+    }
+  }
   const [day, setDay] = useState(() => businessToday(timezone));
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof appointments.readAppointmentDay>
@@ -94,7 +113,11 @@ export function BusinessAppointments({
   async function load(more = false, requestedDay = day) {
     if (more && !page?.nextCursor) return;
     const prior = more ? page : null;
-    setPage(null);
+    if (!more) {
+      setExpanded(null);
+      setFilter("all");
+      setPage(null);
+    }
     setHistory(null);
     setDraft(null);
     setReason("");
@@ -143,44 +166,107 @@ export function BusinessAppointments({
     setPage(next);
     setMessage("Durum değişikliği kaydedildi; liste yenilendi.");
   }
-  const experts = columns && page ? appointments.expertColumns(page.items) : [];
+  function selectDay(next: string) {
+    setDay(next);
+    if (next) void run(() => load(false, next));
+    else {
+      setPage(null);
+      setExpanded(null);
+      setHistory(null);
+      setDraft(null);
+      clearMove();
+    }
+  }
+  const counts = appointments.agendaCounts(page?.items ?? []);
+  const allExperts = appointments.expertColumns(
+    page?.items ?? [],
+    canManageSchedule ? roster : [],
+  );
+  const effectiveStaff = allExperts.some((c) => c.id === staff) ? staff : "";
+  const filtered = appointments.filterAgenda(
+    effectiveStaff
+      ? allExperts.find((c) => c.id === effectiveStaff)!.items
+      : (page?.items ?? []),
+    filter,
+  );
+  const experts =
+    columns && page
+      ? allExperts
+          .filter((c) => !effectiveStaff || c.id === effectiveStaff)
+          .map((c) => ({
+            ...c,
+            items: appointments.filterAgenda(c.items, filter),
+          }))
+      : [];
+  const clock = new Intl.DateTimeFormat("tr-TR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: timezone,
+  });
   const rows = columns
     ? appointments.appointmentTimeline(experts, timezone)
     : [];
   return (
-    <section aria-label="Randevu yönetimi">
-      <h3>Randevu takvimi</h3>
+    <section aria-label="Randevu yönetimi" className="oz-agenda">
+      <div className="oz-agenda-header">
+        <div>
+          <h3>
+            <Glyph name="calendar" /> İşletme ajandası
+          </h3>
+          <p>
+            {day ? localDay(day) : "Tarih seçin"} · {timezone}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy || !day}
+          onClick={() =>
+            void run(async () => {
+              await load();
+              if (rosterFailed) await readRoster();
+            })
+          }
+        >
+          Yenile
+        </button>
+      </div>
       {initial === "failed" && !page && (
-        <p role="alert">
-          Takvim alınamadı. Bugünün randevularını yeniden deneyin.
-        </p>
+        <p role="alert">Takvim alınamadı. Yenile ile tekrar deneyin.</p>
       )}
-      <p>Saatler işletmenin yerel saatine göre gösterilir ({timezone}).</p>
-      <label>
-        Randevu günü
-        <input
-          type="date"
-          value={day}
+      <div className="oz-agenda-date">
+        <button
+          type="button"
+          aria-label="Önceki gün"
+          disabled={busy || !day}
+          onClick={() => selectDay(appointments.shiftAgendaDay(day, -1))}
+        >
+          ‹
+        </button>
+        <label>
+          <span>Randevu günü</span>
+          <input
+            type="date"
+            value={day}
+            disabled={busy}
+            onChange={(e) => selectDay(e.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          aria-label="Sonraki gün"
+          disabled={busy || !day}
+          onClick={() => selectDay(appointments.shiftAgendaDay(day, 1))}
+        >
+          ›
+        </button>
+        <button
+          type="button"
           disabled={busy}
-          onChange={(e) => {
-            setDay(e.target.value);
-            setPage(null);
-            setHistory(null);
-            setDraft(null);
-            setReason("");
-            setMessage("");
-            clearMove();
-          }}
-        />
-      </label>
-      {btn("Bugünün randevuları", async () => {
-        const today = businessToday(timezone);
-        setDay(today);
-        await load(false, today);
-      })}
-      {day &&
-        day !== businessToday(timezone) &&
-        btn("Seçili günü göster", () => load())}
+          onClick={() => selectDay(businessToday(timezone))}
+        >
+          Bugün
+        </button>
+      </div>
       {message && <p role="status">{message}</p>}
       {canManageOperations && (
         <ManagerBooking
@@ -194,6 +280,8 @@ export function BusinessAppointments({
             setDraft(null);
             setHistory(null);
             setDay(newDay);
+            setFilter("all");
+            setExpanded(null);
             setPage(null);
             setPage(
               await appointments.readAppointmentDay(
@@ -208,7 +296,63 @@ export function BusinessAppointments({
       )}
       {page && (
         <>
+          <div className="oz-agenda-filters" aria-label="Ziyaret durumu">
+            {appointments.agendaFilters.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                disabled={busy || !!draft || !!moving}
+                aria-pressed={filter === value}
+                onClick={() => {
+                  setFilter(value);
+                  setExpanded(null);
+                  setHistory(null);
+                }}
+              >
+                {label}{" "}
+                <strong>
+                  {counts[value]}
+                  {page.nextCursor ? "+" : ""}
+                </strong>
+              </button>
+            ))}
+          </div>
+          {rosterFailed && (
+            <p className="oz-agenda-meta">
+              Uzman listesi alınamadı; kayıtlı randevulardaki uzmanlar
+              gösteriliyor.
+            </p>
+          )}
+          {allExperts.length > 1 && (
+            <label>
+              Uzman
+              <select
+                value={effectiveStaff}
+                disabled={busy || !!draft || !!moving}
+                onChange={(e) => {
+                  setStaff(e.target.value);
+                  setExpanded(null);
+                  setHistory(null);
+                }}
+              >
+                <option value="">Tüm uzmanlar</option>
+                {allExperts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {page.nextCursor && (
+            <p className="oz-agenda-meta">
+              Sayılar yüklenen kayıtları gösterir.
+            </p>
+          )}
           {!page.items.length && <p>Bu gün için randevu bulunamadı.</p>}
+          {!!page.items.length && !filtered.length && (
+            <p>Seçili filtrede yüklenmiş randevu bulunamadı.</p>
+          )}
           {page.items.length > 0 && (
             <button
               type="button"
@@ -220,6 +364,7 @@ export function BusinessAppointments({
             </button>
           )}
           <div
+            className="oz-agenda-grid"
             style={{
               display: "grid",
               gridTemplateColumns:
@@ -274,134 +419,156 @@ export function BusinessAppointments({
                     items: cell.items,
                   })),
                 )
-              : [{ key: "list", style: {}, items: page.items }]
+              : [{ key: "list", style: {}, items: filtered }]
             ).map((cell) => (
               <div key={cell.key} style={cell.style}>
                 {cell.items.map((item) => (
-                  <article key={item.id}>
-                    <h4>
-                      {item.serviceName} · {labels[item.status]}
-                    </h4>
-                    <p>
-                      {local(item.startsAt, timezone)} –{" "}
-                      {local(item.endsAt, timezone)} ·{" "}
-                      {appointments.visitMinutes(item)} dk
+                  <article className="oz-agenda-visit" key={item.id}>
+                    <div className="oz-agenda-visit-heading">
+                      <time dateTime={item.startsAt}>
+                        {clock.format(new Date(item.startsAt))} –{" "}
+                        {clock.format(new Date(item.endsAt))}
+                      </time>
+                      <span className="oz-agenda-status">
+                        {labels[item.status]}
+                      </span>
+                    </div>
+                    <h4>{item.customerName || "Müşteri profili"}</h4>
+                    <p>{item.serviceName}</p>
+                    <p className="oz-agenda-meta">
+                      {appointments.visitMinutes(item)} dk ·{" "}
+                      {item.staffName ?? "Uzman belirtilmedi"}
                     </p>
-                    <p>
-                      {item.customerName || "Müşteri profili"} ·{" "}
-                      {item.staffName ?? "Uzman belirtilmedi"} ·{" "}
-                      {item.locationName ?? "Konum belirtilmedi"}
-                    </p>
-                    <p>
-                      Randevu bedeli: {item.price} {item.currency}
-                    </p>
-                    {item.requestedProducts?.map((p) => (
-                      <p key={p.productId}>
-                        Ürün talebi · {p.name} × {p.quantity} · Birim {p.price}{" "}
-                        {p.currency} · Yalnız teslimde adisyona ekle
-                      </p>
-                    ))}
-                    {canManageOperations &&
-                      item.status === "CONFIRMED" &&
-                      Date.parse(item.startsAt) > Date.now() &&
-                      Date.parse(item.startsAt) <= Date.now() + 86_400_000 && (
-                        <WhatsappReminder
-                          key={item.id}
-                          api={api}
-                          businessId={businessId}
-                          appointmentId={item.id}
-                          busy={busy}
-                          run={run}
-                        />
-                      )}
-                    {canManageOperations && item.status === "COMPLETED" && (
-                      <AppointmentResult
-                        api={api}
-                        businessId={businessId}
-                        appointmentId={item.id}
-                        pending={pendingResults.current}
-                        busy={busy}
-                        run={run}
-                      />
-                    )}
-                    {canManageOperations && item.status === "COMPLETED" && (
-                      <>
-                        {canCollect && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => onOpenSale(item)}
-                          >
-                            Adisyon ve tahsilatı aç
-                          </button>
-                        )}
-                        <AppointmentMaterials
-                          onRestock={onRestock}
-                          api={api}
-                          businessId={businessId}
-                          appointmentId={item.id}
-                          busy={busy}
-                          run={run}
-                        />
-                      </>
-                    )}
-                    {btn("Durum geçmişi", async () => {
-                      setHistory(null);
-                      setHistory({
-                        id: item.id,
-                        items: await appointments.readAppointmentHistory(
-                          api,
-                          businessId,
-                          item.id,
-                        ),
-                      });
-                    })}
-                    {history?.id === item.id && (
-                      <>
-                        {!history.items.length && <p>Geçmiş kaydı yok.</p>}
-                        {history.items.map((h) => (
-                          <p key={h.id}>
-                            {h.fromStatus ? labels[h.fromStatus] + " → " : ""}
-                            {labels[h.toStatus]} ·{" "}
-                            {local(h.changedAt, timezone)}
-                            {h.reason ? " · " + h.reason : ""}
+                    <button
+                      type="button"
+                      aria-expanded={expanded === item.id}
+                      disabled={busy || !!draft || !!moving}
+                      onClick={() => {
+                        setExpanded(expanded === item.id ? null : item.id);
+                        setHistory(null);
+                      }}
+                    >
+                      {expanded === item.id ? "Detayı kapat" : "Ziyareti aç"}
+                    </button>
+                    {expanded === item.id && (
+                      <div className="oz-agenda-details">
+                        <p>
+                          {item.locationName ?? "Konum belirtilmedi"} · Randevu
+                          bedeli: {item.price} {item.currency}
+                        </p>
+                        {item.requestedProducts?.map((p) => (
+                          <p key={p.productId}>
+                            Ürün talebi · {p.name} × {p.quantity} · Birim{" "}
+                            {p.price} {p.currency} · Yalnız teslimde adisyona
+                            ekle
                           </p>
                         ))}
-                      </>
+                        {canManageOperations &&
+                          item.status === "CONFIRMED" &&
+                          Date.parse(item.startsAt) > Date.now() &&
+                          Date.parse(item.startsAt) <=
+                            Date.now() + 86_400_000 && (
+                            <WhatsappReminder
+                              key={item.id}
+                              api={api}
+                              businessId={businessId}
+                              appointmentId={item.id}
+                              busy={busy}
+                              run={run}
+                            />
+                          )}
+                        {canManageOperations && item.status === "COMPLETED" && (
+                          <AppointmentResult
+                            api={api}
+                            businessId={businessId}
+                            appointmentId={item.id}
+                            pending={pendingResults.current}
+                            busy={busy}
+                            run={run}
+                          />
+                        )}
+                        {canManageOperations && item.status === "COMPLETED" && (
+                          <>
+                            {canCollect && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => onOpenSale(item)}
+                              >
+                                Adisyon ve tahsilatı aç
+                              </button>
+                            )}
+                            <AppointmentMaterials
+                              onRestock={onRestock}
+                              api={api}
+                              businessId={businessId}
+                              appointmentId={item.id}
+                              busy={busy}
+                              run={run}
+                            />
+                          </>
+                        )}
+                        {btn("Durum geçmişi", async () => {
+                          setHistory(null);
+                          setHistory({
+                            id: item.id,
+                            items: await appointments.readAppointmentHistory(
+                              api,
+                              businessId,
+                              item.id,
+                            ),
+                          });
+                        })}
+                        {history?.id === item.id && (
+                          <>
+                            {!history.items.length && <p>Geçmiş kaydı yok.</p>}
+                            {history.items.map((h) => (
+                              <p key={h.id}>
+                                {h.fromStatus
+                                  ? labels[h.fromStatus] + " → "
+                                  : ""}
+                                {labels[h.toStatus]} ·{" "}
+                                {local(h.changedAt, timezone)}
+                                {h.reason ? " · " + h.reason : ""}
+                              </p>
+                            ))}
+                          </>
+                        )}
+                        {canManageOperations &&
+                          !draft &&
+                          !moving &&
+                          (item.status === "PENDING" ||
+                            item.status === "CONFIRMED") && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                clearMove();
+                                setMoving(item);
+                                setMoveDay(day);
+                              }}
+                            >
+                              Randevuyu yeniden planla
+                            </button>
+                          )}
+                        {canManageOperations &&
+                          !draft &&
+                          !moving &&
+                          nextAppointmentStatuses(item.status).map((target) => (
+                            <button
+                              key={target}
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setDraft({ item, target });
+                                setReason("");
+                              }}
+                            >
+                              {labels[target]} olarak işaretle
+                            </button>
+                          ))}
+                      </div>
                     )}
-                    {canManageOperations &&
-                      !draft &&
-                      !moving &&
-                      (item.status === "PENDING" ||
-                        item.status === "CONFIRMED") && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            clearMove();
-                            setMoving(item);
-                            setMoveDay(day);
-                          }}
-                        >
-                          Randevuyu yeniden planla
-                        </button>
-                      )}
-                    {canManageOperations &&
-                      !draft &&
-                      !moving &&
-                      nextAppointmentStatuses(item.status).map((target) => (
-                        <button
-                          key={target}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setDraft({ item, target });
-                            setReason("");
-                          }}
-                        >
-                          {labels[target]} olarak işaretle
-                        </button>
-                      ))}
                   </article>
                 ))}
               </div>
@@ -515,6 +682,8 @@ export function BusinessAppointments({
                       agreed,
                     );
                     setDay(newDay);
+                    setExpanded(null);
+                    setFilter("all");
                     setPage(
                       await appointments.readAppointmentDay(
                         api,

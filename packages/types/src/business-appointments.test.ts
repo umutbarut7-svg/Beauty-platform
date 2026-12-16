@@ -72,7 +72,12 @@ describe("business appointment operations", () => {
     await expect(
       changeAppointmentStatus({ request }, "a", item, "CANCELLED", ""),
     ).rejects.toThrow();
-    await changeAppointmentStatus({ request }, "a", item, "CHECKED_IN", "");
+    await expect(
+      changeAppointmentStatus({ request }, "a", item, "CHECKED_IN", ""),
+    ).resolves.toEqual({
+      status: "CHECKED_IN",
+      updatedAt: "2026-12-09T10:00:00.000Z",
+    });
     expect(request).toHaveBeenCalledExactlyOnceWith(
       "/businesses/a/appointments/appt/status",
       "PATCH",
@@ -99,4 +104,34 @@ describe("business appointment operations", () => {
       readAppointmentHistory({ request }, "a", "appt"),
     ).rejects.toThrow("scope");
   });
+});
+
+it("requires a reason for no-show and rejects mismatched status receipts", async () => {
+  const item = parseAppointmentDay(day, "a", day.day, day.timezone).items[0]!;
+  const request = vi
+    .fn()
+    .mockResolvedValue({ ...row, id: "other", status: "NO_SHOW" });
+  await expect(
+    changeAppointmentStatus({ request }, "a", item, "NO_SHOW", ""),
+  ).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  await expect(
+    changeAppointmentStatus(
+      { request },
+      "a",
+      item,
+      "NO_SHOW",
+      "Müşteri gelmedi",
+    ),
+  ).rejects.toThrow("receipt mismatch");
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    "/businesses/a/appointments/appt/status",
+    "PATCH",
+    {
+      status: "NO_SHOW",
+      expectedStatus: "CONFIRMED",
+      expectedUpdatedAt: row.updatedAt,
+      reason: "Müşteri gelmedi",
+    },
+  );
 });

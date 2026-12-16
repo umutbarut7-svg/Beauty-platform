@@ -55,6 +55,7 @@ export function parseDayAppointment(input: unknown, businessId: string) {
     ...(locationId !== undefined ? { locationId } : {}),
     id: r.id,
     businessId,
+    businessCustomerId: r.businessCustomerId,
     status: r.status,
     startsAt: r.startsAt,
     endsAt: r.endsAt,
@@ -76,6 +77,13 @@ export {
   expertColumns,
   appointmentTimeline,
   visitMinutes,
+  shiftAgendaDay,
+  agendaFilters,
+  agendaCounts,
+  filterAgenda,
+  agendaStatus,
+  agendaTimeScale,
+  type AgendaFilter,
 } from "./expert-columns.js";
 export function parseAppointmentDay(
   input: unknown,
@@ -175,7 +183,7 @@ export async function readAppointmentHistory(
 export async function changeAppointmentStatus(
   api: Api,
   businessId: string,
-  item: DayAppointment,
+  item: Pick<DayAppointment, "id" | "businessId" | "status" | "updatedAt">,
   target: AppointmentStatus,
   reason: string,
 ) {
@@ -210,6 +218,7 @@ export async function changeAppointmentStatus(
     !instant(r.updatedAt)
   )
     throw new Error("Appointment status receipt mismatch");
+  return { status: target, updatedAt: r.updatedAt };
 }
 
 export type RescheduleAppointment = Pick<

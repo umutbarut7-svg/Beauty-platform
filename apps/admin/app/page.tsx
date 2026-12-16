@@ -528,6 +528,7 @@ export default function HomePage() {
                     canManageOperations={
                       selected.canManageAppointments === true
                     }
+                    canManageSchedule={selected.canManageSchedule === true}
                     canCollect={selected.canWriteFinance === true}
                     api={api}
                     businessId={selected.id}

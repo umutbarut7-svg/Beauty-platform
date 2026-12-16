@@ -1240,3 +1240,152 @@ main :where(form, section) :where(form, section) {
   color: var(--muted);
   font-size: 0.85rem;
 }
+
+/* Scoped agenda: compact, readable visit cards in both approved themes. */
+.oz-agenda {
+  min-width: 0;
+}
+.oz-agenda-header,
+.oz-agenda-date,
+.oz-agenda-filters,
+.oz-agenda-visit-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  flex-wrap: wrap;
+}
+.oz-agenda-header {
+  justify-content: space-between;
+}
+.oz-agenda-header h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+.oz-agenda-header h3 svg {
+  color: var(--accent);
+}
+.oz-agenda-header p,
+.oz-agenda-meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.oz-agenda-date {
+  margin-block: 0.75rem;
+}
+.oz-agenda-date label {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+}
+.oz-agenda-date input {
+  margin: 0;
+  min-width: 0;
+}
+.oz-agenda-date label span {
+  display: block;
+  font-size: 0.8rem;
+  margin-bottom: 0.25rem;
+}
+.oz-agenda-date button,
+.oz-agenda-filters button,
+.oz-agenda-visit button {
+  min-height: 44px;
+  margin: 0;
+}
+.oz-agenda-filters {
+  margin-top: 0.875rem;
+}
+.oz-agenda-filters button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.oz-agenda-filters button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.oz-agenda-filters strong {
+  color: var(--accent);
+}
+.oz-agenda-grid .oz-agenda-visit {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 0.8rem;
+  margin: 0 0 0.5rem;
+}
+.oz-agenda-visit-heading {
+  justify-content: space-between;
+}
+.oz-agenda-visit time {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.oz-agenda-status {
+  color: var(--accent);
+  background: var(--raised);
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.75rem;
+}
+.oz-agenda-visit h4 {
+  margin: 0.65rem 0 0.25rem;
+}
+.oz-agenda-visit p {
+  margin: 0.25rem 0 0.5rem;
+}
+.oz-agenda-details {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+  margin-top: 0.75rem;
+}
+.oz-agenda-details button {
+  margin: 0.2rem 0.25rem 0.2rem 0;
+}
+
+.oz-crm-profile {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  border-radius: 1rem;
+  margin-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.oz-crm-profile h3,
+.oz-crm-profile p {
+  margin: 0;
+}
+.oz-crm-profile p {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.oz-crm-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.6rem;
+  margin-block: 0.75rem;
+}
+.oz-crm-stats > div {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.85rem;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--raised);
+}
+.oz-crm-stats small {
+  color: var(--muted);
+}

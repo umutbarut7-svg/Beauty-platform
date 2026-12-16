@@ -1,7 +1,7 @@
 import type { MvpApiClient } from "./mvp-client.js";
 import { readDailyClose } from "./finance/daily-close.js";
 import { object, resourceId } from "./finance/financial-cash.js";
-import { readAppointmentDay } from "./business-appointments.js";
+import { agendaCounts, readAppointmentDay } from "./business-appointments.js";
 import { readProducts } from "./business-inventory.js";
 import { formatMinorUnits } from "./money.js";
 export type WorkspaceScope = {
@@ -114,6 +114,7 @@ export async function readWorkspaceDay(
       return {
         more: !!page.nextCursor,
         remaining: visits.length,
+        counts: agendaCounts(page.items),
         items: visits.slice(0, 3).map((v) => ({
           id: v.id,
           time: new Date(v.startsAt).toLocaleTimeString("tr-TR", {
@@ -124,6 +125,7 @@ export async function readWorkspaceDay(
           name: v.serviceName,
           customer: v.customerName,
           staff: v.staffName,
+          appointment: v,
         })),
       };
     }),

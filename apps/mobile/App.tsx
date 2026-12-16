@@ -27,6 +27,10 @@ import {
   financialReconciliation,
   MvpApiClient,
   USER_ROLES,
+  APPOINTMENT_STATUSES,
+  nextAppointmentStatuses,
+  businessAppointments,
+  type AppointmentStatus,
   type DiscoverySearchResponse,
   customerAssistant,
   historicalBookingTarget,
@@ -177,12 +181,6 @@ type MobileDiscoveryMatch = storefront.Storefront &
       "rating" | "googleRating" | "district" | "description"
     >
   >;
-const transitions: Record<string, string[]> = {
-  PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
-  CONFIRMED: ["CHECKED_IN", "CANCELLED", "NO_SHOW"],
-  CHECKED_IN: ["IN_PROGRESS", "CANCELLED"],
-  IN_PROGRESS: ["COMPLETED"],
-};
 type DiscoveryCategoryFilter = discoveryCategories.DiscoveryCategoryFilter;
 type MobileBooking = MvpBooking & {
   bookingLabel?: string | null;
@@ -192,6 +190,8 @@ type MobileBooking = MvpBooking & {
   updatedAt?: string;
   staffId?: string | null;
   locationId?: string | null;
+  customerName?: string | null;
+  staffName?: string | null;
 };
 
 function StaffStars({
@@ -352,6 +352,21 @@ export default function App() {
   const [bookingCursor, setBookingCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<MobileBooking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
+  const [agendaDate, setAgendaDate] = useState<{
+    businessId: string;
+    day: string;
+  } | null>(null);
+  const [visitTarget, setVisitTarget] = useState<AppointmentStatus | null>(
+    null,
+  );
+  const [visitReason, setVisitReason] = useState("");
+  const [visitHistory, setVisitHistory] = useState<Awaited<
+    ReturnType<typeof businessAppointments.readAppointmentHistory>
+  > | null>(null);
+  const visitStatus = APPOINTMENT_STATUSES.find(
+    (status) => status === selected?.status,
+  );
+  const visitActions = visitStatus ? nextAppointmentStatuses(visitStatus) : [];
   const [result, setResult] = useState<MvpResult | null>(null);
   const [resultRead, setResultRead] = useState<
     "idle" | "loading" | "ready" | "error"
@@ -440,6 +455,10 @@ export default function App() {
     setCatalog(null);
     setBookings([]);
     setBookingCursor(null);
+    setAgendaDate(null);
+    setVisitTarget(null);
+    setVisitReason("");
+    setVisitHistory(null);
     setSelected(null);
     setResult(null);
     setResultRead("idle");
@@ -509,7 +528,7 @@ export default function App() {
               setBookings(page.items.map(asMobileBooking));
               setBookingCursor(page.nextCursor);
             }
-          } else if (business) {
+          } else if (business && !business.timezone) {
             const items = await api.request<MvpBooking[]>(
               `/businesses/${business.id}/appointments`,
             );
@@ -1076,7 +1095,7 @@ export default function App() {
       return;
     }
     setBookings(
-      business
+      business && !business.timezone
         ? await api.request<MvpBooking[]>(
             `/businesses/${business.id}/appointments`,
           )
@@ -1085,6 +1104,9 @@ export default function App() {
   }
   async function loadResult(item: MobileBooking) {
     setCancelTarget(null);
+    setVisitTarget(null);
+    setVisitReason("");
+    setVisitHistory(null);
     setSelected(item);
     setSummary("");
     setResult(null);
@@ -1120,21 +1142,55 @@ export default function App() {
     setNotice("Randevunuz iptal edildi.");
     await loadBookings();
   }
-  async function changeStatus(status: string) {
+  async function changeStatus(status: AppointmentStatus) {
     if (
       !selected ||
       mode !== "business" ||
-      !transitions[selected.status]?.includes(status)
+      !business?.canManageAppointments ||
+      selected.businessId !== business.id ||
+      !selected.updatedAt ||
+      !visitStatus ||
+      visitTarget !== status ||
+      !visitActions.includes(status)
     )
       return;
-    await api.request(
-      `/businesses/${selected.businessId}/appointments/${selected.id}/status`,
-      "PATCH",
-      { status },
-    );
-    setSelected({ ...selected, status });
-    setCancelTarget(null);
-    await loadBookings();
+    const reason = visitReason.trim();
+    if (
+      reason.length > 500 ||
+      (["CANCELLED", "NO_SHOW"].includes(status) && !reason)
+    ) {
+      setNotice(
+        "İptal veya gelmedi durumunda 1–500 karakterlik gerekçe girin.",
+      );
+      return;
+    }
+    const current = selected;
+    setVisitTarget(null);
+    setVisitReason("");
+    setVisitHistory(null);
+    try {
+      const receipt = await businessAppointments.changeAppointmentStatus(
+        api,
+        business.id,
+        {
+          id: current.id,
+          businessId: current.businessId,
+          status: visitStatus,
+          updatedAt: current.updatedAt!,
+        },
+        status,
+        reason,
+      );
+      setSelected({ ...current, ...receipt });
+      await loadBookings();
+      setNotice("Ziyaret durumu kaydedildi.");
+    } catch (error) {
+      // A conflicting or uncertain write must not leave a stale actionable visit.
+      setSelected(null);
+      setResult(null);
+      setResultRead("idle");
+      throw error;
+    }
   }
   const venue = catalog
     ? matches.find((x) => x.businessId === catalog.id)
@@ -2714,6 +2770,22 @@ export default function App() {
                     role={user.role}
                     busy={busy}
                     open={openWorkspaceDestination}
+                    openVisit={(appointment, day) => {
+                      if (
+                        !business.canManageAppointments ||
+                        appointment.businessId !== business.id
+                      )
+                        return;
+                      setAgendaDate({ businessId: business.id, day });
+                      navigate("bookings");
+                      void run(() =>
+                        loadResult({
+                          ...appointment,
+                          service: { name: appointment.serviceName },
+                          staffId: appointment.expertId,
+                        }),
+                      );
+                    }}
                   />
                 ) : (
                   <Text style={styles.title}>İşletmem</Text>
@@ -3383,7 +3455,7 @@ export default function App() {
                 </View>
                 {readFailure !== screen &&
                   !loading &&
-                  (mode === "customer" || business) &&
+                  (mode === "customer" || (business && !business.timezone)) &&
                   button("Randevuları yenile", () => loadBookings(), true)}
                 {mode === "business" && !business && (
                   <Text style={styles.notice}>
@@ -3392,7 +3464,7 @@ export default function App() {
                 )}
                 {!loading &&
                   readFailure !== screen &&
-                  (mode === "customer" || !!business) &&
+                  (mode === "customer" || (!!business && !business.timezone)) &&
                   !bookings.length && (
                     <View style={styles.empty}>
                       <StudioIcon name="bookings" size={32} />
@@ -3414,10 +3486,19 @@ export default function App() {
                   !loading &&
                   readFailure !== screen && (
                     <ExpertDay
-                      key={business.id}
+                      key={JSON.stringify([user.id, business.id])}
                       api={api}
                       businessId={business.id}
                       timezone={business.timezone}
+                      canManageSchedule={business.canManageSchedule === true}
+                      day={
+                        agendaDate?.businessId === business.id
+                          ? agendaDate.day
+                          : todayIso(0, business.timezone)
+                      }
+                      onDayChange={(day) =>
+                        setAgendaDate({ businessId: business.id, day })
+                      }
                       busy={busy}
                       run={run}
                       open={(item) => loadResult(item)}
@@ -3485,11 +3566,26 @@ export default function App() {
                       {statusLabels[selected.status]}
                     </Text>
                     {mode === "business" && business && (
-                      <Text style={styles.body}>
-                        Müşteri:{" "}
-                        {businessBookingEmail(selected, business.id) ??
-                          "İletişim bilgisi yok"}
-                      </Text>
+                      <>
+                        <Text style={styles.heading}>
+                          {selected.customerName ||
+                            businessBookingEmail(selected, business.id) ||
+                            "Müşteri profili"}
+                        </Text>
+                        {selected.staffName && (
+                          <Text style={styles.body}>
+                            Uzman: {selected.staffName}
+                          </Text>
+                        )}
+                        {selected.endsAt && (
+                          <Text style={styles.body}>
+                            Bitiş: {dateLabel(selected.endsAt)}
+                          </Text>
+                        )}
+                        <Text style={styles.price}>
+                          {formatPrice(selected.price, selected.currency)}
+                        </Text>
+                      </>
                     )}
                     {showAppointmentMessaging &&
                       mode === "customer" &&
@@ -3612,40 +3708,101 @@ export default function App() {
                                 run={run}
                               />
                             )}
-                          {(transitions[selected.status] ?? []).map((status) =>
-                            status === "CANCELLED" ? (
-                              cancelTarget === selected.id ? (
-                                <View key={status}>
-                                  <Text style={styles.body}>
-                                    Randevu iptal edilecek.
-                                  </Text>
-                                  {button("İptali onayla", () =>
-                                    changeStatus("CANCELLED"),
-                                  )}
-                                  {button(
-                                    "Vazgeç",
-                                    async () => {
-                                      setCancelTarget(null);
-                                    },
-                                    true,
-                                  )}
-                                </View>
-                              ) : (
-                                button(
-                                  actionLabels[status] ?? "Durumu güncelle",
-                                  async () => {
-                                    setCancelTarget(selected.id);
-                                  },
-                                  true,
-                                )
-                              )
-                            ) : (
+                          {visitTarget ? (
+                            <View style={{ gap: 8 }}>
+                              <Text style={styles.heading}>
+                                {statusLabels[selected.status]} →{" "}
+                                {statusLabels[visitTarget]}
+                              </Text>
+                              <Text style={styles.body}>
+                                Durum değişikliği tahsilat veya iade oluşturmaz.
+                              </Text>
+                              <TextInput
+                                accessibilityLabel="İşlem gerekçesi"
+                                placeholder={
+                                  ["CANCELLED", "NO_SHOW"].includes(visitTarget)
+                                    ? "Gerekçe (zorunlu)"
+                                    : "Gerekçe (isteğe bağlı)"
+                                }
+                                placeholderTextColor={palette.muted}
+                                value={visitReason}
+                                onChangeText={setVisitReason}
+                                maxLength={500}
+                                editable={!busy}
+                                style={styles.input}
+                              />
+                              {button("Durumu onayla", () =>
+                                changeStatus(visitTarget),
+                              )}
+                              {button(
+                                "Vazgeç",
+                                async () => {
+                                  setVisitTarget(null);
+                                  setVisitReason("");
+                                },
+                                true,
+                              )}
+                            </View>
+                          ) : selected.updatedAt ? (
+                            visitActions.map((status) =>
                               button(
                                 actionLabels[status] ?? "Durumu güncelle",
-                                () => changeStatus(status),
+                                async () => {
+                                  setVisitTarget(status);
+                                  setVisitReason("");
+                                },
                                 true,
-                              )
-                            ),
+                              ),
+                            )
+                          ) : visitActions.length > 0 ? (
+                            <Text style={styles.body}>
+                              Güncel işlem sürümü alınamadı. Takvimden tekrar
+                              açın.
+                            </Text>
+                          ) : null}
+                          {button(
+                            "Durum geçmişi",
+                            async () => {
+                              setVisitHistory(null);
+                              setVisitHistory(
+                                await businessAppointments.readAppointmentHistory(
+                                  api,
+                                  business.id,
+                                  selected.id,
+                                ),
+                              );
+                            },
+                            true,
+                          )}
+                          {visitHistory && (
+                            <View style={{ gap: 6 }}>
+                              {!visitHistory.length && (
+                                <Text style={styles.body}>
+                                  Geçmiş kaydı yok.
+                                </Text>
+                              )}
+                              {visitHistory.map((entry) => (
+                                <View
+                                  key={entry.id}
+                                  style={{
+                                    borderBottomWidth: 1,
+                                    borderColor: palette.border,
+                                    paddingVertical: 8,
+                                  }}
+                                >
+                                  <Text>
+                                    {entry.fromStatus
+                                      ? statusLabels[entry.fromStatus] + " → "
+                                      : ""}
+                                    {statusLabels[entry.toStatus]}
+                                  </Text>
+                                  <Text style={styles.small}>
+                                    {dateLabel(entry.changedAt)}
+                                    {entry.reason ? " · " + entry.reason : ""}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
                           )}
                           {selected.status === "COMPLETED" &&
                             resultRead === "ready" &&

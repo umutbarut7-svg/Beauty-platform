@@ -191,6 +191,19 @@ export function DailyBoard({
             {b.canWriteFinance ? "Hareketleri gör" : "Gün sonunu gör"}
           </button>
         )}
+        {day.calendar && (
+          <button disabled={busy} onClick={() => open("appointments")}>
+            <span>
+              <Glyph name="calendar" /> Randevular
+            </span>
+            <strong>
+              {day.calendar.counts.all}
+              {day.calendar.more ? "+" : ""}
+            </strong>
+            {day.calendar.remaining}
+            {day.calendar.more ? "+" : ""} gün içinde kalan
+          </button>
+        )}
         {day.capacity !== undefined && (
           <button
             disabled={busy}

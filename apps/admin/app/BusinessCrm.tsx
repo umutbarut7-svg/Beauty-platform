@@ -438,7 +438,46 @@ export function BusinessCrm({
           <button type="button" disabled={busy} onClick={clearDetail}>
             Müşteri listesine dön
           </button>
-          <h4>{label(detail.customer)}</h4>
+          <div className="oz-crm-profile">
+            <span className="oz-initial" aria-hidden="true">
+              {label(detail.customer)
+                .trim()
+                .slice(0, 1)
+                .toLocaleUpperCase("tr-TR")}
+            </span>
+            <div>
+              <h3>{label(detail.customer)}</h3>
+              <p>
+                {[detail.customer.phone, detail.customer.email]
+                  .filter(Boolean)
+                  .join(" · ") || "İletişim bilgisi kayıtlı değil"}
+              </p>
+            </div>
+          </div>
+          <div className="oz-crm-stats">
+            <div>
+              <small>Tamamlanan</small>
+              <strong>{detail.summary.completedAppointments}</strong>
+            </div>
+            <div>
+              <small>Yaklaşan</small>
+              <strong>{detail.summary.upcomingAppointments}</strong>
+            </div>
+            {detail.summary.lastVisitAt && (
+              <div>
+                <small>Son ziyaret</small>
+                <strong>{time(detail.summary.lastVisitAt, timezone)}</strong>
+              </div>
+            )}
+            {detail.summary.nextAppointmentAt && (
+              <div>
+                <small>Sonraki randevu</small>
+                <strong>
+                  {time(detail.summary.nextAppointmentAt, timezone)}
+                </strong>
+              </div>
+            )}
+          </div>
           {detail.customer.updatedAt && !nameEdit && (
             <button
               type="button"
@@ -645,22 +684,6 @@ export function BusinessCrm({
             <dd>{detail.customer.accountEmail ?? "—"}</dd>
             <dt>Alternatif e-posta</dt>
             <dd>{detail.customer.alternateEmail ?? "—"}</dd>
-            <dt>Tamamlanan randevu</dt>
-            <dd>{detail.summary.completedAppointments}</dd>
-            <dt>Yaklaşan randevu</dt>
-            <dd>{detail.summary.upcomingAppointments}</dd>
-            {detail.summary.lastVisitAt && (
-              <>
-                <dt>Son ziyaret</dt>
-                <dd>{time(detail.summary.lastVisitAt, timezone)}</dd>
-              </>
-            )}
-            {detail.summary.nextAppointmentAt && (
-              <>
-                <dt>Sonraki randevu</dt>
-                <dd>{time(detail.summary.nextAppointmentAt, timezone)}</dd>
-              </>
-            )}
           </dl>
           {!!detail.customer.tags?.length && (
             <p>
