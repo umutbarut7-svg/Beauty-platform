@@ -336,29 +336,7 @@ export function ServiceMatchPanel({
           )}
         </p>
       )}
-      {pins.length > 0 && (
-        <details className="oz-places">
-          <summary>Konum özeti · {pins.length} işletme</summary>
-          <div className="oz-map">
-            <span>Kuzey ↑</span>
-            {pins.map(({ row, left, top }, i) => (
-              <a
-                key={row.businessId}
-                aria-label={row.name}
-                href={"#salon-" + row.businessId}
-                style={{ left: left + "%", top: top + "%" }}
-              >
-                {i + 1}
-              </a>
-            ))}
-          </div>
-          {pins.map(({ row }, i) => (
-            <a key={row.businessId} href={"#salon-" + row.businessId}>
-              {i + 1} · {row.name}
-            </a>
-          ))}
-        </details>
-      )}
+      {pins.length > 0 && <LocationOverview pins={pins} />}
       <div className="discovery-results">
         {rows.map((b) => (
           <article
@@ -678,5 +656,105 @@ export function ServiceMatchPanel({
         </p>
       )}
     </section>
+  );
+}
+
+function LocationOverview({
+  pins,
+}: {
+  pins: ReturnType<typeof storefront.places<DiscoveryMatch>>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [chosen, choose] = useState<string>();
+  const index = Math.max(
+    0,
+    pins.findIndex(({ row }) => row.businessId === chosen),
+  );
+  const active = pins[index]?.row;
+  if (!active) return null;
+  function step(by: number) {
+    const target = pins[(index + by + pins.length) % pins.length];
+    if (target) choose(target.row.businessId);
+  }
+  return (
+    <details
+      className="oz-places"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Konum özeti · {pins.length} işletme</summary>
+      <div className="oz-map">
+        <span>Kuzey ↑</span>
+        {pins.map(({ row, left, top }, i) => (
+          <button
+            type="button"
+            key={row.businessId}
+            aria-pressed={index === i}
+            aria-label={row.name + " · " + (i + 1)}
+            onClick={() => choose(row.businessId)}
+            style={{ left: left + "%", top: top + "%" }}
+          >
+            {i + 1}
+          </button>
+        ))}
+      </div>
+      <div className="oz-map-controls">
+        {pins.length > 1 && (
+          <button
+            type="button"
+            onClick={() => step(-1)}
+            aria-label="Önceki işletme"
+          >
+            ‹
+          </button>
+        )}
+        {active.cover && (
+          <img
+            className="oz-pin-cover"
+            loading="lazy"
+            src={active.cover}
+            alt=""
+            referrerPolicy="no-referrer"
+          />
+        )}
+        <div aria-live="polite" aria-atomic="true">
+          <small>
+            {index + 1} / {pins.length} ·{" "}
+            {[active.district, active.city].filter(Boolean).join(" · ") ||
+              "Konum"}
+          </small>
+          <a href={"#salon-" + active.businessId}>{active.name} ›</a>
+        </div>
+        {pins.length > 1 && (
+          <button
+            type="button"
+            onClick={() => step(1)}
+            aria-label="Sonraki işletme"
+          >
+            ›
+          </button>
+        )}
+      </div>
+      {open && active.point && (
+        <StreetDetail
+          key={active.businessId}
+          point={active.point}
+          name={active.name}
+        />
+      )}
+      {pins.length > 1 && (
+        <details>
+          <summary>Konum listesini aç</summary>
+          {pins.map(({ row }, i) => (
+            <a
+              className="oz-place-link"
+              key={row.businessId}
+              href={"#salon-" + row.businessId}
+            >
+              {i + 1} · {row.name}
+            </a>
+          ))}
+        </details>
+      )}
+    </details>
   );
 }
