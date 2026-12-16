@@ -651,6 +651,25 @@ describe("AppointmentsService", () => {
       ),
     ).rejects.toThrow("Appointment not found");
   });
+  it("distinguishes repeated rollbacks from a booked slot and never retries a timeout", async () => {
+    const { service, prisma } = fixture();
+    const transaction = vi.spyOn(prisma, "$transaction");
+    const create = () =>
+      service.create(customerUser, "business", {
+        serviceId: "service",
+        locationId: "location",
+        staffMemberId: "staff-member",
+        startsAt: "2030-01-07T10:00:00.000Z",
+      });
+    transaction.mockRejectedValue({ code: "P2034" });
+    await expect(create()).rejects.toMatchObject({
+      response: { statusCode: 409, code: "BOOKING_TRANSACTION_CONFLICT" },
+    });
+    expect(transaction).toHaveBeenCalledTimes(3);
+    transaction.mockClear().mockRejectedValue({ code: "P2028" });
+    await expect(create()).rejects.toMatchObject({ code: "P2028" });
+    expect(transaction).toHaveBeenCalledTimes(1);
+  });
   it("maps a concurrent database exclusion violation to 409", async () => {
     await expect(
       fixture({ overlap: true }).service.create(customerUser, "business", {

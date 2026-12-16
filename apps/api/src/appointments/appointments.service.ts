@@ -947,15 +947,16 @@ export class AppointmentsService {
           attempt < 2 &&
           ((!publicBooking && identityRace) || prismaError?.code === "P2034")
         ) {
-          if (publicBooking)
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, 20 * (attempt + 1)),
-            );
+          // Space out confirmed rollbacks so competing writes can finish.
+          if (prismaError?.code === "P2034") {
+            const delay = 50 * (attempt + 1) + Math.floor(Math.random() * 25);
+            await new Promise<void>((resolve) => setTimeout(resolve, delay));
+          }
           continue;
         }
         // Contention can affect rows unrelated to the selected slot.
         // Keep the conflict status, but never claim another booking exists.
-        if (publicBooking && prismaError?.code === "P2034")
+        if (prismaError?.code === "P2034")
           throw new ConflictException({
             statusCode: 409,
             error: "Conflict",
