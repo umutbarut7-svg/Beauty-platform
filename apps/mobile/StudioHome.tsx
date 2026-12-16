@@ -146,13 +146,15 @@ export function CustomerHome({
             style={({ pressed }) => [s.sector, pressed && { opacity: 0.75 }]}
           >
             <View
-              style={{ width: "100%", aspectRatio: 1.45, overflow: "hidden" }}
+              style={{ width: "100%", paddingTop: "69%", overflow: "hidden" }}
             >
               <Image
                 // eslint-disable-next-line @typescript-eslint/no-require-imports
                 source={require("./assets/sectors.jpg")}
                 accessible={false}
                 style={{
+                  position: "absolute",
+                  top: 0,
                   width: "300%",
                   height: "100%",
                   left: i === 0 ? "0%" : i === 1 ? "-100%" : "-200%",
@@ -175,13 +177,59 @@ export function CustomerHome({
           <View
             style={{
               width: "100%",
-              aspectRatio: 1.45,
-              backgroundColor: "#28183c",
-              alignItems: "center",
-              justifyContent: "center",
+              paddingTop: "69%",
+              backgroundColor: "#211732",
+              overflow: "hidden",
             }}
+            accessible={false}
           >
-            <StudioIcon name="discover" size={25} color="#e4cbff" />
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { alignItems: "center", justifyContent: "center" },
+              ]}
+            >
+              {(
+                [
+                  [-30, "28%"],
+                  [25, "70%"],
+                  [80, "46%"],
+                ] as const
+              ).map(([angle, top]) => (
+                <View
+                  key={angle}
+                  style={{
+                    position: "absolute",
+                    height: 2,
+                    width: "145%",
+                    top,
+                    backgroundColor: "#493760",
+                    transform: [{ rotate: angle + "deg" }],
+                  }}
+                />
+              ))}
+              <View
+                style={{
+                  width: 23,
+                  height: 23,
+                  borderRadius: 12,
+                  backgroundColor: "#7d2ada",
+                  borderWidth: 2,
+                  borderColor: "#dfbeff",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 4,
+                    backgroundColor: "white",
+                  }}
+                />
+              </View>
+            </View>
           </View>
           <View style={s.sectorLabel}>
             <StudioIcon name="discover" size={16} />

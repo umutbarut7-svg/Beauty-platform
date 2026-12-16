@@ -5,6 +5,7 @@ import { PurchaseReceipt } from "./PurchaseReceipt";
 import { useEffect, useRef, useState } from "react";
 import {
   b2bCatalogSearchParams,
+  validateCatalogPage,
   b2bQuoteBelongsTo,
   verifyB2BQuoteReceipt,
 } from "@beauty-platform/types";
@@ -150,6 +151,7 @@ export function BusinessB2B({
     const next = await api.request<ProductPage<B2BSupplier>>(
       `${base}/suppliers?${params}`,
     );
+    validateCatalogPage(next, "suppliers", prior?.nextCursor);
     setSuppliers(append(prior, next));
     setCatalogFilter(filter);
     if (!prior) {
@@ -171,6 +173,7 @@ export function BusinessB2B({
     const next = await api.request<ProductPage<B2BProduct>>(
       `${base}/suppliers/${selected.id}/products?${params}`,
     );
+    validateCatalogPage(next, "products", prior?.nextCursor);
     setSupplier(selected);
     setProducts(append(prior, next));
     if (!prior) setProduct(null);

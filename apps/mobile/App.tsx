@@ -9,7 +9,7 @@ import { CustomerHome, BusinessHome, PassportIntro } from "./StudioHome";
 import { StudioIcon } from "./StudioIcon";
 import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { WhatsappReminder } from "./WhatsappReminder";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Image,
   Linking,
@@ -3129,50 +3129,57 @@ export default function App() {
                   true,
                 )}
                 <Text style={styles.title}>{business.name}</Text>
-                {business.canWriteFinance && (
-                  <View style={styles.card}>
-                    <SalesTicket
-                      api={api}
-                      authScopeKey={user.id}
-                      businessId={business.id}
-                      appointmentId={null}
-                      pendingStore={pendingTickets.current}
-                      busy={busy}
-                      run={run}
-                      renderCollection={(ticketId) => (
-                        <AppointmentCollection
+                <InventoryWorkspace
+                  key={JSON.stringify([user.id, business.id])}
+                  busy={busy}
+                  retail={
+                    business.canWriteFinance ? (
+                      <View style={styles.card}>
+                        <SalesTicket
                           api={api}
                           authScopeKey={user.id}
                           businessId={business.id}
-                          appointmentId={ticketId}
-                          retail
-                          pendingStore={pendingCollections.current}
-                          ticketStore={pendingTickets.current}
-                          returnStore={pendingReturns.current}
+                          appointmentId={null}
+                          pendingStore={pendingTickets.current}
                           busy={busy}
                           run={run}
+                          renderCollection={(ticketId) => (
+                            <AppointmentCollection
+                              api={api}
+                              authScopeKey={user.id}
+                              businessId={business.id}
+                              appointmentId={ticketId}
+                              retail
+                              pendingStore={pendingCollections.current}
+                              ticketStore={pendingTickets.current}
+                              returnStore={pendingReturns.current}
+                              busy={busy}
+                              run={run}
+                            />
+                          )}
                         />
-                      )}
+                      </View>
+                    ) : null
+                  }
+                >
+                  <View style={styles.card}>
+                    <ProductInventory
+                      timezone={business.timezone}
+                      onRestock={(query, unit) => {
+                        setRestock({ businessId: business.id, query, unit });
+                        setScreen("b2b");
+                      }}
+                      key={JSON.stringify([user.id, business.id])}
+                      api={api}
+                      businessId={business.id}
+                      authScopeKey={user.id}
+                      pendingStore={pendingStock.current}
+                      pendingImportStore={pendingProductImports.current}
+                      busy={busy}
+                      run={run}
                     />
                   </View>
-                )}
-                <View style={styles.card}>
-                  <ProductInventory
-                    timezone={business.timezone}
-                    onRestock={(query, unit) => {
-                      setRestock({ businessId: business.id, query, unit });
-                      setScreen("b2b");
-                    }}
-                    key={JSON.stringify([user.id, business.id])}
-                    api={api}
-                    businessId={business.id}
-                    authScopeKey={user.id}
-                    pendingStore={pendingStock.current}
-                    pendingImportStore={pendingProductImports.current}
-                    busy={busy}
-                    run={run}
-                  />
-                </View>
+                </InventoryWorkspace>
               </>
             )}
             {mode === "business" &&
@@ -4592,5 +4599,54 @@ function ExpertChoice({
         })}
       </View>
     </View>
+  );
+}
+
+function InventoryWorkspace({
+  busy,
+  retail,
+  children,
+}: {
+  busy: boolean;
+  retail: ReactNode;
+  children: ReactNode;
+}) {
+  const styles = useAppStyles();
+  const [sales, showSales] = useState(false);
+  const active = !!retail && sales;
+  return (
+    <>
+      {retail && (
+        <View accessibilityRole="tablist" style={styles.segmented}>
+          {["Stok", "Satış ve siparişler"].map((label, i) => {
+            const selected = active === (i === 1);
+            return (
+              <Pressable
+                key={label}
+                accessibilityRole="tab"
+                accessibilityState={{ selected, disabled: busy }}
+                disabled={busy}
+                onPress={() => showSales(i === 1)}
+                style={[
+                  styles.segment,
+                  { minHeight: 44 },
+                  selected && styles.segmentActive,
+                ]}
+              >
+                <Text
+                  style={selected ? styles.segmentTextActive : styles.small}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      <View style={active ? { display: "none" } : undefined}>{children}</View>
+      {retail && (
+        <View style={active ? undefined : { display: "none" }}>{retail}</View>
+      )}
+    </>
   );
 }

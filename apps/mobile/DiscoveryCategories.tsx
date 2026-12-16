@@ -142,7 +142,7 @@ export function DiscoveryCategories({
                   <View
                     style={{
                       width: "100%",
-                      aspectRatio: 1.25,
+                      paddingTop: "80%",
                       overflow: "hidden",
                       borderRadius: 10,
                     }}
@@ -152,6 +152,8 @@ export function DiscoveryCategories({
                       source={require("./assets/sectors.jpg")}
                       accessible={false}
                       style={{
+                        position: "absolute",
+                        top: 0,
                         width: "300%",
                         height: "100%",
                         left:

@@ -239,3 +239,57 @@ export async function receivePurchase(
     revision: r.revision,
   };
 }
+
+/** Validate catalog results before replacing the displayed supplier or product list. */
+export function validateCatalogPage<T extends B2BSupplier | B2BProduct>(
+  page: { items: T[]; nextCursor: string | null },
+  scope: T extends B2BSupplier ? "suppliers" : "products",
+  after?: string | null,
+) {
+  const invalid = () =>
+    new Error("Tedarik kataloğu doğrulanamadı. Lütfen tekrar deneyin.");
+  if (
+    !page ||
+    !Array.isArray(page.items) ||
+    page.items.length > 50 ||
+    (page.nextCursor !== null &&
+      (!resourceId(page.nextCursor) ||
+        page.items.length !== 50 ||
+        page.items.at(-1)?.id !== page.nextCursor))
+  )
+    throw invalid();
+  const ids = new Set<string>();
+  for (const item of page.items) {
+    if (
+      !resourceId(item?.id) ||
+      ids.has(item.id) ||
+      item.id === after ||
+      typeof item.name !== "string" ||
+      !item.name.trim()
+    )
+      throw invalid();
+    ids.add(item.id);
+    if (scope === "suppliers") {
+      if (
+        !("supplierProfile" in item) ||
+        typeof item.isVerified !== "boolean" ||
+        typeof item.supplierProfile?.description !== "string" ||
+        !["BRAND", "MANUFACTURER", "DISTRIBUTOR", "WHOLESALER"].includes(
+          item.supplierProfile.kind,
+        )
+      )
+        throw invalid();
+    } else if (
+      !("sku" in item) ||
+      typeof item.sku !== "string" ||
+      !(item.brand === null || typeof item.brand === "string") ||
+      !(item.description === null || typeof item.description === "string") ||
+      typeof item.price !== "string" ||
+      !/^\d{1,16}(?:\.\d{1,3})?$/.test(item.price) ||
+      typeof item.currency !== "string" ||
+      !/^[A-Z]{3}$/.test(item.currency) ||
+      !["UNIT", "ML", "G"].includes(item.unit)
+    )
+      throw invalid();
+  }
+}

@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   b2bCatalogSearchParams,
+  validateCatalogPage,
   b2bQuoteBelongsTo,
   verifyB2BQuoteReceipt,
 } from "@beauty-platform/types";
@@ -187,6 +188,7 @@ export function BusinessB2B({
     const page = await api.request<ProductPage<B2BSupplier>>(
       `${base}/suppliers?${params}`,
     );
+    validateCatalogPage(page, "suppliers", more ? supplierCursor : null);
     setSuppliers(
       more
         ? [
@@ -217,6 +219,7 @@ export function BusinessB2B({
     const page = await api.request<ProductPage<B2BProduct>>(
       `${base}/suppliers/${selected.id}/products?${params}`,
     );
+    validateCatalogPage(page, "products", more ? productCursor : null);
     setSupplier(selected);
     setProducts(
       more

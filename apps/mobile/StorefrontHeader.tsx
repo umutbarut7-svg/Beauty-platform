@@ -110,6 +110,7 @@ export function StorefrontHeader({
           style={{
             width: "100%",
             aspectRatio: 1.85,
+            minHeight: 144,
             maxHeight: 330,
             borderRadius: 18,
             borderWidth: 1,
@@ -130,7 +131,12 @@ export function StorefrontHeader({
             ✓ Doğrulanmış işletme
           </Text>
         )}
-        {!!location && <Text style={small}>{location}</Text>}
+        {!!location && (
+          <Text style={small}>
+            {catalog.isVerified ? " · " : ""}
+            {location}
+          </Text>
+        )}
       </View>
       {(orzell || google) && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>

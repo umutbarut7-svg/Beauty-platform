@@ -173,7 +173,7 @@ export function DiscoveryMap({
         onLayout={(e) => measure(e.nativeEvent.layout.width)}
         style={{
           width: "100%",
-          aspectRatio: 2,
+          height: width > 0 ? width / 2 : 160,
           borderRadius: 14,
           backgroundColor: p.field,
           overflow: "hidden",

@@ -60,7 +60,7 @@ export function AppText({ style, ...props }: TextProps) {
           letterSpacing: 0.05,
           fontFamily:
             Platform.OS === "web"
-              ? "system-ui"
+              ? '-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
               : Platform.OS === "ios"
                 ? "System"
                 : "sans-serif",
