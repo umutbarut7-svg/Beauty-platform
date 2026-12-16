@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   parseProduct,
+  stockLevel,
+  summarizeStockMovements,
   readMovements,
   readProducts,
   editProduct,
@@ -272,5 +274,72 @@ describe("confirmed stock movements", () => {
     await expect(postStockMovement({ request }, "b", command)).rejects.toThrow(
       "scope",
     );
+  });
+});
+
+describe("shared inventory card quantities", () => {
+  it("classifies active, depleted, critically low and inactive stock exactly", () => {
+    const scoped = parseProduct(product, "a");
+    expect(stockLevel(scoped)).toEqual({
+      status: "low",
+      restock: true,
+      shortage: "0.875",
+    });
+    expect(
+      stockLevel({ ...scoped, stockQuantity: "0", lowStockThreshold: "0" }),
+    ).toEqual({ status: "empty", restock: true, shortage: "0" });
+    expect(stockLevel({ ...scoped, stockQuantity: "2" })).toEqual({
+      status: "low",
+      restock: true,
+      shortage: "0",
+    });
+    expect(
+      stockLevel({
+        ...scoped,
+        stockQuantity: "1000000000000000.001",
+        lowStockThreshold: "1000000000000000",
+      }),
+    ).toEqual({ status: "available", restock: false, shortage: "0" });
+    expect(stockLevel({ ...scoped, isActive: false }).restock).toBe(false);
+  });
+  it("adds only loaded unique movements using exact quantities", () => {
+    const rows = [
+      {
+        ...movement,
+        id: "opening",
+        direction: "IN" as const,
+        quantity: "215",
+        quantityAfter: "215",
+      },
+      {
+        ...movement,
+        id: "use",
+        direction: "OUT" as const,
+        quantity: "45",
+        quantityAfter: "170",
+      },
+      {
+        ...movement,
+        id: "use",
+        direction: "OUT" as const,
+        quantity: "45",
+        quantityAfter: "170",
+      },
+      {
+        ...movement,
+        id: "partial",
+        direction: "OUT" as const,
+        quantity: "0.125",
+        quantityAfter: "169.875",
+      },
+    ];
+    expect(summarizeStockMovements(rows)).toEqual({
+      incoming: "215",
+      outgoing: "45.125",
+    });
+    expect(summarizeStockMovements([])).toEqual({
+      incoming: "0",
+      outgoing: "0",
+    });
   });
 });

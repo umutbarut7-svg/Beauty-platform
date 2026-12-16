@@ -226,6 +226,50 @@ const scale = (v: string) => {
 };
 const unscale = (v: bigint) =>
   (v / 1000n).toString() + "." + (v % 1000n).toString().padStart(3, "0");
+/** Exact level and shortage for both mobile and desktop, including fractional
+ * stock and large quantities that cannot be compared safely as Number. */
+export function stockLevel(
+  product: Pick<
+    ScopedProduct,
+    "stockQuantity" | "lowStockThreshold" | "isActive"
+  >,
+) {
+  const stock = scale(decimal(product.stockQuantity));
+  const threshold = scale(decimal(product.lowStockThreshold));
+  const status: "inactive" | "empty" | "low" | "available" = !product.isActive
+    ? "inactive"
+    : stock === 0n
+      ? "empty"
+      : stock <= threshold
+        ? "low"
+        : "available";
+  return {
+    status,
+    restock: product.isActive && stock <= threshold,
+    shortage: unscale(stock < threshold ? threshold - stock : 0n).replace(
+      /\.?0+$/,
+      "",
+    ),
+  };
+}
+
+/** Totals describe the loaded ledger rows, not an estimated opening balance. */
+export function summarizeStockMovements(items: readonly StockMovement[]) {
+  let incoming = 0n,
+    outgoing = 0n;
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    const amount = scale(decimal(item.quantity));
+    if (item.direction === "IN") incoming += amount;
+    else if (item.direction === "OUT") outgoing += amount;
+    else throw new Error("Invalid stock movement direction");
+  }
+  const display = (n: bigint) => unscale(n).replace(/\.?0+$/, "");
+  return { incoming: display(incoming), outgoing: display(outgoing) };
+}
+
 function calculateStock(
   businessId: string,
   product: ScopedProduct,
