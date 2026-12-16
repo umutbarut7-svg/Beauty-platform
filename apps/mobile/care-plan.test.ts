@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { careDates, planError, type Plan } from "./care-plan";
+import {
+  careDates,
+  planError,
+  toggleArea,
+  included,
+  type Plan,
+} from "./care-plan";
 const hair: Plan = { date: "2028-02-28", goal: "A", step: "B", interval: 1 };
 const skin: Plan = { date: "2028-02-29", goal: "C", step: "D", interval: 0 };
 it("separates areas, including across leap day", () => {
@@ -25,4 +31,18 @@ it("keeps the other program when an area is invalid or removed", () => {
   expect(careDates({ hair }, "both")).toEqual(
     careDates({ hair, skin }, "hair"),
   );
+});
+
+it("supports every independent selection and never leaves an empty panel", () => {
+  expect(toggleArea("hair", "hair")).toBe("hair");
+  expect(toggleArea("hair", "skin")).toBe("both");
+  expect(toggleArea("both", "nail")).toBe("all");
+  expect(toggleArea("all", "hair")).toBe("skin-nail");
+  expect(toggleArea("all", "skin")).toBe("hair-nail");
+  expect(toggleArea("skin-nail", "skin")).toBe("nail");
+  expect(included("both", "nail")).toBe(false);
+  const nail = { ...skin, goal: "Tırnak" };
+  expect(
+    careDates({ hair, skin, nail }, "skin-nail").map((x) => x.area),
+  ).toEqual(["skin", "nail"]);
 });

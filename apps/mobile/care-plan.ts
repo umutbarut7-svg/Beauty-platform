@@ -1,6 +1,6 @@
 import { bookingDateError, todayIso } from "./presentation";
-export type Area = "hair" | "skin";
-export type Selection = Area | "both";
+export type Area = "hair" | "skin" | "nail";
+export type Selection = Area | "both" | "hair-nail" | "skin-nail" | "all";
 export type Plan = {
   goal: string;
   step: string;
@@ -11,9 +11,31 @@ export type Plan = {
   completed?: string[];
 };
 export type Plans = Partial<Record<Area, Plan>>;
-export const areas = ["hair", "skin"] as const;
+export const areas = ["hair", "skin", "nail"] as const;
+const selections: Record<Selection, readonly Area[]> = {
+  hair: ["hair"],
+  skin: ["skin"],
+  nail: ["nail"],
+  both: ["hair", "skin"],
+  "hair-nail": ["hair", "nail"],
+  "skin-nail": ["skin", "nail"],
+  all: areas,
+};
 export function included(choice: Selection, area: Area) {
-  return choice === "both" || choice === area;
+  return selections[choice].includes(area);
+}
+export function toggleArea(choice: Selection, area: Area): Selection {
+  const selected = areas.filter((key) =>
+    key === area ? !included(choice, key) : included(choice, key),
+  );
+  if (!selected.length) return choice;
+  return (
+    (Object.keys(selections) as Selection[]).find(
+      (key) =>
+        selections[key].length === selected.length &&
+        selected.every((a) => included(key, a)),
+    ) ?? choice
+  );
 }
 export function planError(draft: Plan, today = todayIso()) {
   if (

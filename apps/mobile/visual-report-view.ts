@@ -1,15 +1,31 @@
-import type { MvpVisualSession } from "@beauty-platform/types";
+import type {
+  MvpVisualSession,
+  PhotoCapability,
+  VisualArea,
+} from "@beauty-platform/types";
 
-// SKIN is a read-only status until its own provider, policy, quality and cost
-// acceptance exists. Never infer permission from the available HAIR capability.
-export function skinReadiness(value: unknown): "closed" | "unverified" {
-  const row = value as Record<string, unknown> | null;
-  return row?.area === "SKIN" &&
-    row.available === false &&
-    row.policy === null &&
-    row.reason === "SKIN_PROVIDER_ACCEPTANCE_REQUIRED"
-    ? "closed"
-    : "unverified";
+// A readiness response is useful only for the explicitly requested area.
+export function areaCapability(raw: unknown, expected: VisualArea) {
+  const row = raw as PhotoCapability | null;
+  const policy = row?.policy;
+  if (
+    row?.area === expected &&
+    row.available === true &&
+    policy &&
+    typeof policy.version === "string" &&
+    policy.version.trim() &&
+    typeof policy.notice === "string" &&
+    policy.notice.trim() &&
+    Number.isFinite(policy.retentionHours) &&
+    policy.retentionHours > 0
+  )
+    return row;
+  return {
+    area: expected,
+    available: false,
+    policy: null,
+    reason: "AREA_READINESS_REQUIRED",
+  };
 }
 
 // The server owns consent and attribution. Reject incomplete or stale responses
@@ -17,10 +33,12 @@ export function skinReadiness(value: unknown): "closed" | "unverified" {
 export function visibleVisualReport(
   session: MvpVisualSession | null,
   now = Date.now(),
+  expectedArea: VisualArea = "HAIR",
 ) {
   if (
+    !["HAIR", "SKIN", "NAIL"].includes(expectedArea) ||
     !session ||
-    session.area !== "HAIR" ||
+    session.area !== expectedArea ||
     !session.output ||
     session.provider !== "OPENAI" ||
     typeof session.model !== "string" ||
@@ -57,14 +75,16 @@ export function visibleVisualReport(
   if (
     out.status === "PLAN"
       ? !out.steps.length || out.questions.length || !out.searchQuery.trim()
-      : !out.questions.length
+      : !out.questions.length ||
+        out.steps.length > 0 ||
+        !!out.searchQuery.trim()
   )
     return null;
   return out;
 }
 
 export type ReportPreview = {
-  area: "HAIR" | "SKIN";
+  area: VisualArea;
   sessionId: string;
   attempts: number;
   expiresAt: string;
@@ -76,7 +96,7 @@ export function reportPreviewUri(
   now = Date.now(),
 ) {
   if (
-    !visibleVisualReport(session, now) ||
+    !visibleVisualReport(session, now, session.area) ||
     preview?.area !== session.area ||
     preview?.sessionId !== session.id ||
     preview.attempts !== session.attempts ||

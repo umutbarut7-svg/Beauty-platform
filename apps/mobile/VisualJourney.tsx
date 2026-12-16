@@ -10,7 +10,7 @@ import {
 } from "react";
 import { ApiError } from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
-import { visibleVisualReport } from "./visual-report-view";
+import { areaCapability, visibleVisualReport } from "./visual-report-view";
 import {
   AppState,
   Platform,
@@ -32,9 +32,29 @@ import type {
   PhotoCapability,
   SemanticMatches,
   VisualMatchingStatus,
+  VisualArea,
 } from "@beauty-platform/types";
 
+const areaDetails = {
+  HAIR: {
+    label: "Saç",
+    photo:
+      "Saç diplerinden uçlara kadar kadraja al. Gün ışığında, filtresiz ve net bir fotoğraf seç. Yüzünün görünmesi gerekmiyor.",
+  },
+  SKIN: {
+    label: "Cilt",
+    photo:
+      "Yalnızca değerlendirmek istediğin cilt alanını, eşit ışıkta ve filtresiz çek. Kimlik bilgilerini kadraja alma.",
+  },
+  NAIL: {
+    label: "Tırnak",
+    photo:
+      "Yalnızca tırnaklarını ve yakın çevresini, eşit gün ışığında ve filtresiz kadraja al.",
+  },
+} as const;
 export function VisualJourney({
+  area = "HAIR",
+  fields,
   api,
   intent,
   target,
@@ -52,6 +72,8 @@ export function VisualJourney({
   focusReport,
 }: {
   children?: ReactNode;
+  area?: VisualArea;
+  fields?: ReactNode;
   onReportClosed: () => void;
   onPlan: (step: string) => void;
   onCategories: () => void;
@@ -75,6 +97,8 @@ export function VisualJourney({
     serviceId?: string,
   ) => Promise<void>;
 }) {
+  const detail = areaDetails[area];
+  const query = area === "HAIR" ? "" : "?area=" + area;
   const styles = useStyles();
   const palette = useOrzellPalette();
   const [capability, setCapability] = useState<PhotoCapability | null>(null);
@@ -157,6 +181,7 @@ export function VisualJourney({
     if (error instanceof ApiError && error.status === 401) report(error);
   });
   const matchingAvailable = useCallback(async () => {
+    if (area !== "HAIR") return false;
     const value = await api.request<{
       enabled?: boolean;
       matching?: { semanticVectorAvailable?: boolean };
@@ -164,7 +189,7 @@ export function VisualJourney({
     return (
       value.enabled === true && value.matching?.semanticVectorAvailable === true
     );
-  }, [api]);
+  }, [api, area]);
   useEffect(() => {
     if (session?.status !== "PLAN") return;
     let active = true;
@@ -192,6 +217,7 @@ export function VisualJourney({
     matchingRefresh,
   ]);
   async function restoreMatches(id: string, epoch: number) {
+    if (area !== "HAIR") return;
     setMatchRead("loading");
     try {
       const value = await api.request<VisualMatchingStatus>(
@@ -215,7 +241,13 @@ export function VisualJourney({
     }
   }
   async function refreshMatches() {
-    if (!session || !refreshRevision || matches?.status !== "NO_MATCH") return;
+    if (
+      area !== "HAIR" ||
+      !session ||
+      !refreshRevision ||
+      matches?.status !== "NO_MATCH"
+    )
+      return;
     const epoch = generation.current;
     const key = `${epoch}:${session.id}:refresh:${refreshRevision}`;
     if (matchingRequest.current?.key === key) return;
@@ -258,15 +290,27 @@ export function VisualJourney({
       if (matchingRequest.current === request) matchingRequest.current = null;
     }
   }
-  const button = (label: string, action: () => Promise<void>) => (
+  const button = (
+    label: string,
+    action: () => Promise<void>,
+    secondary = false,
+    shortLabel = label,
+  ) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={busy || withdrawing}
-      style={styles.button}
+      style={[styles.button, secondary && { backgroundColor: palette.raised }]}
       onPress={() => void run(action)}
     >
-      <Text style={styles.white}>{label}</Text>
+      <Text
+        style={[
+          styles.white,
+          secondary && { color: palette.lavender, fontSize: 13 },
+        ]}
+      >
+        {shortLabel}
+      </Text>
     </Pressable>
   );
   async function analyze() {
@@ -278,13 +322,13 @@ export function VisualJourney({
       "POST",
       {
         answers: session.status === "NEEDS_INFORMATION" ? answers : [],
-        area: "HAIR",
+        area,
         expectedAttempt: session.attempts,
       },
       { timeoutMs: 45000 },
     );
     if (generation.current !== epoch) return;
-    if (next.id !== session.id || next.area !== "HAIR") {
+    if (next.id !== session.id || next.area !== area) {
       denyReport();
       return;
     }
@@ -303,10 +347,10 @@ export function VisualJourney({
     setReportOpen(false);
     try {
       const next = await api.request<MvpVisualSession>(
-        `/mvp/v1/visual/sessions/${session.id}`,
+        `/mvp/v1/visual/sessions/${session.id}${query}`,
       );
       if (epoch !== generation.current) return;
-      if (next.id !== session.id || next.area !== "HAIR") {
+      if (next.id !== session.id || next.area !== area) {
         setSession(null);
         setAnswers([]);
         clearMatches();
@@ -320,7 +364,7 @@ export function VisualJourney({
         setAnswers([]);
         clearMatches();
       }
-      const visible = visibleVisualReport(next);
+      const visible = visibleVisualReport(next, Date.now(), area);
       if (
         visible &&
         (reveal || next.status === "NEEDS_INFORMATION") &&
@@ -357,13 +401,15 @@ export function VisualJourney({
     setAccepted(false);
     setMessage("Rapor erişimi doğrulanamadı. Güncel izinlerini kontrol et.");
   }
-  const verifiedReport = visibleVisualReport(session);
+  const verifiedReport = visibleVisualReport(session, Date.now(), area);
   const currentReport = reportOpen ? verifiedReport : null;
   const focusCurrent = useEffectEvent(focusReport);
   const closeDenied = useEffectEvent(denyReport);
   const closeDraft = useEffectEvent(onReportClosed);
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (!currentReport) closeDraft();
+    if (!currentReport && wasOpen.current) closeDraft();
+    wasOpen.current = !!currentReport;
   }, [currentReport]);
   useEffect(() => {
     if (!currentReport || !session) return;
@@ -375,14 +421,14 @@ export function VisualJourney({
     async function check(id: string, attempts: number, status: string) {
       try {
         const fresh = await api.request<MvpVisualSession>(
-          "/mvp/v1/visual/sessions/" + encodeURIComponent(id),
+          "/mvp/v1/visual/sessions/" + encodeURIComponent(id) + query,
         );
         if (!live || generation.current !== epoch) return;
         if (
           fresh.id !== id ||
           fresh.attempts !== attempts ||
           fresh.status !== status ||
-          !visibleVisualReport(fresh)
+          !visibleVisualReport(fresh, Date.now(), area)
         ) {
           closeDenied();
           return;
@@ -400,39 +446,64 @@ export function VisualJourney({
       live = false;
       clearTimeout(timer);
     };
-  }, [session, currentReport, api]);
+  }, [session, currentReport, api, area, query]);
   return (
     <View style={styles.panel}>
       {!currentReport && (
         <>
           {children}
-          {button("Görsel danışmanlık durumunu yükle", async () => {
-            setAccepted(false);
-            setCapability(null);
-            const value = await api.request<PhotoCapability>(
-              "/mvp/v1/photos/policy?area=HAIR",
-            );
-            setCapability(
-              value.area === "HAIR"
-                ? value
-                : {
-                    available: false,
-                    reason: "UNSUPPORTED_VISUAL_AREA",
-                    policy: null,
-                  },
-            );
-            setAccepted(false);
-          })}
-          {button("Aktif danışmanlıklarımı yükle", async () => {
-            const epoch = generation.current;
-            const value = await api.request<{
-              items: MvpVisualSessionSummary[];
-            }>("/mvp/v1/visual/sessions");
-            if (epoch === generation.current)
-              setConsultations(
-                value.items.filter((item) => item.area === "HAIR"),
+          {!capability && (
+            <Text style={styles.reportMeta}>
+              Fotoğraf seçmeden önce alanın kullanılabilirliği ve izin koşulları
+              doğrulanır.
+            </Text>
+          )}
+          {button(
+            detail.label + " · Analiz durumunu kontrol et",
+            async () => {
+              setAccepted(false);
+              setCapability(null);
+              const value = await api.request<PhotoCapability>(
+                "/mvp/v1/photos/policy?area=" + area,
               );
-          })}
+              setCapability(areaCapability(value, area));
+              setAccepted(false);
+            },
+            false,
+            capability ? "Durumu yenile" : "Analiz durumunu kontrol et",
+          )}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              {button(
+                detail.label + " · Aktif danışmanlıklarım",
+                async () => {
+                  const epoch = generation.current;
+                  const value = await api.request<{
+                    items: MvpVisualSessionSummary[];
+                  }>("/mvp/v1/visual/sessions" + query);
+                  if (epoch === generation.current)
+                    setConsultations(
+                      value.items.filter((item) => item.area === area),
+                    );
+                },
+                true,
+                "Danışmanlıklarım",
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              {button(
+                detail.label + " · Fotoğraf izinlerim",
+                async () => {
+                  const rows = await api.request<
+                    Array<{ id: string; expiresAt: string; area: VisualArea }>
+                  >("/mvp/v1/photos/consents" + query);
+                  setActiveConsents(rows.filter((row) => row.area === area));
+                },
+                true,
+                "İzinlerim",
+              )}
+            </View>
+          </View>
           {consultations?.length === 0 && (
             <Text>
               Aktif danışmanlığın bulunmuyor. Süresi dolan veya izni geri
@@ -455,12 +526,12 @@ export function VisualJourney({
                 setAnswers([]);
                 clearMatches();
                 const restored = await api.request<MvpVisualSession>(
-                  `/mvp/v1/visual/sessions/${item.id}`,
+                  `/mvp/v1/visual/sessions/${item.id}${query}`,
                 );
                 if (epoch !== generation.current) return;
                 if (
                   restored.id !== item.id ||
-                  restored.area !== "HAIR" ||
+                  restored.area !== area ||
                   !(Date.parse(restored.expiresAt) > Date.now())
                 ) {
                   denyReport();
@@ -476,15 +547,15 @@ export function VisualJourney({
                 setAccepted(false);
                 setUploadMessage("");
                 setMessage("Kaydedilmiş danışmanlık açıldı.");
-                if (restored.status === "PLAN" && visibleVisualReport(restored))
+                if (
+                  restored.status === "PLAN" &&
+                  visibleVisualReport(restored, Date.now(), area)
+                )
                   await restoreMatches(restored.id, epoch);
               })}
             </View>
           ))}
           {message ? <Text accessibilityRole="alert">{message}</Text> : null}
-          {button("Aktif fotoğraf izinlerimi yükle", async () => {
-            setActiveConsents(await api.request("/mvp/v1/photos/consents"));
-          })}
           {activeConsents
             .filter((consent) => consent.id !== consentId)
             .map((consent, index) => (
@@ -517,22 +588,16 @@ export function VisualJourney({
               </View>
             ))}
           {capability && !capability.available && (
-            <Text>
-              Fotoğraf yükleme ve görsel analiz şu anda kullanılamıyor.
-              Katalogdan hizmet ve randevu seçebilirsiniz.
-            </Text>
+            <Text>Canlı analiz ve fotoğraf yükleme kapalı.</Text>
           )}
           {capability?.available && capability.policy && (
             <>
+              {fields}
               <View style={styles.reportCard}>
                 <Text accessibilityRole="header" style={styles.heading}>
-                  Saç fotoğrafını hazırla
+                  {detail.label} fotoğrafını hazırla
                 </Text>
-                <Text style={styles.reportText}>
-                  Saç diplerinden uçlara kadar kadraja al. Gün ışığında,
-                  filtresiz ve net bir fotoğraf seç. Yüzünün görünmesi
-                  gerekmiyor.
-                </Text>
+                <Text style={styles.reportText}>{detail.photo}</Text>
                 <Text style={styles.reportMeta}>
                   Küçük ve çok dar kareler gönderilmeden önce cihazında kontrol
                   edilir.
@@ -544,7 +609,10 @@ export function VisualJourney({
               </Text>
               <Pressable
                 accessibilityRole="checkbox"
-                accessibilityLabel="Saç fotoğrafımın AI ile incelenmesine izin veriyorum"
+                accessibilityLabel={
+                  detail.label +
+                  " fotoğrafımın AI ile incelenmesine izin veriyorum"
+                }
                 accessibilityState={{ checked: accepted }}
                 aria-checked={accepted}
                 disabled={busy || withdrawing}
@@ -552,8 +620,8 @@ export function VisualJourney({
                 style={styles.check}
               >
                 <Text>
-                  {accepted ? "☑" : "☐"} Saç fotoğrafımın AI ile incelenmesine
-                  izin veriyorum
+                  {accepted ? "☑" : "☐"} {detail.label} fotoğrafımın AI ile
+                  incelenmesine izin veriyorum
                 </Text>
               </Pressable>
               {button("İzinle fotoğraf seç ve yükle", async () => {
@@ -617,7 +685,7 @@ export function VisualJourney({
                     policyVersion?: string;
                   }>("/mvp/v1/photos/consents", "POST", {
                     policyVersion: capability.policy!.version,
-                    area: "HAIR",
+                    area,
                     accepted: true,
                   });
                   if (epoch !== generation.current) {
@@ -628,31 +696,39 @@ export function VisualJourney({
                     return;
                   }
                   if (
-                    consent.area !== "HAIR" ||
+                    consent.area !== area ||
                     consent.policyVersion !== capability.policy!.version
                   ) {
                     setMessage(
-                      "Saç analizi izni doğrulanamadı. Fotoğraf gönderilmedi.",
+                      detail.label +
+                        " analizi izni doğrulanamadı. Fotoğraf gönderilmedi.",
                     );
                     return;
                   }
                   setConsentId(consent.id);
                   setUploadMessage("Fotoğraf yükleniyor…");
                   if (epoch !== generation.current) return;
-                  const photo = await api.request<{ id: string }>(
-                    `/mvp/v1/photos/upload/${consent.id}?area=HAIR`,
+                  const photo = await api.request<{
+                    id: string;
+                    area: VisualArea;
+                  }>(
+                    `/mvp/v1/photos/upload/${consent.id}?area=${area}`,
                     "POST",
                     form,
                     { multipart: true, timeoutMs: 45000 },
                   );
                   if (epoch !== generation.current) return;
+                  if (photo.area !== area) {
+                    denyReport();
+                    return;
+                  }
                   const next = await api.request<MvpVisualSession>(
                     "/mvp/v1/visual/sessions",
                     "POST",
-                    { area: "HAIR", photoId: photo.id, intent, target },
+                    { area, photoId: photo.id, intent, target },
                   );
                   if (epoch !== generation.current) return;
-                  if (next.area !== "HAIR") {
+                  if (next.area !== area) {
                     denyReport();
                     return;
                   }
@@ -665,7 +741,9 @@ export function VisualJourney({
                   setUploadMessage(
                     error instanceof PhotoPreparationError
                       ? error.message
-                      : "Fotoğraf yüklenemedi. Yeniden deneyin.",
+                      : error instanceof ApiError && error.status === 400
+                        ? "Fotoğraf uygun değil. Net, eşit aydınlatılmış, kısa kenarı en az 320 piksel bir kare seç."
+                        : "Fotoğraf yüklenemedi. Yeniden deneyin.",
                   );
                   if (!(error instanceof PhotoPreparationError)) throw error;
                 } finally {
@@ -690,7 +768,7 @@ export function VisualJourney({
             <View style={styles.reportHeading}>
               <StudioIcon name="spark" size={23} />
               <Text accessibilityRole="header" style={styles.heading}>
-                Görsel danışmanlık
+                {detail.label} danışmanlığı
               </Text>
             </View>
             <Text style={styles.statusText}>
@@ -701,7 +779,7 @@ export function VisualJourney({
                   NEEDS_INFORMATION: "Yanıtın bekleniyor",
                   PLAN: verifiedReport
                     ? currentReport
-                      ? "Saç bakım planın"
+                      ? detail.label + " bakım planın"
                       : "Rapor hazır"
                     : "Doğrulama gerekli",
                   FAILED: "Analiz tamamlanamadı",
@@ -713,7 +791,8 @@ export function VisualJourney({
             {currentReport && (
               <>
                 <Text style={styles.reportMeta}>
-                  Yapay zekâ destekli saç danışmanlığı ·{" "}
+                  Yapay zekâ destekli {detail.label.toLocaleLowerCase("tr-TR")}{" "}
+                  danışmanlığı ·{" "}
                   {new Date(session.expiresAt).toLocaleString("tr-TR")} tarihine
                   kadar erişilebilir.
                 </Text>
@@ -736,40 +815,44 @@ export function VisualJourney({
             button("Görsel analizi başlat", analyze)}
           {currentReport && (
             <View style={{ flexDirection: "row", gap: 8 }}>
-              {(["history", "photos"] as const).map((section) => (
-                <Pressable
-                  key={section}
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => onPassport(section)}
-                  style={{
-                    flex: 1,
-                    minHeight: 60,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderColor: palette.border,
-                    backgroundColor: palette.raised,
-                    padding: 6,
-                  }}
-                >
-                  <StudioIcon
-                    name={section === "history" ? "bookings" : "passport"}
-                    size={17}
-                  />
-                  <Text
+              {(["history", "photos"] as const)
+                .filter((section) => area === "HAIR" || section === "history")
+                .map((section) => (
+                  <Pressable
+                    key={section}
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => onPassport(section)}
                     style={{
-                      color: palette.lavender,
-                      fontSize: 14,
-                      fontWeight: "600",
-                      textAlign: "center",
+                      flex: 1,
+                      minHeight: 60,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                      backgroundColor: palette.raised,
+                      padding: 6,
                     }}
                   >
-                    {section === "history" ? "Bakım geçmişim" : "Önce / sonra"}
-                  </Text>
-                </Pressable>
-              ))}
+                    <StudioIcon
+                      name={section === "history" ? "bookings" : "passport"}
+                      size={17}
+                    />
+                    <Text
+                      style={{
+                        color: palette.lavender,
+                        fontSize: 14,
+                        fontWeight: "600",
+                        textAlign: "center",
+                      }}
+                    >
+                      {section === "history"
+                        ? "Bakım geçmişim"
+                        : "Önce / sonra"}
+                    </Text>
+                  </Pressable>
+                ))}
             </View>
           )}
           {currentReport && (
@@ -866,7 +949,8 @@ export function VisualJourney({
                                 const fresh =
                                   await api.request<MvpVisualSession>(
                                     "/mvp/v1/visual/sessions/" +
-                                      encodeURIComponent(session.id),
+                                      encodeURIComponent(session.id) +
+                                      query,
                                   );
                                 if (
                                   epoch !== generation.current ||
@@ -877,7 +961,8 @@ export function VisualJourney({
                                   fresh.id !== session.id ||
                                   fresh.attempts !== session.attempts ||
                                   fresh.status !== "PLAN" ||
-                                  visibleVisualReport(fresh)?.steps[i] !== line
+                                  visibleVisualReport(fresh, Date.now(), area)
+                                    ?.steps[i] !== line
                                 ) {
                                   denyReport();
                                   return;
@@ -903,21 +988,24 @@ export function VisualJourney({
                   </View>
                 ))}
               </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() =>
-                  onExplore(currentReport.searchQuery.trim().slice(0, 120))
-                }
-                style={[styles.button, { backgroundColor: palette.raised }]}
-              >
-                <Text style={{ color: palette.lavender, fontWeight: "600" }}>
-                  Hizmet ve uzman keşfet ›
-                </Text>
-                <Text style={styles.reportMeta}>
-                  {currentReport.searchQuery} · Aramadan önce düzenleyebilirsin.
-                </Text>
-              </Pressable>
+              {area === "HAIR" && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() =>
+                    onExplore(currentReport.searchQuery.trim().slice(0, 120))
+                  }
+                  style={[styles.button, { backgroundColor: palette.raised }]}
+                >
+                  <Text style={{ color: palette.lavender, fontWeight: "600" }}>
+                    Hizmet ve uzman keşfet ›
+                  </Text>
+                  <Text style={styles.reportMeta}>
+                    {currentReport.searchQuery} · Aramadan önce
+                    düzenleyebilirsin.
+                  </Text>
+                </Pressable>
+              )}
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
@@ -967,7 +1055,8 @@ export function VisualJourney({
                   duruyor; yeniden deneyebilirsin.
                 </Text>
               )}
-              {["unavailable", "error"].includes(matchingState) &&
+              {area === "HAIR" &&
+                ["unavailable", "error"].includes(matchingState) &&
                 button("Eşleştirme durumunu yenile", async () => {
                   setMatchingRefresh((value) => value + 1);
                 })}
@@ -1154,31 +1243,42 @@ const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     panel: { gap: 12 },
     reportHero: {
-      gap: 10,
+      gap: 6,
+      marginBottom: 8,
       borderRadius: 20,
       padding: 16,
       backgroundColor: palette.raised,
       borderColor: palette.lavender,
       borderWidth: 1,
     },
-    reportHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
+    reportHeading: {
+      flexDirection: "row",
+      alignItems: "center",
+      marginBottom: 7,
+    },
     statusText: { fontSize: 23, fontWeight: "700", color: palette.lavender },
     reportMeta: { fontSize: 13, lineHeight: 19, color: palette.muted },
     reportCard: {
-      gap: 11,
+      gap: 6,
+      marginTop: 8,
       borderRadius: 18,
       padding: 14,
       borderWidth: 1,
       borderColor: palette.border,
       backgroundColor: palette.surface,
     },
-    reportLine: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+    reportLine: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      marginBottom: 6,
+    },
     reportText: { flex: 1, color: palette.text, lineHeight: 22 },
     limitationText: { color: palette.text, lineHeight: 21 },
     reportDot: {
       height: 8,
       width: 8,
       marginTop: 7,
+      marginRight: 10,
       borderRadius: 4,
       backgroundColor: palette.lavender,
     },
@@ -1190,6 +1290,7 @@ const useStyles = createThemedStyles((palette) =>
     },
     step: {
       minWidth: 26,
+      marginRight: 10,
       height: 26,
       borderRadius: 13,
       backgroundColor: palette.raised,
@@ -1197,7 +1298,12 @@ const useStyles = createThemedStyles((palette) =>
       alignItems: "center",
     },
     stepText: { color: palette.lavender, fontWeight: "700" },
-    heading: { fontSize: 18, fontWeight: "600", color: palette.text },
+    heading: {
+      fontSize: 18,
+      fontWeight: "600",
+      color: palette.text,
+      marginLeft: 6,
+    },
     button: {
       backgroundColor: palette.primary,
       borderRadius: 14,

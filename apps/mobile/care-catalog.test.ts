@@ -45,3 +45,25 @@ it("rejects missing or ambiguous categories and malformed IDs", () => {
     planCategories([{ ...group, id: "../test" }], "hair", "Balyaj"),
   ).toThrow();
 });
+
+it("requires a named non-clinical nail service in its published parent", () => {
+  const raw = [
+    {
+      ...group,
+      subcategories: [
+        ...group.subcategories,
+        { id: "n", name: "Tırnak bakımı" },
+      ],
+      serviceTypes: [
+        ...group.serviceTypes,
+        { id: "4", name: "Manikür", subcategoryId: "n" },
+        { id: "5", name: "Manikür", subcategoryId: "other" },
+      ],
+    },
+  ];
+  expect(planCategories(raw, "nail", "Manikür").map((x) => x.id)).toEqual([
+    "4",
+  ]);
+  expect(planCategories(raw, "nail", "tırnak mantarı")).toEqual([]);
+  expect(planCategories(raw, "skin", "Manikür")).toEqual([]);
+});

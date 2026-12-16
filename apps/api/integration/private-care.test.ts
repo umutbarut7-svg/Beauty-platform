@@ -66,9 +66,25 @@ it("isolates care plans, serializes competing writes, removes each consent and p
     });
     expect(current?.completed).toEqual(["2020-02-29"]);
     await api.save(a, { ...input, area: "skin" });
-    expect(
-      await api.remove(a, { area: "hair", revision: current!.revision }),
-    ).toMatchObject([{ area: "skin" }]);
+    await api.save(a, { ...input, area: "nail" });
+    const remaining = await api.remove(a, {
+      area: "hair",
+      revision: current!.revision,
+    });
+    expect(remaining.map((x) => x.area).sort()).toEqual(["nail", "skin"]);
+    const nail = remaining.find((x) => x.area === "nail")!;
+    expect(await api.read(b)).toEqual([]);
+    await expect(
+      api.remove(b, { area: "nail", revision: nail.revision }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      api.save(a, {
+        ...input,
+        area: "nail",
+        revision: nail.revision,
+        accepted: false,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
     await db.user.update({
       where: { id: a.id },
       data: { accountDeletedAt: new Date() },

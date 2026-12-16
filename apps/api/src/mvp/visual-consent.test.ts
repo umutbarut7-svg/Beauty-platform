@@ -17,6 +17,8 @@ describe("private visual session consent", () => {
     vi.stubEnv("MVP_AI_ENABLED", "true");
     vi.stubEnv("OPENAI_API_KEY", "test");
     vi.stubEnv("OPENAI_VISION_MODEL", "test");
+    vi.stubEnv("MVP_AI_PUBLIC_VISION_COST_CONFIGURATION_ID", "fixture-rate");
+    vi.stubEnv("MVP_AI_VISION_MAX_INPUT_TOKENS", "1000");
     vi.stubEnv("MVP_S3_ENABLED", "true");
     vi.stubEnv("MVP_S3_BUCKET", "test");
     vi.stubEnv("AWS_REGION", "test");

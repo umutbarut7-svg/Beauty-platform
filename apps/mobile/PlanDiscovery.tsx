@@ -59,7 +59,8 @@ export function PlanDiscovery({
       {action(
         open
           ? "Eşleştirmeyi kapat"
-          : (area === "hair" ? "Saç" : "Cilt") + " hedefimle hizmet bul ›",
+          : { hair: "Saç", skin: "Cilt", nail: "Tırnak" }[area] +
+              " hedefimle hizmet bul ›",
         () => (open ? show(false) : void lookup()),
       )}
       {open && (

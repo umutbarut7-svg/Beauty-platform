@@ -28,7 +28,7 @@ import type { PrismaClient } from "@prisma/client";
 import { assertMvpEnabled } from "./providers/provider-config.js";
 
 class Area {
-  @IsIn(["hair", "skin"]) area!: "hair" | "skin";
+  @IsIn(["hair", "skin", "nail"]) area!: "hair" | "skin" | "nail";
 }
 class Save extends Area {
   @ValidateIf((_, v) => v !== null) @IsUUID("4") revision!: string | null;

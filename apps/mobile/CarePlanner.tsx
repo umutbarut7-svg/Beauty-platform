@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AppState, Pressable, TextInput, View } from "react-native";
+import { AppState, Image, Pressable, TextInput, View } from "react-native";
 import {
   areas,
   included,
@@ -23,26 +23,52 @@ import {
 } from "./care-plan";
 import { AppText as Text, useOrzellPalette, todayIso } from "./ui";
 import { StudioIcon } from "./StudioIcon";
-import { skinReadiness } from "./visual-report-view";
-const labels = { skin: "Cilt", hair: "Saç", both: "Birlikte" };
+const labels = { skin: "Cilt", hair: "Saç", nail: "Tırnak" };
 export function AreaPicker({
   value,
   change,
   busy,
 }: {
   value: Selection;
-  change: (next: Selection) => void;
+  change: (area: Area) => void;
   busy: boolean;
 }) {
   const p = useOrzellPalette();
   return (
     <View style={{ gap: 8 }}>
-      <Text
-        accessibilityRole="header"
-        style={{ fontWeight: "700", fontSize: 21 }}
+      <View
+        style={{
+          minHeight: 118,
+          borderRadius: 20,
+          overflow: "hidden",
+          flexDirection: "row",
+          backgroundColor: "#22152f",
+        }}
       >
-        Danışmanlık alanın
-      </Text>
+        <View
+          style={{ flex: 1, justifyContent: "center", padding: 16, gap: 6 }}
+        >
+          <StudioIcon name="spark" size={21} color="#e8c9ff" />
+          <Text
+            accessibilityRole="header"
+            style={{ color: "#fff5fb", fontWeight: "700", fontSize: 22 }}
+          >
+            Görsel AI danışmanlığı
+          </Text>
+          <Text style={{ fontSize: 13, color: "#dfcce9", lineHeight: 18 }}>
+            Bir veya birden fazla alan seç.
+          </Text>
+        </View>
+        <View style={{ width: 104, overflow: "hidden" }}>
+          <Image
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            source={require("./assets/sectors.jpg")}
+            accessible={false}
+            resizeMode="stretch"
+            style={{ width: 312, height: "100%" }}
+          />
+        </View>
+      </View>
       <View
         style={{
           flexDirection: "row",
@@ -51,11 +77,12 @@ export function AreaPicker({
           backgroundColor: p.field,
         }}
       >
-        {([...areas, "both"] as const).map((area) => (
+        {areas.map((area) => (
           <Pressable
             key={area}
-            accessibilityRole="button"
-            accessibilityState={{ selected: area === value }}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: included(value, area) }}
+            aria-checked={included(value, area)}
             accessibilityLabel={labels[area]}
             disabled={busy}
             onPress={() => change(area)}
@@ -66,93 +93,21 @@ export function AreaPicker({
               alignItems: "center",
               justifyContent: "center",
               borderRadius: 13,
-              backgroundColor: value === area ? p.raised : p.field,
+              backgroundColor: included(value, area) ? p.raised : p.field,
             }}
           >
             <Text
               style={{
                 fontWeight: "600",
-                color: value === area ? p.lavender : p.muted,
+                color: included(value, area) ? p.lavender : p.muted,
               }}
             >
+              {included(value, area) ? "✓ " : ""}
               {labels[area]}
             </Text>
           </Pressable>
         ))}
       </View>
-    </View>
-  );
-}
-export function SkinOptions({
-  api,
-  busy,
-}: {
-  api: MvpApiClient;
-  busy: boolean;
-}) {
-  const p = useOrzellPalette();
-  const [status, setStatus] = useState<
-    "idle" | "loading" | "closed" | "unverified"
-  >("idle");
-  const epoch = useRef(0);
-  useEffect(
-    () => () => {
-      epoch.current++;
-    },
-    [],
-  );
-  async function check() {
-    if (busy || status === "loading") return;
-    const id = ++epoch.current;
-    setStatus("loading");
-    try {
-      const result = await api.request<unknown>(
-        "/mvp/v1/photos/policy?area=SKIN",
-      );
-      if (id === epoch.current) setStatus(skinReadiness(result));
-    } catch {
-      if (id === epoch.current) setStatus("unverified");
-    }
-  }
-  return (
-    <View
-      style={{
-        backgroundColor: p.surface,
-        borderWidth: 1,
-        borderColor: p.border,
-        borderRadius: 18,
-        padding: 12,
-        gap: 5,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <StudioIcon name="spark" size={20} />
-        <Text style={{ fontWeight: "600", fontSize: 16, flex: 1 }}>
-          Cilt analizi
-        </Text>
-        <Text style={{ color: p.muted, fontSize: 13 }}>Kapalı</Text>
-      </View>
-      <Text style={{ color: p.muted, lineHeight: 20 }}>
-        {status === "unverified"
-          ? "Cilt analizinin durumu doğrulanamadı. Fotoğraf yükleme kapalı."
-          : status === "closed"
-            ? "Cilde özel sağlayıcı ve izin kabulü bekleniyor. Saç izni ciltte geçerli değil."
-            : "Cilt analizi henüz açık değil. Fotoğrafsız bakım programını kullanabilirsin."}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy || status === "loading"}
-        onPress={() => void check()}
-        style={{ minHeight: 44, justifyContent: "center" }}
-      >
-        <Text style={{ color: p.lavender, fontWeight: "600" }}>
-          {status === "loading"
-            ? "Durum kontrol ediliyor…"
-            : status === "idle"
-              ? "Cilt analiz durumunu kontrol et ›"
-              : "Durumu yeniden kontrol et ›"}
-        </Text>
-      </Pressable>
     </View>
   );
 }
@@ -392,8 +347,8 @@ function EditPlan({
   );
 }
 export type PlanEditor = {
-  revoke: () => void;
-  suggest: (step: string) => boolean;
+  revoke: (area?: Area) => void;
+  suggest: (step: string, area?: Area) => boolean;
 };
 export function CarePlanner({
   browse,
@@ -482,29 +437,35 @@ export function CarePlanner({
       epoch.current++;
     };
   }, [api, reload, active]);
-  const [suggestion, suggest] = useState<string>();
+  const [suggestion, suggest] = useState<{ area: Area; step: string }>();
+  useEffect(() => {
+    if (editing && !included(choice, editing)) {
+      edit(undefined);
+      suggest(undefined);
+    }
+  }, [choice, editing]);
   useImperativeHandle(
     ref,
     () => ({
-      revoke() {
-        if (suggestion) {
+      revoke(area) {
+        if (suggestion && (!area || suggestion.area === area)) {
           suggest(undefined);
           edit(undefined);
         }
       },
-      suggest(step) {
+      suggest(step, area = "hair") {
         if (
           !active ||
           pending ||
           failure ||
           lock.current ||
           editing ||
-          !included(choice, "hair")
+          !included(choice, area)
         )
           return false;
-        suggest(step);
+        suggest({ area, step });
         toggle(true);
-        edit("hair");
+        edit(area);
         return true;
       },
     }),
@@ -582,7 +543,7 @@ export function CarePlanner({
                   " · " +
                   dates[0]!.date.split("-").reverse().join(".")
                 : passport
-                  ? "Saç ve cilt takibi"
+                  ? "Saç, cilt ve tırnak takibi"
                   : "Kendi adımlarını planla"}
           </Text>
         </View>
@@ -613,7 +574,9 @@ export function CarePlanner({
               key={editing}
               area={editing}
               entry={plans[editing]}
-              suggestion={editing === "hair" ? suggestion : undefined}
+              suggestion={
+                editing === suggestion?.area ? suggestion.step : undefined
+              }
               close={() => edit(undefined)}
               save={(next, persist) => {
                 if (!next && saved[editing])

@@ -45,7 +45,8 @@ export function ReportPhoto({
       const result = await api.request<ReportPreview>(
         "/mvp/v1/visual/sessions/" +
           encodeURIComponent(session.id) +
-          "/preview",
+          "/preview" +
+          (session.area === "HAIR" ? "" : "?area=" + session.area),
       );
       if (epoch.current !== id) return;
       const uri = reportPreviewUri(session, result);

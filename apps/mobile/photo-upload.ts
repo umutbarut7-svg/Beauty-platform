@@ -48,7 +48,7 @@ export function checkConsultationFrame(width: number, height: number) {
   const size = photoDimensions(width, height);
   if (Math.min(size.width, size.height) < 320)
     throw new PhotoPreparationError(
-      "Fotoğraf küçük veya çok dar. Saçın tamamını eşit ışıkta, kısa kenarı en az 320 piksel olacak şekilde yeniden çekin.",
+      "Fotoğraf küçük veya çok dar. Seçilen alanı eşit ışıkta, kısa kenarı en az 320 piksel olacak şekilde yeniden çekin.",
     );
 }
 

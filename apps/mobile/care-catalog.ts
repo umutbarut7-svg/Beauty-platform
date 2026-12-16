@@ -29,6 +29,7 @@ const terms: Record<Area, string[]> = {
     "V-Light kaynak",
   ],
   skin: ["cilt bakımı", "yüz bakımı", "nem bakımı"],
+  nail: ["manikür", "pedikür", "nail art", "kalıcı oje", "tırnak bakımı"],
 };
 export function planCategories(raw: unknown, area: Area, goal: string) {
   const requested = normalize(goal);
@@ -55,7 +56,15 @@ export function planCategories(raw: unknown, area: Area, goal: string) {
                 "renklendirme",
                 "sac kaynak",
               ]
-            : ["cilt", "cilt bakimi", "yuz bakimi", "guzellik salonu"];
+            : area === "skin"
+              ? ["cilt", "cilt bakimi", "yuz bakimi", "guzellik salonu"]
+              : [
+                  "tirnak",
+                  "tirnak bakimi",
+                  "el ve ayak bakimi",
+                  "guzellik salonu",
+                  "nail art",
+                ];
         if (!allowed.includes(label)) return false;
       }
       return normalize(item.name) === requested;

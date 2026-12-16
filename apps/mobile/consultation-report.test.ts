@@ -2,7 +2,7 @@ import { it, expect } from "vitest";
 import {
   reportPreviewUri,
   visibleVisualReport,
-  skinReadiness,
+  areaCapability,
 } from "./visual-report-view";
 const expiresAt = new Date(60000).toISOString();
 const output = {
@@ -49,6 +49,7 @@ it("only displays clarifying questions during a matching follow-up", () => {
     status: "NEEDS_INFORMATION" as const,
     questions: ["fixture"],
     steps: [],
+    searchQuery: "",
   };
   expect(visibleVisualReport({ ...session, output: questions }, 1)).toBeNull();
   expect(
@@ -81,20 +82,52 @@ it("binds a private preview to the requested session, attempt and lifetime", () 
   }
 });
 
-it("keeps the independent skin area closed even if another policy or unexpected availability is returned", () => {
-  const closed = {
+it("only accepts complete, independently scoped readiness and verified reports", () => {
+  const ready = {
     area: "SKIN",
-    available: false,
-    policy: null,
-    reason: "SKIN_PROVIDER_ACCEPTANCE_REQUIRED",
+    available: true,
+    reason: "READY",
+    policy: { version: "skin-v1", notice: "Skin notice", retentionHours: 1 },
   };
-  expect(skinReadiness(closed)).toBe("closed");
+  expect(areaCapability(ready, "SKIN").available).toBe(true);
   for (const value of [
-    { ...closed, area: "HAIR" },
-    { ...closed, available: true },
-    { ...closed, policy: { version: "hair" } },
-    { ...closed, reason: "other" },
+    { ...ready, area: "HAIR" },
+    { ...ready, available: false },
+    { ...ready, policy: null },
+    { ...ready, policy: { ...ready.policy, retentionHours: 0 } },
     null,
-  ])
-    expect(skinReadiness(value)).toBe("unverified");
+  ]) {
+    expect(areaCapability(value, "SKIN")).toMatchObject({
+      available: false,
+      policy: null,
+    });
+  }
+  for (const area of ["SKIN", "NAIL"] as const) {
+    const scoped = { ...session, area };
+    expect(visibleVisualReport(scoped, 1, area)).toBe(output);
+    expect(visibleVisualReport(scoped, 1, "HAIR")).toBeNull();
+    const preview = {
+      area,
+      sessionId: "test",
+      expiresAt,
+      attempts: 1,
+      jpeg: "/9j/AAAA",
+    };
+    expect(reportPreviewUri(scoped, preview, 1)).toBe(
+      "data:image/jpeg;base64,/9j/AAAA",
+    );
+    expect(
+      reportPreviewUri(scoped, { ...preview, area: "HAIR" }, 1),
+    ).toBeNull();
+  }
+});
+it("never shows a plan or search query while clarification is required", () => {
+  const out = {
+    ...output,
+    status: "NEEDS_INFORMATION" as const,
+    questions: ["fixture"],
+  };
+  expect(
+    visibleVisualReport({ ...session, status: out.status, output: out }, 1),
+  ).toBeNull();
 });
