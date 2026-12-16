@@ -81,66 +81,13 @@ export function AreaPicker({
     </View>
   );
 }
-export function SkinOptions({
-  open,
-  busy,
-}: {
-  open: (term: string) => void;
-  busy: boolean;
-}) {
+export function SkinOptions() {
   const p = useOrzellPalette();
   return (
-    <View
-      style={{
-        gap: 8,
-        padding: 15,
-        borderRadius: 18,
-        borderColor: p.border,
-        borderWidth: 1,
-        backgroundColor: p.surface,
-      }}
-    >
-      <Text
-        accessibilityRole="header"
-        style={{ fontWeight: "700", fontSize: 18 }}
-      >
-        Cilt bakımın
-      </Text>
-      <Text style={{ color: p.muted, lineHeight: 20 }}>
-        Cilt için görsel analiz henüz açık değil. Fotoğraf yüklemeden takvimini
-        oluşturabilir veya katalogda hizmet arayabilirsin.
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={() => open("Cilt bakımı")}
-        style={{
-          minHeight: 46,
-          justifyContent: "center",
-          borderRadius: 13,
-          padding: 10,
-          backgroundColor: p.raised,
-        }}
-      >
-        <Text style={{ color: p.lavender, fontWeight: "600" }}>
-          Cilt bakımı hizmetlerini keşfet ›
-        </Text>
-      </Pressable>
-      <Text style={{ fontSize: 13, color: p.muted }}>
-        Tıbbi estetik için yalnız görüşme ara. Yetkiyi ve uygunluğu uzmanla
-        doğrula.
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={() => open("Estetik danışmanlık")}
-        style={{ minHeight: 44, justifyContent: "center" }}
-      >
-        <Text style={{ fontWeight: "600", color: p.lavender }}>
-          Estetik danışmanlık ara ›
-        </Text>
-      </Pressable>
-    </View>
+    <Text style={{ color: p.muted, lineHeight: 20 }}>
+      Cilt için görsel analiz henüz açık değil. Fotoğraf yüklemeden bakım
+      programı oluşturabilir ve hizmet seçebilirsin.
+    </Text>
   );
 }
 function EditPlan({

@@ -1,3 +1,4 @@
+import { PublishedGoals } from "./PublishedGoals";
 import {
   type PlanEditor,
   AreaPicker,
@@ -2852,18 +2853,7 @@ export default function App() {
                   true,
                 )}
                 <AreaPicker value={choice} change={setChoice} busy={busy} />
-                {included(choice, "skin") && (
-                  <SkinOptions
-                    busy={busy}
-                    open={(term) => {
-                      openDock("discover");
-                      setDiscoveryMode("service");
-                      setDiscoveryCategory(null);
-                      clearDiscoveryResults();
-                      setDiscoveryQuery(term);
-                    }}
-                  />
-                )}
+                {included(choice, "skin") && <SkinOptions />}
                 <CarePlanner
                   browse={browsePlan}
                   ref={planEditor}
@@ -2873,6 +2863,12 @@ export default function App() {
                   plans={plans}
                   update={setPlans}
                   busy={busy}
+                />
+                <PublishedGoals
+                  key={user.id}
+                  api={api}
+                  busy={busy}
+                  browse={browsePlan}
                 />
                 {included(choice, "hair") && (
                   <View style={styles.card}>
