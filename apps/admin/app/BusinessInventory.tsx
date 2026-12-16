@@ -6,12 +6,13 @@ import {
   parseProductRows,
   type ProductImportRow,
   type MvpApiClient,
+  type InventoryUnit,
 } from "@beauty-platform/types";
 type Props = {
   api: MvpApiClient;
   businessId: string;
   timezone: string;
-  onRestock: (query: string) => void;
+  onRestock: (query: string, unit: InventoryUnit) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -440,7 +441,7 @@ export function BusinessInventory({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => onRestock(p.name)}
+                      onClick={() => onRestock(p.name, p.unit)}
                     >
                       Bu ürün için tedarikçi bul
                     </button>

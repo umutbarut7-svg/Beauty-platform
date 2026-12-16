@@ -18,6 +18,7 @@ import type { PurchaseDeliveryDto } from "../inventory/inventory.dto.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import type {
   B2BPageDto,
+  B2BCatalogPageDto,
   QuotePageDto,
   QuoteReplyDto,
   QuoteRequestDto,
@@ -155,20 +156,23 @@ export class B2BService {
   async suppliers(
     user: AuthenticatedUser,
     businessId: string,
-    page: B2BPageDto,
+    page: B2BCatalogPageDto,
   ) {
     await this.access(user, businessId);
     const rows = await this.db.business.findMany({
       where: {
         ...supplierWhere,
         NOT: { id: businessId },
-        ...(page.productQuery?.trim()
+        ...(page.productQuery?.trim() || page.productUnit
           ? {
               catalogProducts: {
                 some: {
                   isActive: true,
                   b2bAvailable: true,
-                  ...productMatch(page.productQuery.trim()),
+                  ...(page.productUnit ? { unit: page.productUnit } : {}),
+                  ...(page.productQuery?.trim()
+                    ? productMatch(page.productQuery.trim())
+                    : {}),
                 },
               },
             }
@@ -196,7 +200,7 @@ export class B2BService {
     user: AuthenticatedUser,
     businessId: string,
     supplierId: string,
-    page: B2BPageDto,
+    page: B2BCatalogPageDto,
   ) {
     await this.access(user, businessId);
     if (
@@ -212,6 +216,7 @@ export class B2BService {
         businessId: supplierId,
         isActive: true,
         b2bAvailable: true,
+        ...(page.productUnit ? { unit: page.productUnit } : {}),
         ...(page.productQuery?.trim()
           ? productMatch(page.productQuery.trim())
           : {}),

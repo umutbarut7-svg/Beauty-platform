@@ -10,12 +10,14 @@ import {
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
   type MvpApiClient,
+  type InventoryUnit,
 } from "@beauty-platform/types";
 
 type Props = {
   api: MvpApiClient;
   businessId: string;
   appointmentId: string;
+  onRestock: (query: string, unit: InventoryUnit) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -25,6 +27,7 @@ export function AppointmentMaterials({
   api,
   businessId,
   appointmentId,
+  onRestock,
   busy,
   run,
 }: Props) {
@@ -173,13 +176,32 @@ export function AppointmentMaterials({
               : "Sarf kaydedildi. Stok düşümü tamamlandı."}
           </p>
           <ul>
-            {receipt.items.map((line) => (
-              <li key={(line.serviceId ?? "") + ":" + line.productId}>
-                {line.serviceId ? label(line.serviceId) + " · " : ""}
-                {line.productName} · {line.quantity} {unit[line.unit]} · Kalan
-                stok {line.quantityAfter}
-              </li>
-            ))}
+            {receipt.items.map((line) => {
+              const used = products?.items.find(
+                (product) => product.id === line.productId,
+              );
+              const low =
+                used?.isActive &&
+                Number(line.quantityAfter) <= Number(used.lowStockThreshold);
+              return (
+                <li key={(line.serviceId ?? "") + ":" + line.productId}>
+                  {line.serviceName ??
+                    (line.serviceId ? label(line.serviceId) : "")}
+                  {line.serviceId ? " · " : ""}
+                  {line.productName} · {line.quantity} {unit[line.unit]} · Sarf
+                  sonrası stok {line.quantityAfter}
+                  {low && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onRestock(line.productName, line.unit)}
+                    >
+                      {line.productName} için tedarikçi bul
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           <p>{receipt.reason}</p>
         </div>

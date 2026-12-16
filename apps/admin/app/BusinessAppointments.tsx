@@ -10,6 +10,7 @@ import {
   businessAppointments as appointments,
   nextAppointmentStatuses,
   type AppointmentStatus,
+  type InventoryUnit,
   type MvpApiClient,
 } from "@beauty-platform/types";
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
   timezone: string;
   canManageOperations: boolean;
   canCollect: boolean;
+  onRestock: (query: string, unit: InventoryUnit) => void;
   onOpenSale: (appointment: appointments.DayAppointment) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -43,6 +45,7 @@ export function BusinessAppointments({
   timezone,
   canManageOperations,
   canCollect,
+  onRestock,
   onOpenSale,
   busy: parentBusy,
   run,
@@ -333,6 +336,7 @@ export function BusinessAppointments({
                           </button>
                         )}
                         <AppointmentMaterials
+                          onRestock={onRestock}
                           api={api}
                           businessId={businessId}
                           appointmentId={item.id}

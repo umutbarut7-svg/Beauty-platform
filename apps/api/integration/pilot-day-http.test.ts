@@ -540,12 +540,41 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     expect(await stock()).toBe("170");
     const buyerScope = `/businesses/${businessId}/b2b`;
     const vendorScope = `/businesses/${supplier.businessId}/b2b`;
+    const supplies = buyerScope + "/suppliers";
+    const products = supplies + "/" + supplier.businessId + "/products";
+    await db.catalogProduct.create({
+      data: {
+        businessId: supplier.businessId,
+        sku: "CARE-BOX",
+        name: "Day mask box",
+        currency: "TRY",
+        price: "400",
+        unit: "UNIT",
+        b2bAvailable: true,
+      },
+    });
+    const query = "productQuery=Day+mask&productUnit=G";
     const listed = await client.request<{ items: { id: string }[] }>(
-      buyerScope + "/suppliers?productQuery=Day+mask",
+      supplies + "?" + query,
     );
     expect(listed.items).toContainEqual(
       expect.objectContaining({ id: supplier.businessId }),
     );
+    const byVolume = await client.request<{ items: { id: string }[] }>(
+      supplies + "?productQuery=Day+mask&productUnit=ML",
+    );
+    expect(byVolume.items).not.toContainEqual(
+      expect.objectContaining({ id: supplier.businessId }),
+    );
+    const matches = await client.request<{
+      items: { id: string; unit: string }[];
+    }>(products + "?" + query);
+    expect(matches.items).toEqual([
+      expect.objectContaining({ id: source.id, unit: "G" }),
+    ]);
+    await expect(
+      client.request(products + "?productUnit=KG"),
+    ).rejects.toMatchObject({ status: 400 });
     expect(
       (
         await businessInventory.readProducts(

@@ -36,7 +36,7 @@ type Props = {
   businessId: string;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
-  restockQuery?: string;
+  restockNeed?: { query: string; unit: B2BProduct["unit"] };
 };
 
 function append<T extends { id: string }>(
@@ -58,10 +58,10 @@ export function BusinessB2B({
   businessId,
   busy: parentBusy,
   run,
-  restockQuery,
+  restockNeed,
 }: Props) {
   const base = `/businesses/${businessId}/b2b`;
-  const [query, setQuery] = useState(restockQuery ?? "");
+  const [query, setQuery] = useState(restockNeed?.query ?? "");
   const [suppliers, setSuppliers] = useState<ProductPage<B2BSupplier> | null>(
     null,
   );
@@ -115,9 +115,10 @@ export function BusinessB2B({
 
   async function search(prior: ProductPage<B2BSupplier> | null = null) {
     const params = new URLSearchParams({
-      [restockQuery ? "productQuery" : "query"]: query.trim(),
+      [restockNeed ? "productQuery" : "query"]: query.trim(),
     });
     if (prior?.nextCursor) params.set("after", prior.nextCursor);
+    if (restockNeed) params.set("productUnit", restockNeed.unit);
     const next = await api.request<ProductPage<B2BSupplier>>(
       `${base}/suppliers?${params}`,
     );
@@ -135,7 +136,10 @@ export function BusinessB2B({
   ) {
     const params = new URLSearchParams();
     if (prior?.nextCursor) params.set("after", prior.nextCursor);
-    if (restockQuery) params.set("productQuery", query.trim());
+    if (restockNeed) {
+      params.set("productQuery", query.trim());
+      params.set("productUnit", restockNeed.unit);
+    }
     const next = await api.request<ProductPage<B2BProduct>>(
       `${base}/suppliers/${selected.id}/products?${params}`,
     );
@@ -242,13 +246,17 @@ export function BusinessB2B({
     setListed(next?.isListed ?? false);
   }
 
-  const initial = useFirstRead(() => readQuotes("BUYER"));
+  const initial = useFirstRead(() =>
+    restockNeed ? search() : readQuotes("BUYER"),
+  );
   const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Tedarikçiler ve teklifler">
-      {initial === "failed" && !quotes && (
+      {initial === "failed" && (restockNeed ? !suppliers : !quotes) && (
         <p role="alert">
-          Alım talepleri alınamadı. Bağlantıyı kontrol edip tekrar deneyin.
+          {restockNeed
+            ? "Tedarikçiler alınamadı. Tekrar arayabilirsin."
+            : "Alım talepleri alınamadı. Bağlantıyı kontrol edip tekrar deneyin."}
         </p>
       )}
       {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
@@ -292,6 +300,7 @@ export function BusinessB2B({
         </div>
       )}
       <h4>Tedarikçi bul</h4>
+      {restockNeed && <p>Stok birimi · {units[restockNeed.unit]}</p>}
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -299,7 +308,7 @@ export function BusinessB2B({
         }}
       >
         <label>
-          {restockQuery ? "Ürün adı veya stok kodu" : "Tedarikçi veya marka"}
+          {restockNeed ? "Ürün adı veya stok kodu" : "Tedarikçi veya marka"}
           <input
             value={query}
             maxLength={120}
@@ -335,7 +344,9 @@ export function BusinessB2B({
       {supplier && (
         <div>
           <h4>{supplier.name} · Ürünler</h4>
-          {products?.items.length === 0 && <p>Yayınlanmış B2B ürünü yok.</p>}
+          {products?.items.length === 0 && (
+            <p>Bu aramaya uygun B2B ürünü bulunamadı.</p>
+          )}
           {products?.items.map((item) => (
             <div key={item.id}>
               <p>

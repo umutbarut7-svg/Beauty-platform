@@ -24,6 +24,9 @@ export class B2BPageDto {
   @IsOptional() @IsString() @MaxLength(120) query?: string;
   @IsOptional() @IsString() @MaxLength(120) productQuery?: string;
 }
+export class B2BCatalogPageDto extends B2BPageDto {
+  @IsOptional() @IsIn(["UNIT", "ML", "G"]) productUnit?: "UNIT" | "ML" | "G";
+}
 export class QuoteRequestDto {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) supplierBusinessId!: string;
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;

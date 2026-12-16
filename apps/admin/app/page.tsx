@@ -1,6 +1,10 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, MvpApiClient } from "@beauty-platform/types";
+import {
+  ApiError,
+  MvpApiClient,
+  type InventoryUnit,
+} from "@beauty-platform/types";
 import {
   parseSession,
   readBusinesses,
@@ -95,6 +99,7 @@ export default function HomePage() {
   const [restock, setRestock] = useState<{
     businessId: string;
     query: string;
+    unit: InventoryUnit;
     revision: number;
   }>();
   const { business: selected, area, visitedAreas } = workspace;
@@ -114,6 +119,16 @@ export default function HomePage() {
     setWorkspace(workspaceFor(business));
   }
 
+  function openRestock(query: string, unit: InventoryUnit) {
+    if (!selected) return;
+    setRestock((prior) => ({
+      businessId: selected.id,
+      query,
+      unit,
+      revision: (prior?.revision ?? 0) + 1,
+    }));
+    visitArea("suppliers", "business-suppliers-heading");
+  }
   function visitArea(
     nextArea: WorkspaceArea,
     focusId = `workspace-${nextArea}`,
@@ -497,6 +512,7 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessAppointments
+                    onRestock={openRestock}
                     onOpenSale={(appointment) => {
                       if (
                         appointment.businessId !== selected.id ||
@@ -587,14 +603,7 @@ export default function HomePage() {
                         run={run}
                       />
                       <BusinessInventory
-                        onRestock={(query) => {
-                          setRestock((prior) => ({
-                            businessId: selected.id,
-                            query,
-                            revision: (prior?.revision ?? 0) + 1,
-                          }));
-                          visitArea("suppliers", "business-suppliers-heading");
-                        }}
+                        onRestock={openRestock}
                         api={api}
                         businessId={selected.id}
                         timezone={selected.timezone}
@@ -647,10 +656,8 @@ export default function HomePage() {
                         ? restock.revision
                         : 0)
                     }
-                    restockQuery={
-                      restock?.businessId === selected.id
-                        ? restock.query
-                        : undefined
+                    restockNeed={
+                      restock?.businessId === selected.id ? restock : undefined
                     }
                     api={api}
                     businessId={selected.id}

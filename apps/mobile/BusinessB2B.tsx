@@ -1,3 +1,4 @@
+import { useOpeningRead } from "./Comparisons";
 import { PurchaseReceipt } from "./PurchaseReceipt";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -37,26 +38,31 @@ const statusNames = {
 export function BusinessB2B({
   api,
   businessId,
-  busy,
+  busy: parentBusy,
   run,
   onShowQuote,
   onOpenInventory,
-  restockQuery,
+  restockNeed,
 }: {
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
   onShowQuote: () => void;
   onOpenInventory: () => void;
-  restockQuery?: string;
+  restockNeed?: { query: string; unit: B2BProduct["unit"] };
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const firstSearch = useOpeningRead(async () => {
+    if (restockNeed) await search();
+  });
+  const busy =
+    parentBusy || (Boolean(restockNeed) && firstSearch === "loading");
   const styles = useStyles();
   const palette = useOrzellPalette();
   const [section, setSection] = useState<"catalog" | "quotes" | "profile">(
     "catalog",
   );
-  const [query, setQuery] = useState(restockQuery ?? "");
+  const [query, setQuery] = useState(restockNeed?.query ?? "");
   const [suppliers, setSuppliers] = useState<B2BSupplier[]>([]);
   const [supplierCursor, setSupplierCursor] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
@@ -160,8 +166,13 @@ export function BusinessB2B({
     setReplyNote("");
   }
   async function search(more = false) {
+    const params = new URLSearchParams({
+      [restockNeed ? "productQuery" : "query"]: query.trim(),
+    });
+    if (restockNeed) params.set("productUnit", restockNeed.unit);
+    if (more && supplierCursor) params.set("after", supplierCursor);
     const page = await api.request<ProductPage<B2BSupplier>>(
-      `${base}/suppliers?${restockQuery ? "productQuery" : "query"}=${encodeURIComponent(query.trim())}${more && supplierCursor ? `&after=${encodeURIComponent(supplierCursor)}` : ""}`,
+      `${base}/suppliers?${params}`,
     );
     setSuppliers(
       more
@@ -186,7 +197,10 @@ export function BusinessB2B({
   async function loadProducts(selected: B2BSupplier, more = false) {
     const params = new URLSearchParams();
     if (more && productCursor) params.set("after", productCursor);
-    if (restockQuery) params.set("productQuery", query.trim());
+    if (restockNeed) {
+      params.set("productQuery", query.trim());
+      params.set("productUnit", restockNeed.unit);
+    }
     const page = await api.request<ProductPage<B2BProduct>>(
       `${base}/suppliers/${selected.id}/products?${params}`,
     );
@@ -250,7 +264,7 @@ export function BusinessB2B({
           <View style={styles.card}>
             <Text style={styles.heading}>Tedarikçi bul</Text>
             {field(
-              restockQuery
+              restockNeed
                 ? "Ürün adı veya stok kodu"
                 : "Tedarikçi veya marka ara",
               query,
@@ -266,6 +280,21 @@ export function BusinessB2B({
                 setNote("");
               },
               120,
+            )}
+            {restockNeed && (
+              <Text style={styles.body}>
+                Stok birimi · {units[restockNeed.unit]}
+              </Text>
+            )}
+            {restockNeed && firstSearch === "loading" && (
+              <Text accessibilityLiveRegion="polite">
+                Uygun tedarikçiler aranıyor…
+              </Text>
+            )}
+            {restockNeed && firstSearch === "failed" && !searched && (
+              <Text accessibilityRole="alert">
+                Tedarikçiler alınamadı. Tekrar arayabilirsin.
+              </Text>
             )}
             {button("Tedarikçileri ara", () => search())}
             {searched && !suppliers.length && (
@@ -294,7 +323,7 @@ export function BusinessB2B({
               <Text style={styles.heading}>{supplier.name} · Ürünler</Text>
               {!products.length && (
                 <Text style={styles.body}>
-                  Tedarikçi henüz B2B ürünü yayımlamadı.
+                  Bu aramaya uygun B2B ürünü bulunamadı.
                 </Text>
               )}
               {products.map((p) => (

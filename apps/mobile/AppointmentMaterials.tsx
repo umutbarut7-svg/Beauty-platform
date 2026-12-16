@@ -10,6 +10,7 @@ import {
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
   type MvpApiClient,
+  type InventoryUnit,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { unitLabel } from "./ProductInventory";
@@ -31,7 +32,7 @@ export function AppointmentMaterials({
   api: MvpApiClient;
   businessId: string;
   appointmentId: string;
-  onRestock?: (query: string) => void;
+  onRestock?: (query: string, unit: InventoryUnit) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -236,7 +237,7 @@ export function AppointmentMaterials({
                     {unitLabel[item.unit]}
                   </Text>
                   {button(item.productName + " için tedarikçi bul", async () =>
-                    onRestock(item.productName),
+                    onRestock(item.productName, item.unit),
                   )}
                 </View>
               );

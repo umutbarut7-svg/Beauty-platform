@@ -105,7 +105,7 @@ import { OperatingExpenses } from "./OperatingExpenses";
 import { ServiceContribution } from "./ServiceContribution";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
-import { ticketDesk } from "@beauty-platform/types";
+import { ticketDesk, type InventoryUnit } from "@beauty-platform/types";
 import { TicketDesk, TicketOperatorSettings } from "./TicketDesk";
 import { DailyClose } from "./DailyClose";
 import { FinancialReconciliation } from "./FinancialReconciliation";
@@ -384,6 +384,7 @@ export default function App() {
   const [restock, setRestock] = useState<{
     businessId: string;
     query: string;
+    unit: InventoryUnit;
   }>();
   const [creatingBusiness, setCreatingBusiness] = useState(false);
   const [name, setName] = useState("");
@@ -2711,10 +2712,8 @@ export default function App() {
                 )}
                 <Text style={styles.title}>{business.name}</Text>
                 <BusinessB2B
-                  restockQuery={
-                    restock?.businessId === business.id
-                      ? restock.query
-                      : undefined
+                  restockNeed={
+                    restock?.businessId === business.id ? restock : undefined
                   }
                   onOpenInventory={() => {
                     setRestock(undefined);
@@ -2796,8 +2795,8 @@ export default function App() {
                 <View style={styles.card}>
                   <ProductInventory
                     timezone={business.timezone}
-                    onRestock={(query) => {
-                      setRestock({ businessId: business.id, query });
+                    onRestock={(query, unit) => {
+                      setRestock({ businessId: business.id, query, unit });
                       setScreen("b2b");
                     }}
                     key={JSON.stringify([user.id, business.id])}
@@ -3517,8 +3516,12 @@ export default function App() {
                       business.id === selected.businessId &&
                       selected.status === "COMPLETED" && (
                         <AppointmentMaterials
-                          onRestock={(query) => {
-                            setRestock({ businessId: business.id, query });
+                          onRestock={(query, unit) => {
+                            setRestock({
+                              businessId: business.id,
+                              query,
+                              unit,
+                            });
                             navigate("b2b");
                           }}
                           key={`${selected.businessId}:${selected.id}`}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import type {
   MvpApiClient,
+  InventoryUnit,
   ProductImportRow,
   ProductPage,
   StockMovement,
@@ -34,7 +35,7 @@ export function ProductInventory({
   businessId: string;
   timezone?: string;
   authScopeKey: string;
-  onRestock: (query: string) => void;
+  onRestock: (query: string, unit: InventoryUnit) => void;
   pendingStore: Map<string, businessInventory.ConfirmedStockMovement>;
   pendingImportStore: Map<string, businessInventory.ConfirmedProductImport>;
   busy: boolean;
@@ -437,7 +438,7 @@ export function ProductInventory({
                     : "Kritik stok"}
                 </Text>
                 {button("Bu ürün için tedarikçi bul", async () =>
-                  onRestock(selected.name),
+                  onRestock(selected.name, selected.unit),
                 )}
               </View>
             )}
