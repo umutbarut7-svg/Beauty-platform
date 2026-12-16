@@ -80,6 +80,7 @@ export type ServiceFields = {
 
   categoryId: string;
   name: string;
+  description?: string | null;
   price: string;
   currency: string;
   durationMinutes: number;
@@ -163,7 +164,8 @@ export const saveService = (
 ) =>
   save<Service>(api, base(businessId) + "/services", recordId, {
     ...input,
-    categoryId: id(input.categoryId),
+    categoryId:
+      !recordId || input.categoryId ? id(input.categoryId) : undefined,
     price: input.price.trim().replace(",", "."),
   });
 

@@ -46,6 +46,7 @@ export function BusinessSetup({
   const [displayName, setDisplayName] = useState("");
   const [option, setOption] = useState<typeof m.emptyOption | null>(null);
   const [serviceName, setServiceName] = useState("");
+  const [serviceDescription, setServiceDescription] = useState("");
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("");
   const [duration, setDuration] = useState("");
@@ -149,6 +150,7 @@ export function BusinessSetup({
     return {
       categoryId,
       name: serviceName.trim(),
+      description: serviceDescription.trim() || null,
       ...m.serviceOption(serviceName, option),
       price,
       currency,
@@ -451,6 +453,7 @@ export function BusinessSetup({
         choose={(s) => {
           setServiceId(s.id);
           setServiceName(s.serviceGroup ?? s.name);
+          setServiceDescription(s.description ?? "");
           setOption(s.serviceGroup ? m.editOption(s) : null);
           setPrice(s.price);
           setCurrency(s.currency);
@@ -465,6 +468,7 @@ export function BusinessSetup({
         button("Yeni hizmet oluştur", async () => {
           setServiceId("");
           setServiceName("");
+          setServiceDescription("");
           setOption(null);
           setPrice("");
           setDuration("");
@@ -474,12 +478,24 @@ export function BusinessSetup({
         button("Bu gruba yeni model ekle", async () => {
           setServiceId("");
           setServiceName(selectedService.serviceGroup!);
+          setServiceDescription("");
           setOption({ ...m.editOption(selectedService), modelName: "" });
           setCategoryId(selectedService.categoryId ?? "");
           setPrice("");
           setDuration("");
         })}
       {field("Hizmet adı", serviceName, setServiceName)}
+      <TextInput
+        accessibilityLabel="Hizmet açıklaması"
+        placeholder="Hizmet açıklaması"
+        placeholderTextColor={palette.muted}
+        value={serviceDescription}
+        onChangeText={setServiceDescription}
+        maxLength={2000}
+        multiline
+        editable={!busy}
+        style={[styles.input, styles.serviceDescription]}
+      />
       {button(option ? "Tek seçime dön" : "Alt grup ve model ekle", async () =>
         setOption(option ? null : m.emptyOption),
       )}
@@ -682,6 +698,7 @@ const useStyles = createThemedStyles((palette) =>
       color: palette.text,
       minHeight: 48,
     },
+    serviceDescription: { minHeight: 84, textAlignVertical: "top" },
     button: {
       padding: 12,
       backgroundColor: palette.primary,

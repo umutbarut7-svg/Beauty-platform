@@ -9,7 +9,14 @@ import {
 import { ApiError } from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
 import { visibleVisualReport } from "./visual-report-view";
-import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import {
+  AppState,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { PhotoPreparationError, prepareWebPhoto } from "./photo-upload";
 import type {
@@ -53,6 +60,7 @@ export function VisualJourney({
   const [accepted, setAccepted] = useState(false);
   const [consentId, setConsentId] = useState("");
   const [session, setSession] = useState<MvpVisualSession | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const [answers, setAnswers] = useState<string[]>([]);
   const [consultations, setConsultations] = useState<
     MvpVisualSessionSummary[] | null
@@ -75,6 +83,7 @@ export function VisualJourney({
     Array<{ id: string; expiresAt: string }>
   >([]);
   const generation = useRef(0);
+  const reportVisibility = useRef(0);
   const matchingRequest = useRef<{
     key: string;
     completed: boolean;
@@ -92,6 +101,15 @@ export function VisualJourney({
     },
     [],
   );
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        reportVisibility.current++;
+        setReportOpen(false);
+      }
+    });
+    return () => listener.remove();
+  }, []);
   useEffect(() => {
     if (!session) return;
     const expiry = Date.parse(session.expiresAt);
@@ -233,6 +251,7 @@ export function VisualJourney({
   async function analyze() {
     if (!session) return;
     const epoch = generation.current;
+    const visibility = reportVisibility.current;
     const next = await api.request<MvpVisualSession>(
       `/mvp/v1/visual/sessions/${session.id}/analyze`,
       "POST",
@@ -244,10 +263,65 @@ export function VisualJourney({
     );
     if (generation.current !== epoch) return;
     setSession(next);
+    setReportOpen(
+      next.status === "NEEDS_INFORMATION" &&
+        visibility === reportVisibility.current,
+    );
     setAnswers([]);
     clearMatches();
   }
-  const currentReport = visibleVisualReport(session);
+  async function refreshSession(reveal: boolean) {
+    if (!session) return;
+    const epoch = generation.current;
+    const visibility = reportVisibility.current;
+    setReportOpen(false);
+    try {
+      const next = await api.request<MvpVisualSession>(
+        `/mvp/v1/visual/sessions/${session.id}`,
+      );
+      if (epoch !== generation.current) return;
+      if (next.id !== session.id) {
+        setSession(null);
+        setAnswers([]);
+        clearMatches();
+        throw new Error("Danışmanlık kaydı doğrulanamadı.");
+      }
+      setSession(next);
+      if (
+        next.attempts !== session.attempts ||
+        next.status !== session.status
+      ) {
+        setAnswers([]);
+        clearMatches();
+      }
+      const visible = visibleVisualReport(next);
+      if (
+        visible &&
+        (reveal || next.status === "NEEDS_INFORMATION") &&
+        visibility === reportVisibility.current &&
+        (!AppState.currentState || AppState.currentState === "active")
+      )
+        setReportOpen(true);
+      if (!reveal && next.status === "PLAN" && visible)
+        await restoreMatches(next.id, epoch);
+    } catch (error) {
+      if (epoch !== generation.current) return;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        setSession(null);
+        setAnswers([]);
+        clearMatches();
+        setConsultations(
+          (current) =>
+            current?.filter((item) => item.id !== session.id) ?? null,
+        );
+        setMessage("Danışmanlık raporuna erişim doğrulanamadı.");
+      }
+      throw error;
+    }
+  }
+
+  const verifiedReport = visibleVisualReport(session);
+  const currentReport = reportOpen ? verifiedReport : null;
   return (
     <View style={styles.panel}>
       <Text style={styles.heading}>Fotoğraflı danışmanlık</Text>
@@ -281,6 +355,11 @@ export function VisualJourney({
           </Text>
           {button(`${index + 1}. danışmanlığı aç`, async () => {
             const epoch = ++generation.current;
+            const visibility = reportVisibility.current;
+            setReportOpen(false);
+            setSession(null);
+            setAnswers([]);
+            clearMatches();
             const restored = await api.request<MvpVisualSession>(
               `/mvp/v1/visual/sessions/${item.id}`,
             );
@@ -288,8 +367,10 @@ export function VisualJourney({
             restoreContext(item.intent, item.target);
             setConsentId(item.consentId);
             setSession(restored);
-            setAnswers([]);
-            clearMatches();
+            setReportOpen(
+              restored.status === "NEEDS_INFORMATION" &&
+                visibility === reportVisibility.current,
+            );
             setAccepted(false);
             setUploadMessage("");
             setMessage("Kaydedilmiş danışmanlık açıldı.");
@@ -524,17 +605,11 @@ export function VisualJourney({
               </Text>
             )}
           </View>
-          {button("Analiz durumunu yenile", async () => {
-            const epoch = generation.current;
-            const next = await api.request<MvpVisualSession>(
-              `/mvp/v1/visual/sessions/${session.id}`,
-            );
-            if (epoch === generation.current) {
-              setSession(next);
-              setAnswers([]);
-              if (next.status === "PLAN") await restoreMatches(next.id, epoch);
-            }
-          })}
+          {button("Analiz durumunu yenile", () => refreshSession(false))}
+          {verifiedReport &&
+            (reportOpen
+              ? button("Raporu gizle", async () => setReportOpen(false))
+              : button("Raporu gör", () => refreshSession(true)))}
           {["CREATED", "FAILED"].includes(session.status) &&
             button("Görsel analizi başlat", analyze)}
           {currentReport && (
@@ -564,7 +639,7 @@ export function VisualJourney({
             </View>
           )}
           {["NEEDS_INFORMATION", "PLAN"].includes(session.status) &&
-            !currentReport && (
+            !verifiedReport && (
               <Text accessibilityRole="alert">
                 Güncel rapor doğrulanamadı. Analiz durumunu yenile.
               </Text>
