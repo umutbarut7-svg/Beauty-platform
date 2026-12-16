@@ -90,8 +90,13 @@ export class VisualController {
   ) {
     return this.visual.consent(user, dto);
   }
-  @Get("photos/consents") consents(@CurrentUser() user: AuthenticatedUser) {
-    return this.visual.consents(user);
+  @Get("photos/consents")
+  @Header("Cache-Control", "private, no-store")
+  consents(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("area") area?: string,
+  ) {
+    return this.visual.consents(user, area);
   }
   @Post("photos/consents/:consentId/withdraw") withdraw(
     @CurrentUser() user: AuthenticatedUser,
@@ -107,7 +112,7 @@ export class VisualController {
   ) {
     if (!this.visual.capability(area).available)
       throw new ServiceUnavailableException("VISUAL_WORKFLOW_UNAVAILABLE");
-    await this.visual.assertUploadConsent(user, id);
+    await this.visual.assertUploadConsent(user, id, area);
     let file: MultipartFile | undefined;
     let bytes: Buffer;
     try {
@@ -125,7 +130,7 @@ export class VisualController {
     } catch {
       throw new BadRequestException("PHOTO_UPLOAD_INVALID");
     }
-    return this.visual.upload(user, id, bytes, file.mimetype);
+    return this.visual.upload(user, id, bytes, file.mimetype, area);
   }
   @Post("visual/sessions") create(
     @CurrentUser() user: AuthenticatedUser,
@@ -135,31 +140,39 @@ export class VisualController {
   }
   @Get("visual/sessions")
   @Header("Cache-Control", "no-store")
-  list(@CurrentUser() user: AuthenticatedUser) {
-    return this.visual.list(user);
+  list(@CurrentUser() user: AuthenticatedUser, @Query("area") area?: string) {
+    return this.visual.list(user, area);
   }
   @Get("visual/sessions/:sessionId/preview")
   @Header("Cache-Control", "private, no-store")
   reportPreview(
     @CurrentUser() user: AuthenticatedUser,
     @Param("sessionId", ResourceIdPipe) id: string,
+    @Query("area") area?: string,
   ) {
-    return this.visual.reportPreview(user, id);
+    return this.visual.reportPreview(user, id, area);
   }
   @Get("visual/sessions/:sessionId")
   @Header("Cache-Control", "no-store")
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Param("sessionId", ResourceIdPipe) id: string,
+    @Query("area") area?: string,
   ) {
-    return this.visual.get(user, id);
+    return this.visual.get(user, id, undefined, area);
   }
   @Post("visual/sessions/:sessionId/analyze") analyze(
     @CurrentUser() user: AuthenticatedUser,
     @Param("sessionId", ResourceIdPipe) id: string,
     @Body() dto: VisualAnswersDto,
   ) {
-    return this.visual.analyze(user, id, dto.answers, dto.expectedAttempt);
+    return this.visual.analyze(
+      user,
+      id,
+      dto.answers,
+      dto.expectedAttempt,
+      dto.area,
+    );
   }
   @Get("visual/sessions/:sessionId/matches")
   @Header("Cache-Control", "no-store")

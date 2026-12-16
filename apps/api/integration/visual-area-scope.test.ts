@@ -1,0 +1,200 @@
+import { randomUUID } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
+import { expect, it, vi } from "vitest";
+import { VisualService } from "../src/mvp/visual.service.js";
+import type { VisualArea } from "@beauty-platform/types";
+
+const url = process.env.STAGE32_TEST_DATABASE_URL;
+if (
+  url !==
+    "postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public" ||
+  url !== process.env.DATABASE_URL
+)
+  throw Error("Requires disposable CI database");
+
+it("isolates visual area, owner, consent, report and withdrawal through real PostgreSQL (synthetic transport)", async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  const make = () =>
+    db.user.create({
+      data: {
+        email: randomUUID() + "@example.test",
+        passwordHash: "disabled",
+        role: "CUSTOMER",
+      },
+    });
+  const a = await make(),
+    b = await make();
+  const owners = [a.id, b.id];
+  const set = (values: Record<string, string>) =>
+    Object.entries(values).forEach(([k, v]) => vi.stubEnv(k, v));
+  set({
+    NODE_ENV: "test",
+    STAGE33_MVP_ENABLED: "true",
+    MVP_AI_ENABLED: "true",
+    OPENAI_API_KEY: "synthetic",
+    MVP_S3_ENABLED: "true",
+    MVP_S3_BUCKET: "synthetic",
+    AWS_REGION: "us-east-1",
+  });
+  const configure = (area: VisualArea) => {
+    const prefix = area === "HAIR" ? "MVP_PHOTO_" : "MVP_" + area + "_PHOTO_";
+    const vision = area === "HAIR" ? "VISION" : area + "_VISION";
+    set({
+      [prefix + "POLICY_REVIEWED"]: "true",
+      [prefix + "POLICY_VERSION"]: area + "-v1",
+      [prefix + "NOTICE"]: area + " notice",
+      [prefix + "RETENTION_HOURS"]: "1",
+      [prefix + "AUDIT_RETENTION_DAYS"]: "1",
+      ["OPENAI_" + vision + "_MODEL"]: area + "-fixture",
+      ["MVP_VISUAL_" + area + "_ENABLED"]: "true",
+      ["MVP_AI_PUBLIC_" + vision + "_COST_CONFIGURATION_ID"]: area + "-rate",
+      ["MVP_AI_" + vision + "_MAX_INPUT_TOKENS"]: "1000",
+    });
+  };
+  configure("HAIR");
+  const jpeg = Buffer.from("synthetic fixture only");
+  const storage = {
+    assertPrivateBucket: vi.fn(async () => {}),
+    normalize: vi.fn(async () => jpeg),
+    put: vi.fn(async () => {}),
+    sanitizedJpeg: vi.fn(async () => jpeg),
+  };
+  const ai = {
+    canRequest: vi.fn(() => true),
+    analyzeForActor: vi.fn(async (input: { area: VisualArea }) => ({
+      provider: "OPENAI" as const,
+      model: input.area + "-fixture",
+      plan: {
+        status: "PLAN" as const,
+        observations: ["Sentetik"],
+        questions: [],
+        steps: ["Uzmanla görüş"],
+        searchQuery: "bakım",
+        limitations: ["Sentetik kabul"],
+      },
+    })),
+  };
+  const guard = { consume: vi.fn(async () => {}), assertOutput: vi.fn() };
+  const abuse = { consume: vi.fn(async () => ({ allowed: true })) };
+  const visual = new VisualService(
+    db as never,
+    storage as never,
+    ai as never,
+    guard as never,
+    abuse as never,
+  );
+  try {
+    expect(visual.capability("HAIR").available).toBe(true);
+    expect(visual.capability("SKIN").available).toBe(false);
+    await expect(
+      visual.consent(a, {
+        area: "SKIN",
+        policyVersion: "HAIR-v1",
+        accepted: true,
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(storage.assertPrivateBucket).not.toHaveBeenCalled();
+    configure("SKIN");
+    configure("NAIL");
+    const create = async (area: VisualArea) => {
+      const consent = await visual.consent(a, {
+        area,
+        policyVersion: area + "-v1",
+        accepted: true,
+      });
+      expect(consent.area).toBe(area);
+      const photo = await visual.upload(
+        a,
+        consent.id,
+        jpeg,
+        "image/jpeg",
+        area,
+      );
+      expect(photo.area).toBe(area);
+      const session = await visual.create(a, {
+        area,
+        photoId: photo.id,
+        intent: "Bakım",
+        target: "Görünüm",
+      });
+      expect(session.area).toBe(area);
+      return { consent, photo, session };
+    };
+    const hair = await create("HAIR"),
+      skin = await create("SKIN"),
+      nail = await create("NAIL");
+    await expect(
+      visual.assertUploadConsent(a, skin.consent.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.assertUploadConsent(b, nail.consent.id, "NAIL"),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.create(a, {
+        area: "SKIN",
+        photoId: hair.photo.id,
+        intent: "Bakım",
+        target: "Görünüm",
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.analyze(a, skin.session.id, [], 0, "NAIL"),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(ai.analyzeForActor).not.toHaveBeenCalled();
+    for (const [area, item] of [
+      ["HAIR", hair],
+      ["SKIN", skin],
+      ["NAIL", nail],
+    ] as const) {
+      expect((await visual.list(a, area)).items.map((r) => r.id)).toEqual([
+        item.session.id,
+      ]);
+      expect((await visual.list(b, area)).items).toEqual([]);
+      expect((await visual.consents(a, area)).map((r) => r.id)).toEqual([
+        item.consent.id,
+      ]);
+      const report = await visual.analyze(a, item.session.id, [], 0, area);
+      expect(report).toMatchObject({
+        area,
+        model: area + "-fixture",
+        status: "PLAN",
+      });
+      expect(
+        await visual.reportPreview(a, item.session.id, area),
+      ).toMatchObject({ area, sessionId: item.session.id });
+      await expect(
+        visual.reportPreview(b, item.session.id, area),
+      ).rejects.toMatchObject({ status: 404 });
+    }
+    await expect(
+      visual.get(a, skin.session.id, undefined, "NAIL"),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.reportPreview(a, skin.session.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(visual.withdraw(b, skin.consent.id)).rejects.toMatchObject({
+      status: 404,
+    });
+    await visual.withdraw(a, skin.consent.id);
+    expect((await visual.list(a, "SKIN")).items).toEqual([]);
+    await expect(
+      visual.reportPreview(a, skin.session.id, "SKIN"),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(
+      await visual.get(a, hair.session.id, undefined, "HAIR"),
+    ).toMatchObject({ status: "PLAN" });
+    expect(
+      await visual.get(a, nail.session.id, undefined, "NAIL"),
+    ).toMatchObject({ status: "PLAN" });
+  } finally {
+    vi.unstubAllEnvs();
+    // Explicit deletion order respects restricted photo/consent foreign keys.
+    await db.mvpPhotoAnalysis.deleteMany({
+      where: { ownerId: { in: owners } },
+    });
+    await db.mvpPhoto.deleteMany({ where: { ownerId: { in: owners } } });
+    await db.mvpPhotoConsent.deleteMany({ where: { ownerId: { in: owners } } });
+    await db.user.deleteMany({ where: { id: { in: owners } } });
+    await db.$disconnect();
+  }
+});

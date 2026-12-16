@@ -1,3 +1,4 @@
+import type { VisualArea } from "@beauty-platform/types";
 import { Prisma } from "@prisma/client";
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import {
@@ -30,7 +31,9 @@ import {
   configuredInteger,
   photoPolicy,
   visionConfigured,
+  visionModel,
 } from "./providers/provider-config.js";
+import { providerCostContext } from "./providers/provider-cost-context.js";
 import type { PhotoConsentDto, VisualSessionDto } from "./visual.dto.js";
 
 type VisualSessionSummaryRow = {
@@ -43,9 +46,19 @@ type VisualSessionSummaryRow = {
   photo: { consentId: string };
 };
 
-function consentPolicy(policy: NonNullable<ReturnType<typeof photoPolicy>>) {
+function isArea(value: unknown): value is VisualArea {
+  return value === "HAIR" || value === "SKIN" || value === "NAIL";
+}
+function requireArea(value: unknown): VisualArea {
+  if (!isArea(value)) throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
+  return value;
+}
+function consentPolicy(
+  policy: NonNullable<ReturnType<typeof photoPolicy>>,
+  area: VisualArea = "HAIR",
+) {
   return {
-    area: "HAIR",
+    area,
     policyVersion: policy.version,
     noticeHash: createHash("sha256").update(policy.notice).digest("hex"),
   };
@@ -163,58 +176,70 @@ export class VisualService {
     private readonly abuse: AbuseProtectionService,
   ) {}
   capability(area: unknown = "HAIR") {
-    // Skin has a distinct read-only readiness state, not a shared hair
-    // consent or permission to call a vision provider.
-    if (area === "SKIN" || area === "NAIL")
-      return {
-        area,
-        available: false,
-        policy: null,
-        reason: area + "_PROVIDER_ACCEPTANCE_REQUIRED",
-      };
-    if (area !== "HAIR")
+    if (!isArea(area))
       return {
         area: null,
         available: false,
         policy: null,
         reason: "UNSUPPORTED_VISUAL_AREA",
       };
-    const policy = photoPolicy();
+    const policy = photoPolicy(area);
+    let costConfigured = false;
+    if (visionConfigured(area)) {
+      try {
+        providerCostContext(
+          "responses",
+          visionModel(area)!,
+          { actorId: "readiness" },
+          area,
+        );
+        costConfigured = true;
+      } catch {
+        // Do not disclose configuration or collect photos without admission.
+      }
+    }
+    const available =
+      process.env.STAGE33_MVP_ENABLED === "true" &&
+      Boolean(policy) &&
+      storageConfigured() &&
+      visionConfigured(area) &&
+      costConfigured &&
+      this.ai.canRequest("responses", area);
+    // New areas have their own reviewed policy and independent injected-test
+    // provider contract; production Responses remains disabled in the provider.
+    if (area !== "HAIR" && !available)
+      return {
+        area,
+        available: false,
+        policy: null,
+        reason: area + "_PROVIDER_ACCEPTANCE_REQUIRED",
+      };
     return {
-      area: "HAIR" as const,
-      available:
-        process.env.STAGE33_MVP_ENABLED === "true" &&
-        Boolean(policy) &&
-        storageConfigured() &&
-        visionConfigured() &&
-        this.ai.canRequest(),
-      policy: policy
-        ? {
-            version: policy.version,
-            notice: policy.notice,
-            retentionHours: policy.retentionHours,
-          }
-        : null,
+      area,
+      available,
+      policy:
+        available && policy
+          ? {
+              version: policy.version,
+              notice: policy.notice,
+              retentionHours: policy.retentionHours,
+            }
+          : null,
       reason: !policy
         ? "REVIEWED_PHOTO_POLICY_REQUIRED"
         : !storageConfigured()
           ? "PRIVATE_STORAGE_REQUIRED"
-          : !visionConfigured()
+          : !visionConfigured(area)
             ? "VISION_PROVIDER_REQUIRED"
-            : !this.ai.canRequest()
+            : !costConfigured || !this.ai.canRequest("responses", area)
               ? "AI_COST_ADMISSION_REQUIRED"
               : "RUNTIME_PROBE_REQUIRED",
     };
   }
-  private enabled() {
+  private enabled(area: VisualArea = "HAIR") {
     assertMvpEnabled();
-    const policy = photoPolicy();
-    if (
-      !policy ||
-      !storageConfigured() ||
-      !visionConfigured() ||
-      !this.ai.canRequest()
-    )
+    const policy = photoPolicy(area);
+    if (!policy || !this.capability(area).available)
       throw new ServiceUnavailableException("VISUAL_WORKFLOW_UNAVAILABLE");
     return policy;
   }
@@ -241,25 +266,24 @@ export class VisualService {
       },
     });
   }
-  consents(user: AuthenticatedUser) {
+  consents(user: AuthenticatedUser, requested: unknown = "HAIR") {
+    const area = requireArea(requested);
     return this.db.mvpPhotoConsent.findMany({
       where: {
         ownerId: user.id,
+        area,
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
       orderBy: { createdAt: "desc" },
       take: 50,
-      select: { id: true, policyVersion: true, expiresAt: true },
+      select: { id: true, area: true, policyVersion: true, expiresAt: true },
     });
   }
   async consent(user: AuthenticatedUser, dto: PhotoConsentDto) {
-    const policy = this.enabled();
-    if (
-      (dto.area !== undefined && dto.area !== "HAIR") ||
-      dto.policyVersion !== policy.version ||
-      dto.accepted !== true
-    )
+    const area = requireArea(dto.area === undefined ? "HAIR" : dto.area);
+    const policy = this.enabled(area);
+    if (dto.policyVersion !== policy.version || dto.accepted !== true)
       throw new ConflictException("PHOTO_NOTICE_CHANGED");
     await this.storage.assertPrivateBucket();
     const row = await this.db.$transaction(async (tx: PrismaService) => {
@@ -274,7 +298,7 @@ export class VisualService {
       const consent = await tx.mvpPhotoConsent.create({
         data: {
           ownerId: user.id,
-          ...consentPolicy(policy),
+          ...consentPolicy(policy, area),
           expiresAt: new Date(Date.now() + policy.retentionHours * 3600000),
           auditExpiresAt: new Date(Date.now() + policy.auditDays * 86400000),
         },
@@ -295,8 +319,13 @@ export class VisualService {
       policyVersion: row.policyVersion,
     };
   }
-  private activePhoto(ownerId: string, photoId: string, db = this.db) {
-    const policy = photoPolicy();
+  private activePhoto(
+    ownerId: string,
+    photoId: string,
+    db = this.db,
+    area: VisualArea = "HAIR",
+  ) {
+    const policy = photoPolicy(area);
     if (!policy) return null;
     return db.mvpPhoto.findFirst({
       where: {
@@ -309,19 +338,24 @@ export class VisualService {
           revokedAt: null,
           expiresAt: { gt: new Date() },
           ownerId,
-          ...consentPolicy(policy),
+          ...consentPolicy(policy, area),
         },
       },
       include: { consent: true },
     });
   }
-  async assertUploadConsent(user: AuthenticatedUser, id: string) {
-    const policy = this.enabled();
+  async assertUploadConsent(
+    user: AuthenticatedUser,
+    id: string,
+    requested: unknown = "HAIR",
+  ) {
+    const area = requireArea(requested);
+    const policy = this.enabled(area);
     const valid = await this.db.mvpPhotoConsent.findFirst({
       where: {
         id,
         ownerId: user.id,
-        ...consentPolicy(policy),
+        ...consentPolicy(policy, area),
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
@@ -334,8 +368,10 @@ export class VisualService {
     consentId: string,
     bytes: Buffer,
     mime: string,
+    requested: unknown = "HAIR",
   ) {
-    const policy = this.enabled();
+    const area = requireArea(requested);
+    const policy = this.enabled(area);
     if (
       !(
         await this.abuse.consume(
@@ -352,7 +388,7 @@ export class VisualService {
         where: {
           id: consentId,
           ownerId: user.id,
-          ...consentPolicy(policy),
+          ...consentPolicy(policy, area),
           revokedAt: null,
           expiresAt: { gt: new Date() },
         },
@@ -382,11 +418,11 @@ export class VisualService {
       if (Date.now() > new Date(photo.uploadExpiresAt).getTime() - 30000)
         throw new ServiceUnavailableException("PHOTO_UPLOAD_EXPIRED");
       await this.storage.put(photo.objectKey, jpeg);
-      if (!(await this.activePhoto(user.id, photo.id))) {
+      if (!(await this.activePhoto(user.id, photo.id, this.db, area))) {
         await this.storage.erase(photo.objectKey);
         throw new NotFoundException("PHOTO_UNAVAILABLE");
       }
-      return { id: photo.id, expiresAt: photo.expiresAt };
+      return { id: photo.id, expiresAt: photo.expiresAt, area };
     } catch (error) {
       await this.db.mvpPhoto.updateMany({
         where: { id: photo.id, ownerId: user.id },
@@ -396,12 +432,11 @@ export class VisualService {
     }
   }
   async create(user: AuthenticatedUser, dto: VisualSessionDto) {
-    if (dto.area !== undefined && dto.area !== "HAIR")
-      throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
-    this.enabled();
+    const area = requireArea(dto.area === undefined ? "HAIR" : dto.area);
+    this.enabled(area);
     return this.db.$transaction(async (tx: PrismaService) => {
       await this.lock(tx, user.id);
-      const photo = await this.activePhoto(user.id, dto.photoId, tx);
+      const photo = await this.activePhoto(user.id, dto.photoId, tx, area);
       if (!photo) throw new NotFoundException("PHOTO_UNAVAILABLE");
       const row = await tx.mvpPhotoAnalysis.create({
         data: {
@@ -414,12 +449,13 @@ export class VisualService {
         },
         select: visualProjection,
       });
-      return { ...row, area: "HAIR" as const };
+      return { ...row, area };
     });
   }
-  async list(user: AuthenticatedUser) {
+  async list(user: AuthenticatedUser, requested: unknown = "HAIR") {
+    const area = requireArea(requested);
     assertMvpEnabled();
-    const policy = photoPolicy();
+    const policy = photoPolicy(area);
     if (!policy) return { items: [] };
     const now = new Date();
     const rows: VisualSessionSummaryRow[] =
@@ -439,7 +475,7 @@ export class VisualService {
               ownerId: user.id,
               revokedAt: null,
               expiresAt: { gt: now },
-              ...consentPolicy(policy),
+              ...consentPolicy(policy, area),
             },
           },
         },
@@ -458,14 +494,20 @@ export class VisualService {
     return {
       items: rows.map(({ photo, ...row }) => ({
         ...row,
-        area: "HAIR" as const,
+        area,
         consentId: photo.consentId,
       })),
     };
   }
-  async get(user: AuthenticatedUser, id: string, db = this.db) {
+  async get(
+    user: AuthenticatedUser,
+    id: string,
+    db = this.db,
+    requested: unknown = "HAIR",
+  ) {
+    const area = requireArea(requested);
     assertMvpEnabled();
-    const policy = photoPolicy();
+    const policy = photoPolicy(area);
     if (!policy) throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
     const row = await db.mvpPhotoAnalysis.findFirst({
       where: {
@@ -480,17 +522,22 @@ export class VisualService {
             revokedAt: null,
             expiresAt: { gt: new Date() },
             ownerId: user.id,
-            ...consentPolicy(policy),
+            ...consentPolicy(policy, area),
           },
         },
       },
       select: visualProjection,
     });
     if (!row) throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
-    return { ...row, area: "HAIR" as const };
+    return { ...row, area };
   }
   // The caller supplies a session, never a storage key or a photo identifier.
-  async reportPreview(user: AuthenticatedUser, id: string) {
+  async reportPreview(
+    user: AuthenticatedUser,
+    id: string,
+    requested: unknown = "HAIR",
+  ) {
+    const area = requireArea(requested);
     assertMvpEnabled();
     if (!storageConfigured())
       throw new ServiceUnavailableException("PRIVATE_STORAGE_REQUIRED");
@@ -512,7 +559,8 @@ export class VisualService {
         },
       });
       const photo =
-        session && (await this.activePhoto(user.id, session.photoId));
+        session &&
+        (await this.activePhoto(user.id, session.photoId, this.db, area));
       if (!session || !photo)
         throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
       return { session, photo };
@@ -542,7 +590,7 @@ export class VisualService {
       throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
     return {
       sessionId: id,
-      area: "HAIR" as const,
+      area,
       attempts: session.attempts,
       expiresAt: new Date(
         Math.min(
@@ -559,14 +607,19 @@ export class VisualService {
     id: string,
     answers: string[],
     expectedAttempt: number,
+    requested: unknown = "HAIR",
   ) {
-    this.enabled();
+    const area = requireArea(requested);
+    this.enabled(area);
     const session = await this.db.mvpPhotoAnalysis.findFirst({
       where: { id, ownerId: user.id },
     });
-    if (!session || !(await this.activePhoto(user.id, session.photoId)))
+    if (
+      !session ||
+      !(await this.activePhoto(user.id, session.photoId, this.db, area))
+    )
       throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
-    if (session.status === "PLAN") return this.get(user, id);
+    if (session.status === "PLAN") return this.get(user, id, this.db, area);
     if (session.attempts !== expectedAttempt)
       throw new ConflictException("VISUAL_SESSION_CHANGED");
     if (
@@ -603,7 +656,12 @@ export class VisualService {
         answers: [...previous, ...answers],
       });
       quotaAccepted = true;
-      const photo = await this.activePhoto(user.id, session.photoId);
+      const photo = await this.activePhoto(
+        user.id,
+        session.photoId,
+        this.db,
+        area,
+      );
       if (!photo) throw new NotFoundException("PHOTO_UNAVAILABLE");
       const jpeg = await this.storage.sanitizedJpeg(
         photo.objectKey,
@@ -612,11 +670,12 @@ export class VisualService {
         true,
       );
       // Storage and sanitization can finish after withdrawal. Re-check before disclosure.
-      if (!(await this.activePhoto(user.id, session.photoId)))
+      if (!(await this.activePhoto(user.id, session.photoId, this.db, area)))
         throw new NotFoundException("PHOTO_UNAVAILABLE");
       const result = await this.ai.analyzeForActor(
         {
           jpeg,
+          area,
           intent: session.intent,
           target: session.target,
           answers: [...previous, ...answers],
@@ -634,7 +693,7 @@ export class VisualService {
       this.guard.assertOutput(result.plan);
       await this.db.$transaction(async (tx: PrismaService) => {
         await this.lock(tx, user.id);
-        if (!(await this.activePhoto(user.id, session.photoId, tx)))
+        if (!(await this.activePhoto(user.id, session.photoId, tx, area)))
           throw new NotFoundException("PHOTO_UNAVAILABLE");
         const committed = await tx.mvpPhotoAnalysis.updateMany({
           where: {
@@ -662,7 +721,7 @@ export class VisualService {
           photo.consent.auditExpiresAt,
         );
       });
-      return this.get(user, id);
+      return this.get(user, id, this.db, area);
     } catch (error) {
       const quotaDenied =
         !quotaAccepted &&

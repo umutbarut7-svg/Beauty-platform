@@ -7,7 +7,7 @@ import {
   VisualSessionDto,
 } from "./visual.dto.js";
 afterEach(() => vi.unstubAllEnvs());
-it("limits new consent, sessions and follow-ups to the supported independent area", async () => {
+it("allows only one supported independent area per consent, session or follow-up", async () => {
   for (const item of [
     Object.assign(new PhotoConsentDto(), {
       accepted: true,
@@ -20,9 +20,14 @@ it("limits new consent, sessions and follow-ups to the supported independent are
     }),
     Object.assign(new VisualAnswersDto(), { expectedAttempt: 1, answers: [] }),
   ]) {
-    for (const area of [undefined, "HAIR", "SKIN", "BOTH", null]) {
+    for (const area of [undefined, "HAIR", "SKIN", "NAIL", "BOTH", null]) {
       const errors = await validate(Object.assign(item, { area }));
-      expect(errors.length === 0).toBe(area === undefined || area === "HAIR");
+      expect(errors.length === 0).toBe(
+        area === undefined ||
+          area === "HAIR" ||
+          area === "SKIN" ||
+          area === "NAIL",
+      );
     }
   }
 });
@@ -40,6 +45,8 @@ it("rejects unsupported policy queries and checks current owner, area and notice
     MVP_AI_ENABLED: "true",
     OPENAI_API_KEY: "test",
     OPENAI_VISION_MODEL: "fixture",
+    MVP_AI_PUBLIC_VISION_COST_CONFIGURATION_ID: "fixture-rate",
+    MVP_AI_VISION_MAX_INPUT_TOKENS: "1000",
   }))
     vi.stubEnv(k, v);
   const findFirst = vi.fn().mockResolvedValue(null);
