@@ -235,8 +235,20 @@ export class InventoryService {
       hasMore: rows.length > 20,
     };
   }
-  async publicCatalog(businessId: string, after?: string) {
+  async publicCatalog(businessId: string, after?: string, query?: string) {
     this.enabled();
+    const term = query?.trim();
+    if (
+      query !== undefined &&
+      (!term ||
+        term.length < 2 ||
+        term.length > 80 ||
+        [...term].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))
+    )
+      throw new BadRequestException("Invalid product search");
+    // Prisma contains uses LIKE/ILIKE. Treat user-entered wildcard characters
+    // literally so a '%' or '_' cannot silently match unrelated inventory.
+    const literal = term?.replace(/[\\%_]/g, "\\$&");
     const business = await this.db.business.findFirst({
       where: { id: businessId, isPublic: true, status: "ACTIVE" },
       select: { id: true },
@@ -247,6 +259,15 @@ export class InventoryService {
         businessId,
         isActive: true,
         isPublic: true,
+        ...(term && literal
+          ? {
+              OR: [
+                { name: { contains: literal, mode: "insensitive" as const } },
+                { brand: { contains: literal, mode: "insensitive" as const } },
+                { sku: { equals: term, mode: "insensitive" as const } },
+              ],
+            }
+          : {}),
         ...(after ? { id: { gt: after } } : {}),
       },
       select: publicSelect,

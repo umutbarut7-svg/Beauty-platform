@@ -18,6 +18,7 @@ import {
   ContributionPageDto,
   ImportProductsDto,
   ProductPageDto,
+  PublicProductPageDto,
   ProductCostDto,
   StockMovementDto,
   UpdateProductDto,
@@ -117,9 +118,9 @@ export class PublicProductsController {
   constructor(private readonly inventory: InventoryService) {}
   @Get() list(
     @Param("businessId", ResourceIdPipe) businessId: string,
-    @Query() page: ProductPageDto,
+    @Query() page: PublicProductPageDto,
   ) {
-    return this.inventory.publicCatalog(businessId, page.after);
+    return this.inventory.publicCatalog(businessId, page.after, page.q);
   }
 }
 

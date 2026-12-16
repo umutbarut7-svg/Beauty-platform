@@ -227,6 +227,74 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       client.signIn("login", buyer.owner.email, password),
       vendor.signIn("login", supplier.owner.email, password),
     ]);
+    // Explicit public product-name search uses the selected business only,
+    // never the internal, inactive or other-tenant inventory rows.
+    const searchProduct = {
+      businessId,
+      name: "Pilot Mask 100%",
+      brand: "Synthetic Brand",
+      price: "11",
+      currency: "TRY",
+      unit: "UNIT" as const,
+      isPublic: true,
+      stockQuantity: 1,
+    };
+    const [exact, similar, privateItem, inactive, foreign] = await Promise.all([
+      db.catalogProduct.create({ data: { ...searchProduct, sku: "SEARCH_1" } }),
+      db.catalogProduct.create({
+        data: {
+          ...searchProduct,
+          name: "Pilot Mask 100X",
+          sku: "SEARCH_2",
+          stockQuantity: 0,
+        },
+      }),
+      db.catalogProduct.create({
+        data: { ...searchProduct, sku: "SEARCH_3", isPublic: false },
+      }),
+      db.catalogProduct.create({
+        data: { ...searchProduct, sku: "SEARCH_4", isActive: false },
+      }),
+      db.catalogProduct.create({
+        data: {
+          ...searchProduct,
+          sku: "SEARCH_5",
+          businessId: supplier.businessId,
+        },
+      }),
+    ]);
+    try {
+      const publicPath = `/mvp/v1/catalog/${businessId}/products?q=`;
+      const search = async (q: string) =>
+        client.request<{
+          items: { id: string; availability: string }[];
+          nextCursor: string | null;
+        }>(publicPath + encodeURIComponent(q));
+      const literal = await search("100%");
+      expect(literal.items.map((item) => item.id)).toEqual([exact.id]);
+      const matches = await search("synthetic brand");
+      expect(matches.items.map((item) => item.id).sort()).toEqual(
+        [exact.id, similar.id].sort(),
+      );
+      expect(
+        matches.items.find((item) => item.id === similar.id)?.availability,
+      ).toBe("OUT_OF_STOCK");
+      expect((await search("SEARCH_1")).items.map((item) => item.id)).toEqual([
+        exact.id,
+      ]);
+      expect((await search("not-listed")).items).toEqual([]);
+      await expect(search("x")).rejects.toMatchObject({ status: 400 });
+      expect(literal.items[0]).not.toHaveProperty("stockQuantity");
+      expect(literal.items[0]).not.toHaveProperty("unitCost");
+    } finally {
+      await db.catalogProduct.deleteMany({
+        where: {
+          id: {
+            in: [exact.id, similar.id, privateItem.id, inactive.id, foreign.id],
+          },
+        },
+      });
+    }
     const opening = businessInventory.prepareProductImport(
       businessId,
       randomUUID(),

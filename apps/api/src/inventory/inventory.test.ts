@@ -9,6 +9,42 @@ const user = {
   role: "BUSINESS_OWNER" as const,
 };
 afterEach(() => vi.unstubAllEnvs());
+it("scopes public product search to active published inventory and escapes LIKE metacharacters", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  const findMany = vi.fn().mockResolvedValue([]);
+  const findFirst = vi.fn().mockResolvedValue({ id: "salon-a" });
+  const service = new InventoryService(
+    { business: { findFirst }, catalogProduct: { findMany } } as never,
+    {} as never,
+  );
+  await expect(
+    service.publicCatalog("salon-a", "cursor", "  100%_  "),
+  ).resolves.toEqual({ items: [], nextCursor: null });
+  expect(findFirst).toHaveBeenCalledWith({
+    where: { id: "salon-a", isPublic: true, status: "ACTIVE" },
+    select: { id: true },
+  });
+  expect(findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        businessId: "salon-a",
+        isActive: true,
+        isPublic: true,
+        id: { gt: "cursor" },
+        OR: [
+          { name: { contains: "100\\%\\_", mode: "insensitive" } },
+          { brand: { contains: "100\\%\\_", mode: "insensitive" } },
+          { sku: { equals: "100%_", mode: "insensitive" } },
+        ],
+      },
+      take: 51,
+    }),
+  );
+  await expect(
+    service.publicCatalog("salon-a", undefined, " "),
+  ).rejects.toMatchObject({ status: 400 });
+  expect(findMany).toHaveBeenCalledTimes(1);
+});
 describe("inventory rollout and permissions", () => {
   it("never accesses new tables when rollout is closed", async () => {
     vi.stubEnv("MVP_INVENTORY_ENABLED", "false");

@@ -34,7 +34,15 @@ export type Props = {
   run: (action: () => Promise<void>) => Promise<void>;
 } & (
   | { mode: "history" }
-  | { mode: "shop"; businessId: string }
+  | {
+      mode: "shop";
+      businessId: string;
+      catalogView?: {
+        query: string;
+        appointmentCurrency?: string;
+        addToAppointment?: (item: PublicProduct) => void;
+      };
+    }
   | {
       mode: "staff";
       businessId: string;
@@ -44,6 +52,7 @@ export type Props = {
 );
 export type State = {
   goods?: ProductPage<PublicProduct>;
+  goodsQuery?: string;
   orders?: ProductPage<Order>;
   cart: RequestedProduct[];
   pending?: string;
@@ -159,35 +168,65 @@ export function cards(
     });
   };
   if (props.mode === "shop") {
-    const { businessId } = props;
+    const { businessId, catalogView } = props;
     const path = endpoint(businessId);
+    const term = catalogView?.query.trim() ?? "";
+    const validQuery = !term || (term.length >= 2 && term.length <= 80);
+    const currentGoods =
+      !catalogView || state.goodsQuery === term ? goods : undefined;
+    const orderable = (p: PublicProduct) =>
+      p.unit === "UNIT" &&
+      p.currency === "TRY" &&
+      Number(p.price) > 0 &&
+      p.availability === "IN_STOCK";
     const catalog = async (more = false) => {
+      if (!validQuery || (more && !currentGoods?.nextCursor)) return;
+      const params = new URLSearchParams();
+      if (term) params.set("q", term);
+      if (more && currentGoods?.nextCursor)
+        params.set("after", currentGoods.nextCursor);
+      const encoded = params.toString();
       const page = await api.request<ProductPage<PublicProduct>>(
         "/mvp/v1/catalog/" +
           businessId +
           "/products" +
-          query(more ? goods?.nextCursor : null),
+          (encoded ? "?" + encoded : ""),
       );
-      change({ goods: append(more ? goods : undefined, page) });
+      change({
+        goods: append(more ? currentGoods : undefined, page),
+        goodsQuery: term,
+      });
     };
     const products =
-      goods?.items.filter(
-        (p) =>
-          p.unit === "UNIT" &&
-          p.currency === "TRY" &&
-          Number(p.price) > 0 &&
-          p.availability === "IN_STOCK",
-      ) ?? [];
+      currentGoods?.items.filter((p) => !!catalogView || orderable(p)) ?? [];
     result.push({
       key: "catalog",
-      title: "İşletmeden teslim",
-      lines:
-        goods && !products.length ? ["Siparişe açık ürün bulunamadı."] : [],
-      actions: [
-        act(goods ? "Ürünleri yenile" : "Randevusuz ürün siparişi", () =>
-          catalog(),
-        ),
-      ],
+      title: catalogView ? "" : "İşletmeden teslim",
+      lines: !validQuery
+        ? ["En az iki karakter yaz."]
+        : currentGoods && !products.length
+          ? [
+              catalogView
+                ? "Yayımlanmış ürün bulunamadı."
+                : "Siparişe açık ürün bulunamadı.",
+            ]
+          : [],
+      actions: validQuery
+        ? [
+            act(
+              catalogView
+                ? term
+                  ? "Ürün ara"
+                  : currentGoods
+                    ? "Ürünleri yenile"
+                    : "İşletmenin ürünlerini gör"
+                : goods
+                  ? "Ürünleri yenile"
+                  : "Randevusuz ürün siparişi",
+              () => catalog(),
+            ),
+          ]
+        : [],
     });
     const adjust = (item: RequestedProduct, quantity: number) => {
       const next = cart.filter((l) => l.productId !== item.productId);
@@ -203,26 +242,44 @@ export function cards(
         currency: p.currency,
         quantity: 0,
       };
+      const canOrder =
+        orderable(p) &&
+        !pending &&
+        item.price === p.price &&
+        item.quantity < 99 &&
+        (!!current || cart.length < 20);
+      const addToAppointment = catalogView?.addToAppointment;
       result.push({
         key: "p" + p.id,
         title: p.name,
-        lines: [p.brand ?? "", p.description ?? "", money(p.price)].filter(
-          Boolean,
-        ),
-        actions:
-          pending ||
-          item.price !== p.price ||
-          item.quantity >= 99 ||
-          (!current && cart.length >= 20)
-            ? []
-            : [
+        lines: [
+          p.brand ?? "",
+          p.description ?? "",
+          catalogView
+            ? p.price.replace(".", ",") + " " + p.currency
+            : money(p.price),
+          ...(catalogView
+            ? [p.availability === "IN_STOCK" ? "Stokta mevcut" : "Stokta yok"]
+            : []),
+        ].filter(Boolean),
+        actions: [
+          ...(canOrder
+            ? [
                 local(current ? "Bir adet daha ekle" : "Sepete ekle", () =>
                   adjust(item, item.quantity + 1),
                 ),
-              ],
+              ]
+            : []),
+          ...(addToAppointment &&
+          p.unit === "UNIT" &&
+          p.currency === catalogView?.appointmentCurrency &&
+          p.availability === "IN_STOCK"
+            ? [local("Randevuya ekle · " + p.name, () => addToAppointment(p))]
+            : []),
+        ],
       });
     }
-    if (goods?.nextCursor)
+    if (currentGoods?.nextCursor)
       result.push({
         key: "more",
         title: "",

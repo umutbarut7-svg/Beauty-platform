@@ -28,6 +28,9 @@ export class ProductPageDto {
   @IsOptional() @IsIn(["true"]) lowStock?: "true";
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) after?: string;
 }
+export class PublicProductPageDto extends ProductPageDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(80) q?: string;
+}
 export const QUANTITY = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/;
 export class ProductInput {
   @IsOptional() @IsString() @Matches(QUANTITY) openingQuantity?: string;
