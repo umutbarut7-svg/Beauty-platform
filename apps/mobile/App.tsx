@@ -76,6 +76,7 @@ import {
 } from "./BusinessCustomers";
 import { TeamSchedule } from "./PersonnelSchedule";
 import { BusinessSetup } from "./BusinessSetup";
+import { StorefrontHeader } from "./StorefrontHeader";
 import { ServiceMenu } from "./ServiceMenu";
 import { ProductInventory } from "./ProductInventory";
 import { AppointmentMaterials } from "./AppointmentMaterials";
@@ -1074,6 +1075,9 @@ export default function App() {
     setCancelTarget(null);
     await loadBookings();
   }
+  const venue = catalog
+    ? matches.find((x) => x.businessId === catalog.id)
+    : undefined;
   const selectedService = catalog?.services.find(
     (service) => service.id === serviceId,
   );
@@ -1673,25 +1677,13 @@ export default function App() {
                       true,
                     )}
                     <View style={styles.hero}>
-                      {matches
-                        .filter((x) => x.businessId === catalog.id && x.cover)
-                        .map((x) => (
-                          <Image
-                            key={x.businessId}
-                            source={{ uri: x.cover }}
-                            accessibilityLabel={catalog.name}
-                            style={{
-                              width: "100%",
-                              aspectRatio: 2,
-                              borderRadius: 18,
-                            }}
-                          />
-                        ))}
-                      <Text style={styles.eyebrow}>RANDEVUNU PLANLA</Text>
-                      <Text style={styles.title}>{catalog.name}</Text>
-                      <Text style={styles.body}>
-                        Hizmetini ve sana uygun zamanı seç.
-                      </Text>
+                      <StorefrontHeader
+                        key={catalog.id}
+                        catalog={catalog}
+                        venue={venue}
+                        score={googleScore(venue?.googleRating)}
+                        busy={busy}
+                      />
                     </View>
                     {user?.role === "CUSTOMER" && (
                       <WhatsappInboxConsent
