@@ -1,3 +1,7 @@
+import {
+  serviceMatchRequest,
+  type ServiceMatchInput,
+} from "../service-match.js";
 import type { MvpApiClient } from "../mvp-client.js";
 
 export type AssistantKind =
@@ -158,6 +162,25 @@ export function createAssistantClient(api: MvpApiClient, businessId: string) {
         .request<unknown>(`${path}/${checkedId(sessionId)}/messages`, "POST", {
           source: "TEXT",
           content: message,
+        })
+        .then((value) => parseAssistantResponse(value, sessionId));
+    },
+    searchServices(sessionId: string, input: ServiceMatchInput) {
+      const match = serviceMatchRequest(input);
+      return api
+        .request<unknown>(`${path}/${checkedId(sessionId)}/messages`, "POST", {
+          source: "TEXT",
+          content: "Hizmet bul: " + match.service,
+          intent: "DISCOVER_SERVICE",
+          requestedTool: "discovery.search",
+          arguments: {
+            service: match.service,
+            ...(match.city ? { city: match.city } : {}),
+            verifiedOnly: match.verifiedOnly,
+            entityType: match.entityType,
+            sort: match.sort,
+            limit: match.limit,
+          },
         })
         .then((value) => parseAssistantResponse(value, sessionId));
     },

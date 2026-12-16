@@ -5,6 +5,7 @@ import {
   readServiceMatches,
   readMatchPublication,
   matchBookingPath,
+  filterPublicationByCity,
 } from "./service-match.js";
 const input = { service: "Saç bakımı", city: "", verifiedOnly: true };
 const service = {
@@ -93,4 +94,22 @@ describe("service discovery and exact professional handoff", () => {
       readMatchPublication({ request }, match, "foreign"),
     ).rejects.toThrow("selection");
   });
+});
+
+it("keeps only published branches in the selected city across the booking handoff", () => {
+  const published = {
+    business: { id: "b", name: "Salon", timezone: "Europe/Istanbul" },
+    service,
+    professionals: [],
+    locations: [
+      { id: "west", name: "Batı", city: "İstanbul" },
+      { id: "east", name: "Doğu", city: "Kocaeli" },
+      { id: "legacy", name: "Eski" },
+    ],
+  };
+  expect(
+    filterPublicationByCity(published, " istanbul ").locations.map((l) => l.id),
+  ).toEqual(["west"]);
+  expect(filterPublicationByCity(published, " ").locations).toHaveLength(3);
+  expect(filterPublicationByCity(published, "Ankara").locations).toEqual([]);
 });

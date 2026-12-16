@@ -30,6 +30,7 @@ import {
   customerAssistant,
   historicalBookingTarget,
   readPublishedBooking,
+  type PublishedShareService,
   assistantServiceMatches,
   customerDemand,
   customerPanel,
@@ -949,11 +950,9 @@ export default function App() {
   }
   async function openPublishedService(
     target: OrzellShareTarget,
-    verify: () => Promise<{
-      locations: readonly unknown[];
-      professionals: readonly unknown[];
-    } | null>,
+    verify: () => Promise<PublishedShareService | null>,
     expiresAt?: string,
+    city?: string,
   ) {
     const current = () =>
       expiresAt === undefined || Date.parse(expiresAt) > Date.now();
@@ -961,7 +960,7 @@ export default function App() {
       setNotice("Bu önerinin süresi doldu.");
       return;
     }
-    const [publication, catalog] = await Promise.all([
+    const [verified, currentCatalog] = await Promise.all([
       verify(),
       api.request<MvpCatalog>(
         `/mvp/v1/catalog/${encodeURIComponent(target.businessId)}`,
@@ -971,12 +970,31 @@ export default function App() {
       setNotice("Bu önerinin süresi doldu.");
       return;
     }
+    const publication =
+      verified && city
+        ? serviceMatch.filterPublicationByCity(verified, city)
+        : verified;
+    const locationIds = city
+      ? new Set(publication?.locations.map((x) => x.id))
+      : null;
+    const catalog = locationIds
+      ? {
+          ...currentCatalog,
+          locations: currentCatalog.locations.filter((location) =>
+            locationIds.has(location.id),
+          ),
+        }
+      : currentCatalog;
     if (
       !publication?.locations.length ||
       !publication.professionals.length ||
       !canBookSharedSelection(catalog, target)
     ) {
-      setNotice("Bu hizmetin randevu seçenekleri şu anda açık değil.");
+      setNotice(
+        city
+          ? "Seçilen şehirde bu hizmet için açık şube bulunamadı."
+          : "Bu hizmetin randevu seçenekleri şu anda açık değil.",
+      );
       return;
     }
     await choose(
@@ -1968,18 +1986,47 @@ export default function App() {
                                 return (
                                   <Text>Hizmet sonuçları doğrulanamadı.</Text>
                                 );
+                              const city =
+                                typeof request === "string"
+                                  ? undefined
+                                  : request.city.trim();
                               return matches.items.map((match) => (
                                 <View
                                   key={match.businessId}
                                   style={styles.card}
                                 >
+                                  {match.cover && (
+                                    <Image
+                                      source={{ uri: match.cover }}
+                                      style={styles.matchCover}
+                                      resizeMode="cover"
+                                      accessibilityIgnoresInvertColors
+                                    />
+                                  )}
                                   <Text style={styles.heading}>
                                     {match.name}
                                   </Text>
+                                  <Text style={styles.body}>
+                                    {[
+                                      match.city,
+                                      match.verified
+                                        ? "Doğrulanmış işletme"
+                                        : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </Text>
+                                  {match.googleRating && (
+                                    <Text style={styles.small}>
+                                      {googlePlaces.googleRatingLabel(
+                                        match.googleRating,
+                                      )}
+                                    </Text>
+                                  )}
                                   {match.services.map((service) => (
                                     <View key={service.id}>
                                       {button(
-                                        `${service.name} · ${formatPrice(service.price, service.currency)}`,
+                                        `${service.name} · ${formatPrice(service.price, service.currency)} · ${service.durationMinutes} dk`,
                                         async () => {
                                           await openPublishedService(
                                             {
@@ -1992,6 +2039,8 @@ export default function App() {
                                                 match,
                                                 service.id,
                                               ),
+                                            undefined,
+                                            city,
                                           );
                                         },
                                         true,
@@ -3712,6 +3761,12 @@ export default function App() {
 
 const useAppStyles = createThemedStyles((palette) =>
   StyleSheet.create({
+    matchCover: {
+      width: "100%",
+      aspectRatio: 2.5,
+      borderRadius: 14,
+      backgroundColor: palette.raised,
+    },
     header: {
       paddingHorizontal: 16,
       paddingVertical: 5,

@@ -395,3 +395,25 @@ button.customer-secondary {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+.customer-dashboard-content .assistant-match {
+  display: grid;
+  gap: 0.65rem;
+  margin-block: 0.65rem;
+  padding: clamp(0.7rem, 2vw, 1rem);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--background);
+}
+
+.assistant-match > img {
+  width: 100%;
+  max-height: 12rem;
+  aspect-ratio: 5 / 2;
+  object-fit: cover;
+  border-radius: 0.75rem;
+}
+
+.assistant-match > :is(h4, p) {
+  margin: 0;
+}

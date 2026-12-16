@@ -78,6 +78,7 @@ export class ToolRegistry {
           "businessId",
           "locationId",
           "city",
+          "verifiedOnly",
           "district",
           "latitude",
           "longitude",

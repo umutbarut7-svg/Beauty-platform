@@ -9,6 +9,7 @@ import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import {
   createAssistantClient,
+  assistantServiceMatches,
   customerAssistant,
   MvpApiClient,
   parsePassportPage,
@@ -51,6 +52,8 @@ it("uses the full application module for three authenticated assistants and cust
     data: {
       slug: "ai-" + key,
       name: "Synthetic assistant salon",
+      isVerified: true,
+      city: "Kocaeli",
       status: "ACTIVE",
       isPublic: true,
       timezone: "UTC",
@@ -223,6 +226,35 @@ it("uses the full application module for three authenticated assistants and cust
     });
     await db.staffService.create({
       data: { businessId, businessMemberId: member.id, serviceId: service.id },
+    });
+    const matchClient = createAssistantClient(customer, businessId);
+    const matchInput = {
+      service: "CI care",
+      city: "Kocaeli",
+      verifiedOnly: true,
+    };
+    const matchSession = await matchClient.start("CUSTOMER_BEAUTY");
+    const matched = await matchClient.searchServices(
+      matchSession.sessionId,
+      matchInput,
+    );
+    expect(matched).toMatchObject({
+      status: "COMPLETED",
+      resultTool: "discovery.search",
+      pendingAction: null,
+    });
+    expect(assistantServiceMatches(matched.result, matchInput)?.items).toEqual([
+      expect.objectContaining({ businessId, verified: true, city: "Kocaeli" }),
+    ]);
+    const outsideSession = await matchClient.start("CUSTOMER_BEAUTY");
+    const outside = await matchClient.searchServices(outsideSession.sessionId, {
+      ...matchInput,
+      city: "Konya",
+    });
+    expect(outside).toMatchObject({
+      status: "NO_MATCH",
+      result: null,
+      pendingAction: null,
     });
     const assignment = (id: string) =>
       "/businesses/" + businessId + "/staff/" + id + "/services/" + service.id;

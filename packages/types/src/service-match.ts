@@ -170,6 +170,20 @@ export async function readMatchPublication(
   if (!published) throw new Error("Publication not verified");
   return published;
 }
+export function filterPublicationByCity(
+  published: PublishedShareService,
+  city: string,
+) {
+  const selected = normalize(city);
+  if (!selected) return published;
+  return {
+    ...published,
+    locations: published.locations.filter(
+      (location) => location.city && normalize(location.city) === selected,
+    ),
+  };
+}
+
 export function matchBookingPath(
   published: PublishedShareService,
   professionalId: string,

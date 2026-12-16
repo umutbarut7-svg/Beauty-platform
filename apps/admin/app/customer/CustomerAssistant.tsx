@@ -8,6 +8,8 @@ import {
   assistantServiceMatches,
   allowedResultTool,
   sharedBookingEnabled,
+  type serviceMatch,
+  googlePlaces,
   passportProductNames,
   passportServiceName,
   type PassportEntry,
@@ -24,7 +26,11 @@ type Props = {
   run: (fn: () => Promise<void>) => Promise<void>;
   bookingSetting?: string;
   discoveryEnabled?: boolean;
-  onBook: (target: OrzellShareTarget, expiresAt?: string) => Promise<void>;
+  onBook: (
+    target: OrzellShareTarget,
+    expiresAt?: string,
+    city?: string,
+  ) => Promise<void>;
   entry?: CustomerAssistantEntry;
   passport: readonly PassportEntry[];
 };
@@ -54,13 +60,17 @@ export function CustomerAssistant({
     [failed, setFailed] = useState(false);
   const [evaluatedAt, setEvaluatedAt] = useState(0);
   const [serviceInput, setServiceInput] = useState("");
-  const [searchRequest, setSearchRequest] = useState("");
+  const [city, setCity] = useState("");
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [searchRequest, setSearchRequest] =
+    useState<Parameters<typeof serviceMatch.serviceMatchRequest>[0]>();
+
   const selected = choices?.find((x) => x.businessId === businessId);
   const blocked = failed || !assistantCanSubmitQuestion(response);
   function reset() {
     setResponse(null);
     setQuestion(null);
-    setSearchRequest("");
+    setSearchRequest(undefined);
     setServiceInput("");
     setFailed(false);
     setEvaluatedAt(0);
@@ -78,7 +88,7 @@ export function CustomerAssistant({
     const prior = assistantCanAsk(response) ? response : null;
     setResponse(null);
     setQuestion(q);
-    setSearchRequest("");
+    setSearchRequest(undefined);
     setEvaluatedAt(0);
     try {
       const next = await a.ask(api, selected.businessId, q, prior);
@@ -91,7 +101,7 @@ export function CustomerAssistant({
   }
   async function search() {
     if (!selected || blocked || !discoveryEnabled) return;
-    const request = `Hizmet bul: ${serviceInput.trim()}`;
+    const request = { service: serviceInput, city, verifiedOnly };
     try {
       const next = await askAssistantServiceMatch(
         api,
@@ -196,6 +206,25 @@ export function CustomerAssistant({
                   required
                   disabled={busy}
                 />
+              </label>
+              <label>
+                Şehir
+                <input
+                  value={city}
+                  onChange={(event) => setCity(event.target.value)}
+                  maxLength={100}
+                  disabled={busy}
+                  placeholder="İsteğe bağlı"
+                />
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={verifiedOnly}
+                  disabled={busy}
+                  onChange={(event) => setVerifiedOnly(event.target.checked)}
+                />
+                Yalnızca doğrulanmış işletmeler
               </label>
               <button
                 type="submit"
@@ -367,9 +396,32 @@ export function CustomerAssistant({
               ) : discovery ? (
                 <div>
                   <h3>Eşleşen hizmetler</h3>
+                  {searchRequest?.city.trim() && (
+                    <p>Aranan şehir · {searchRequest.city.trim()}</p>
+                  )}
+                  <p>Randevu saatleri, hizmeti seçtiğinizde kontrol edilir.</p>
                   {discovery.items.map((match) => (
-                    <article key={match.businessId}>
+                    <article key={match.businessId} className="assistant-match">
+                      {match.cover && (
+                        <img
+                          src={match.cover}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                      )}
                       <h4>{match.name}</h4>
+                      <p>
+                        {[
+                          match.city,
+                          match.verified ? "Doğrulanmış işletme" : null,
+                          match.googleRating
+                            ? googlePlaces.googleRatingLabel(match.googleRating)
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
                       {match.services.map((service) => {
                         const target = {
                           businessId: match.businessId,
@@ -377,12 +429,21 @@ export function CustomerAssistant({
                         };
                         return (
                           <p key={service.id}>
-                            {service.name} · {service.price} {service.currency}
+                            {service.name} · {service.price} {service.currency}{" "}
+                            · {service.durationMinutes} dk
                             {sharedBookingEnabled(bookingSetting, target) && (
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => void run(() => onBook(target))}
+                                onClick={() =>
+                                  void run(() =>
+                                    onBook(
+                                      target,
+                                      undefined,
+                                      searchRequest?.city.trim(),
+                                    ),
+                                  )
+                                }
                               >
                                 Randevu seçenekleri
                               </button>
