@@ -67,3 +67,29 @@ it("requires a named non-clinical nail service in its published parent", () => {
   expect(planCategories(raw, "nail", "tırnak mantarı")).toEqual([]);
   expect(planCategories(raw, "skin", "Manikür")).toEqual([]);
 });
+
+it("rejects unclassified services, duplicate identifiers across groups, and broad subcategory fallbacks", () => {
+  const unclassified = {
+    ...group,
+    serviceTypes: [{ id: "u", name: "Cilt bakımı", subcategoryId: null }],
+  };
+  expect(planCategories([unclassified], "skin", "Cilt bakımı")).toEqual([]);
+  const duplicateId = {
+    ...group,
+    id: "g2",
+    name: "Spor",
+    subcategories: [{ id: "p", name: "Pilates" }],
+    serviceTypes: [{ id: "2", name: "Pilates", subcategoryId: "p" }],
+  };
+  expect(planCategories([group, duplicateId], "skin", "Cilt bakımı")).toEqual(
+    [],
+  );
+  const duplicateParent = {
+    ...duplicateId,
+    subcategories: [{ id: "c", name: "Yoga" }],
+    serviceTypes: [],
+  };
+  expect(
+    planCategories([group, duplicateParent], "skin", "Cilt bakımı"),
+  ).toEqual([]);
+});

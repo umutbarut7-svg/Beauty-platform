@@ -236,19 +236,46 @@ export function CustomerHome({
       {visits && !next && (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Görsel AI danışmanlığı"
           disabled={busy}
           onPress={() => onOpen("consultation")}
-          style={s.hero}
+          style={[
+            s.hero,
+            {
+              flexDirection: "row",
+              padding: 0,
+              minHeight: 132,
+              alignItems: "stretch",
+            },
+          ]}
         >
           <Glow />
-          <View style={s.inline}>
-            <StudioIcon name="spark" size={18} color="#ebd7ff" />
-            <Text style={s.eyeline}>KİŞİSEL DANIŞMANLIK</Text>
+          <View style={{ flex: 1, padding: 14, justifyContent: "center" }}>
+            <View style={s.inline}>
+              <StudioIcon name="spark" size={17} color="#ebd7ff" />
+              <Text style={[s.eyeline, { letterSpacing: 1 }]}>GÖRSEL AI</Text>
+            </View>
+            <Text
+              style={[
+                s.white,
+                { fontSize: 23, lineHeight: 28, marginVertical: 5 },
+              ]}
+            >
+              Görünümünü planla
+            </Text>
+            <Text style={[s.whiteSmall, { fontSize: 13, lineHeight: 18 }]}>
+              Saç, cilt ve tırnak bakımını keşfet ›
+            </Text>
           </View>
-          <Text style={s.white}>Görünümünü planla</Text>
-          <Text style={s.whiteSmall}>
-            Sana uygun hizmeti birlikte bulalım →
-          </Text>
+          <View style={{ width: 110, overflow: "hidden" }}>
+            <Image
+              // eslint-disable-next-line @typescript-eslint/no-require-imports
+              source={require("./assets/sectors.jpg")}
+              accessible={false}
+              resizeMode="stretch"
+              style={{ width: 330, height: "100%" }}
+            />
+          </View>
         </Pressable>
       )}
       {next && (

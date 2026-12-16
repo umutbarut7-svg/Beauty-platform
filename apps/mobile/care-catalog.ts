@@ -33,54 +33,12 @@ const terms: Record<Area, string[]> = {
 };
 export function planCategories(raw: unknown, area: Area, goal: string) {
   const requested = normalize(goal);
-  const empty: discoveryCategories.DiscoveryCategoryFilter[] = [];
-  if (!terms[area].some((t) => normalize(t) === requested)) return empty;
-  const groups = discoveryCategories.parseDiscoveryCategories(raw);
-  const hits = groups.flatMap((group) => {
-    if (!["guzellik", "beauty"].includes(normalize(group.name))) return [];
-    const types = group.serviceTypes.filter((item) => {
-      const parent = group.subcategories.find(
-        (x) => x.id === item.subcategoryId,
-      );
-      if (parent) {
-        const label = normalize(parent.name);
-        const allowed =
-          area === "hair"
-            ? [
-                "sac",
-                "sac bakimi",
-                "kuafor",
-                "kadin kuaforu",
-                "erkek berberi",
-                "sac tasarimi",
-                "renklendirme",
-                "sac kaynak",
-              ]
-            : area === "skin"
-              ? ["cilt", "cilt bakimi", "yuz bakimi", "guzellik salonu"]
-              : [
-                  "tirnak",
-                  "tirnak bakimi",
-                  "el ve ayak bakimi",
-                  "guzellik salonu",
-                  "nail art",
-                ];
-        if (!allowed.includes(label)) return false;
-      }
-      return normalize(item.name) === requested;
-    });
-    return discoveryCategories
-      .categoryOptions(group, "")
-      .filter((x) =>
-        x.field === "serviceTypeId"
-          ? types.some((t) => t.id === x.id)
-          : normalize(x.label) === requested,
-      );
-  });
-  const exact = hits.filter((x) => x.field === "serviceTypeId");
-  const candidates = exact.length ? exact : hits;
-  return candidates.filter(
-    (x) => candidates.filter((y) => x.id === y.id).length === 1,
+  if (!terms[area].some((term) => normalize(term) === requested)) return [];
+  // The same published parent and globally unique IDs apply to both personal
+  // plans and the broad category directory. An unclassified service or broad
+  // subcategory cannot establish suitability for an area.
+  return publishedOptions(raw, area === "nail" ? "nails" : area).filter(
+    (item) => normalize(item.label.split(" · ")[0] ?? "") === requested,
   );
 }
 
@@ -105,7 +63,7 @@ const goals = {
     label: "Cilt bakımı",
     groups: ["guzellik", "beauty"],
     parents: ["cilt", "cilt bakimi", "yuz bakimi", "guzellik salonu"],
-    names: ["Cilt bakımı", "Yüz bakımı", "Nem bakımı"],
+    names: terms.skin,
   },
   beauty: {
     label: "Güzellik ve kişisel bakım",
@@ -123,7 +81,7 @@ const goals = {
       "guzellik salonu",
       "nail art",
     ],
-    names: ["Manikür", "Pedikür", "Nail art", "Kalıcı oje"],
+    names: terms.nail,
   },
   fitness: {
     label: "Spor",
