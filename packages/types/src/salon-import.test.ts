@@ -121,13 +121,11 @@ it("groups expert links without hiding existing rows or relaxing unrelated limit
         .join("\n"),
     ),
   ).toThrow(/50/);
-  const request = vi
-    .fn()
-    .mockResolvedValue({
-      businessId: "b",
-      digest: "a".repeat(64),
-      add: [true, false, false],
-    });
+  const request = vi.fn().mockResolvedValue({
+    businessId: "b",
+    digest: "a".repeat(64),
+    add: [true, false, false],
+  });
   const plan = await preview(
     { request },
     "b",
