@@ -133,6 +133,10 @@ export function parseDailyClose(
       commissionMinor,
       platformFeeMinor,
       discountMinor,
+      operatingExpenseMinor:
+        row.operatingExpenseMinor === undefined
+          ? null
+          : minor(row.operatingExpenseMinor, true),
       netMinor,
       tenders,
       staff,

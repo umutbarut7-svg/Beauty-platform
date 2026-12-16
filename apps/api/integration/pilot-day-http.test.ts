@@ -525,6 +525,21 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       expectedClosingMinor: "8500",
       closingVarianceMinor: "0",
     });
+    const expenses = financial + "/operating-expenses";
+    const addExpense = (amountMinor: string) =>
+      client.request<{ id: string }>(expenses, "POST", {
+        day: date,
+        amountMinor,
+        category: "SUPPLIES",
+        memo: "Synthetic store supplies",
+        requestId: randomUUID(),
+      });
+    const reversed = await addExpense("2000");
+    await addExpense("1250");
+    await client.request(expenses + "/" + reversed.id + "/reverse", "POST", {
+      memo: "Synthetic reversal",
+      requestId: randomUUID(),
+    });
     expect(
       await client.request(financial + "/daily-close?day=" + date),
     ).toMatchObject({
@@ -535,6 +550,7 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
           currency: "TRY",
           collectedMinor: "10000",
           refundedMinor: "500",
+          operatingExpenseMinor: "1250",
           personnel: { accruedMinor: "2000", unpaidMinor: "2000" },
           tenders: expect.arrayContaining([
             expect.objectContaining({ method: "CASH", collectedMinor: "4000" }),

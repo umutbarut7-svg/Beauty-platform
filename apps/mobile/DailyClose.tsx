@@ -123,6 +123,12 @@ function Panel({ api, businessId, busy, run }: Props) {
               <Text>
                 Net kayıtlı gelir: {money(row.netMinor, row.currency)}
               </Text>
+              {row.operatingExpenseMinor !== null && (
+                <Text>
+                  Net işletme gideri{" "}
+                  {money(row.operatingExpenseMinor, row.currency)}
+                </Text>
+              )}
               {row.tenders.map((t) => (
                 <Text key={t.method ?? "unknown"}>
                   {t.method ? names[t.method] : "Yöntemi bilinmeyen"} · Tahsilat{" "}

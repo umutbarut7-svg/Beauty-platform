@@ -2074,51 +2074,66 @@ export class MonetizationService {
         const start = local.startOf("day");
         if (start > DateTime.now().setZone(tenant.timezone).startOf("day"))
           throw new BadRequestException("Closing day is in the future");
+        const businessDay = start.toISODate()!;
         const period = {
           gte: start.toJSDate(),
           lt: start.plus({ days: 1 }).toJSDate(),
         };
         const where = { businessId, createdAt: period };
-        const [entries, drawer, discounts, tickets, shifts, personnel] =
-          await Promise.all([
-            tx.effectiveLedgerEntry.groupBy({
-              by: ["currency", "type", "tenderMethod", "actorId"],
-              where: {
-                ...where,
-                type: {
-                  in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
-                },
+        const [
+          entries,
+          drawer,
+          discounts,
+          tickets,
+          shifts,
+          personnel,
+          expenses,
+        ] = await Promise.all([
+          tx.effectiveLedgerEntry.groupBy({
+            by: ["currency", "type", "tenderMethod", "actorId"],
+            where: {
+              ...where,
+              type: {
+                in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
               },
-              _sum: { amountMinor: true },
-            }),
-            tx.cashDrawerMovement.groupBy({
-              by: ["currency", "direction", "actorId"],
-              where,
-              _sum: { amountMinor: true },
-            }),
-            tx.promotionRedemption.groupBy({
-              by: ["currency"],
-              where,
-              _sum: { amountMinor: true },
-            }) as Promise<
-              Array<{ currency: string; _sum: { amountMinor: bigint | null } }>
-            >,
-            tx.appointmentTicket.groupBy({
-              by: ["currency", "createdById"],
-              where,
-              _sum: { discountMinor: true },
-              _count: { _all: true },
-            }),
-            tx.cashShift.findMany({
-              where: {
-                businessId,
-                openedAt: { lt: period.lt },
-                OR: [{ closedAt: null }, { closedAt: { gte: period.gte } }],
-              },
-              orderBy: [{ openedAt: "asc" }, { id: "asc" }],
-            }),
-            staffFinancialReport(tx, businessId, period.gte, period.lt, false),
-          ]);
+            },
+            _sum: { amountMinor: true },
+          }),
+          tx.cashDrawerMovement.groupBy({
+            by: ["currency", "direction", "actorId"],
+            where,
+            _sum: { amountMinor: true },
+          }),
+          tx.promotionRedemption.groupBy({
+            by: ["currency"],
+            where,
+            _sum: { amountMinor: true },
+          }) as Promise<
+            Array<{ currency: string; _sum: { amountMinor: bigint | null } }>
+          >,
+          tx.appointmentTicket.groupBy({
+            by: ["currency", "createdById"],
+            where,
+            _sum: { discountMinor: true },
+            _count: { _all: true },
+          }),
+          tx.cashShift.findMany({
+            where: {
+              businessId,
+              openedAt: { lt: period.lt },
+              OR: [{ closedAt: null }, { closedAt: { gte: period.gte } }],
+            },
+            orderBy: [{ openedAt: "asc" }, { id: "asc" }],
+          }),
+          staffFinancialReport(tx, businessId, period.gte, period.lt, false),
+          tx.$queryRaw<{ currency: string; amountMinor: string }[]>`
+              SELECT currency, SUM(CASE WHEN "reversalOfId" IS NULL
+                THEN "amountMinor"::numeric ELSE -"amountMinor"::numeric END)::text AS "amountMinor"
+              FROM "OperatingExpense"
+              WHERE "businessId" = ${businessId} AND day = ${businessDay}
+              GROUP BY currency
+            `,
+        ]);
         const actorIds = new Set<string>();
         for (const row of entries) if (row.actorId) actorIds.add(row.actorId);
         for (const row of drawer) actorIds.add(row.actorId);
@@ -2142,6 +2157,7 @@ export class MonetizationService {
         const currencies = new Set([
           tenant.currency as string,
           ...personnel.map((row) => row.currency),
+          ...expenses.map((row) => row.currency),
           ...entries.map((row) => row.currency),
           ...drawer.map((row) => row.currency),
           ...discounts.map((row) => row.currency),
@@ -2149,7 +2165,7 @@ export class MonetizationService {
         ]);
         return {
           businessId,
-          day: start.toISODate(),
+          day: businessDay,
           timezone: tenant.timezone as string,
           shifts: shifts.map((shift) => {
             const receipt = this.cashShiftReceipt(shift);
@@ -2222,6 +2238,9 @@ export class MonetizationService {
               ).toString(),
               personnel:
                 personnel.find((row) => row.currency === currency) ?? null,
+              operatingExpenseMinor:
+                expenses.find((row) => row.currency === currency)
+                  ?.amountMinor ?? "0",
               netMinor: (charges - refunds - commission - fees).toString(),
               tenders: (["CASH", "POS", "BANK_TRANSFER", null] as const).map(
                 (method) => {

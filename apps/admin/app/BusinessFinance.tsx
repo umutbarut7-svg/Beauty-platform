@@ -410,6 +410,12 @@ export function BusinessFinance({
                   <dd>{money(t.discountMinor, t.currency)}</dd>
                   <dt>Net kayıtlı gelir</dt>
                   <dd>{money(t.netMinor, t.currency)}</dd>
+                  {t.operatingExpenseMinor !== null && (
+                    <>
+                      <dt>Net işletme gideri</dt>
+                      <dd>{money(t.operatingExpenseMinor, t.currency)}</dd>
+                    </>
+                  )}
                 </dl>
                 {t.personnel && (
                   <p>

@@ -46,6 +46,20 @@ describe("daily closing report", () => {
     );
     expect(parseDailyClose(base, "a").totals[0]?.tenders[3]?.method).toBeNull();
   });
+  it("keeps signed operating expense adjustments separate from ledger net", () => {
+    expect(
+      parseDailyClose(base, "a").totals[0]?.operatingExpenseMinor,
+    ).toBeNull();
+    expect(
+      parseDailyClose(
+        { ...base, totals: [{ ...total, operatingExpenseMinor: "-540" }] },
+        "a",
+      ).totals[0],
+    ).toMatchObject({
+      operatingExpenseMinor: "-540",
+      netMinor: total.netMinor,
+    });
+  });
   it("rejects mismatched scopes, duplicate currencies, false net and inconsistent tender sums", () => {
     expect(() => parseDailyClose(base, "b")).toThrow();
     expect(() => parseDailyClose(base, "a", "2026-12-08")).toThrow();
