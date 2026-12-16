@@ -839,9 +839,13 @@ it("connects published service discovery, consented demand and observed growth m
       ?.professionals.find((x) => x.id === staff.id);
     expect(publicStaff?.portfolioLinks).toEqual(portfolioLinks);
     expect(publicStaff).not.toHaveProperty("portfolioApprovedBy");
-    const direct = await anonymous.request<{
+    const catalogPath = "/mvp/v1/catalog/" + business.id;
+    await expect(anonymous.request(catalogPath)).rejects.toMatchObject({
+      status: 401,
+    });
+    const direct = await customer.request<{
       staff: { id: string; portfolioLinks: string[] }[];
-    }>("/mvp/v1/catalog/" + business.id);
+    }>(catalogPath);
     const directExpert = direct.staff.find((x) => x.id === staff.id);
     expect(directExpert?.portfolioLinks).toEqual(portfolioLinks);
     expect(directExpert).not.toHaveProperty("portfolioApprovedBy");
@@ -855,9 +859,9 @@ it("connects published service discovery, consented demand and observed growth m
         .find((x) => x.businessId === business.id)
         ?.professionals.find((x) => x.id === staff.id)?.portfolioLinks,
     ).toBeUndefined();
-    const directAfterWithdrawal = await anonymous.request<{
+    const directAfterWithdrawal = await customer.request<{
       staff: { id: string; portfolioLinks: string[] }[];
-    }>("/mvp/v1/catalog/" + business.id);
+    }>(catalogPath);
     expect(
       directAfterWithdrawal.staff.find((x) => x.id === staff.id)
         ?.portfolioLinks,
