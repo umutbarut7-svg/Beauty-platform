@@ -317,7 +317,7 @@ enum GrowthActionClass {
 }
 
 model User {
-  privateCarePlans PrivateCarePlan[]
+  privateCarePlans             PrivateCarePlan[]
   ticketOperatorGrants         TicketOperator[]
   productOrders                ProductOrder[]
   id                           String                     @id @default(cuid())

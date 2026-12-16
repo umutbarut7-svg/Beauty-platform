@@ -7,11 +7,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { AppState, Pressable, TextInput, View } from "react-native";
 import {
   areas,
   included,
   careDates,
+  careHistory,
+  sessionChange,
   planError,
   type Area,
   type Plans,
@@ -368,6 +370,10 @@ export function CarePlanner({
   const [open, toggle] = useState(false);
   const [editing, edit] = useState<Area>();
   type Row = Plan & { area: Area; revision: string };
+  const [active, setActive] = useState(
+    !AppState.currentState || AppState.currentState === "active",
+  );
+  const [limit, showMore] = useState(0);
   const [saved, store] = useState<Plans>({});
   const [pending, wait] = useState(true);
   const [failure, fail] = useState(false);
@@ -387,6 +393,24 @@ export function CarePlanner({
     return Object.fromEntries(rows.map((r) => [r.area, r]));
   }
   useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        setActive(true);
+        retry((value) => value + 1);
+        return;
+      }
+      epoch.current++;
+      setActive(false);
+      store({});
+      wait(true);
+      edit(undefined);
+      suggest(undefined);
+      showMore(0);
+    });
+    return () => listener.remove();
+  }, []);
+  useEffect(() => {
+    if (!active) return;
     const id = ++epoch.current;
     wait(true);
     api
@@ -409,7 +433,7 @@ export function CarePlanner({
     return () => {
       epoch.current++;
     };
-  }, [api, reload]);
+  }, [api, reload, active]);
   const [suggestion, suggest] = useState<string>();
   useImperativeHandle(
     ref,
@@ -441,6 +465,7 @@ export function CarePlanner({
   const busy = externalBusy || pending;
   const today = todayIso();
   const dates = careDates(plans, choice, today);
+  const history = careHistory(saved, choice, today);
   const due = dates.filter(
     (d) =>
       d.date === today &&
@@ -461,7 +486,7 @@ export function CarePlanner({
       if (id !== epoch.current) return;
       store(records(rows));
       fail(false);
-      update({ ...temporary, [area]: undefined });
+      update(sessionChange(temporary, area));
       edit(undefined);
     } catch {
       if (id === epoch.current) {
@@ -474,6 +499,7 @@ export function CarePlanner({
       if (id === epoch.current) wait(false);
     }
   }
+  if (!active) return null;
   return (
     <View
       style={{
@@ -554,7 +580,7 @@ export function CarePlanner({
                     notice: "care-v1",
                   });
                 }
-                update({ ...plans, [editing]: next });
+                update(sessionChange(temporary, editing, next));
                 edit(undefined);
               }}
             />
@@ -608,6 +634,62 @@ export function CarePlanner({
                     )}
                   </View>
                 ))}
+              {!!history.length && (
+                <View
+                  style={{
+                    backgroundColor: p.field,
+                    paddingHorizontal: 12,
+                    borderRadius: 14,
+                  }}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      "Tamamlanan adımlar · " + history.length
+                    }
+                    accessibilityState={{ expanded: limit > 0 }}
+                    style={{
+                      minHeight: 48,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                    onPress={() => showMore(limit ? 0 : 6)}
+                  >
+                    <Text style={{ fontWeight: "600", color: p.lavender }}>
+                      Tamamlanan adımlar · {history.length}
+                    </Text>
+                    <Text>{limit ? "−" : "+"}</Text>
+                  </Pressable>
+                  {history.slice(0, limit).map(({ area, date }) => (
+                    <View
+                      key={area + date}
+                      style={{
+                        borderTopWidth: 1,
+                        borderTopColor: p.border,
+                        paddingVertical: 10,
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <Text>{date.split("-").reverse().join(".")}</Text>
+                      <Text style={{ color: p.lavender }}>
+                        ✓ {labels[area]}
+                      </Text>
+                    </View>
+                  ))}
+                  {limit > 0 && history.length > limit && (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={{ minHeight: 44, justifyContent: "center" }}
+                      onPress={() => showMore(limit + 12)}
+                    >
+                      <Text>Önceki günleri göster ›</Text>
+                    </Pressable>
+                  )}
+                </View>
+              )}
               {!!dates.length && (
                 <Text style={{ fontSize: 13, color: p.muted, marginTop: 7 }}>
                   Takip tarihleri · Her alanda en fazla üç tarih

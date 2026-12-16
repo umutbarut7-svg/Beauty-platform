@@ -80,3 +80,37 @@ export function careDates(
     })
     .sort((a, b) => a.date.localeCompare(b.date));
 }
+
+// The temporary store must never receive a server row, even from a different area.
+export function sessionChange(temporary: Plans, area: Area, next?: Plan) {
+  const result: Plans = {};
+  for (const key of areas) {
+    const item = key === area ? next : temporary[key];
+    if (!item || item.revision) continue;
+    const { goal, step, date, interval, remind } = item;
+    result[key] = { goal, step, date, interval, remind };
+  }
+  return result;
+}
+
+export function careHistory(saved: Plans, choice: Selection, today: string) {
+  return areas
+    .flatMap((area) => {
+      const entry = saved[area];
+      if (
+        !included(choice, area) ||
+        !entry?.revision ||
+        !Array.isArray(entry.completed)
+      )
+        return [];
+      return Array.from(new Set(entry.completed))
+        .filter(
+          (date) =>
+            typeof date === "string" &&
+            date <= today &&
+            !bookingDateError(date, "0001-01-01"),
+        )
+        .map((date) => ({ area, date }));
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
