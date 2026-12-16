@@ -1,3 +1,4 @@
+import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
 import type { MvpApiClient } from "@beauty-platform/types";
 import {
   useImperativeHandle,
@@ -345,6 +346,7 @@ export type PlanEditor = {
   suggest: (step: string) => boolean;
 };
 export function CarePlanner({
+  browse,
   ref,
   choice,
   plans: temporary,
@@ -355,6 +357,7 @@ export function CarePlanner({
 }: {
   choice: Selection;
   ref?: Ref<PlanEditor>;
+  browse: BrowsePlan;
   api: MvpApiClient;
   plans: Plans;
   update: (next: Plans) => void;
@@ -560,39 +563,50 @@ export function CarePlanner({
               {areas
                 .filter((area) => included(choice, area))
                 .map((area) => (
-                  <Pressable
-                    key={area}
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() => {
-                      suggest(undefined);
-                      edit(area);
-                    }}
-                    style={{
-                      padding: 12,
-                      minHeight: 46,
-                      backgroundColor: p.raised,
-                      borderRadius: 12,
-                      marginVertical: 3,
-                    }}
-                  >
-                    <Text style={{ fontWeight: "600", color: p.lavender }}>
-                      {labels[area]}{" "}
-                      {plans[area] ? "planını düzenle" : "planı ekle"} ›
-                    </Text>
-                    {!!plans[area] && (
-                      <>
-                        <Text>{plans[area]!.goal}</Text>
-                        <Text style={{ fontSize: 13, color: p.muted }}>
-                          {saved[area]
-                            ? "Pasaport · " +
-                              (saved[area]?.completed?.length ?? 0) +
-                              " adım tamamlandı"
-                            : "Bu oturum"}
-                        </Text>
-                      </>
+                  <View key={area}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => {
+                        suggest(undefined);
+                        edit(area);
+                      }}
+                      style={{
+                        padding: 12,
+                        minHeight: 46,
+                        backgroundColor: p.raised,
+                        borderRadius: 12,
+                        marginVertical: 3,
+                      }}
+                    >
+                      <Text style={{ fontWeight: "600", color: p.lavender }}>
+                        {labels[area]}{" "}
+                        {plans[area] ? "planını düzenle" : "planı ekle"} ›
+                      </Text>
+                      {!!plans[area] && (
+                        <>
+                          <Text>{plans[area]!.goal}</Text>
+                          <Text style={{ fontSize: 13, color: p.muted }}>
+                            {saved[area]
+                              ? "Pasaport · " +
+                                (saved[area]?.completed?.length ?? 0) +
+                                " adım tamamlandı"
+                              : "Bu oturum"}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                    {plans[area] && (
+                      <PlanDiscovery
+                        key={plans[area]!.goal}
+                        api={api}
+                        area={area}
+                        goal={plans[area]!.goal}
+                        busy={busy}
+                        browse={browse}
+                      />
                     )}
-                  </Pressable>
+                  </View>
                 ))}
               {!!dates.length && (
                 <Text style={{ fontSize: 13, color: p.muted, marginTop: 7 }}>

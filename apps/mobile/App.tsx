@@ -1286,6 +1286,15 @@ export default function App() {
     !matches.length &&
     !discoveryQuery.trim() &&
     !searched;
+  function browsePlan(category?: DiscoveryCategoryFilter) {
+    if (busy) return;
+    openDock("discover");
+    setDiscoveryMode("service");
+    setDiscoveryCategory(category ?? null);
+    setDiscoveryQuery("");
+    clearDiscoveryResults();
+    if (category) void run(() => search(undefined, category));
+  }
   function openDock(route: Screen | "home", section?: InsightSection) {
     if (busy) return;
     if (route === "discover" || route === "home") {
@@ -2856,6 +2865,7 @@ export default function App() {
                   />
                 )}
                 <CarePlanner
+                  browse={browsePlan}
                   ref={planEditor}
                   key={JSON.stringify([user.id, choice])}
                   api={api}
@@ -2977,6 +2987,7 @@ export default function App() {
                   </View>
                 )}
                 <CarePlanner
+                  browse={browsePlan}
                   key={user.id}
                   api={api}
                   passport

@@ -1,0 +1,47 @@
+import { expect, it } from "vitest";
+import { planCategories } from "./care-catalog";
+const group = {
+  name: "Güzellik",
+  id: "g",
+  subcategories: [
+    { id: "h", name: "Kadın Kuaförü" },
+    { id: "c", name: "Cilt Bakımı" },
+    { id: "other", name: "Medikal estetik" },
+  ],
+  serviceTypes: [
+    { id: "1", name: "Balyaj", subcategoryId: "h" },
+    { id: "2", name: "Cilt bakımı", subcategoryId: "c" },
+    { id: "3", name: "Cilt bakımı", subcategoryId: "other" },
+  ],
+};
+it("keeps the published parent and exact area, preferring a precise service", () => {
+  expect(planCategories([group], "hair", " BALYAJ ")).toEqual([
+    { id: "1", field: "serviceTypeId", label: "Balyaj · Kadın Kuaförü" },
+  ]);
+  expect(
+    planCategories([group], "skin", "CİLT BAKIMI").map((x) => x.id),
+  ).toEqual(["2"]);
+  expect(planCategories([group], "hair", "Cilt bakımı")).toEqual([]);
+});
+it("does not infer procedures from concerns or negative and compound goals", () => {
+  for (const goal of [
+    "akne",
+    "botoks",
+    "balyaj istemiyorum",
+    "balyaj ve kesim",
+    "cilt bakımı değil",
+    "saç dökülmesi",
+  ])
+    expect(planCategories([group], "skin", goal)).toEqual([]);
+  expect(planCategories([group], "hair", "balyaj istemiyorum")).toEqual([]);
+  expect(
+    planCategories([{ ...group, name: "Sağlık" }], "skin", "Cilt bakımı"),
+  ).toEqual([]);
+});
+it("rejects missing or ambiguous categories and malformed IDs", () => {
+  expect(planCategories([], "hair", "Balyaj")).toEqual([]);
+  expect(planCategories([group, group], "hair", "Balyaj")).toEqual([]);
+  expect(() =>
+    planCategories([{ ...group, id: "../test" }], "hair", "Balyaj"),
+  ).toThrow();
+});
