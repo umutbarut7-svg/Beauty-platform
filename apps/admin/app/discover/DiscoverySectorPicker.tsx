@@ -1,7 +1,8 @@
 "use client";
 
+import { categoryOptions } from "./discovery-catalog";
 import { storefront } from "@beauty-platform/types";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { discoveryCategories, type MvpApiClient } from "@beauty-platform/types";
 
 export function DiscoverySectorPicker({
@@ -18,72 +19,59 @@ export function DiscoverySectorPicker({
   const [categories, setCategories] =
     useState<discoveryCategories.DiscoveryCategory[]>();
   const [categoryId, setCategoryId] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState("");
+  const [attempt, retry] = useState(0);
   const [error, setError] = useState(false);
+  const pending = useRef<Promise<
+    discoveryCategories.DiscoveryCategory[]
+  > | null>(null);
   const category = categories?.find(({ id }) => id === categoryId);
-  const filters: discoveryCategories.DiscoveryCategoryFilter[] = [
-    ...(category?.subcategories.map(({ id, name }) => ({
-      id,
-      label: name,
-      field: "subcategoryId" as const,
-    })) ?? []),
-    ...(category?.serviceTypes.map(({ id, name, subcategoryId }) => {
-      const parent = category.subcategories.find(
-        (item) => item.id === subcategoryId,
-      );
-      return {
-        id,
-        label: parent ? name + " · " + parent.name : name,
-        field: "serviceTypeId" as const,
-      };
-    }) ?? []),
-  ];
 
-  async function load() {
-    setLoading(true);
-    setError(false);
-    try {
-      setCategories(
-        discoveryCategories.parseDiscoveryCategories(
-          await api.request<unknown>("/categories/discovery"),
-        ),
-      );
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }
+  useEffect(() => {
+    let active = true;
+    pending.current ??= api
+      .request<unknown>("/categories/discovery")
+      .then(discoveryCategories.parseDiscoveryCategories);
+    void pending.current.then(
+      (data) => {
+        if (active) setCategories(data);
+      },
+      () => {
+        if (active) setError(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, attempt]);
 
   if (!categories)
-    return (
-      <div>
+    return error ? (
+      <div role="status">
+        Kategoriler alınamadı. Adla arama yapabilirsiniz.{" "}
         <button
-          disabled={busy || loading}
           type="button"
-          onClick={() => void load()}
+          disabled={busy}
+          onClick={() => {
+            pending.current = null;
+            setError(false);
+            retry(attempt + 1);
+          }}
         >
-          {loading ? "Kategoriler yükleniyor…" : "Kategorilere göz at"}
+          Yeniden dene
         </button>
-        {error && (
-          <p role="status">Kategoriler alınamadı. Tekrar deneyebilirsiniz.</p>
-        )}
       </div>
+    ) : (
+      <p role="status">Kategoriler yükleniyor…</p>
     );
 
   if (!categories.length)
     return <p role="status">Gösterilecek kategori yok.</p>;
 
+  const options = category ? categoryOptions(category, query) : [];
   return (
-    <div className="discovery-criteria">
-      <div
-        style={{
-          display: "flex",
-          gap: 10,
-          flexWrap: "wrap",
-          gridColumn: "1 / -1",
-        }}
-      >
+    <div className="discovery-sectors">
+      <div className="sector-grid" role="group" aria-label="Sektör">
         {categories.map(({ id, name }) => {
           const pos = storefront.sectorPosition(name);
           return (
@@ -93,32 +81,15 @@ export function DiscoverySectorPicker({
               disabled={busy}
               aria-pressed={categoryId === id}
               onClick={() => {
-                setCategoryId(id);
+                setCategoryId(categoryId === id ? "" : id);
+                setQuery("");
                 onChange(null);
-              }}
-              style={{
-                flex: "1 1 90px",
-                padding: 6,
-                borderRadius: 16,
-                border:
-                  categoryId === id
-                    ? "2px solid var(--accent)"
-                    : "1px solid var(--border)",
               }}
             >
               {pos !== null && (
                 <span
                   aria-hidden
-                  style={{
-                    display: "block",
-                    height: 92,
-                    borderRadius: 12,
-                    marginBottom: 6,
-                    backgroundImage: "url(/sectors.jpg)",
-                    backgroundPosition: pos * 50 + "% center",
-                    backgroundSize: "300% auto",
-                    backgroundRepeat: "no-repeat",
-                  }}
+                  style={{ backgroundPosition: pos * 50 + "% center" }}
                 />
               )}
               {name}
@@ -126,48 +97,51 @@ export function DiscoverySectorPicker({
           );
         })}
       </div>
-      <label>
-        Sektör
-        <select
-          disabled={busy}
-          value={categoryId}
-          onChange={({ currentTarget }) => {
-            setCategoryId(currentTarget.value);
-            onChange(null);
-          }}
-        >
-          <option value="">Sektör seçin</option>
-          {categories.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
       {category && (
-        <label>
-          Kategori veya hizmet türü
-          <select
-            disabled={busy || filters.length === 0}
-            value={selected ? selected.field + ":" + selected.id : ""}
-            onChange={({ currentTarget }) =>
-              onChange(
-                filters.find(
-                  ({ field, id }) => field + ":" + id === currentTarget.value,
-                ) ?? null,
-              )
-            }
-          >
-            <option value="">
-              {filters.length ? "Kategori seçin" : "Kategori bulunamadı"}
-            </option>
-            {filters.map(({ id, label, field }) => (
-              <option key={field + ":" + id} value={field + ":" + id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="sector-options">
+          <label>
+            {category.name} içinde ara
+            <input
+              type="search"
+              placeholder="Alt kategori veya hizmet"
+              maxLength={120}
+              disabled={busy}
+              value={query}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  if (options.length === 1) onChange(options[0]!);
+                }
+              }}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                if (selected) onChange(null);
+              }}
+            />
+          </label>
+          {options.length ? (
+            <div role="group" aria-label="Kategori veya hizmet türü">
+              {options.map((option) => {
+                const active =
+                  selected?.field === option.field && selected.id === option.id;
+                return (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    key={option.field + ":" + option.id}
+                    aria-pressed={active}
+                    onClick={() => onChange(active ? null : option)}
+                  >
+                    {active ? "✓ " : ""}
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p role="status">Eşleşen kategori veya hizmet bulunamadı.</p>
+          )}
+        </div>
       )}
     </div>
   );

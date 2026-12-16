@@ -266,7 +266,7 @@ export function ServiceMatchPanel({
             ((!category || name.trim().length > 0) && name.trim().length < 2)
           }
         >
-          Ara
+          {busy ? "Aranıyor…" : category ? "Seçime göre ara" : "Ara"}
         </button>
       </form>
       {notice && (

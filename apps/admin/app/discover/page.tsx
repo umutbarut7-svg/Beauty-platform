@@ -38,7 +38,8 @@ export default function DiscoverPage() {
           RZELL
         </span>
       </div>
-      <h1>İşletme, hizmet ve uzman keşfi</h1>
+      <h1>Keşfet</h1>
+      <p>Hizmetleri, işletmeleri ve uzmanları keşfet.</p>
       {process.env.ORZELL_WEB_WAITLIST_ENABLED === "true" && (
         <p>
           <a href="/waitlist">Yayın bekleme listesi</a>
