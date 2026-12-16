@@ -1,4 +1,5 @@
 "use client";
+import { prepareThumbnail, ProductThumbnail } from "./ProductThumbnail";
 import { useFirstRead, Bars, Glyph } from "./DailyBoard";
 import { useState } from "react";
 import {
@@ -644,6 +645,43 @@ export function BusinessInventory({
               />
               Tedarikçi profili açıkken ürünü B2B kataloğunda göster
             </label>
+          )}
+          {edit.b2bAvailable !== undefined && (
+            <fieldset disabled={busy}>
+              <legend>B2B ürün fotoğrafı</legend>
+              <ProductThumbnail
+                data={edit.b2bThumbnail ?? selected.b2bThumbnail}
+                name={edit.name}
+              />
+              <label>
+                Yayın izniniz olan bir ürün fotoğrafı seçin (en fazla 8 MB)
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file)
+                      void run(async () => {
+                        const b2bThumbnail = await prepareThumbnail(file);
+                        setEdit((current) =>
+                          current === edit
+                            ? { ...edit, b2bThumbnail }
+                            : current,
+                        );
+                      });
+                  }}
+                />
+              </label>
+              {!!(edit.b2bThumbnail ?? selected.b2bThumbnail) && (
+                <button
+                  type="button"
+                  onClick={() => setEdit({ ...edit, b2bThumbnail: "" })}
+                >
+                  Fotoğrafı kaldır
+                </button>
+              )}
+            </fieldset>
           )}
           <button type="button" disabled={busy} onClick={() => setEdit(null)}>
             Vazgeç

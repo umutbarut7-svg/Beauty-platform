@@ -4429,6 +4429,7 @@ enum InventoryDirection {
 }
 
 model CatalogProduct {
+  b2bThumbnail      String?             @db.VarChar(16384)
   b2bAvailable      Boolean             @default(false)
   b2bQuotes         B2BQuoteRequest[]
   b2bStockOrders    B2BQuoteRequest[]   @relation("B2BBuyerStock")

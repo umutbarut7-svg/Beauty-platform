@@ -17,6 +17,7 @@ export interface B2BSupplier {
   supplierProfile: { kind: SupplierKind; description: string };
 }
 export interface B2BProduct {
+  b2bThumbnail?: string | null;
   id: string;
   name: string;
   brand: string | null;
@@ -292,4 +293,41 @@ export function validateCatalogPage<T extends B2BSupplier | B2BProduct>(
     )
       throw invalid();
   }
+}
+
+export function b2bPicture(data: unknown) {
+  return typeof data === "string" &&
+    data.length <= 16384 &&
+    data.length % 4 === 0 &&
+    /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(data)
+    ? "data:image/jpeg;base64," + data
+    : undefined;
+}
+
+// List-price preview only. Do not send this value in a quote or use it for payment.
+export function b2bEstimate(
+  product: Pick<B2BProduct, "price" | "currency" | "unit">,
+  input: string,
+) {
+  const amount = input.trim().replace(",", ".");
+  if (
+    !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(amount) ||
+    !/^\d{1,10}(?:\.\d{1,2})?$/.test(product.price) ||
+    !/^[A-Z]{3}$/.test(product.currency)
+  )
+    return;
+  const scaled = (value: string, scale: number) => {
+    const [whole, part = ""] = value.split(".");
+    return BigInt(whole + part.padEnd(scale, "0"));
+  };
+  const qty = scaled(amount, 3);
+  if (!qty || (product.unit === "UNIT" && qty % 1000n !== 0n)) return;
+  const cents = (scaled(product.price, 2) * qty + 500n) / 1000n;
+  return (
+    (cents / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") +
+    "," +
+    (cents % 100n).toString().padStart(2, "0") +
+    " " +
+    product.currency
+  );
 }

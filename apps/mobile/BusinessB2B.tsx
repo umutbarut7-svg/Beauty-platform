@@ -3,8 +3,10 @@ import { visibleB2BRecords } from "./b2b-workspace-view";
 import { PurchaseReceipt } from "./PurchaseReceipt";
 import { StudioIcon } from "./StudioIcon";
 import { useRef, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Image, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
+  b2bEstimate,
+  b2bPicture,
   b2bCatalogSearchParams,
   validateCatalogPage,
   b2bQuoteBelongsTo,
@@ -80,6 +82,12 @@ export function BusinessB2B({
   const [productCursor, setProductCursor] = useState<string | null>(null);
   const [product, setProduct] = useState<B2BProduct | null>(null);
   const [quantity, setQuantity] = useState("");
+  const estimate = product && b2bEstimate(product, quantity);
+  const [gridWidth, setGridWidth] = useState(0);
+  const [failedImages, setFailedImages] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const columns = !product && gridWidth >= 286 ? 2 : 1;
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [quotes, setQuotes] = useState<B2BQuote[]>([]);
@@ -430,48 +438,118 @@ export function BusinessB2B({
                   Bu aramaya uygun B2B ürünü bulunamadı.
                 </Text>
               )}
-              {(product ? [product] : products).map((p) => (
-                <Pressable
-                  key={p.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${p.name} için teklif iste`}
-                  aria-pressed={product?.id === p.id}
-                  accessibilityState={{
-                    selected: product?.id === p.id,
-                    disabled: busy,
-                  }}
-                  disabled={busy}
-                  style={[styles.card, product?.id === p.id && styles.selected]}
-                  onPress={() => {
-                    if (product?.id === p.id) return;
-                    setProduct(p);
-                    setQuantity("");
-                    setNote("");
-                    onShowDetails();
-                  }}
-                >
-                  <View style={styles.identity}>
-                    <View style={styles.symbol}>
-                      <StudioIcon name="inventory" />
-                    </View>
-                    <View style={styles.identityText}>
-                      <Text style={styles.heading}>{p.name}</Text>
-                      <Text style={styles.body}>
+              <View
+                onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                }}
+              >
+                {(product ? [product] : products).map((p) => {
+                  const uri = b2bPicture(p.b2bThumbnail);
+                  return (
+                    <Pressable
+                      key={p.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        p.name +
+                        " · " +
+                        formatPrice(p.price, p.currency) +
+                        " / " +
+                        units[p.unit] +
+                        " · " +
+                        (product ? "Seçildi" : "Teklif iste")
+                      }
+                      accessibilityState={{
+                        selected: !!product,
+                        disabled: busy || !!product,
+                      }}
+                      disabled={busy || !!product}
+                      onPress={() => {
+                        setProduct(p);
+                        setQuantity("");
+                        setNote("");
+                        setMessage("");
+                        onShowDetails();
+                      }}
+                      style={[
+                        styles.card,
+                        {
+                          width: columns === 2 ? "48.5%" : "100%",
+                          padding: 10,
+                          marginBottom: 10,
+                          gap: 5,
+                        },
+                        !!product && styles.selected,
+                      ]}
+                    >
+                      {uri && !failedImages.has(p.id) ? (
+                        <Image
+                          accessible={false}
+                          source={{ uri }}
+                          resizeMode="contain"
+                          style={{
+                            height: product ? 104 : 124,
+                            width: "100%",
+                            borderRadius: 12,
+                            backgroundColor: palette.surface,
+                          }}
+                          onError={() =>
+                            setFailedImages((current) =>
+                              new Set(current).add(p.id),
+                            )
+                          }
+                        />
+                      ) : (
+                        <View
+                          style={[
+                            styles.symbol,
+                            { width: "100%", height: product ? 56 : 124 },
+                          ]}
+                        >
+                          <StudioIcon name="inventory" size={28} />
+                        </View>
+                      )}
+                      <Text
+                        style={styles.heading}
+                        numberOfLines={product ? undefined : 2}
+                      >
+                        {p.name}
+                      </Text>
+                      <Text
+                        style={styles.body}
+                        numberOfLines={product ? undefined : 2}
+                      >
                         {[p.brand, p.sku].filter(Boolean).join(" · ")}
                       </Text>
-                      <Text style={styles.price}>
+                      {!!p.description && (
+                        <Text
+                          style={styles.body}
+                          numberOfLines={product ? undefined : 2}
+                        >
+                          {p.description}
+                        </Text>
+                      )}
+                      <Text style={[styles.price, { marginTop: "auto" }]}>
                         {formatPrice(p.price, p.currency)} / {units[p.unit]}
                       </Text>
-                    </View>
-                  </View>
-                  {!!p.description && (
-                    <Text style={styles.body}>{p.description}</Text>
-                  )}
-                  <Text style={styles.tileLabel}>
-                    {p.id === product?.id ? "Seçildi" : "Teklif iste"}
-                  </Text>
-                </Pressable>
-              ))}
+                      {!product && (
+                        <View
+                          style={{
+                            borderRadius: 12,
+                            backgroundColor: palette.raised,
+                            paddingVertical: 11,
+                            marginTop: 4,
+                          }}
+                        >
+                          <Text style={styles.tileLabel}>Teklif iste ›</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
               {!product &&
                 !!productCursor &&
                 button("Diğer B2B ürünlerini yükle", () =>
@@ -494,6 +572,16 @@ export function BusinessB2B({
                     quantity,
                     setQuantity,
                     30,
+                  )}
+                  {estimate && (
+                    <View accessibilityLiveRegion="polite">
+                      <Text style={styles.price}>
+                        Tahmini katalog tutarı · {estimate}
+                      </Text>
+                      <Text style={styles.body}>
+                        Kesin fiyatı tedarikçi teklifinde belirtir.
+                      </Text>
+                    </View>
                   )}
                   {field("Tedarikçiye not", note, setNote)}
                   {button("Teklif talebini gönder", async () => {

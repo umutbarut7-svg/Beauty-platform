@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
+import { productThumbnail } from "./product-thumbnail.js";
 import {
   BadRequestException,
   ConflictException,
@@ -500,6 +501,8 @@ export class InventoryService {
     });
     if (!product) throw new NotFoundException("Product not found");
     const { expectedRevision, ...data } = dto;
+    if (data.b2bThumbnail !== undefined)
+      data.b2bThumbnail = await productThumbnail(data.b2bThumbnail);
     if (data.name !== undefined && !data.name.trim())
       throw new BadRequestException("Product name is required");
     if (data.lowStockThreshold !== undefined)

@@ -77,6 +77,9 @@ export function parseProduct(
     lowStockThreshold: decimal(p.lowStockThreshold),
     isActive: p.isActive,
     isPublic: p.isPublic,
+    ...(typeof p.b2bThumbnail === "string"
+      ? { b2bThumbnail: p.b2bThumbnail }
+      : {}),
     ...(p.b2bAvailable === undefined ? {} : { b2bAvailable: p.b2bAvailable }),
     revision: p.revision,
   };
@@ -154,6 +157,7 @@ export async function readMovements(
 }
 
 export type ProductEdit = {
+  b2bThumbnail?: string;
   name: string;
   price: string;
   lowStockThreshold: string;
@@ -195,6 +199,9 @@ export async function editProduct(
       lowStockThreshold,
       isPublic: draft.isPublic,
       isActive: draft.isActive,
+      ...(draft.b2bThumbnail === undefined
+        ? {}
+        : { b2bThumbnail: draft.b2bThumbnail }),
       ...(draft.b2bAvailable === undefined
         ? {}
         : { b2bAvailable: draft.b2bAvailable }),

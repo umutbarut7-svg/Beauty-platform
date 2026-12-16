@@ -227,6 +227,7 @@ export class B2BService {
         name: true,
         brand: true,
         sku: true,
+        b2bThumbnail: true,
         description: true,
         price: true,
         currency: true,

@@ -55,6 +55,7 @@ export class ImportProductsDto {
   products!: ProductInput[];
 }
 export class UpdateProductDto {
+  @IsOptional() @IsString() @MaxLength(48000) b2bThumbnail?: string;
   @IsOptional() @IsBoolean() b2bAvailable?: boolean;
   @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;

@@ -1,9 +1,11 @@
 "use client";
+import { ProductThumbnail } from "./ProductThumbnail";
 import { useFirstRead, Glyph } from "./DailyBoard";
 
 import { PurchaseReceipt } from "./PurchaseReceipt";
 import { useEffect, useRef, useState } from "react";
 import {
+  b2bEstimate,
   b2bCatalogSearchParams,
   validateCatalogPage,
   b2bQuoteBelongsTo,
@@ -89,6 +91,7 @@ export function BusinessB2B({
   );
   const [product, setProduct] = useState<B2BProduct | null>(null);
   const [quantity, setQuantity] = useState("");
+  const estimate = product && b2bEstimate(product, quantity);
   const [note, setNote] = useState("");
   const requests = useRef(new Map<string, string>());
   const [side, setSide] = useState<B2BQuoteSide>("BUYER");
@@ -465,6 +468,7 @@ export function BusinessB2B({
           <div className="oz-directory oz-b2b-cards">
             {(product ? [product] : products?.items)?.map((item) => (
               <article key={item.id}>
+                <ProductThumbnail data={item.b2bThumbnail} name={item.name} />
                 <div className="oz-b2b-identity">
                   <span className="oz-b2b-symbol">
                     <Glyph name="box" />
@@ -539,6 +543,14 @@ export function BusinessB2B({
                   onChange={(event) => setQuantity(event.target.value)}
                 />
               </label>
+              <div aria-live="polite">
+                {estimate && (
+                  <strong className="oz-b2b-price">
+                    Tahmini katalog tutarı · {estimate}
+                  </strong>
+                )}
+                {estimate && <p>Kesin fiyatı tedarikçi teklifinde belirtir.</p>}
+              </div>{" "}
               <label>
                 Tedarikçiye not{" "}
                 <textarea
