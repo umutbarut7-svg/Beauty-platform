@@ -2,6 +2,12 @@ import type { MvpApiClient } from "./mvp-client.js";
 import { resourceId } from "./finance/financial-cash.js";
 import * as schedule from "./business-schedule.js";
 
+import { perUnit } from "./booking-basket.js";
+import { serviceOption } from "./business-management.js";
+
+export const modelHint =
+  "Model için sona beş sütun ekleyin. Alt grup · Seri · Model · Ölçü · Adet başına (EVET/HAYIR). Alt grup, seri ve ölçü boş kalabilir. EVET ise fiyat tek adet, süre tüm randevu içindir. Uzmanlıkta önizlemedeki tam hizmet adını kullanın.";
+
 type Api = Pick<MvpApiClient, "request">;
 export const formats = {
   Hizmetler:
@@ -26,6 +32,27 @@ const dayNames = [
   "Cumartesi",
   "Pazar",
 ].map(key);
+// Pricing changes must not create a second copy of the same physical option.
+export function modelKey(option: {
+  serviceGroup: string | null;
+  subgroup: string | null;
+  series: string | null;
+  modelName: string | null;
+  measure: string | null;
+}) {
+  const size = perUnit(option.measure)
+    ? option.measure?.trim().replace(/^adet(?:$|\s*·\s*)/i, "")
+    : option.measure;
+  return JSON.stringify(
+    [
+      option.serviceGroup,
+      option.subgroup,
+      option.series,
+      option.modelName,
+      size,
+    ].map((v) => key(v ?? "")),
+  );
+}
 export function parse(sheet: Sheet, input: string) {
   const lines = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
   if (
@@ -37,20 +64,56 @@ export function parse(sheet: Sheet, input: string) {
     throw new Error("Bir sayfadan 1–50 satır girin.");
   const seen = new Set<string>();
   const shifts = new Map<string, schedule.Hour[]>();
+  const flat = new Set<string>();
+  const groups = new Set<string>();
   return lines.map((line, i) => {
     const values = line.split("\t").map((v) => v.trim().normalize("NFC"));
     const [a = "", b = "", c = "", d = "", e = ""] = values;
     const fail = (reason: string): never => {
       throw new Error(i + 1 + ". satır · " + reason);
     };
+    const width = formats[sheet].split(" · ").length;
+    const extended = sheet === "Hizmetler" && values.length === width + 5;
     if (
-      values.length !== formats[sheet].split(" · ").length ||
-      values.some((v) => !v || v.length > 120 || /^[-+=@]|\p{Cc}/u.test(v))
+      (!extended && values.length !== width) ||
+      values.slice(0, width).some((v) => !v) ||
+      values.some((v) => v.length > 120 || /^[-+=@]|\p{Cc}/u.test(v))
     )
       fail("Sütunları ve boş alanları kontrol edin.");
+    let option = serviceOption(b, null);
+    if (extended && values.slice(width).some(Boolean)) {
+      const [subgroup = "", series = "", modelName = "", size = "", unit = ""] =
+        values.slice(width);
+      if (!["evet", "hayır", "hayir"].includes(key(unit)))
+        fail("Adet başına fiyat için EVET veya HAYIR girin.");
+      if (/^adet(?:$|\s*·)/i.test(size))
+        fail("Adet seçimini son sütunda belirtin.");
+      if ([b, subgroup, series, modelName, size].some((v) => v.includes("·")))
+        fail("Model alanlarında · ayırıcı olarak kullanılır.");
+      const measure =
+        key(unit) === "evet" ? (size ? "adet · " + size : "adet") : size;
+      try {
+        option = serviceOption(b, { subgroup, series, modelName, measure });
+      } catch (error) {
+        fail(error instanceof Error ? error.message : "Geçersiz model.");
+      }
+    }
+    const serviceName = option.serviceGroup
+      ? Object.values(option).filter(Boolean).join(" · ")
+      : b;
+    if (sheet === "Hizmetler") {
+      if (option.serviceGroup) {
+        const id = modelKey(option);
+        if (seen.has(id)) fail("Tekrarlanan model. Fiyat tipini kontrol edin.");
+        seen.add(id);
+      }
+      (option.serviceGroup ? groups : flat).add(key(b));
+      if (flat.has(key(b)) && groups.has(key(b)))
+        fail("Aynı hizmeti hem düz hem modelli aktarmayın.");
+    }
     const identity = JSON.stringify(
       (sheet === "Hizmetler"
-        ? [b]
+        ? [serviceName]
         : sheet === "Personel"
           ? [c]
           : sheet === "Komisyonlar"
@@ -105,7 +168,20 @@ export function parse(sheet: Sheet, input: string) {
       c,
       d,
       enabled: key(e) === "evet",
-      label: values.join(" · "),
+      option,
+      serviceName,
+      label: option.serviceGroup
+        ? serviceName +
+          " — " +
+          d +
+          (perUnit(option.measure) ? " TL/adet" : " TL") +
+          " · " +
+          c +
+          " dk · " +
+          a +
+          " · Rezervasyon " +
+          e
+        : values.slice(0, width).join(" · "),
     };
   });
 }

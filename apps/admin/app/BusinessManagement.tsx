@@ -900,6 +900,7 @@ function SetupImport({
           ))}
         </select>
       </label>
+      {sheet === "Hizmetler" && <p>{setup.modelHint}</p>}
       <label>
         {setup.formats[sheet]}
         <textarea

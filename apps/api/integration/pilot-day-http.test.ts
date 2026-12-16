@@ -292,7 +292,72 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         (x) => x.id === local.id,
       )?.stockQuantity;
     expect(await stock()).toBe("215");
-    const appointmentId = booking.id;
+    const change = (id: string, status: string) =>
+      client.request<{ status: string }>(
+        base + "/appointments/" + id + "/status",
+        "PATCH",
+        { status },
+      );
+    expect((await change(booking.id, "CANCELLED")).status).toBe("CANCELLED");
+    expect(await stock()).toBe("215");
+
+    const importRows = async (
+      sheet: "Hizmetler" | "Uzmanlık",
+      input: string,
+    ) => {
+      const draft = await salonImport.preview(client, businessId, sheet, input);
+      expect(draft.count).toBe(1);
+      await salonImport.apply(client, businessId, draft);
+      expect(
+        (await salonImport.preview(client, businessId, sheet, input)).count,
+      ).toBe(0);
+    };
+    await expect(
+      salonImport.preview(
+        client,
+        businessId,
+        "Hizmetler",
+        "Care\tCare\t30\t2\tEVET\t\tA\tNatural\t\tEVET",
+      ),
+    ).rejects.toThrow(/çakışıyor/);
+    await importRows(
+      "Hizmetler",
+      "Care\tExtensions\t30\t2\tEVET\tMicro\tA\tNatural\t50 cm\tEVET",
+    );
+    const name = "Extensions · Micro · A · Natural · adet · 50 cm";
+    await importRows("Uzmanlık", "CI Staff\t" + name);
+    const model = await db.service.findFirstOrThrow({
+      where: { businessId, name },
+    });
+    const selection = {
+      serviceId: model.id,
+      staffMemberId: staffId,
+      locationId,
+      serviceQuantities: "50",
+    };
+    const slots = await visitor.request<
+      {
+        startsAt: string;
+        endsAt: string;
+        quote: { price: string; currency: string };
+      }[]
+    >(base + "/availability?" + new URLSearchParams({ ...selection, date }));
+    const slot = slots.find(
+      (x) => Date.parse(x.startsAt) > Date.now() + 10 * 60_000,
+    )!;
+    expect(Number(slot.quote.price)).toBe(100);
+    const reserve = () =>
+      visitor.request<{ id: string }>(base + "/appointments", "POST", {
+        ...selection,
+        bookForSelf: true,
+        startsAt: slot.startsAt,
+        confirmedQuote: { ...slot.quote, endsAt: slot.endsAt },
+      });
+    const cancelled = await reserve();
+    expect((await change(cancelled.id, "CANCELLED")).status).toBe("CANCELLED");
+    const appointmentId = (await reserve()).id;
+    expect(appointmentId).not.toBe(cancelled.id);
+    expect(await stock()).toBe("215");
 
     for (const status of [
       "CONFIRMED",
@@ -309,28 +374,34 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     }
     await recordAppointmentMaterials(client, businessId, appointmentId, {
       reason: "Day treatment",
-      items: [{ serviceId, productId: local.id, quantity: "45" }],
+      items: [{ serviceId: model.id, productId: local.id, quantity: "45" }],
     });
     const sale = financial + "/appointments/" + appointmentId;
     expect(await client.request(sale + "/ticket", "POST", {})).toMatchObject({
       ticket: {
         appointmentId,
         lines: [
-          { kind: "SERVICE", referenceId: serviceId, unitAmountMinor: "10000" },
+          {
+            kind: "SERVICE",
+            referenceId: model.id,
+            quantity: 50,
+            unitAmountMinor: "200",
+          },
         ],
       },
     });
+    let cashId = "";
     for (const [method, amountMinor] of [
       ["CASH", "4000"],
       ["POS", "6000"],
     ] as const) {
-      expect(
-        await client.request(sale + "/collection", "POST", {
-          method,
-          amountMinor,
-          requestId: randomUUID(),
-        }),
-      ).toMatchObject({ method, amountMinor, appointmentId });
+      const entry = await client.request<{ id: string }>(
+        sale + "/collection",
+        "POST",
+        { method, amountMinor, requestId: randomUUID() },
+      );
+      expect(entry).toMatchObject({ method, amountMinor, appointmentId });
+      if (method === "CASH") cashId = entry.id;
     }
     expect(
       await client.request(
@@ -346,7 +417,7 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       (await businessInventory.readServiceContribution(client, businessId))
         .items[0];
     expect(await contribution()).toMatchObject({
-      serviceId,
+      serviceId: model.id,
       gross: "10000",
       collected: "10000",
       materials: "900",
@@ -413,16 +484,28 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     expect(delivery.receivedQuantity).toBe("45");
     expect(await stock()).toBe("215");
     expect((await contribution())?.contribution).toBe("7100");
+    const refund = {
+      originalEntryId: cashId,
+      amountMinor: "500",
+      reason: "Partial service refund",
+      idempotencyKey: randomUUID(),
+    };
+    const refundCash = () =>
+      client.request<{ id: string }>(financial + "/refunds", "POST", refund);
+    const first = await refundCash();
+    expect(first.id).toBeTruthy();
+    expect((await refundCash()).id).toBe(first.id);
+    expect(await stock()).toBe("215");
     const closed = await client.request(
       financial + "/cash-shift/" + shift.id + "/close",
       "POST",
-      { countedMinor: "9000" },
+      { countedMinor: "8500" },
     );
     expect(closed).toMatchObject({
       id: shift.id,
       openingMinor: "5000",
-      countedClosingMinor: "9000",
-      expectedClosingMinor: "9000",
+      countedClosingMinor: "8500",
+      expectedClosingMinor: "8500",
       closingVarianceMinor: "0",
     });
     expect(
@@ -434,7 +517,7 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         {
           currency: "TRY",
           collectedMinor: "10000",
-          refundedMinor: "0",
+          refundedMinor: "500",
           personnel: { accruedMinor: "2000", unpaidMinor: "2000" },
           tenders: expect.arrayContaining([
             expect.objectContaining({ method: "CASH", collectedMinor: "4000" }),

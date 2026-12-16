@@ -706,6 +706,15 @@ const useStyles = createThemedStyles((palette) =>
       marginTop: 16,
       color: palette.text,
     },
+    modelHint: {
+      color: palette.text,
+      backgroundColor: palette.raised,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 12,
+      lineHeight: 21,
+    },
     input: {
       borderWidth: 1,
       borderColor: palette.border,
@@ -821,6 +830,9 @@ function SetupImport({
             ))}
           </View>
           <Text>{setup.formats[sheet]}</Text>
+          {sheet === "Hizmetler" && (
+            <Text style={styles.modelHint}>{setup.modelHint}</Text>
+          )}
           <TextInput
             multiline
             accessibilityLabel={sheet + " aktarım satırları"}

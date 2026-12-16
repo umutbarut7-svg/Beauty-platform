@@ -122,6 +122,11 @@ export class SalonImportController {
                   name: true,
                   isActive: true,
                   categoryId: true,
+                  serviceGroup: true,
+                  subgroup: true,
+                  series: true,
+                  modelName: true,
+                  measure: true,
                   price: true,
                   durationMinutes: true,
                   isBookable: true,
@@ -257,14 +262,35 @@ export class SalonImportController {
               );
               if (category && !category.isActive)
                 throw new RowProblem("Kategori kapalı.");
+              const { serviceName, option } = row;
+              if (
+                services.some((x) =>
+                  option.serviceGroup
+                    ? !x.serviceGroup && same(x.name, b)
+                    : x.serviceGroup && same(x.serviceGroup, b),
+                )
+              )
+                throw new RowProblem(
+                  "Düz hizmet ve model grubu çakışıyor. Mevcut hizmeti düzenleyin.",
+                );
               const existing = one(
-                services.filter((x) => same(x.name, b)),
+                services.filter(
+                  (x) =>
+                    same(x.name, serviceName) ||
+                    (option.serviceGroup &&
+                      x.serviceGroup &&
+                      setup.modelKey(x) === setup.modelKey(option)),
+                ),
                 "Hizmet",
               );
               const price = d.replace(",", ".");
               if (
                 existing &&
                 (!existing.isActive ||
+                  !same(existing.name, serviceName) ||
+                  (Object.keys(option) as (keyof typeof option)[]).some(
+                    (k) => !same(existing[k] ?? "", option[k] ?? ""),
+                  ) ||
                   existing.categoryId !== category?.id ||
                   !existing.price.equals(price) ||
                   existing.currency !== "TRY" ||
@@ -287,8 +313,9 @@ export class SalonImportController {
                     data: {
                       businessId,
                       categoryId: parent.id,
-                      name: b,
-                      slug: slug(b),
+                      ...option,
+                      name: serviceName,
+                      slug: slug(serviceName),
                       durationMinutes: Number(c),
                       price,
                       currency: "TRY",

@@ -75,3 +75,33 @@ it("previews all shifts, protects existing hours and confirms a new weekly plan 
     preview({ request }, "b", "Vardiyalar", input.replace("18:00", "19:00")),
   ).rejects.toThrow();
 });
+
+it("previews precise model names, separate unit pricing and legacy rows together", () => {
+  const base = "Saç\tKaynak\t45\t2,50\tEVET";
+  const model = base + "\tMikro\tA\tDoğal\t50 cm\tEVET";
+  const fixed = base + "\t\t\tKısa\t\tHAYIR";
+  const legacy = base.replace("Kaynak", "Kesim");
+  const rows = parse(
+    "Hizmetler",
+    [model, fixed, legacy + "\t\t\t\t\t"].join("\n"),
+  );
+  expect(rows[0]?.serviceName).toBe(
+    "Kaynak · Mikro · A · Doğal · adet · 50 cm",
+  );
+  expect(rows[0]?.label).toContain("2,50 TL/adet");
+  expect(rows[1]?.option.measure).toBeNull();
+  expect(rows[2]).toEqual(parse("Hizmetler", legacy)[0]);
+  for (const bad of [
+    model + "\n" + base,
+    base + "\n" + model,
+    model + "\n" + model.replace("Doğal", "DOĞAL"),
+    model.replace("Doğal", ""),
+    model.replace("50 cm", "adet"),
+    model.replace("50 cm", "x".repeat(55)),
+    model + "\n" + model.slice(0, -4) + "HAYIR",
+    model.slice(0, -4),
+    model.replace("Doğal", "=A1"),
+  ]) {
+    expect(() => parse("Hizmetler", bad)).toThrow();
+  }
+});
