@@ -1,8 +1,4 @@
-import {
-  discoveryCategories,
-  discoverySearchKey,
-  storefront,
-} from "@beauty-platform/types";
+import { discoveryCategories, storefront } from "@beauty-platform/types";
 import type {
   DiscoverySearchResponse,
   MvpApiClient,
@@ -75,30 +71,4 @@ export async function readCatalogMatches(
   };
 }
 
-export function categoryOptions(
-  category: discoveryCategories.DiscoveryCategory,
-  query: string,
-) {
-  const parents = new Map(
-    category.subcategories.map((item) => [item.id, item.name]),
-  );
-  const options: discoveryCategories.DiscoveryCategoryFilter[] = [
-    ...category.subcategories.map(({ id, name }) => ({
-      id,
-      label: name,
-      field: "subcategoryId" as const,
-    })),
-    ...category.serviceTypes.map(({ id, name, subcategoryId }) => {
-      const parent = subcategoryId && parents.get(subcategoryId);
-      return {
-        id,
-        label: parent ? name + " · " + parent : name,
-        field: "serviceTypeId" as const,
-      };
-    }),
-  ];
-  const key = discoverySearchKey(query);
-  return key
-    ? options.filter((item) => discoverySearchKey(item.label).includes(key))
-    : options;
-}
+export const categoryOptions = discoveryCategories.categoryOptions;
