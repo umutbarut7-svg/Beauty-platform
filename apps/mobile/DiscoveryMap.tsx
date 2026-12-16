@@ -1,7 +1,8 @@
+import { PublishedCover } from "./PublishedCover";
 import { useState } from "react";
 import { StreetDetail } from "./StreetDetail";
 import { StudioIcon } from "./StudioIcon";
-import { Image, View, Pressable, ScrollView } from "react-native";
+import { View, Pressable, ScrollView } from "react-native";
 import { googlePlaces, storefront } from "@beauty-platform/types";
 import {
   mapResults,
@@ -289,16 +290,13 @@ export function DiscoveryMap({
           borderWidth: 1,
         }}
       >
-        {active.row.cover ? (
-          <Image
-            key={active.row.cover}
-            source={{ uri: active.row.cover }}
-            accessible={false}
-            style={{ width: 68, height: 72, borderRadius: 12 }}
-          />
-        ) : (
-          <StudioIcon name="workspace" size={28} />
-        )}
+        <PublishedCover
+          key={active.row.businessId}
+          uri={active.row.cover}
+          name={active.row.name}
+          thumbnail
+          fallback={<StudioIcon name="workspace" size={28} />}
+        />
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={{ fontWeight: "700", fontSize: 17 }}>
             {active.row.name}
@@ -331,13 +329,6 @@ export function DiscoveryMap({
           </Text>
         )}
       </View>
-      {active.row.point && (
-        <StreetDetail
-          key={active.row.businessId}
-          point={active.row.point}
-          name={active.row.name}
-        />
-      )}
       <Pressable
         accessibilityRole="button"
         disabled={busy}
@@ -352,6 +343,13 @@ export function DiscoveryMap({
       >
         <Text style={{ color: "white" }}>İşletmeyi gör ›</Text>
       </Pressable>
+      {active.row.point && (
+        <StreetDetail
+          key={active.row.businessId}
+          point={active.row.point}
+          name={active.row.name}
+        />
+      )}
     </View>
   );
 }

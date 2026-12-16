@@ -1,5 +1,7 @@
+import { PublishedCover } from "./PublishedCover";
+import { catalogueCover } from "./published-cover";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Image, Linking, Pressable, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import {
   customerPanel,
   googlePlaces,
@@ -47,7 +49,6 @@ export function StorefrontHeader({
     "team" | "portfolio" | "reviews" | "about" | null
   >(null);
   const [failed, setFailed] = useState(false);
-  const [missing, setMissing] = useState("");
   const [published, setPublished] = useState<MvpCatalog["staff"]>();
   const [portfolioError, setPortfolioError] = useState(false);
   const portfolioEpoch = useRef(0);
@@ -64,7 +65,7 @@ export function StorefrontHeader({
       " · ",
     );
   const route = match?.point ? storefront.directions(match.point) : null;
-  const cover = storefront.storefront(catalog).cover ?? match?.cover;
+  const cover = catalogueCover(catalog);
   const description = catalog.description?.trim() || match?.description;
   const orzell = orzellScore(match?.rating);
   const google = googlePlaces.parseGoogleRating(match?.googleRating);
@@ -136,25 +137,7 @@ export function StorefrontHeader({
   }
   return (
     <View style={{ gap: 10 }}>
-      {cover && missing !== cover && (
-        <Image
-          source={{ uri: cover }}
-          accessibilityLabel={catalog.name}
-          onError={() => setMissing(cover)}
-          resizeMode="cover"
-          accessibilityIgnoresInvertColors
-          style={{
-            width: "100%",
-            aspectRatio: 1.85,
-            minHeight: 144,
-            maxHeight: 330,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: p.border,
-            backgroundColor: p.field,
-          }}
-        />
-      )}
+      <PublishedCover uri={cover} name={catalog.name} />
       <Text
         accessibilityRole="header"
         style={{ fontSize: 26, fontWeight: "600" }}

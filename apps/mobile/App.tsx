@@ -1,3 +1,4 @@
+import { PublishedCover } from "./PublishedCover";
 import { PublishedGoals } from "./PublishedGoals";
 import { ConsultationLayout } from "./ConsultationLayout";
 import {
@@ -26,7 +27,6 @@ import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Image,
   Linking,
   ActivityIndicator,
   Pressable,
@@ -1788,17 +1788,16 @@ export default function App() {
                     {(!mapMode || !matches.some((item) => !!item.point)) &&
                       matches.map((item) => (
                         <View key={item.businessId} style={styles.card}>
-                          {item.cover && (
-                            <Image
-                              source={{ uri: item.cover }}
-                              accessibilityLabel={item.name}
-                              style={{
-                                width: "100%",
-                                aspectRatio: 2.4,
-                                borderRadius: 16,
-                              }}
-                            />
-                          )}
+                          <PublishedCover
+                            uri={item.cover}
+                            name={item.name}
+                            ratio={2.4}
+                            fallback={
+                              item.cover ? (
+                                <StudioIcon name="workspace" size={24} />
+                              ) : null
+                            }
+                          />
                           <View style={styles.row}>
                             {!item.cover && (
                               <View style={styles.avatar}>
@@ -2750,14 +2749,11 @@ export default function App() {
                                   key={match.businessId}
                                   style={styles.card}
                                 >
-                                  {match.cover && (
-                                    <Image
-                                      source={{ uri: match.cover }}
-                                      style={styles.matchCover}
-                                      resizeMode="cover"
-                                      accessibilityIgnoresInvertColors
-                                    />
-                                  )}
+                                  <PublishedCover
+                                    uri={match.cover}
+                                    name={match.name}
+                                    ratio={2.5}
+                                  />
                                   <Text style={styles.heading}>
                                     {match.name}
                                   </Text>
@@ -4442,12 +4438,6 @@ export default function App() {
 
 const useAppStyles = createThemedStyles((palette) =>
   StyleSheet.create({
-    matchCover: {
-      width: "100%",
-      aspectRatio: 2.5,
-      borderRadius: 14,
-      backgroundColor: palette.raised,
-    },
     header: {
       paddingHorizontal: 16,
       paddingVertical: 5,
