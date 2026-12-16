@@ -18,7 +18,9 @@ export function PassportTimeline({
   items,
   rebook,
   more,
+  initialSection = "history",
 }: {
+  initialSection?: "history" | "photos";
   api: MvpApiClient;
   items: readonly PassportEntry[];
   rebook?: (target: OrzellShareTarget | null) => ReactNode;
@@ -26,7 +28,7 @@ export function PassportTimeline({
 }) {
   const [{ section, expandedId, photoId }, dispatch] = useReducer(
     passportView,
-    initialPassportView,
+    { ...initialPassportView, section: initialSection },
   );
   const closePhotos = useCallback(
     () => dispatch({ type: "closePhoto", id: photoId }),

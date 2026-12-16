@@ -448,6 +448,70 @@ export class VisualService {
     if (!row) throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
     return row;
   }
+  // The caller supplies a session, never a storage key or a photo identifier.
+  async reportPreview(user: AuthenticatedUser, id: string) {
+    assertMvpEnabled();
+    if (!storageConfigured())
+      throw new ServiceUnavailableException("PRIVATE_STORAGE_REQUIRED");
+    const read = async () => {
+      const session = await this.db.mvpPhotoAnalysis.findFirst({
+        where: {
+          id,
+          ownerId: user.id,
+          expiresAt: { gt: new Date() },
+          status: { in: ["PLAN", "NEEDS_INFORMATION"] },
+          provider: "OPENAI",
+          attempts: { gt: 0 },
+        },
+        select: {
+          photoId: true,
+          expiresAt: true,
+          attempts: true,
+          status: true,
+        },
+      });
+      const photo =
+        session && (await this.activePhoto(user.id, session.photoId));
+      if (!session || !photo)
+        throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
+      return { session, photo };
+    };
+    const { session, photo } = await read();
+    if (
+      !(
+        await this.abuse.consume(
+          { scope: "ACTOR", limit: 60, windowMs: 3600000 },
+          "visual-preview:" + user.id,
+        )
+      ).allowed
+    )
+      throw new HttpException("PHOTO_READ_LIMIT_REACHED", 429);
+    const jpeg = await this.storage.sanitizedJpeg(
+      photo.objectKey,
+      photo.bytes,
+      photo.mime,
+    );
+    const fresh = await read();
+    if (
+      session.photoId !== fresh.session.photoId ||
+      photo.objectKey !== fresh.photo.objectKey ||
+      session.attempts !== fresh.session.attempts ||
+      session.status !== fresh.session.status
+    )
+      throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
+    return {
+      sessionId: id,
+      attempts: session.attempts,
+      expiresAt: new Date(
+        Math.min(
+          fresh.session.expiresAt.getTime(),
+          fresh.photo.expiresAt.getTime(),
+          fresh.photo.consent.expiresAt.getTime(),
+        ),
+      ),
+      jpeg: jpeg.toString("base64"),
+    };
+  }
   async analyze(
     user: AuthenticatedUser,
     id: string,

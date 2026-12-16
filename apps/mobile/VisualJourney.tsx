@@ -1,3 +1,5 @@
+import { ReportPhoto } from "./ReportPhoto";
+import type { ReactNode } from "react";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import {
   useCallback,
@@ -37,7 +39,16 @@ export function VisualJourney({
   report,
   choose,
   restoreContext,
+  children,
+  onPassport,
+  onExplore,
+  focusReport,
 }: {
+  children?: ReactNode;
+  onPassport: (section: "history" | "photos") => void;
+  onExplore: (query: string) => void;
+  focusReport: () => void;
+
   api: MvpApiClient;
   intent: string;
   target: string;
@@ -262,6 +273,10 @@ export function VisualJourney({
       { timeoutMs: 45000 },
     );
     if (generation.current !== epoch) return;
+    if (next.id !== session.id) {
+      denyReport();
+      return;
+    }
     setSession(next);
     setReportOpen(
       next.status === "NEEDS_INFORMATION" &&
@@ -320,261 +335,296 @@ export function VisualJourney({
     }
   }
 
+  function denyReport() {
+    generation.current++;
+    reportVisibility.current++;
+    setReportOpen(false);
+    setSession(null);
+    setAnswers([]);
+    clearMatches();
+    setConsultations(null);
+    setAccepted(false);
+    setMessage("Rapor erişimi doğrulanamadı. Güncel izinlerini kontrol et.");
+  }
   const verifiedReport = visibleVisualReport(session);
   const currentReport = reportOpen ? verifiedReport : null;
+  const focusCurrent = useEffectEvent(focusReport);
+  const closeDenied = useEffectEvent(denyReport);
+  useEffect(() => {
+    if (!currentReport || !session) return;
+    focusCurrent();
+    const epoch = generation.current;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    // Only while visible, verify continued access without starting another analysis.
+    async function check(id: string, attempts: number, status: string) {
+      try {
+        const fresh = await api.request<MvpVisualSession>(
+          "/mvp/v1/visual/sessions/" + encodeURIComponent(id),
+        );
+        if (!live || generation.current !== epoch) return;
+        if (
+          fresh.id !== id ||
+          fresh.attempts !== attempts ||
+          fresh.status !== status ||
+          !visibleVisualReport(fresh)
+        ) {
+          closeDenied();
+          return;
+        }
+        timer = setTimeout(() => void check(id, attempts, status), 30000);
+      } catch {
+        if (live && generation.current === epoch) closeDenied();
+      }
+    }
+    timer = setTimeout(
+      () => void check(session.id, session.attempts, session.status),
+      30000,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [session, currentReport, api]);
   return (
     <View style={styles.panel}>
-      <Text style={styles.heading}>Fotoğraflı danışmanlık</Text>
-      {button("Görsel danışmanlık durumunu yükle", async () => {
-        const value = await api.request<PhotoCapability>(
-          "/mvp/v1/photos/policy",
-        );
-        setCapability(value);
-        setAccepted(false);
-      })}
-      {button("Aktif danışmanlıklarımı yükle", async () => {
-        const epoch = generation.current;
-        const value = await api.request<{ items: MvpVisualSessionSummary[] }>(
-          "/mvp/v1/visual/sessions",
-        );
-        if (epoch === generation.current) setConsultations(value.items);
-      })}
-      {consultations?.length === 0 && (
-        <Text>
-          Aktif danışmanlığın bulunmuyor. Süresi dolan veya izni geri çekilen
-          danışmanlıklar gösterilmez.
-        </Text>
-      )}
-      {consultations?.map((item, index) => (
-        <View key={item.id}>
-          <Text>
-            {item.intent} · {item.target}
-          </Text>
-          <Text>
-            Son kullanım: {new Date(item.expiresAt).toLocaleString("tr-TR")}
-          </Text>
-          {button(`${index + 1}. danışmanlığı aç`, async () => {
-            const epoch = ++generation.current;
-            const visibility = reportVisibility.current;
-            setReportOpen(false);
-            setSession(null);
-            setAnswers([]);
-            clearMatches();
-            const restored = await api.request<MvpVisualSession>(
-              `/mvp/v1/visual/sessions/${item.id}`,
-            );
-            if (epoch !== generation.current) return;
-            restoreContext(item.intent, item.target);
-            setConsentId(item.consentId);
-            setSession(restored);
-            setReportOpen(
-              restored.status === "NEEDS_INFORMATION" &&
-                visibility === reportVisibility.current,
-            );
-            setAccepted(false);
-            setUploadMessage("");
-            setMessage("Kaydedilmiş danışmanlık açıldı.");
-            if (restored.status === "PLAN")
-              await restoreMatches(restored.id, epoch);
-          })}
-        </View>
-      ))}
-      {message ? <Text accessibilityRole="alert">{message}</Text> : null}
-      {button("Aktif fotoğraf izinlerimi yükle", async () => {
-        setActiveConsents(await api.request("/mvp/v1/photos/consents"));
-      })}
-      {activeConsents
-        .filter((consent) => consent.id !== consentId)
-        .map((consent, index) => (
-          <View key={consent.id}>
-            <Text>
-              Fotoğraf izni {index + 1} · Son kullanım:{" "}
-              {new Date(consent.expiresAt).toLocaleString("tr-TR")}
-            </Text>
-            {button(`Fotoğraf izni ${index + 1} için geri çek`, async () => {
-              await api.request(
-                `/mvp/v1/photos/consents/${consent.id}/withdraw`,
-                "POST",
-              );
-              setConsultations(
-                (current) =>
-                  current?.filter((item) => item.consentId !== consent.id) ??
-                  null,
-              );
-              setActiveConsents((current) =>
-                current.filter((c) => c.id !== consent.id),
-              );
-              setMessage(
-                "İzin geri çekildi. Erişim kapatıldı; fiziksel silme işleniyor.",
-              );
-            })}
-          </View>
-        ))}
-      {capability && !capability.available && (
-        <Text>
-          Fotoğraf yükleme ve görsel analiz şu anda kullanılamıyor. Katalogdan
-          hizmet ve randevu seçebilirsiniz.
-        </Text>
-      )}
-      {capability?.available && capability.policy && (
+      {!currentReport && (
         <>
-          <Text>{capability.policy.notice}</Text>
-          <Text>Azami saklama: {capability.policy.retentionHours} saat.</Text>
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityLabel="Fotoğraf ve AI işlemeye açık izin veriyorum"
-            accessibilityState={{ checked: accepted }}
-            aria-checked={accepted}
-            disabled={busy || withdrawing}
-            onPress={() => setAccepted(!accepted)}
-            style={styles.check}
-          >
-            <Text>
-              {accepted ? "☑" : "☐"} Fotoğraf ve AI işlemeye açık izin veriyorum
-            </Text>
-          </Pressable>
-          {button("İzinle fotoğraf seç ve yükle", async () => {
-            if (!accepted || !intent.trim() || !target.trim()) {
-              setMessage(
-                "İsteğinizi ve hedefinizi yazıp izin metnini onaylayın.",
-              );
-              return;
-            }
-            const epoch = ++generation.current;
-            setMessage("");
-            setUploadMessage("");
-            let cleanup: (() => void) | undefined;
-            try {
-              const result = await ImagePicker.launchImageLibraryAsync({
-                mediaTypes: ["images"],
-                base64: false,
-                exif: false,
-                quality: 0.8,
-                ...(Platform.OS !== "web"
-                  ? {
-                      shouldDownloadFromNetwork: true,
-                      preferredAssetRepresentationMode:
-                        ImagePicker
-                          .UIImagePickerPreferredAssetRepresentationMode
-                          .Compatible,
-                    }
-                  : {}),
-              });
-              if (epoch !== generation.current) return;
-              if (result.canceled || !result.assets[0]) {
-                setUploadMessage("Fotoğraf seçimi iptal edildi.");
-                return;
-              }
-              const asset = result.assets[0];
-              setUploadMessage("Fotoğraf hazırlanıyor…");
-              const form = new FormData();
-              if (Platform.OS === "web") {
-                const jpeg = await prepareWebPhoto(asset);
-                form.append("photo", jpeg, "photo.jpg");
-              } else {
-                const { prepareDevicePhoto, appendDevicePhoto } =
-                  await import("./native-photo-expo");
-                const photo = await prepareDevicePhoto(asset);
-                cleanup = photo.cleanup;
-                appendDevicePhoto(form, photo);
-              }
-              if (epoch !== generation.current) return;
-              setSession(null);
-              setConsultations(null);
-              clearMatches();
-              setAnswers([]);
-              if (consentId)
-                await api.request(
-                  `/mvp/v1/photos/consents/${consentId}/withdraw`,
-                  "POST",
-                );
-              if (epoch !== generation.current) return;
-              const consent = await api.request<{ id: string }>(
-                "/mvp/v1/photos/consents",
-                "POST",
-                { policyVersion: capability.policy!.version, accepted: true },
-              );
-              if (epoch !== generation.current) {
-                await api.request(
-                  `/mvp/v1/photos/consents/${consent.id}/withdraw`,
-                  "POST",
-                );
-                return;
-              }
-              setConsentId(consent.id);
-              setUploadMessage("Fotoğraf yükleniyor…");
-              if (epoch !== generation.current) return;
-              const photo = await api.request<{ id: string }>(
-                `/mvp/v1/photos/upload/${consent.id}`,
-                "POST",
-                form,
-                { multipart: true, timeoutMs: 45000 },
-              );
-              if (epoch !== generation.current) return;
-              const next = await api.request<MvpVisualSession>(
-                "/mvp/v1/visual/sessions",
-                "POST",
-                { photoId: photo.id, intent, target },
-              );
-              if (epoch !== generation.current) return;
-              setSession(next);
-              setUploadMessage(
-                "Fotoğraf kaydedildi. Analizi başlatabilirsiniz.",
-              );
-            } catch (error) {
-              if (epoch !== generation.current) return;
-              setUploadMessage(
-                error instanceof PhotoPreparationError
-                  ? error.message
-                  : "Fotoğraf yüklenemedi. Yeniden deneyin.",
-              );
-              if (!(error instanceof PhotoPreparationError)) throw error;
-            } finally {
-              cleanup?.();
-            }
-          })}
-          {uploadMessage ? (
-            <Text accessibilityRole="alert" accessibilityLiveRegion="polite">
-              {uploadMessage}
-            </Text>
-          ) : null}
-        </>
-      )}
-      {consentId && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Fotoğraf iznimi geri çek"
-          disabled={withdrawing}
-          style={styles.button}
-          onPress={() => {
-            const id = consentId;
-            setConsultations(
-              (current) =>
-                current?.filter((item) => item.consentId !== id) ?? null,
+          {children}
+          {button("Görsel danışmanlık durumunu yükle", async () => {
+            const value = await api.request<PhotoCapability>(
+              "/mvp/v1/photos/policy",
             );
-            generation.current++;
-            setUploadMessage("");
-            setSession(null);
-            clearMatches();
-            setAnswers([]);
+            setCapability(value);
             setAccepted(false);
-            setWithdrawing(true);
-            void api
-              .request(`/mvp/v1/photos/consents/${id}/withdraw`, "POST")
-              .then(() => {
-                setConsentId("");
-                setMessage(
-                  "İzniniz geri çekildi. Erişim kapatıldı; fotoğrafın fiziksel silinmesi işleniyor.",
+          })}
+          {button("Aktif danışmanlıklarımı yükle", async () => {
+            const epoch = generation.current;
+            const value = await api.request<{
+              items: MvpVisualSessionSummary[];
+            }>("/mvp/v1/visual/sessions");
+            if (epoch === generation.current) setConsultations(value.items);
+          })}
+          {consultations?.length === 0 && (
+            <Text>
+              Aktif danışmanlığın bulunmuyor. Süresi dolan veya izni geri
+              çekilen danışmanlıklar gösterilmez.
+            </Text>
+          )}
+          {consultations?.map((item, index) => (
+            <View key={item.id}>
+              <Text>
+                {item.intent} · {item.target}
+              </Text>
+              <Text>
+                Son kullanım: {new Date(item.expiresAt).toLocaleString("tr-TR")}
+              </Text>
+              {button(`${index + 1}. danışmanlığı aç`, async () => {
+                const epoch = ++generation.current;
+                const visibility = reportVisibility.current;
+                setReportOpen(false);
+                setSession(null);
+                setAnswers([]);
+                clearMatches();
+                const restored = await api.request<MvpVisualSession>(
+                  `/mvp/v1/visual/sessions/${item.id}`,
                 );
-              })
-              .catch(() => {
-                setMessage("İzin geri çekilemedi. Yeniden deneyin.");
-              })
-              .finally(() => setWithdrawing(false));
-          }}
-        >
-          <Text style={styles.white}>Fotoğraf iznimi geri çek</Text>
-        </Pressable>
+                if (epoch !== generation.current) return;
+                if (
+                  restored.id !== item.id ||
+                  !(Date.parse(restored.expiresAt) > Date.now())
+                ) {
+                  denyReport();
+                  return;
+                }
+                restoreContext(item.intent, item.target);
+                setConsentId(item.consentId);
+                setSession(restored);
+                setReportOpen(
+                  restored.status === "NEEDS_INFORMATION" &&
+                    visibility === reportVisibility.current,
+                );
+                setAccepted(false);
+                setUploadMessage("");
+                setMessage("Kaydedilmiş danışmanlık açıldı.");
+                if (restored.status === "PLAN" && visibleVisualReport(restored))
+                  await restoreMatches(restored.id, epoch);
+              })}
+            </View>
+          ))}
+          {message ? <Text accessibilityRole="alert">{message}</Text> : null}
+          {button("Aktif fotoğraf izinlerimi yükle", async () => {
+            setActiveConsents(await api.request("/mvp/v1/photos/consents"));
+          })}
+          {activeConsents
+            .filter((consent) => consent.id !== consentId)
+            .map((consent, index) => (
+              <View key={consent.id}>
+                <Text>
+                  Fotoğraf izni {index + 1} · Son kullanım:{" "}
+                  {new Date(consent.expiresAt).toLocaleString("tr-TR")}
+                </Text>
+                {button(
+                  `Fotoğraf izni ${index + 1} için geri çek`,
+                  async () => {
+                    await api.request(
+                      `/mvp/v1/photos/consents/${consent.id}/withdraw`,
+                      "POST",
+                    );
+                    setConsultations(
+                      (current) =>
+                        current?.filter(
+                          (item) => item.consentId !== consent.id,
+                        ) ?? null,
+                    );
+                    setActiveConsents((current) =>
+                      current.filter((c) => c.id !== consent.id),
+                    );
+                    setMessage(
+                      "İzin geri çekildi. Erişim kapatıldı; fiziksel silme işleniyor.",
+                    );
+                  },
+                )}
+              </View>
+            ))}
+          {capability && !capability.available && (
+            <Text>
+              Fotoğraf yükleme ve görsel analiz şu anda kullanılamıyor.
+              Katalogdan hizmet ve randevu seçebilirsiniz.
+            </Text>
+          )}
+          {capability?.available && capability.policy && (
+            <>
+              <Text>{capability.policy.notice}</Text>
+              <Text>
+                Azami saklama: {capability.policy.retentionHours} saat.
+              </Text>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityLabel="Fotoğraf ve AI işlemeye açık izin veriyorum"
+                accessibilityState={{ checked: accepted }}
+                aria-checked={accepted}
+                disabled={busy || withdrawing}
+                onPress={() => setAccepted(!accepted)}
+                style={styles.check}
+              >
+                <Text>
+                  {accepted ? "☑" : "☐"} Fotoğraf ve AI işlemeye açık izin
+                  veriyorum
+                </Text>
+              </Pressable>
+              {button("İzinle fotoğraf seç ve yükle", async () => {
+                if (!accepted || !intent.trim() || !target.trim()) {
+                  setMessage(
+                    "İsteğinizi ve hedefinizi yazıp izin metnini onaylayın.",
+                  );
+                  return;
+                }
+                const epoch = ++generation.current;
+                setMessage("");
+                setUploadMessage("");
+                let cleanup: (() => void) | undefined;
+                try {
+                  const result = await ImagePicker.launchImageLibraryAsync({
+                    mediaTypes: ["images"],
+                    base64: false,
+                    exif: false,
+                    quality: 0.8,
+                    ...(Platform.OS !== "web"
+                      ? {
+                          shouldDownloadFromNetwork: true,
+                          preferredAssetRepresentationMode:
+                            ImagePicker
+                              .UIImagePickerPreferredAssetRepresentationMode
+                              .Compatible,
+                        }
+                      : {}),
+                  });
+                  if (epoch !== generation.current) return;
+                  if (result.canceled || !result.assets[0]) {
+                    setUploadMessage("Fotoğraf seçimi iptal edildi.");
+                    return;
+                  }
+                  const asset = result.assets[0];
+                  setUploadMessage("Fotoğraf hazırlanıyor…");
+                  const form = new FormData();
+                  if (Platform.OS === "web") {
+                    const jpeg = await prepareWebPhoto(asset);
+                    form.append("photo", jpeg, "photo.jpg");
+                  } else {
+                    const { prepareDevicePhoto, appendDevicePhoto } =
+                      await import("./native-photo-expo");
+                    const photo = await prepareDevicePhoto(asset);
+                    cleanup = photo.cleanup;
+                    appendDevicePhoto(form, photo);
+                  }
+                  if (epoch !== generation.current) return;
+                  setSession(null);
+                  setConsultations(null);
+                  clearMatches();
+                  setAnswers([]);
+                  // A new upload never revokes a prior consultation or passport photo.
+                  setConsentId("");
+                  setAccepted(false);
+                  if (epoch !== generation.current) return;
+                  const consent = await api.request<{ id: string }>(
+                    "/mvp/v1/photos/consents",
+                    "POST",
+                    {
+                      policyVersion: capability.policy!.version,
+                      accepted: true,
+                    },
+                  );
+                  if (epoch !== generation.current) {
+                    await api.request(
+                      `/mvp/v1/photos/consents/${consent.id}/withdraw`,
+                      "POST",
+                    );
+                    return;
+                  }
+                  setConsentId(consent.id);
+                  setUploadMessage("Fotoğraf yükleniyor…");
+                  if (epoch !== generation.current) return;
+                  const photo = await api.request<{ id: string }>(
+                    `/mvp/v1/photos/upload/${consent.id}`,
+                    "POST",
+                    form,
+                    { multipart: true, timeoutMs: 45000 },
+                  );
+                  if (epoch !== generation.current) return;
+                  const next = await api.request<MvpVisualSession>(
+                    "/mvp/v1/visual/sessions",
+                    "POST",
+                    { photoId: photo.id, intent, target },
+                  );
+                  if (epoch !== generation.current) return;
+                  setSession(next);
+                  setUploadMessage(
+                    "Fotoğraf kaydedildi. Analizi başlatabilirsiniz.",
+                  );
+                } catch (error) {
+                  if (epoch !== generation.current) return;
+                  setUploadMessage(
+                    error instanceof PhotoPreparationError
+                      ? error.message
+                      : "Fotoğraf yüklenemedi. Yeniden deneyin.",
+                  );
+                  if (!(error instanceof PhotoPreparationError)) throw error;
+                } finally {
+                  cleanup?.();
+                }
+              })}
+              {uploadMessage ? (
+                <Text
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                >
+                  {uploadMessage}
+                </Text>
+              ) : null}
+            </>
+          )}
+        </>
       )}
       {session && (
         <>
@@ -591,7 +641,11 @@ export function VisualJourney({
                   CREATED: "Analize hazır",
                   RUNNING: "İşleniyor",
                   NEEDS_INFORMATION: "Yanıtın bekleniyor",
-                  PLAN: "Rapor hazır",
+                  PLAN: verifiedReport
+                    ? currentReport
+                      ? "Saç bakım planın"
+                      : "Rapor hazır"
+                    : "Doğrulama gerekli",
                   FAILED: "Analiz tamamlanamadı",
                   REVOKED: "İzin geri çekildi",
                   EXPIRED: "Süresi doldu",
@@ -599,19 +653,67 @@ export function VisualJourney({
               )[session.status] ?? "Yenileme gerekiyor"}
             </Text>
             {currentReport && (
-              <Text style={styles.reportMeta}>
-                Yapay zekâ destekli gözlem ve öneri · Ölçülmüş sağlık veya cilt
-                skoru değildir.
-              </Text>
+              <>
+                <Text style={styles.reportMeta}>
+                  Yapay zekâ destekli saç danışmanlığı ·{" "}
+                  {new Date(session.expiresAt).toLocaleString("tr-TR")} tarihine
+                  kadar erişilebilir.
+                </Text>
+                <ReportPhoto
+                  key={session.id + "-" + session.attempts}
+                  session={session}
+                  api={api}
+                  onDenied={denyReport}
+                />
+              </>
             )}
           </View>
-          {button("Analiz durumunu yenile", () => refreshSession(false))}
+          {!currentReport &&
+            button("Analiz durumunu yenile", () => refreshSession(false))}
           {verifiedReport &&
             (reportOpen
               ? button("Raporu gizle", async () => setReportOpen(false))
               : button("Raporu gör", () => refreshSession(true)))}
           {["CREATED", "FAILED"].includes(session.status) &&
             button("Görsel analizi başlat", analyze)}
+          {currentReport && (
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              {(["history", "photos"] as const).map((section) => (
+                <Pressable
+                  key={section}
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => onPassport(section)}
+                  style={{
+                    flex: 1,
+                    minHeight: 60,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    backgroundColor: palette.raised,
+                    padding: 6,
+                  }}
+                >
+                  <StudioIcon
+                    name={section === "history" ? "bookings" : "passport"}
+                    size={17}
+                  />
+                  <Text
+                    style={{
+                      color: palette.lavender,
+                      fontSize: 14,
+                      fontWeight: "600",
+                      textAlign: "center",
+                    }}
+                  >
+                    {section === "history" ? "Bakım geçmişim" : "Önce / sonra"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
           {currentReport && (
             <View style={styles.reportCard}>
               <View style={styles.reportHeading}>
@@ -620,6 +722,11 @@ export function VisualJourney({
                   Görsel gözlemler
                 </Text>
               </View>
+              {!currentReport.observations.length && (
+                <Text style={styles.reportMeta}>
+                  Bu kayıtta ayrı bir gözlem yok.
+                </Text>
+              )}
               {currentReport.observations.map((line, i) => (
                 <View key={`o-${i}`} style={styles.reportLine}>
                   <View style={styles.reportDot} />
@@ -687,6 +794,21 @@ export function VisualJourney({
                   </View>
                 ))}
               </View>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() =>
+                  onExplore(currentReport.searchQuery.trim().slice(0, 120))
+                }
+                style={[styles.button, { backgroundColor: palette.raised }]}
+              >
+                <Text style={{ color: palette.lavender, fontWeight: "600" }}>
+                  Hizmet ve uzman keşfet ›
+                </Text>
+                <Text style={styles.reportMeta}>
+                  {currentReport.searchQuery} · Aramadan önce düzenleyebilirsin.
+                </Text>
+              </Pressable>
               {matchRead === "loading" && (
                 <Text>Kayıtlı arama sonucu yükleniyor…</Text>
               )}
@@ -834,15 +956,17 @@ export function VisualJourney({
                   <Text>
                     Hizmetin uygunluğu ve müsaitliği ayrıca kontrol edilir.
                   </Text>
-                  {button(`${match.serviceName} için hizmetleri gör`, () =>
-                    choose(
-                      {
-                        id: match.businessId,
-                        name: match.businessName,
-                        isVerified: false,
-                      },
-                      match.serviceId,
-                    ),
+                  {button(
+                    `${match.serviceName} için uzman ve randevu seç`,
+                    () =>
+                      choose(
+                        {
+                          id: match.businessId,
+                          name: match.businessName,
+                          isVerified: false,
+                        },
+                        match.serviceId,
+                      ),
                   )}
                 </View>
               ))}
@@ -854,6 +978,52 @@ export function VisualJourney({
             garantisi verilmez.
           </Text>
         </>
+      )}
+      {consentId && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Fotoğraf iznimi geri çek"
+          disabled={withdrawing}
+          style={[
+            styles.button,
+            {
+              backgroundColor: palette.field,
+              borderColor: palette.border,
+              borderWidth: 1,
+            },
+          ]}
+          onPress={() => {
+            const id = consentId;
+            setConsultations(
+              (current) =>
+                current?.filter((item) => item.consentId !== id) ?? null,
+            );
+            generation.current++;
+            setUploadMessage("");
+            setReportOpen(false);
+            setSession(null);
+            clearMatches();
+            setAnswers([]);
+            setAccepted(false);
+            setWithdrawing(true);
+            void api
+              .request(`/mvp/v1/photos/consents/${id}/withdraw`, "POST")
+              .then(() => {
+                setConsentId("");
+                setMessage(
+                  "İzniniz geri çekildi. Erişim kapatıldı; fotoğrafın fiziksel silinmesi işleniyor.",
+                );
+              })
+              .catch(() => {
+                setMessage("İzin geri çekilemedi. Yeniden deneyin.");
+              })
+              .finally(() => setWithdrawing(false));
+          }}
+        >
+          <Text style={{ color: palette.lavender, textAlign: "center" }}>
+            Fotoğraf iznimi geri çek
+          </Text>
+        </Pressable>
       )}
     </View>
   );
@@ -906,8 +1076,14 @@ const useStyles = createThemedStyles((palette) =>
     },
     stepText: { color: palette.lavender, fontWeight: "700" },
     heading: { fontSize: 18, fontWeight: "600", color: palette.text },
-    button: { backgroundColor: palette.primary, borderRadius: 8, padding: 12 },
-    white: { color: "white" },
+    button: {
+      backgroundColor: palette.primary,
+      borderRadius: 14,
+      padding: 12,
+      minHeight: 46,
+      justifyContent: "center",
+    },
+    white: { color: "white", fontWeight: "600", textAlign: "center" },
     check: {
       padding: 12,
       borderWidth: 1,

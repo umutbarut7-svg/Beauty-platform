@@ -390,6 +390,9 @@ export default function App() {
     ReturnType<typeof parsePassportPage>["items"]
   >([]);
   const [passportCursor, setPassportCursor] = useState<string | null>(null);
+  const [passportStart, setPassportStart] = useState<"history" | "photos">(
+    "history",
+  );
   const [passportReady, setPassportReady] = useState(false);
   const passportEpoch = useRef(0);
   const [operatorSalons, setOperatorSalons] = useState<{
@@ -628,6 +631,7 @@ export default function App() {
     setResultRead("idle");
     setSummary("");
     setCancelTarget(null);
+    setPassportStart("history");
     setScreen(next);
   }
   const key = (operation: string) => {
@@ -2826,17 +2830,7 @@ export default function App() {
                   },
                   true,
                 )}
-                <View style={styles.hero}>
-                  <Text style={styles.eyebrow}>SANA ÖZEL DANIŞMANLIK</Text>
-                  <Text style={styles.title}>Aklındaki görünüm.</Text>
-                  <Text style={styles.body}>
-                    İsteğini ve hedefini paylaş. Fotoğrafın için izin her zaman
-                    senin kontrolünde.
-                  </Text>
-                </View>
                 <View style={styles.card}>
-                  {input("İsteğiniz", intent, setIntent)}
-                  {input("Hedefiniz", target, setTarget)}
                   <VisualJourney
                     key={user.id}
                     api={api}
@@ -2845,12 +2839,58 @@ export default function App() {
                     busy={busy}
                     run={run}
                     report={report}
-                    choose={choose}
+                    focusReport={() =>
+                      workspaceScroll.current?.scrollTo({
+                        y: 0,
+                        animated: false,
+                      })
+                    }
+                    onPassport={(section) => {
+                      openDock("passport");
+                      setPassportStart(section);
+                    }}
+                    onExplore={(query) => {
+                      openDock("discover");
+                      setDiscoveryMode("service");
+                      setDiscoveryCategory(null);
+                      clearDiscoveryResults();
+                      setDiscoveryQuery(query);
+                    }}
+                    choose={async (business, serviceId) => {
+                      if (!serviceId) return;
+                      const value = await api.request<MvpCatalog>(
+                        "/mvp/v1/catalog/" + encodeURIComponent(business.id),
+                      );
+                      if (
+                        !canBookSharedSelection(value, {
+                          businessId: business.id,
+                          serviceId,
+                        })
+                      ) {
+                        setNotice(
+                          "Hizmet veya uzman artık uygun değil. Keşfet’ten başka bir seçenek seçebilirsin.",
+                        );
+                        return;
+                      }
+                      await choose(business, serviceId, undefined, value);
+                    }}
                     restoreContext={(restoredIntent, restoredTarget) => {
                       setIntent(restoredIntent);
                       setTarget(restoredTarget);
                     }}
-                  />
+                  >
+                    <View style={styles.hero}>
+                      <Text style={styles.eyebrow}>SANA ÖZEL DANIŞMANLIK</Text>
+                      <Text style={styles.title}>Aklındaki görünüm.</Text>
+                      <Text style={styles.body}>
+                        İsteğini ve hedefini paylaş. Fotoğrafın için izin her
+                        zaman senin kontrolünde.
+                      </Text>
+                    </View>
+
+                    {input("İsteğiniz", intent, setIntent)}
+                    {input("Hedefiniz", target, setTarget)}
+                  </VisualJourney>
                 </View>
               </>
             )}
@@ -2877,12 +2917,21 @@ export default function App() {
                   </View>
                 )}
                 <PassportTimeline
+                  initialSection={passportStart}
                   key={JSON.stringify([user.id, passportReady])}
                   api={api}
                   items={passport}
                   more={!!passportCursor}
                   rebook={user.role === "CUSTOMER" ? rebook : undefined}
                 />
+                {button(
+                  "Fotoğraflı danışmanlığa git",
+                  async () => {
+                    setScreen("consultation");
+                    workspaceScroll.current?.scrollTo({ y: 0 });
+                  },
+                  true,
+                )}
                 {passportReady &&
                   passportCursor &&
                   button("Daha eski bakım kayıtları", loadMorePassport, true)}

@@ -133,6 +133,14 @@ export class VisualController {
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.visual.list(user);
   }
+  @Get("visual/sessions/:sessionId/preview")
+  @Header("Cache-Control", "private, no-store")
+  reportPreview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) id: string,
+  ) {
+    return this.visual.reportPreview(user, id);
+  }
   @Get("visual/sessions/:sessionId")
   @Header("Cache-Control", "no-store")
   get(
