@@ -44,6 +44,10 @@ interface DatabaseBusinessRow {
   reviews: { rating: number }[];
   discoveryRatingsHidden: boolean;
 }
+function numericCoordinate(value: unknown) {
+  return value === null ? null : Number(value);
+}
+
 function containsSearch(value: string) {
   return { contains: discoverySearchKey(value).replace(/[\\%_]/g, "\\$&") };
 }
@@ -207,14 +211,15 @@ export class DatabaseSearchProvider implements SearchProvider {
         : {}),
     };
     const locationFilters: Record<string, unknown>[] = [];
-    if (q.city)
+    const cityKey = discoverySearchKey(q.city);
+    if (cityKey)
       locationFilters.push({
         OR: [
-          { searchCity: discoverySearchKey(q.city) },
+          { searchCity: cityKey },
           {
             locations: {
               some: {
-                searchCity: discoverySearchKey(q.city),
+                searchCity: cityKey,
                 isActive: true,
               },
             },
@@ -312,7 +317,10 @@ export class DatabaseSearchProvider implements SearchProvider {
         longitude: true,
         isVerified: true,
         locations: {
-          where: { isActive: true },
+          where: {
+            isActive: true,
+            ...(cityKey ? { searchCity: cityKey } : {}),
+          },
           take: 10,
           orderBy: { id: "asc" },
           select: {
@@ -386,51 +394,60 @@ GROUP BY r."businessId",r."staffId"`
       ]),
     );
     return rows
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        slug: r.slug,
-        description: r.description,
-        logoUrl: r.logoUrl,
-        coverImageUrl: r.coverImageUrl,
-        timezone: r.timezone,
-        city: r.city ?? r.locations[0]?.city ?? null,
-        district: r.district ?? r.locations[0]?.district ?? null,
-        latitude: r.latitude === null ? null : Number(r.latitude),
-        longitude: r.longitude === null ? null : Number(r.longitude),
-        isVerified: r.isVerified,
-        locations: r.locations.map((location) => ({
-          ...location,
-          latitude:
-            location.latitude === null ? null : Number(location.latitude),
-          longitude:
-            location.longitude === null ? null : Number(location.longitude),
-        })),
-        categories: r.serviceCategories,
-        services: r.services
-          .filter(
-            (service) =>
-              !q.verifiedResultSkill ||
-              r.staff.some((staff) =>
-                staff.services.some(
-                  ({ serviceId }) => serviceId === service.id,
+      .map((r) => {
+        const matchingBranch = cityKey ? r.locations[0] : undefined;
+        return {
+          id: r.id,
+          name: r.name,
+          slug: r.slug,
+          description: r.description,
+          logoUrl: r.logoUrl,
+          coverImageUrl: r.coverImageUrl,
+          timezone: r.timezone,
+          city: matchingBranch?.city ?? r.city ?? r.locations[0]?.city ?? null,
+          district: matchingBranch
+            ? matchingBranch.district
+            : (r.district ?? r.locations[0]?.district ?? null),
+          latitude: numericCoordinate(
+            matchingBranch ? matchingBranch.latitude : r.latitude,
+          ),
+          longitude: numericCoordinate(
+            matchingBranch ? matchingBranch.longitude : r.longitude,
+          ),
+          isVerified: r.isVerified,
+          locations: r.locations.map((location) => ({
+            ...location,
+            latitude: numericCoordinate(location.latitude),
+            longitude: numericCoordinate(location.longitude),
+          })),
+          categories: r.serviceCategories,
+          services: r.services
+            .filter(
+              (service) =>
+                !q.verifiedResultSkill ||
+                r.staff.some((staff) =>
+                  staff.services.some(
+                    ({ serviceId }) => serviceId === service.id,
+                  ),
                 ),
-              ),
-          )
-          .map((s) => ({ ...s, price: String(s.price) })),
-        staff: r.staff.map(({ services, _count, ...staff }) => ({
-          ...staff,
-          staffRating: r.discoveryRatingsHidden
-            ? undefined
-            : scores.get(JSON.stringify([r.id, staff.id])),
-          serviceIds: services.map((service) => service.serviceId),
-          completedAppointments: _count.appointments,
-        })),
-        ratingsHidden: r.discoveryRatingsHidden,
-        ratings: r.discoveryRatingsHidden ? [] : r.reviews.map((x) => x.rating),
-        nextAvailabilityAt: null,
-        availableStaffIds: [],
-      }))
+            )
+            .map((s) => ({ ...s, price: String(s.price) })),
+          staff: r.staff.map(({ services, _count, ...staff }) => ({
+            ...staff,
+            staffRating: r.discoveryRatingsHidden
+              ? undefined
+              : scores.get(JSON.stringify([r.id, staff.id])),
+            serviceIds: services.map((service) => service.serviceId),
+            completedAppointments: _count.appointments,
+          })),
+          ratingsHidden: r.discoveryRatingsHidden,
+          ratings: r.discoveryRatingsHidden
+            ? []
+            : r.reviews.map((x) => x.rating),
+          nextAvailabilityAt: null,
+          availableStaffIds: [],
+        };
+      })
       .filter(
         (candidate) =>
           (!q.verifiedResultSkill || candidate.services.length > 0) &&
