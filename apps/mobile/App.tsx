@@ -1111,11 +1111,9 @@ export default function App() {
     : undefined;
   const catalogLines = serviceBasket.map((s, i) => ({
     ...s,
-    price: bookingBasket.serviceSubtotal(s.price, Number(units[i] || 1)),
+    price: bookingBasket.serviceAmount(s.price, units[i]!) ?? "",
   }));
-  const invalidUnits =
-    units.includes("") ||
-    catalogLines.some((line) => line.price.split(".")[0]!.length > 10);
+  const invalidUnits = catalogLines.some((line) => !line.price);
   const basketStaff = catalog
     ? staffForBooking(catalog, serviceId, locationId).filter((s) =>
         extraIds.every((id) => s.services.some((x) => x.serviceId === id)),

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { total, productSelection } from "./booking-basket.js";
+import { total, productSelection, serviceAmount } from "./booking-basket.js";
 it("calculates exact mixed totals and never mixes currencies", () => {
   const p = {
     productId: "one",
@@ -14,4 +14,11 @@ it("calculates exact mixed totals and never mixes currencies", () => {
     requestedProducts: [p],
   });
   expect(() => productSelection([p, p])).toThrow();
+});
+it("blocks invalid pasted counts and amounts beyond the booking limit", () => {
+  expect(serviceAmount("2.05", "50")).toBe("102.50");
+  expect(serviceAmount("0.01", "999")).toBe("9.99");
+  for (const raw of ["", "0", "01", "1000", "1.2", "-5", " 2", "1e2"])
+    expect(serviceAmount("2", raw)).toBeNull();
+  expect(serviceAmount("9999999999.99", "2")).toBeNull();
 });

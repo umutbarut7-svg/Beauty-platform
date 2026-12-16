@@ -136,7 +136,11 @@ export function SharedBooking({
   const units = selectedServices.map((s) =>
     bookingBasket.perUnit(s.measure) ? (counts.get(s.id) ?? "1") : "1",
   );
-  const validUnits = units.every((v) => /^[1-9]\d{0,2}$/.test(v));
+  const catalogLines = selectedServices.map((s, i) => ({
+    currency: s.currency,
+    price: bookingBasket.serviceAmount(s.price, units[i]!) ?? "",
+  }));
+  const validUnits = catalogLines.every((line) => !!line.price);
   const quantityFields: Record<string, string> = units.some((n) => n !== "1")
     ? { serviceQuantities: units.join(",") }
     : {};
@@ -145,15 +149,23 @@ export function SharedBooking({
   ) {
     if (!bookingBasket.perUnit(s.measure)) return null;
     const raw = counts.get(s.id) ?? "1";
-    const n = Number(raw);
+    const amount = bookingBasket.serviceAmount(s.price, raw);
+    const n = amount === null ? 0 : Number(raw);
     const change = (value: string) => {
-      if (!/^\d{0,3}$/.test(value)) return;
       setCounts(new Map(counts).set(s.id, value));
       clearQuote();
     };
     return (
-      <div key={s.id} className="visit-product">
-        <span>
+      <div
+        key={s.id}
+        className="visit-product"
+        style={{
+          justifyContent: "space-between",
+          padding: "0.85rem",
+          background: "var(--raised)",
+        }}
+      >
+        <span style={{ flexBasis: "100%", overflowWrap: "anywhere" }}>
           {s.name}
           <small>
             {s.price} {fee} / adet · Süre sabit
@@ -171,7 +183,9 @@ export function SharedBooking({
           <input
             disabled={busy}
             inputMode="numeric"
-            maxLength={3}
+            maxLength={8}
+            aria-invalid={amount === null}
+            style={{ width: "4.2rem", minHeight: 44 }}
             aria-label={s.name + " adedi"}
             value={raw}
             onChange={(e) => change(e.target.value)}
@@ -186,9 +200,11 @@ export function SharedBooking({
           </button>
         </div>
         <strong aria-live="polite">
-          {/^[1-9]\d{0,2}$/.test(raw)
-            ? bookingBasket.serviceSubtotal(s.price, n) + " " + fee
-            : "1–999 adet girin"}
+          {amount !== null
+            ? amount + " " + fee
+            : /^[1-9]\d{0,2}$/.test(raw)
+              ? "Tutar sınırı aşıldı. Adedi azaltın."
+              : "1–999 adet girin"}
         </strong>
       </div>
     );
@@ -378,8 +394,8 @@ export function SharedBooking({
               Çıkış yap
             </button>
           )}
-          {shop}
           {unitControl(published.service)}
+          {shop}
           {!catalog ? (
             <button
               type="button"
@@ -544,19 +560,7 @@ export function SharedBooking({
               {validUnits && (
                 <p className="visit-estimate">
                   Katalog toplamı ·{" "}
-                  {bookingBasket.total(
-                    [
-                      ...selectedServices.map((s, i) => ({
-                        price: bookingBasket.serviceSubtotal(
-                          s.price,
-                          Number(units[i]),
-                        ),
-                        currency: s.currency,
-                      })),
-                      ...products,
-                    ],
-                    fee,
-                  )}{" "}
+                  {bookingBasket.total([...catalogLines, ...products], fee)}{" "}
                   {fee}. Uzman seçimiyle kesin hizmet bedeli ve süre
                   güncellenir.
                 </p>

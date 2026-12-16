@@ -82,3 +82,10 @@ export function serviceSubtotal(price: string, quantity: number) {
     (BigInt(whole!) * 100n + BigInt(frac.padEnd(2, "0"))) * BigInt(quantity);
   return String(amount / 100n) + "." + String(amount % 100n).padStart(2, "0");
 }
+
+// Never truncate a pasted count or reuse the last valid quote after an invalid edit.
+export function serviceAmount(price: string, raw: string) {
+  if (!/^[1-9]\d{0,2}$/.test(raw) || !money.test(price)) return null;
+  const amount = serviceSubtotal(price, Number(raw));
+  return money.test(amount) ? amount : null;
+}

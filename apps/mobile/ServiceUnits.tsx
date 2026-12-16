@@ -13,7 +13,8 @@ export function ServiceUnits({
   change: (value: string) => void;
 }) {
   const p = useOrzellPalette();
-  const n = Number(value);
+  const amount = bookingBasket.serviceAmount(service.price, value);
+  const n = amount === null ? 0 : Number(value);
   function step(delta: number) {
     const disabled = busy || n + delta < 1 || n + delta > 999;
     return (
@@ -58,9 +59,8 @@ export function ServiceUnits({
           keyboardType="number-pad"
           value={value}
           selectTextOnFocus
-          onChangeText={(s) => {
-            if (/^\d{0,3}$/.test(s)) change(s.replace(/^0+/, ""));
-          }}
+          maxLength={8}
+          onChangeText={change}
           style={{
             width: 70,
             minHeight: 44,
@@ -79,16 +79,15 @@ export function ServiceUnits({
         accessibilityLiveRegion="polite"
         style={{ color: p.lavender, fontWeight: "600" }}
       >
-        {n
+        {amount !== null
           ? n +
             " × " +
             formatPrice(service.price, service.currency) +
             " = " +
-            formatPrice(
-              bookingBasket.serviceSubtotal(service.price, n),
-              service.currency,
-            )
-          : "1 ile 999 arasında adet girin."}
+            formatPrice(amount, service.currency)
+          : /^[1-9]\d{0,2}$/.test(value)
+            ? "Tutar sınırı aşıldı. Adedi azaltın."
+            : "1 ile 999 arasında adet girin."}
       </Text>
     </View>
   );
