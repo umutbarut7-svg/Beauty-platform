@@ -314,7 +314,14 @@ export class ToolRegistry {
         false,
         [],
         async (_i, c) => {
-          const report = await monetization.dailyClose(c.user, c.businessId);
+          const report: {
+            day: string;
+            shifts: {
+              closedAt: string | null;
+              closingVarianceMinor: string | null;
+            }[];
+            totals: { operatingExpenseMinor: string }[];
+          } = await monetization.dailyClose(c.user, c.businessId);
           let open = 0;
           let balanced = 0;
           let discrepancy = 0;
