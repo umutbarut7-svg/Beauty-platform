@@ -2859,6 +2859,7 @@ export default function App() {
                 )}
                 <View style={styles.card}>
                   <ProductInventory
+                    timezone={business.timezone}
                     onRestock={(query) => {
                       setRestock({ businessId: business.id, query });
                       setScreen("b2b");

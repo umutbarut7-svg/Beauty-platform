@@ -73,6 +73,11 @@ export function BusinessInventory({
       {title}
     </button>
   );
+  function focusStockPanel(panel: "history" | "edit" | "movement") {
+    requestAnimationFrame(() =>
+      document.getElementById("business-stock-" + panel)?.focus(),
+    );
+  }
   async function load(more = false, lowStock = lowOnly) {
     if (!more) setLowOnly(lowStock);
     setCost(null);
@@ -98,14 +103,14 @@ export function BusinessInventory({
       nextCursor: next.nextCursor,
     });
   }
-  async function movements(more = false) {
-    if (!selected || (more && !history?.nextCursor)) return;
+  async function movements(more = false, product = selected) {
+    if (!product || (more && !history?.nextCursor)) return;
     const prior = more ? history : null;
     setHistory(null);
     const next = await inventory.readMovements(
       api,
       businessId,
-      selected.id,
+      product.id,
       prior?.nextCursor ?? undefined,
     );
     const seen = new Set(prior?.items.map((m) => m.id) ?? []);
@@ -523,9 +528,11 @@ export function BusinessInventory({
                     setHistory(null);
                     setEdit(null);
                     setStockDraft(null);
+                    focusStockPanel("history");
+                    void run(() => movements(false, p));
                   }}
                 >
-                  Hareket geçmişini seç
+                  Hareket geçmişini aç
                 </button>
                 <button
                   type="button"
@@ -543,6 +550,7 @@ export function BusinessInventory({
                       isActive: p.isActive,
                       b2bAvailable: p.b2bAvailable,
                     });
+                    focusStockPanel("edit");
                   }}
                 >
                   Ürün bilgilerini düzenle
@@ -559,6 +567,7 @@ export function BusinessInventory({
                       quantity: "",
                       reason: "",
                     });
+                    focusStockPanel("movement");
                   }}
                 >
                   Stok giriş / çıkış işlemi
@@ -571,7 +580,9 @@ export function BusinessInventory({
       )}
       {selected && edit && (
         <article>
-          <h4>{selected.name} · Ürün düzenleme</h4>
+          <h4 id="business-stock-edit" tabIndex={-1}>
+            {selected.name} · Ürün düzenleme
+          </h4>
           <label>
             Ürün adı
             <input
@@ -667,7 +678,9 @@ export function BusinessInventory({
       )}
       {selected && stockDraft && !pending && !pendingImport && (
         <article>
-          <h4>{selected.name} · Stok hareketi</h4>
+          <h4 id="business-stock-movement" tabIndex={-1}>
+            {selected.name} · Stok hareketi
+          </h4>
           <p>
             Mevcut stok: {selected.stockQuantity} {units[selected.unit]}
           </p>
@@ -767,7 +780,9 @@ export function BusinessInventory({
       )}
       {selected && (
         <>
-          <h4>{selected.name} · Stok hareketleri</h4>
+          <h4 id="business-stock-history" tabIndex={-1}>
+            {selected.name} · Stok hareketleri
+          </h4>
           {btn("Hareket geçmişini yükle", () => movements())}
           {history && (
             <>
