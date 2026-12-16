@@ -72,6 +72,8 @@ export function serviceOption(name: string, option: typeof emptyOption | null) {
   return values;
 }
 export type ServiceFields = {
+  catalogPhotoUrl?: string | null;
+  photoPublicationApproved?: boolean;
   serviceGroup?: string | null;
   subgroup?: string | null;
   series?: string | null;

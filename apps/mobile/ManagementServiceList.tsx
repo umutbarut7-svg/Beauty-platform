@@ -1,3 +1,4 @@
+import { ServicePhoto } from "./ServicePhoto";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import {
@@ -58,6 +59,7 @@ export function ManagementServiceList({
           row.id === selected && active,
         ]}
       >
+        <ServicePhoto url={row.catalogPhotoUrl} name={row.name} />
         <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
           <Text style={{ flex: 1, fontWeight: "600" }}>
             {grouped ? row.modelName || row.name : row.name}

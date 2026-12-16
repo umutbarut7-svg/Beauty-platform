@@ -163,6 +163,7 @@ export interface MvpCatalog {
     subgroup?: string | null;
     series?: string | null;
     modelName?: string | null;
+    catalogPhotoUrl?: string | null;
     measure?: string | null;
   }>;
   locations: Array<{ id: string; name: string; city?: string }>;

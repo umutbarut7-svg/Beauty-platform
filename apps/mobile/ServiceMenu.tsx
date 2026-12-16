@@ -1,3 +1,4 @@
+import { ServicePhoto } from "./ServicePhoto";
 import { bookingBasket } from "@beauty-platform/types";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -75,6 +76,7 @@ function Group({
           busy && { opacity: 0.6 },
         ]}
       >
+        <ServicePhoto url={row.catalogPhotoUrl} name={row.name} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {!grouped && <StudioIcon name="service" size={18} />}
           <Text style={{ flex: 1, fontWeight: "600" }}>

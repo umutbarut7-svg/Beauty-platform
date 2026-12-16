@@ -31,6 +31,8 @@ export class UpdateServiceCategoryDto {
 }
 
 class ServiceOptions {
+  @IsOptional() @IsString() @MaxLength(300) catalogPhotoUrl?: string | null;
+  @IsOptional() @IsBoolean() photoPublicationApproved?: boolean;
   @IsOptional()
   @IsString()
   @Matches(/^\S(?:[^\p{Cc}]*\S)?$/u)

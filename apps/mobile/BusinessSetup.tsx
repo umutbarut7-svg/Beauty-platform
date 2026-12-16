@@ -46,6 +46,12 @@ export function BusinessSetup({
   const [displayName, setDisplayName] = useState("");
   const [option, setOption] = useState<typeof m.emptyOption | null>(null);
   const [serviceName, setServiceName] = useState("");
+  const [photo, changePhoto] = useState<string>();
+  const [approval, approve] = useState(false);
+  function resetPhoto() {
+    changePhoto(undefined);
+    approve(false);
+  }
   const [serviceDescription, setServiceDescription] = useState("");
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("");
@@ -147,7 +153,17 @@ export function BusinessSetup({
     ? option!.measure.trimStart().replace(/^adet(?:$|\s*·\s*)/i, "")
     : (option?.measure ?? "");
   function serviceFields(record?: m.Service): m.ServiceFields {
+    const url = photo?.trim();
+    if (url && (!approval || portfolio.sample(url)?.kind !== "Fotoğraf"))
+      throw new Error(
+        "Doğrudan HTTPS fotoğraf bağlantısı ve yayın izni gerekli.",
+      );
     return {
+      ...(photo === undefined
+        ? {}
+        : url
+          ? { catalogPhotoUrl: url, photoPublicationApproved: true }
+          : { catalogPhotoUrl: null }),
       categoryId,
       name: serviceName.trim(),
       description: serviceDescription.trim() || null,
@@ -451,6 +467,7 @@ export function BusinessSetup({
         selected={serviceId}
         busy={busy}
         choose={(s) => {
+          resetPhoto();
           setServiceId(s.id);
           setServiceName(s.serviceGroup ?? s.name);
           setServiceDescription(s.description ?? "");
@@ -466,6 +483,7 @@ export function BusinessSetup({
       </Text>
       {selectedService &&
         button("Yeni hizmet oluştur", async () => {
+          resetPhoto();
           setServiceId("");
           setServiceName("");
           setServiceDescription("");
@@ -476,6 +494,7 @@ export function BusinessSetup({
       {selectedService?.serviceGroup &&
         option &&
         button("Bu gruba yeni model ekle", async () => {
+          resetPhoto();
           setServiceId("");
           setServiceName(selectedService.serviceGroup!);
           setServiceDescription("");
@@ -496,6 +515,42 @@ export function BusinessSetup({
         editable={!busy}
         style={[styles.input, styles.serviceDescription]}
       />
+      {photo === undefined ? (
+        button(
+          selectedService?.catalogPhotoUrl
+            ? "Hizmet fotoğrafını yönet"
+            : "Hizmet fotoğrafı ekle",
+          async () => {
+            changePhoto(selectedService?.catalogPhotoUrl ?? "");
+            approve(false);
+          },
+        )
+      ) : (
+        <>
+          {field("Fotoğraf bağlantısı (HTTPS)", photo, (value) => {
+            changePhoto(value);
+            approve(false);
+          })}
+          {!!photo.trim() && (
+            <Pressable
+              accessibilityRole="checkbox"
+              disabled={busy}
+              accessibilityState={{ checked: approval }}
+              onPress={() => approve(!approval)}
+              style={{ minHeight: 48, justifyContent: "center" }}
+            >
+              <Text>
+                {approval ? "☑" : "☐"} Bu görselin bu hizmet veya model için
+                herkese açık yayınına izin verildiğini doğruluyorum.
+              </Text>
+            </Pressable>
+          )}
+          {!photo.trim() && !!selectedService?.catalogPhotoUrl && (
+            <Text>Hizmeti kaydettiğinde fotoğraf yayından kaldırılacak.</Text>
+          )}
+          {button("Fotoğraf değişikliğinden vazgeç", async () => resetPhoto())}
+        </>
+      )}
       {button(option ? "Tek seçime dön" : "Alt grup ve model ekle", async () =>
         setOption(option ? null : m.emptyOption),
       )}
@@ -581,6 +636,7 @@ export function BusinessSetup({
             undefined,
             serviceFields(),
           );
+          resetPhoto();
           setServiceId(s.id);
           await load();
         })}
@@ -593,6 +649,7 @@ export function BusinessSetup({
               selectedService.id,
               serviceFields(selectedService),
             );
+            resetPhoto();
             await load();
           })}
           {button(

@@ -113,6 +113,7 @@ export class MvpService {
             subgroup: true,
             series: true,
             modelName: true,
+            catalogPhotoUrl: true,
             measure: true,
             categoryId: true,
           },

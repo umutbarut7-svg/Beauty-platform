@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -21,6 +22,19 @@ import type {
 import { normalizeSlug } from "./slug.js";
 
 import { optionName } from "./service-options.js";
+import { portfolio } from "@beauty-platform/types";
+// Publication is an explicit write for a single service or model. No media is fetched by the API.
+function publication<T extends UpdateCatalogServiceDto>(input: T) {
+  const { photoPublicationApproved, catalogPhotoUrl, ...fields } = input;
+  if (catalogPhotoUrl === undefined) return fields;
+  if (catalogPhotoUrl === null) return { ...fields, catalogPhotoUrl: null };
+  if (
+    photoPublicationApproved !== true ||
+    portfolio.sample(catalogPhotoUrl)?.kind !== "Fotoğraf"
+  )
+    throw new BadRequestException("CATALOG_PHOTO_APPROVAL_REQUIRED");
+  return { ...fields, catalogPhotoUrl };
+}
 @Injectable()
 export class CatalogService {
   constructor(
@@ -135,7 +149,7 @@ export class CatalogService {
       select: { currency: true },
     });
     if (!business) throw new NotFoundException("Business not found");
-    const { slug: requested, ...data } = dto;
+    const { slug: requested, ...data } = publication(dto);
     const name = optionName(dto).name ?? dto.name;
     return this.createWithSlug(
       "service",
@@ -204,7 +218,7 @@ export class CatalogService {
       return await this.prisma.service.update({
         where: { id: serviceId },
         data: {
-          ...dto,
+          ...publication(dto),
           ...option,
           ...(dto.slug ? { slug: normalizeSlug(dto.slug) } : {}),
         },

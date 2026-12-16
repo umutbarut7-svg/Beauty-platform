@@ -296,3 +296,30 @@ describe("CatalogService", () => {
     ).resolves.toMatchObject({ slug: "same-2" });
   });
 });
+
+it("restricts catalog photos to approved direct images on the authorized service", async () => {
+  const { catalog } = fixture();
+  const catalogPhotoUrl = "https://assets.example.org/model.jpg";
+  const approved = { catalogPhotoUrl, photoPublicationApproved: true };
+  await expect(
+    catalog.updateService(owner, "a", "svc-a", { catalogPhotoUrl }),
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    catalog.updateService(owner, "a", "svc-a", {
+      ...approved,
+      catalogPhotoUrl: "https://instagram.com/p/token/",
+    }),
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    catalog.updateService(staff, "a", "svc-a", approved),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(
+    catalog.updateService(owner, "a", "svc-b", approved),
+  ).rejects.toMatchObject({ status: 404 });
+  const result = await catalog.updateService(owner, "a", "svc-a", approved);
+  expect(result.catalogPhotoUrl).toBe(catalogPhotoUrl);
+  expect(result).not.toHaveProperty("photoPublicationApproved");
+  await expect(
+    catalog.updateService(owner, "a", "svc-a", { catalogPhotoUrl: null }),
+  ).resolves.toMatchObject({ catalogPhotoUrl: null });
+});
