@@ -1,10 +1,11 @@
 import { ServicePhoto } from "./ServicePhoto";
 import { bookingBasket } from "@beauty-platform/types";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
 import type { MvpCatalog } from "@beauty-platform/types";
 import { AppText as Text, formatPrice, useOrzellPalette } from "./ui";
 import { StudioIcon } from "./StudioIcon";
+import { menuServices, serviceFamilies } from "./service-menu-filter";
 
 type Item = MvpCatalog["services"][number];
 
@@ -13,11 +14,13 @@ function Group({
   selected,
   busy,
   onSelect,
+  searching,
 }: {
   rows: Item[];
   selected: string;
   busy: boolean;
   onSelect: (item: Item) => void;
+  searching: boolean;
 }) {
   const p = useOrzellPalette();
   const first = rows[0]!;
@@ -25,11 +28,13 @@ function Group({
   const [expanded, setExpanded] = useState<boolean>();
   const [series, setSeries] = useState<string>();
   const grouped = !!first.serviceGroup;
-  const open = expanded ?? !!active;
+  const open = searching || (expanded ?? !!active);
   const labels = [...new Set(rows.map((row) => row.series || ""))];
   const current =
     labels.find((label) => label === series) ?? active?.series ?? labels[0];
-  const options = rows.filter((row) => (row.series || "") === current);
+  const options = searching
+    ? rows
+    : rows.filter((row) => (row.series || "") === current);
   const title = [first.serviceGroup, first.subgroup]
     .filter(Boolean)
     .join(" · ");
@@ -63,7 +68,7 @@ function Group({
         key={row.id}
         accessibilityRole="button"
         accessibilityLabel={row.name + " hizmetini seç"}
-        accessibilityHint={[detail, duration, price]
+        accessibilityHint={[row.series, detail, duration, price]
           .filter(Boolean)
           .join(" · ")}
         accessibilityState={{ selected: chosen, disabled: busy }}
@@ -95,6 +100,9 @@ function Group({
             {row.description.trim()}
           </Text>
         )}
+        {searching && grouped && !!row.series && (
+          <Text style={muted}>{row.series}</Text>
+        )}
         {!!detail && <Text style={muted}>{detail}</Text>}
         <View
           style={{
@@ -122,40 +130,49 @@ function Group({
   if (!grouped) return choice(first);
   return (
     <View style={{ gap: 8 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        disabled={busy}
-        onPress={() => setExpanded(!open)}
-        style={[
-          card,
-          { flexDirection: "row", alignItems: "center" },
-          open && accent,
-        ]}
-      >
-        <StudioIcon name="service" size={19} />
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={{ fontWeight: "600" }}>{title}</Text>
-          <Text style={muted}>
-            {active
-              ? [
-                  "Seçili",
-                  active.series,
-                  active.modelName || active.name,
-                  active.measure?.replace(/^adet(?:$|\s*·\s*)/i, ""),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : rows.length + " seçenek"}
-          </Text>
-        </View>
-        <Text style={{ color: p.lavender, fontSize: 19 }}>
-          {open ? "−" : "+"}
+      {searching ? (
+        <Text
+          accessibilityRole="header"
+          style={{ color: p.muted, fontWeight: "600" }}
+        >
+          {title}
         </Text>
-      </Pressable>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          disabled={busy}
+          onPress={() => setExpanded(!open)}
+          style={[
+            card,
+            { flexDirection: "row", alignItems: "center" },
+            open && accent,
+          ]}
+        >
+          <StudioIcon name="service" size={19} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ fontWeight: "600" }}>{title}</Text>
+            <Text style={muted}>
+              {active
+                ? [
+                    "Seçili",
+                    active.series,
+                    active.modelName || active.name,
+                    active.measure?.replace(/^adet(?:$|\s*·\s*)/i, ""),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : rows.length + " seçenek"}
+            </Text>
+          </View>
+          <Text style={{ color: p.lavender, fontSize: 19 }}>
+            {open ? "−" : "+"}
+          </Text>
+        </Pressable>
+      )}
       {open && (
         <>
-          {labels.some(Boolean) && (
+          {!searching && labels.some(Boolean) && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               {labels.map((label) => (
                 <Pressable
@@ -199,8 +216,17 @@ export function ServiceMenu({
   busy: boolean;
   onSelect: (item: Item) => void;
 }) {
+  const p = useOrzellPalette();
+  const [family, setFamily] = useState("");
+  const [query, setQuery] = useState("");
+  const families = serviceFamilies(services);
+  const activeFamily = families.includes(family) ? family : "";
+  const searching = !!query.trim();
+  const visible = menuServices(services, activeFamily, query);
+  const showControls =
+    services.length >= 6 || families.length >= 2 || searching || !!activeFamily;
   const groups = new Map<string, Item[]>();
-  for (const row of services) {
+  for (const row of visible) {
     const key = JSON.stringify(
       row.serviceGroup
         ? [row.categoryId, row.serviceGroup, row.subgroup]
@@ -212,6 +238,99 @@ export function ServiceMenu({
   }
   return (
     <>
+      {showControls && (
+        <View style={{ gap: 8 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingHorizontal: 12,
+              minHeight: 46,
+              backgroundColor: p.field,
+              borderColor: p.border,
+              borderWidth: 1,
+              borderRadius: 14,
+            }}
+          >
+            <StudioIcon name="discover" size={17} />
+            <TextInput
+              accessibilityLabel="Vitrinde hizmet, seri veya model ara"
+              placeholder="Hizmet, seri veya model ara"
+              placeholderTextColor={p.muted}
+              value={query}
+              onChangeText={setQuery}
+              editable={!busy}
+              maxLength={120}
+              style={{ flex: 1, minHeight: 44, fontSize: 14, color: p.text }}
+            />
+            {!!query && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Hizmet aramasını temizle"
+                disabled={busy}
+                onPress={() => setQuery("")}
+                style={{
+                  minWidth: 44,
+                  minHeight: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ color: p.lavender, fontSize: 20 }}>×</Text>
+              </Pressable>
+            )}
+          </View>
+          {!!families.length && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6 }}
+            >
+              {["", ...families].map((value) => (
+                <Pressable
+                  key={"family:" + value}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: activeFamily === value,
+                    disabled: busy,
+                  }}
+                  disabled={busy}
+                  onPress={() => {
+                    setFamily(value);
+                    setQuery("");
+                  }}
+                  style={{
+                    minHeight: 44,
+                    justifyContent: "center",
+                    paddingHorizontal: 13,
+                    borderRadius: 22,
+                    backgroundColor:
+                      activeFamily === value ? p.raised : p.field,
+                    borderWidth: 1,
+                    borderColor: activeFamily === value ? p.lavender : p.border,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      color: activeFamily === value ? p.lavender : p.text,
+                      fontWeight: activeFamily === value ? "600" : "400",
+                    }}
+                  >
+                    {value || "Tüm hizmetler"}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+          {!visible.length && (
+            <Text accessibilityLiveRegion="polite" style={{ color: p.muted }}>
+              Eşleşen yayımlanmış hizmet bulunamadı.
+            </Text>
+          )}
+        </View>
+      )}
       {Array.from(groups, ([key, rows]) => (
         <Group
           key={key}
@@ -219,6 +338,7 @@ export function ServiceMenu({
           selected={selected}
           busy={busy}
           onSelect={onSelect}
+          searching={searching}
         />
       ))}
     </>
