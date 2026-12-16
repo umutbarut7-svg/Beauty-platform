@@ -410,6 +410,9 @@ export default function App() {
   const [passportStart, setPassportStart] = useState<"history" | "photos">(
     "history",
   );
+  const [passportArea, setPassportArea] = useState<"HAIR" | "SKIN" | "NAIL">(
+    "HAIR",
+  );
   const [passportReady, setPassportReady] = useState(false);
   const passportEpoch = useRef(0);
   const [operatorSalons, setOperatorSalons] = useState<{
@@ -652,6 +655,7 @@ export default function App() {
     setSummary("");
     setCancelTarget(null);
     setPassportStart("history");
+    setPassportArea("HAIR");
     setScreen(next);
   }
   const key = (operation: string) => {
@@ -2995,6 +2999,7 @@ export default function App() {
                                 animated: false,
                               });
                             }}
+                            browse={browsePlan}
                             onCategories={() => {
                               openDock("discover");
                               setDiscoveryQuery("");
@@ -3005,6 +3010,7 @@ export default function App() {
                             onPassport={(section) => {
                               openDock("passport");
                               setPassportStart(section);
+                              setPassportArea(detail.api);
                             }}
                             onExplore={(query) => {
                               openDock("discover");
@@ -3081,6 +3087,7 @@ export default function App() {
                 />
                 <PassportTimeline
                   initialSection={passportStart}
+                  initialArea={passportArea}
                   key={user.id}
                   api={api}
                   items={passport}

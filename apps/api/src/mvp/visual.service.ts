@@ -499,6 +499,61 @@ export class VisualService {
       })),
     };
   }
+  // A repeated consultation of the same photograph is not a change over time.
+  // Never return photo IDs, storage keys, private goals or provider text here.
+  async comparison(user: AuthenticatedUser, requested: unknown = "HAIR") {
+    const area = requireArea(requested);
+    assertMvpEnabled();
+    const policy = photoPolicy(area);
+    if (!policy || !storageConfigured()) return { area, items: [] };
+    const now = new Date();
+    const rows = await this.db.mvpPhotoAnalysis.findMany({
+      where: {
+        ownerId: user.id,
+        owner: { accountDeletedAt: null },
+        status: "PLAN",
+        provider: "OPENAI",
+        model: { not: null },
+        output: { not: Prisma.AnyNull },
+        attempts: { gt: 0 },
+        expiresAt: { gt: now },
+        photo: {
+          ownerId: user.id,
+          deletedAt: null,
+          revokedAt: null,
+          expiresAt: { gt: now },
+          consent: {
+            ownerId: user.id,
+            revokedAt: null,
+            expiresAt: { gt: now },
+            ...consentPolicy(policy, area),
+          },
+        },
+      },
+      distinct: ["photoId"],
+      orderBy: [
+        { photo: { createdAt: "desc" } },
+        { updatedAt: "desc" },
+        { id: "desc" },
+      ],
+      take: 2,
+      select: {
+        id: true,
+        attempts: true,
+        photo: { select: { createdAt: true } },
+      },
+    });
+    return {
+      area,
+      items: rows
+        .map((row) => ({
+          sessionId: row.id,
+          attempts: row.attempts,
+          storedAt: row.photo.createdAt,
+        }))
+        .reverse(),
+    };
+  }
   async get(
     user: AuthenticatedUser,
     id: string,

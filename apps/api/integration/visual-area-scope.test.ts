@@ -166,6 +166,28 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
         visual.reportPreview(b, item.session.id, area),
       ).rejects.toMatchObject({ status: 404 });
     }
+    expect((await visual.comparison(b, "SKIN")).items).toEqual([]);
+    const duplicate = await visual.create(a, {
+      area: "SKIN",
+      photoId: skin.photo.id,
+      intent: "Bakım",
+      target: "Görünüm",
+    });
+    await visual.analyze(a, duplicate.id, [], 0, "SKIN");
+    expect((await visual.comparison(a, "SKIN")).items).toHaveLength(1);
+    const later = await create("SKIN");
+    await visual.analyze(a, later.session.id, [], 0, "SKIN");
+    const comparison = await visual.comparison(a, "SKIN");
+    expect(comparison.area).toBe("SKIN");
+    expect(comparison.items).toHaveLength(2);
+    expect(comparison.items[1]?.sessionId).toBe(later.session.id);
+    expect(comparison.items[0]?.sessionId).not.toBe(later.session.id);
+    expect(Object.keys(comparison.items[0]!).sort()).toEqual([
+      "attempts",
+      "sessionId",
+      "storedAt",
+    ]);
+    expect((await visual.comparison(a, "NAIL")).items).toHaveLength(1);
     await expect(
       visual.get(a, skin.session.id, undefined, "NAIL"),
     ).rejects.toMatchObject({ status: 404 });
@@ -176,6 +198,10 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
       status: 404,
     });
     await visual.withdraw(a, skin.consent.id);
+    expect(
+      (await visual.comparison(a, "SKIN")).items.map((x) => x.sessionId),
+    ).toEqual([later.session.id]);
+    await visual.withdraw(a, later.consent.id);
     expect((await visual.list(a, "SKIN")).items).toEqual([]);
     await expect(
       visual.reportPreview(a, skin.session.id, "SKIN"),

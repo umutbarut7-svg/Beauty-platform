@@ -138,6 +138,14 @@ export class VisualController {
   ) {
     return this.visual.create(user, dto);
   }
+  @Get("visual/comparison")
+  @Header("Cache-Control", "private, no-store")
+  comparison(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("area") area?: string,
+  ) {
+    return this.visual.comparison(user, area);
+  }
   @Get("visual/sessions")
   @Header("Cache-Control", "no-store")
   list(@CurrentUser() user: AuthenticatedUser, @Query("area") area?: string) {

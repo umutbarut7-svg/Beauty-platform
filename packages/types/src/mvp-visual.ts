@@ -34,6 +34,10 @@ export interface MvpVisualSessionSummary {
   target: string;
   consentId: string;
 }
+export interface VisualComparison {
+  area: VisualArea;
+  items: Array<{ sessionId: string; attempts: number; storedAt: string }>;
+}
 export interface SemanticMatches {
   provider: "OPENAI_PGVECTOR";
   status: "MATCHED" | "NO_MATCH";

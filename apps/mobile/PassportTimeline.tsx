@@ -8,9 +8,11 @@ import {
   type MvpApiClient,
   type OrzellShareTarget,
   type PassportEntry,
+  type VisualArea,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles, outcomeLabels } from "./ui";
 import { StudioIcon } from "./StudioIcon";
+import { PassportVisualComparison } from "./PassportVisualComparison";
 import { PassportPhotos } from "./PassportPhotos";
 import { initialPassportView, passportView } from "./passport-view";
 
@@ -24,8 +26,10 @@ export function PassportTimeline({
   emptyHistory,
   moreRecords,
   initialSection = "history",
+  initialArea = "HAIR",
 }: {
   initialSection?: "history" | "photos";
+  initialArea?: VisualArea;
   api: MvpApiClient;
   items: readonly PassportEntry[];
   rebook?: (target: OrzellShareTarget | null) => ReactNode;
@@ -105,6 +109,9 @@ export function PassportTimeline({
         </Text>
       )}
       {section === "history" && ready && !items.length && emptyHistory}
+      {section === "photos" && (
+        <PassportVisualComparison api={api} initialArea={initialArea} />
+      )}
       {section === "photos" && ready && !items.length && (
         <Text style={styles.meta}>Henüz kayıtlı bakım sonucu yok.</Text>
       )}

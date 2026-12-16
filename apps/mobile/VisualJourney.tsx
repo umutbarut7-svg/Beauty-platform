@@ -1,3 +1,4 @@
+import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
 import { ReportPhoto } from "./ReportPhoto";
 import type { ReactNode } from "react";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
@@ -67,6 +68,7 @@ export function VisualJourney({
   onReportClosed,
   onPlan,
   onCategories,
+  browse,
   onPassport,
   onExplore,
   focusReport,
@@ -77,6 +79,7 @@ export function VisualJourney({
   onReportClosed: () => void;
   onPlan: (step: string) => void;
   onCategories: () => void;
+  browse: BrowsePlan;
   onPassport: (section: "history" | "photos") => void;
   onExplore: (query: string) => void;
   focusReport: () => void;
@@ -815,44 +818,40 @@ export function VisualJourney({
             button("Görsel analizi başlat", analyze)}
           {currentReport && (
             <View style={{ flexDirection: "row", gap: 8 }}>
-              {(["history", "photos"] as const)
-                .filter((section) => area === "HAIR" || section === "history")
-                .map((section) => (
-                  <Pressable
-                    key={section}
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() => onPassport(section)}
+              {(["history", "photos"] as const).map((section) => (
+                <Pressable
+                  key={section}
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => onPassport(section)}
+                  style={{
+                    flex: 1,
+                    minHeight: 60,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    backgroundColor: palette.raised,
+                    padding: 6,
+                  }}
+                >
+                  <StudioIcon
+                    name={section === "history" ? "bookings" : "passport"}
+                    size={17}
+                  />
+                  <Text
                     style={{
-                      flex: 1,
-                      minHeight: 60,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      borderRadius: 14,
-                      borderWidth: 1,
-                      borderColor: palette.border,
-                      backgroundColor: palette.raised,
-                      padding: 6,
+                      color: palette.lavender,
+                      fontSize: 14,
+                      fontWeight: "600",
+                      textAlign: "center",
                     }}
                   >
-                    <StudioIcon
-                      name={section === "history" ? "bookings" : "passport"}
-                      size={17}
-                    />
-                    <Text
-                      style={{
-                        color: palette.lavender,
-                        fontSize: 14,
-                        fontWeight: "600",
-                        textAlign: "center",
-                      }}
-                    >
-                      {section === "history"
-                        ? "Bakım geçmişim"
-                        : "Önce / sonra"}
-                    </Text>
-                  </Pressable>
-                ))}
+                    {section === "history" ? "Bakım geçmişim" : "Önce / sonra"}
+                  </Text>
+                </Pressable>
+              ))}
             </View>
           )}
           {currentReport && (
@@ -1005,6 +1004,16 @@ export function VisualJourney({
                     düzenleyebilirsin.
                   </Text>
                 </Pressable>
+              )}
+              {area !== "HAIR" && (
+                <PlanDiscovery
+                  key={session.id + ":" + session.attempts}
+                  api={api}
+                  area={area === "SKIN" ? "skin" : "nail"}
+                  goal={intent}
+                  busy={busy}
+                  browse={browse}
+                />
               )}
               <Pressable
                 accessibilityRole="button"
