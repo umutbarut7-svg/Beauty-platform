@@ -11,7 +11,7 @@ import {
 } from "@beauty-platform/types";
 import { ServiceShare } from "./ServiceShare";
 import { PersonnelSchedule } from "./PersonnelSchedule";
-import { ServiceChoice } from "./ServiceChoice";
+import { ManagementServiceList } from "./ManagementServiceList";
 export function BusinessSetup({
   canManageSchedule,
   api,
@@ -443,26 +443,42 @@ export function BusinessSetup({
           });
           await load();
         })}
-      {services.map((s) => (
-        <ServiceChoice
-          key={s.id}
-          service={s}
-          selected={s.id === serviceId}
-          disabled={busy}
-          label={`${s.name} · ${s.price} ${s.currency}${s.id === serviceId ? " ✓" : ""}`}
-          onPress={() =>
-            void run(async () => {
-              setServiceId(s.id);
-              setServiceName(s.serviceGroup ?? s.name);
-              setOption(s.serviceGroup ? m.editOption(s) : null);
-              setPrice(s.price);
-              setCurrency(s.currency);
-              setDuration(String(s.durationMinutes));
-              setCategoryId(s.categoryId ?? "");
-            })
-          }
-        />
-      ))}
+      <ManagementServiceList
+        rows={services}
+        categories={categories}
+        selected={serviceId}
+        busy={busy}
+        choose={(s) => {
+          setServiceId(s.id);
+          setServiceName(s.serviceGroup ?? s.name);
+          setOption(s.serviceGroup ? m.editOption(s) : null);
+          setPrice(s.price);
+          setCurrency(s.currency);
+          setDuration(String(s.durationMinutes));
+          setCategoryId(s.categoryId ?? "");
+        }}
+      />
+      <Text style={styles.heading}>
+        {selectedService ? "Hizmet düzenle" : "Yeni hizmet"}
+      </Text>
+      {selectedService &&
+        button("Yeni hizmet oluştur", async () => {
+          setServiceId("");
+          setServiceName("");
+          setOption(null);
+          setPrice("");
+          setDuration("");
+        })}
+      {selectedService?.serviceGroup &&
+        option &&
+        button("Bu gruba yeni model ekle", async () => {
+          setServiceId("");
+          setServiceName(selectedService.serviceGroup!);
+          setOption({ ...m.editOption(selectedService), modelName: "" });
+          setCategoryId(selectedService.categoryId ?? "");
+          setPrice("");
+          setDuration("");
+        })}
       {field("Hizmet adı", serviceName, setServiceName)}
       {button(option ? "Tek seçime dön" : "Alt grup ve model ekle", async () =>
         setOption(option ? null : m.emptyOption),
@@ -537,20 +553,21 @@ export function BusinessSetup({
       )}
       {field("Para birimi", currency, setCurrency)}
       {field("Süre (dakika)", duration, setDuration)}
-      {button("Hizmet ekle", async () => {
-        if (!categories.some((category) => category.id === categoryId)) {
-          setMessage("Hizmet eklemek için bir kategori seçin.");
-          return;
-        }
-        const s = await m.saveService(
-          api,
-          businessId,
-          undefined,
-          serviceFields(),
-        );
-        setServiceId(s.id);
-        await load();
-      })}
+      {!selectedService &&
+        button("Hizmet ekle", async () => {
+          if (!categories.some((category) => category.id === categoryId)) {
+            setMessage("Hizmet eklemek için bir kategori seçin.");
+            return;
+          }
+          const s = await m.saveService(
+            api,
+            businessId,
+            undefined,
+            serviceFields(),
+          );
+          setServiceId(s.id);
+          await load();
+        })}
       {selectedService && (
         <>
           {button("Hizmeti kaydet", async () => {

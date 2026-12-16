@@ -1,4 +1,5 @@
 import { useOpeningRead } from "./Comparisons";
+import { visibleB2BRecords } from "./b2b-workspace-view";
 import { PurchaseReceipt } from "./PurchaseReceipt";
 import { StudioIcon } from "./StudioIcon";
 import { useRef, useState } from "react";
@@ -84,6 +85,7 @@ export function BusinessB2B({
   const [quoteCursor, setQuoteCursor] = useState<string | null>(null);
   const [quoteSide, setQuoteSide] = useState<B2BQuoteSide>("BUYER");
   const [quotesLoaded, setQuotesLoaded] = useState(false);
+  const [ordersOnly, setOrdersOnly] = useState(false);
   const [quote, setQuote] = useState<B2BQuote | null>(null);
   const [replyPrice, setReplyPrice] = useState("");
   const [replyCurrency, setReplyCurrency] = useState("");
@@ -148,6 +150,7 @@ export function BusinessB2B({
     setReplyCurrency("");
     setReplyNote("");
     setSection("quotes");
+    setOrdersOnly(!!receipt.orderRecordedAt);
     onShowDetails();
   }
   async function loadQuotes(side: B2BQuoteSide, more = false) {
@@ -250,20 +253,35 @@ export function BusinessB2B({
         {(
           [
             ["catalog", "Pazar", "discover"],
-            ["quotes", "Teklifler ve siparişler", "inventory"],
+            ["quotes", "Teklifler", "inventory"],
+            ["orders", "Siparişler", "bookings"],
             ["profile", "Firma profilim", "customers"],
           ] as const
         ).map(([value, label, icon]) => (
           <Pressable
             key={value}
             accessibilityRole="tab"
-            accessibilityState={{ selected: section === value }}
+            accessibilityState={{
+              selected:
+                value === "orders"
+                  ? section === "quotes" && ordersOnly
+                  : section === value && (value !== "quotes" || !ordersOnly),
+            }}
             disabled={busy}
-            style={[styles.sectionTile, section === value && styles.selected]}
+            style={[
+              styles.sectionTile,
+              (value === "orders"
+                ? section === "quotes" && ordersOnly
+                : section === value && (value !== "quotes" || !ordersOnly)) &&
+                styles.selected,
+            ]}
             onPress={() => {
-              setSection(value);
-              if (value === "quotes" && !quotesLoaded && !quote)
-                void run(() => loadQuotes("BUYER"));
+              setSection(value === "orders" ? "quotes" : value);
+              if (value === "orders" || value === "quotes") {
+                setOrdersOnly(value === "orders");
+                if (!quotesLoaded && !quote)
+                  void run(() => loadQuotes("BUYER"));
+              }
             }}
           >
             <StudioIcon name={icon} size={24} />
@@ -523,7 +541,15 @@ export function BusinessB2B({
       )}
       {section === "quotes" && (
         <View style={styles.card}>
-          <Text style={styles.heading}>Teklifler ve siparişler</Text>
+          <Text style={styles.heading}>
+            {ordersOnly ? "Siparişler" : "Teklifler ve siparişler"}
+          </Text>
+          {ordersOnly && quotesLoaded && (
+            <Text style={styles.body}>
+              {visibleB2BRecords(quotes, true).length} kayıtlı sipariş
+              {quoteCursor ? " · yüklenen kayıtlar" : ""}
+            </Text>
+          )}
           {quotesLoaded && (
             <Text style={styles.body}>
               {quoteSide === "BUYER"
@@ -532,7 +558,7 @@ export function BusinessB2B({
               {quotes.length ? "" : " · Henüz kayıt yok"}
             </Text>
           )}
-          {quotesLoaded && quotes.length > 0 && (
+          {!ordersOnly && quotesLoaded && quotes.length > 0 && (
             <View style={styles.card}>
               <Text style={styles.heading}>
                 {quotes.filter((x) => x.status === "REQUESTED").length} yanıt
@@ -558,6 +584,11 @@ export function BusinessB2B({
           {button("Gelen talepler", () => loadQuotes("SUPPLIER"))}
           {quote && (
             <View style={styles.card}>
+              {ordersOnly && !quote.orderRecordedAt && (
+                <Text style={styles.body}>
+                  Açık teklif işlemi · Mevcut işlem ayrıntıları korunuyor.
+                </Text>
+              )}
               <Text style={styles.heading}>{quote.productName} · Talep</Text>
               <Text style={styles.body}>
                 {quote.quantity} {units[quote.unit]} ·{" "}
@@ -681,7 +712,7 @@ export function BusinessB2B({
               )}
             </View>
           )}
-          {quotes.map((q, i) => (
+          {visibleB2BRecords(quotes, ordersOnly).map((q, i) => (
             <Pressable
               key={q.id}
               accessibilityRole="button"
@@ -710,8 +741,11 @@ export function BusinessB2B({
             </Pressable>
           ))}
           {!!quoteCursor &&
-            button("Diğer teklif taleplerini yükle", () =>
-              loadQuotes(quoteSide, true),
+            button(
+              ordersOnly
+                ? "Daha eski kayıtları tara"
+                : "Diğer teklif taleplerini yükle",
+              () => loadQuotes(quoteSide, true),
             )}
         </View>
       )}
@@ -793,8 +827,8 @@ const useStyles = createThemedStyles((palette) =>
     sections: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     sectionTile: {
       flex: 1,
-      minWidth: 88,
-      minHeight: 88,
+      minWidth: 70,
+      minHeight: 78,
       padding: 10,
       gap: 7,
       alignItems: "center",

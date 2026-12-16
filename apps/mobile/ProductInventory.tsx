@@ -586,6 +586,13 @@ export function ProductInventory({
                           {unitLabel[selected.unit]}
                         </Text>
                       </View>
+                      <View style={styles.metric}>
+                        <Text style={styles.body}>Kalan · son okunan</Text>
+                        <Text style={styles.price}>
+                          {selected.stockQuantity.replace(".", ",")}{" "}
+                          {unitLabel[selected.unit]}
+                        </Text>
+                      </View>
                     </View>
                   );
                 })()}
