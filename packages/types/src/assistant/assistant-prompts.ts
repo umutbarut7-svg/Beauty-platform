@@ -9,6 +9,7 @@ export const assistantPrompts: Record<AssistantKind, readonly string[]> = {
   BUSINESS_GROWTH: [
     "İşletme analizi",
     "Müşteri kazanımı",
+    "Müşteri edinim özeti",
     "Gelirimi artır",
     "Gelir ve gider tahmini",
     "Gün sonu kasa kontrolü",

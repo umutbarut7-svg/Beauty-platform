@@ -71,3 +71,30 @@ it("turns day close counts into the finance shortcut and rejects invalid counts"
     }),
   ).toBeNull();
 });
+
+it("shows first observed and earlier customers without counting visits as unique people", () => {
+  const result = {
+    metric: "COMPLETED_BOOKINGS",
+    since: "2026-11-16T12:00:00Z",
+    until: "2026-12-16T12:00:00Z",
+    bookings: "7",
+    customers: "5",
+    firstObservedCustomers: "3",
+  };
+  expect(
+    businessOperationsResult("growth.completed_booking_summary", result),
+  ).toMatchObject({
+    destination: "acquisition",
+    rows: [
+      "7 tamamlanan randevu",
+      "3 ilk hizmeti kayıtlarda bu dönemde görülen müşteri",
+      "2 daha önce hizmet almış müşteri",
+    ],
+  });
+  expect(
+    businessOperationsResult("growth.completed_booking_summary", {
+      ...result,
+      firstObservedCustomers: "8",
+    }),
+  ).toBeNull();
+});

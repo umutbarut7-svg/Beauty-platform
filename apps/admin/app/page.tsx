@@ -687,7 +687,9 @@ export default function HomePage() {
                             : destination === "contribution" ||
                                 destination === "daily-close"
                               ? "finance"
-                              : destination,
+                              : destination === "acquisition"
+                                ? "growth"
+                                : destination,
                         destination === "inventory"
                           ? "business-stock-heading"
                           : destination === "finance"
@@ -698,7 +700,9 @@ export default function HomePage() {
                                 ? "business-recovery-heading"
                                 : destination === "contribution"
                                   ? "business-service-contribution"
-                                  : undefined,
+                                  : destination === "acquisition"
+                                    ? "business-acquisition-heading"
+                                    : undefined,
                       )
                     }
                     api={api}

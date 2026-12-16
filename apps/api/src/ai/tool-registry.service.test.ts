@@ -34,6 +34,7 @@ function registry(
     { business: { findFirst: vi.fn() } } as never,
     { lowStockOverview: vi.fn() } as never,
     { ledgerForecast, dailyClose } as never,
+    { completedBookingSummary: vi.fn() } as never,
   );
 }
 describe("tool registry", () => {

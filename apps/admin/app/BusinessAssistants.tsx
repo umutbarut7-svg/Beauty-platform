@@ -45,7 +45,8 @@ function Result({
   if (
     tool === "inventory.low_stock" ||
     tool === "financial.forecast_summary" ||
-    tool === "financial.daily_close_status"
+    tool === "financial.daily_close_status" ||
+    tool === "growth.completed_booking_summary"
   ) {
     const result = businessOperationsResult(tool, response.result);
     if (!result) return <p>İşletme kayıtları doğrulanamadı.</p>;
@@ -192,6 +193,7 @@ function Result({
 }
 const questions = new Map([
   ["Gelirimi artır", "Gelirimi nasıl artırabilirim?"],
+  ["Müşteri edinim özeti", "Son 30 günde ilk ve tekrar gelen müşteriler"],
   ["Müşteri kazanımı", "Yeni müşterilere nasıl ulaşabilirim?"],
   ["Gün sonu kasa kontrolü", "Kasa kapanışında fark var mı?"],
   ["Gelir ve gider tahmini", "Gelir ve giderlerim nasıl görünüyor?"],

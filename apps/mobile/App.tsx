@@ -3108,9 +3108,9 @@ export default function App() {
                         />
                       </View>
                     </NavigationPane>
-                    <NavigationPane visible={insightSection === "growth"}>
+                    <NavigationPane visible={insightSection === "acquisition"}>
                       <View style={styles.card}>
-                        <FinancialForecast
+                        <BusinessGrowthSummary
                           authScopeKey={user.id}
                           api={api}
                           businessId={business.id}
@@ -3118,8 +3118,10 @@ export default function App() {
                           run={run}
                         />
                       </View>
+                    </NavigationPane>
+                    <NavigationPane visible={insightSection === "growth"}>
                       <View style={styles.card}>
-                        <BusinessGrowthSummary
+                        <FinancialForecast
                           authScopeKey={user.id}
                           api={api}
                           businessId={business.id}
@@ -3140,6 +3142,7 @@ export default function App() {
                               kind !== "inventory.low_stock" &&
                               kind !== "financial.forecast_summary" &&
                               kind !== "financial.daily_close_status" &&
+                              kind !== "growth.completed_booking_summary" &&
                               kind !== "business_intelligence.insights" &&
                               kind !== "business_intelligence.opportunities" &&
                               kind !==
@@ -3157,6 +3160,7 @@ export default function App() {
                                   if (
                                     destination === "finance" ||
                                     destination === "daily-close" ||
+                                    destination === "acquisition" ||
                                     destination === "contribution"
                                   ) {
                                     setInsightSection(
@@ -3164,7 +3168,9 @@ export default function App() {
                                         ? "contribution"
                                         : destination === "daily-close"
                                           ? "cash"
-                                          : "growth",
+                                          : destination === "acquisition"
+                                            ? "acquisition"
+                                            : "growth",
                                     );
                                     workspaceScroll.current?.scrollTo({ y: 0 });
                                     return;

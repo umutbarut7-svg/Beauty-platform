@@ -65,7 +65,9 @@ export function BusinessGrowth({
   }
   return (
     <section aria-label="Müşteri edinimi ve büyüme">
-      <h3>Müşteri edinimi ve büyüme</h3>
+      <h3 id="business-acquisition-heading" tabIndex={-1}>
+        Müşteri edinimi ve büyüme
+      </h3>
       <p>Kayda dayalı ölçümler; reklam, mesaj veya ödül işlemi başlatılmaz.</p>
       {btn("Büyüme ölçümlerini yükle", async () => {
         setData(null);

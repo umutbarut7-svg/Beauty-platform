@@ -1,3 +1,5 @@
+import { parseBookingSummary } from "../growth/growth-customer-metrics.js";
+
 export type BusinessAssistantDestination =
   | "appointments"
   | "customers"
@@ -5,6 +7,7 @@ export type BusinessAssistantDestination =
   | "inventory"
   | "finance"
   | "daily-close"
+  | "acquisition"
   | "contribution";
 
 export const businessAssistantDestinationLabels: Record<
@@ -17,13 +20,15 @@ export const businessAssistantDestinationLabels: Record<
   contribution: "Hizmet katkısını incele",
   inventory: "Ürün ve stok kayıtlarını aç",
   finance: "Finansal tahmini aç",
+  acquisition: "Müşteri edinimi ekranını aç",
   "daily-close": "Gün sonu mutabakatını aç",
 };
 
 type OperationsTool =
   | "inventory.low_stock"
   | "financial.forecast_summary"
-  | "financial.daily_close_status";
+  | "financial.daily_close_status"
+  | "growth.completed_booking_summary";
 
 const units: Readonly<Record<string, string>> = {
   UNIT: "adet",
@@ -38,6 +43,32 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 export function businessOperationsResult(tool: OperationsTool, value: unknown) {
+  if (tool === "growth.completed_booking_summary") {
+    const summary = parseBookingSummary(value);
+    if (!summary) return null;
+    const number = (count: string) => BigInt(count).toLocaleString("tr-TR");
+    return {
+      title: "Son 30 günde müşteri edinimi",
+      empty: "Bu dönemde tamamlanmış randevu kaydı yok.",
+      rows:
+        summary.bookings === "0"
+          ? []
+          : [
+              number(summary.bookings) + " tamamlanan randevu",
+              number(summary.firstObservedCustomers) +
+                " ilk hizmeti kayıtlarda bu dönemde görülen müşteri",
+              number(
+                (
+                  BigInt(summary.customers) -
+                  BigInt(summary.firstObservedCustomers)
+                ).toString(),
+              ) + " daha önce hizmet almış müşteri",
+            ],
+      detail:
+        "Bu sayılar işletmenin randevu kayıtlarına dayanır. Kampanya dönüşümü bu ölçümde yer almaz.",
+      destination: "acquisition" as const,
+    };
+  }
   const result = record(value);
   if (tool === "financial.daily_close_status") {
     if (

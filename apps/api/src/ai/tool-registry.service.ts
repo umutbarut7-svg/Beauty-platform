@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { validate } from "class-validator";
+import { GrowthService } from "../growth/growth.service.js";
 import { InventoryService } from "../inventory/inventory.service.js";
 import { MonetizationService } from "../monetization/monetization.service.js";
 import { DiscoveryService } from "../discovery/discovery.service.js";
@@ -32,6 +33,7 @@ export class ToolRegistry {
     @Inject(PRISMA_SERVICE) db: PrismaService,
     inventory: InventoryService,
     monetization: MonetizationService,
+    growth: GrowthService,
   ) {
     const ownCustomerId = async (
       value: unknown,
@@ -341,6 +343,13 @@ export class ToolRegistry {
             ),
           };
         },
+      ),
+      this.tool(
+        "growth.completed_booking_summary",
+        "READ",
+        false,
+        [],
+        (_i, c) => growth.completedBookingSummary(c.user, c.businessId),
       ),
       this.tool("business_intelligence.metrics", "READ", false, [], (_i, c) =>
         businessIntelligence.metrics(c.user, c.businessId),

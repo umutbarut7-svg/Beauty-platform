@@ -12,6 +12,7 @@ type Kind =
   | "inventory.low_stock"
   | "financial.forecast_summary"
   | "financial.daily_close_status"
+  | "growth.completed_booking_summary"
   | "business_intelligence.insights"
   | "business_intelligence.opportunities"
   | "business_intelligence.recommendations"
@@ -37,7 +38,8 @@ export function BusinessAssistantResult({ kind, result, onOpen, busy }: Props) {
   if (
     kind === "inventory.low_stock" ||
     kind === "financial.forecast_summary" ||
-    kind === "financial.daily_close_status"
+    kind === "financial.daily_close_status" ||
+    kind === "growth.completed_booking_summary"
   ) {
     const overview = businessOperationsResult(kind, result);
     if (!overview) return <Text>İşletme kayıtları doğrulanamadı.</Text>;

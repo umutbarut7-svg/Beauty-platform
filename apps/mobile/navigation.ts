@@ -14,7 +14,12 @@ export type Screen =
 export type Mode = "customer" | "business";
 export type BusinessView = "daily" | "professional";
 export type InsightSection =
-  "cash" | "accounting" | "growth" | "contribution" | "earnings";
+  | "cash"
+  | "accounting"
+  | "growth"
+  | "acquisition"
+  | "contribution"
+  | "earnings";
 type Tab = { screen: Screen; label: string; mark: string };
 
 export const tabs: Record<Mode, readonly Tab[]> = {
@@ -111,6 +116,7 @@ export const insightLabels: Record<InsightSection, string> = {
   cash: "Kasa",
   accounting: "Muhasebe",
   growth: "Büyüme",
+  acquisition: "Müşteri edinimi",
   contribution: "Hizmet katkısı",
   earnings: "Hakedişler",
 };

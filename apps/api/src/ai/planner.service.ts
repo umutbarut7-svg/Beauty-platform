@@ -111,6 +111,10 @@ export class AgentPlanner {
   private businessTool(text: string): string | undefined {
     const matches = [
       [
+        /^müşteri edinim özeti$|^customer acquisition summary$/u,
+        "growth.completed_booking_summary",
+      ],
+      [
         /^gün sonu kasa kontrolü$|^daily cash closing status$/u,
         "financial.daily_close_status",
       ],

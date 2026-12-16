@@ -10,6 +10,7 @@ import { hash } from "bcryptjs";
 import {
   createAssistantClient,
   assistantServiceMatches,
+  serviceMatch,
   customerAssistant,
   MvpApiClient,
   parsePassportPage,
@@ -133,6 +134,11 @@ it("uses the full application module for three authenticated assistants and cust
   vi.stubEnv("STAGE33_MVP_ENABLED", "true");
   vi.stubEnv("MVP_REDIS_ENABLED", "false");
   vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  vi.stubEnv("ORZELL_EVERYWHERE_ENABLED", "true");
+  vi.stubEnv(
+    "ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED",
+    businessId + "/" + service.id,
+  );
   vi.stubEnv("AI_MAX_ESTIMATED_COST_MICROS", "0");
   vi.stubEnv("AI_RATE_LIMIT_PER_MINUTE", "20");
   // Observe the real filter without changing its response or production logging.
@@ -227,9 +233,26 @@ it("uses the full application module for three authenticated assistants and cust
     await db.staffService.create({
       data: { businessId, businessMemberId: member.id, serviceId: service.id },
     });
+    const branches = await db.location.createManyAndReturn({
+      data: ["Kocaeli", "İstanbul"].map((city) => ({
+        businessId,
+        name: city + " branch",
+        address: "Synthetic",
+        city,
+        timezone: "Europe/Istanbul",
+      })),
+      select: { id: true, city: true },
+    });
+    await db.staffLocation.createMany({
+      data: branches.map((branch) => ({
+        businessId,
+        locationId: branch.id,
+        staffId: staff.id,
+      })),
+    });
     const matchClient = createAssistantClient(customer, businessId);
     const matchInput = {
-      service: "CI care",
+      service: "care",
       city: "Kocaeli",
       verifiedOnly: true,
     };
@@ -243,9 +266,21 @@ it("uses the full application module for three authenticated assistants and cust
       resultTool: "discovery.search",
       pendingAction: null,
     });
-    expect(assistantServiceMatches(matched.result, matchInput)?.items).toEqual([
+    const matches = assistantServiceMatches(matched.result, matchInput);
+    expect(matches?.items).toEqual([
       expect.objectContaining({ businessId, verified: true, city: "Kocaeli" }),
     ]);
+    const publication = await serviceMatch.readMatchPublication(
+      customer,
+      matches!.items[0]!,
+      service.id,
+    );
+    expect(publication.locations).toHaveLength(2);
+    expect(
+      serviceMatch
+        .filterPublicationByCity(publication, matchInput.city)
+        .locations.map((row) => row.id),
+    ).toEqual([branches.find((branch) => branch.city === "Kocaeli")?.id]);
     const outsideSession = await matchClient.start("CUSTOMER_BEAUTY");
     const outside = await matchClient.searchServices(outsideSession.sessionId, {
       ...matchInput,
@@ -397,6 +432,21 @@ it("uses the full application module for three authenticated assistants and cust
       }),
     ]);
     expect(JSON.stringify(analysis.result)).not.toContain(foreignInsight.id);
+
+    const acquisition = await growth.start("BUSINESS_GROWTH");
+    await expect(
+      growth.ask(acquisition.sessionId, "Müşteri edinim özeti"),
+    ).resolves.toMatchObject({
+      status: "COMPLETED",
+      resultTool: "growth.completed_booking_summary",
+      pendingAction: null,
+      result: {
+        metric: "COMPLETED_BOOKINGS",
+        bookings: "1",
+        customers: "1",
+        firstObservedCustomers: "0",
+      },
+    });
 
     await db.catalogProduct.createMany({
       data: [
