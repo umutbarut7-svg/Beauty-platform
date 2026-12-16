@@ -31,6 +31,7 @@ export function PassportPhotos({
     [api, resultId, onClose],
   );
   const { frames, choices, busy, message } = state;
+  const candidate = frames.find((frame) => frame.side === null);
   const free = (["BEFORE", "AFTER"] as const).filter(
     (side) => !frames.some((x) => x.side === side),
   );
@@ -60,62 +61,71 @@ export function PassportPhotos({
       <>
         {message && <p role="status">{message}</p>}
         {busy && <p role="status">Kontrol ediliyor…</p>}
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          {frames.map((f) => (
-            <figure
-              key={f.id}
-              style={{
-                margin: 0,
-                flex: "1 1 44%",
-                minWidth: 108,
-                display: "grid",
-                gap: 8,
-              }}
-            >
-              <figcaption>
-                {f.side ? photoSlotLabels[f.side] : "Önizleme"}
-              </figcaption>
-              <img
-                src={f.uri}
-                alt={f.side ? photoSlotLabels[f.side] : "Önizleme"}
-                style={{
-                  width: "100%",
-                  height: "auto",
-                  aspectRatio: "4/5",
-                  objectFit: "contain",
-                  borderRadius: 16,
-                  maxHeight: 340,
-                }}
-              />
-              <small>
-                İzin sonu · {new Date(f.expiresAt).toLocaleString("tr-TR")}
-              </small>
-              {f.side ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void gallery.load({ photo: f, side: null })}
-                >
-                  Bağlantıyı kaldır
-                </button>
-              ) : (
-                <>
-                  <p>{passportPhotoNotice}</p>
-                  {free.map((side) => (
+        <div className="passport-photo-pair">
+          {(["BEFORE", "AFTER"] as const).map((side) => {
+            const frame = frames.find((item) => item.side === side);
+            return (
+              <figure key={side} className="passport-photo-slot">
+                <div className="passport-photo-frame">
+                  {frame ? (
+                    <img src={frame.uri} alt={photoSlotLabels[side]} />
+                  ) : (
+                    <span>
+                      {busy
+                        ? "Kontrol ediliyor"
+                        : message
+                          ? "Görsel yok"
+                          : "Bağlı değil"}
+                    </span>
+                  )}
+                </div>
+                <figcaption>{photoSlotLabels[side]}</figcaption>
+                {frame && (
+                  <>
+                    <small>
+                      İzin sonu ·{" "}
+                      {new Date(frame.expiresAt).toLocaleString("tr-TR")}
+                    </small>
                     <button
-                      key={side}
                       type="button"
+                      className="customer-secondary"
                       disabled={busy}
-                      onClick={() => void gallery.load({ photo: f, side })}
+                      onClick={() =>
+                        void gallery.load({ photo: frame, side: null })
+                      }
                     >
-                      {photoSlotLabels[side]} olarak bağla
+                      {photoSlotLabels[side]} bağlantısını kaldır
                     </button>
-                  ))}
-                </>
-              )}
-            </figure>
-          ))}
+                  </>
+                )}
+              </figure>
+            );
+          })}
         </div>
+        {candidate && (
+          <div className="passport-photo-candidate">
+            <strong>Seçilen fotoğraf · Önizleme</strong>
+            <img src={candidate.uri} alt="Seçilen fotoğraf önizlemesi" />
+            <small>
+              İzin sonu ·{" "}
+              {new Date(candidate.expiresAt).toLocaleString("tr-TR")}
+            </small>
+            <p>{passportPhotoNotice}</p>
+            {free.map((side) => (
+              <button
+                key={side}
+                type="button"
+                disabled={busy}
+                onClick={() => void gallery.load({ photo: candidate, side })}
+              >
+                {photoSlotLabels[side]} olarak bağla
+              </button>
+            ))}
+          </div>
+        )}
+        {free.length > 0 && choices.length > 0 && (
+          <strong>İzinli fotoğraflarından seç</strong>
+        )}
         {free.length > 0 &&
           choices.map((x, i) => (
             <button

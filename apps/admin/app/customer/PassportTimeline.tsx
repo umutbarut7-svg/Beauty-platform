@@ -3,6 +3,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import {
   historicalBookingTarget,
   passportVisitDate,
+  passportUsedProducts,
   type MvpApiClient,
   type OrzellShareTarget,
   type PassportEntry,
@@ -15,18 +16,39 @@ export function PassportTimeline({
   rebook,
   assistant,
   outcomes,
+  more,
 }: {
   api: MvpApiClient;
   items: readonly PassportEntry[];
   rebook: (target: OrzellShareTarget | null) => ReactNode;
   assistant: (businessId: string) => ReactNode;
   outcomes: Record<string, string>;
+  more?: boolean;
 }) {
   const [photoId, setPhotoId] = useState<string>();
   const closePhotos = useCallback(() => setPhotoId(undefined), []);
   if (!items.length) return null;
+  const products = passportUsedProducts(items);
   return (
     <>
+      {products.length > 0 && (
+        <details className="passport-product-overview">
+          <summary>
+            <span>
+              <strong>Kullanılan ürünler</strong>
+              <small>
+                {products.length} farklı ürün adı
+                {more ? " · yüklenen kayıtlar" : ""}
+              </small>
+            </span>
+          </summary>
+          <ul>
+            {products.map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       <h3>Bakım geçmişim</h3>
       <ol className="passport-timeline">
         {items.map((item) => {

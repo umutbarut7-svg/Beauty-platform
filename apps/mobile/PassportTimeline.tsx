@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import {
   historicalBookingTarget,
   passportVisitDate,
+  passportUsedProducts,
   type MvpApiClient,
   type OrzellShareTarget,
   type PassportEntry,
@@ -15,17 +16,47 @@ export function PassportTimeline({
   api,
   items,
   rebook,
+  more,
 }: {
   api: MvpApiClient;
   items: readonly PassportEntry[];
   rebook?: (target: OrzellShareTarget | null) => ReactNode;
+  more?: boolean;
 }) {
   const [photoId, setPhotoId] = useState<string>();
+  const [productsOpen, setProductsOpen] = useState(false);
   const closePhotos = useCallback(() => setPhotoId(undefined), []);
   const styles = useStyles();
   if (!items.length) return null;
+  const products = passportUsedProducts(items);
   return (
     <View style={styles.stack}>
+      {products.length > 0 && (
+        <View style={styles.overview}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: productsOpen }}
+            onPress={() => setProductsOpen(!productsOpen)}
+            style={styles.overviewAction}
+          >
+            <StudioIcon name="inventory" size={24} />
+            <View style={styles.overviewInfo}>
+              <Text style={styles.heading}>Kullanılan ürünler</Text>
+              <Text style={styles.meta}>
+                {products.length} farklı ürün adı
+                {more ? " · yüklenen kayıtlar" : ""}
+              </Text>
+            </View>
+            <Text style={styles.photoLabel}>{productsOpen ? "−" : "+"}</Text>
+          </Pressable>
+          {productsOpen &&
+            products.map((name) => (
+              <Text key={name} style={styles.summary}>
+                {name}
+              </Text>
+            ))}
+        </View>
+      )}
       <Text accessibilityRole="header" style={styles.heading}>
         Bakım geçmişim
       </Text>
@@ -87,6 +118,7 @@ export function PassportTimeline({
                   <Text style={styles.photoLabel}>
                     Önce / sonra fotoğrafları
                   </Text>
+                  <Text style={styles.photoLabel}>›</Text>
                 </Pressable>
               )}
               {rebook?.(
@@ -108,6 +140,21 @@ function photoActionLabel(item: PassportEntry) {
 const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     stack: { gap: 14 },
+    overview: {
+      borderRadius: 16,
+      padding: 12,
+      gap: 8,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.surface,
+    },
+    overviewAction: {
+      minHeight: 48,
+      alignItems: "center",
+      gap: 10,
+      flexDirection: "row",
+    },
+    overviewInfo: { flex: 1, minWidth: 0 },
     entry: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
     date: {
       width: 57,

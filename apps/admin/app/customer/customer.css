@@ -417,3 +417,86 @@ button.customer-secondary {
 .assistant-match > :is(h4, p) {
   margin: 0;
 }
+
+.passport-product-overview {
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+  padding: 0.75rem;
+  margin-block: 0.8rem;
+}
+.passport-product-overview summary {
+  cursor: pointer;
+  min-height: 44px;
+}
+.passport-product-overview summary span {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  gap: 4px;
+}
+.passport-product-overview small {
+  color: var(--muted);
+}
+.passport-product-overview li {
+  overflow-wrap: anywhere;
+}
+.passport-photo-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.passport-photo-slot {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  text-align: center;
+}
+.passport-photo-frame {
+  aspect-ratio: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.passport-photo-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.passport-photo-slot figcaption {
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.passport-photo-slot small {
+  font-size: 0.72rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.passport-photo-slot button {
+  min-height: 44px;
+  padding: 6px !important;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+.passport-photo-candidate {
+  display: grid;
+  gap: 8px;
+  background: var(--background);
+  border-radius: 12px;
+  padding: 10px;
+}
+.passport-photo-candidate img {
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 12px;
+}

@@ -1,5 +1,5 @@
-import { AppState, Image, View, Pressable } from "react-native";
-import { AppText as Text, useOrzellPalette } from "./ui";
+import { AppState, Image, View, Pressable, StyleSheet } from "react-native";
+import { AppText as Text, useOrzellPalette, createThemedStyles } from "./ui";
 import { useEffect, useMemo, useState } from "react";
 import {
   passportGallery,
@@ -8,6 +8,7 @@ import {
   type PassportGalleryState,
   type MvpApiClient,
 } from "@beauty-platform/types";
+import { StudioIcon } from "./StudioIcon";
 export function PassportPhotos({
   api,
   resultId,
@@ -36,6 +37,8 @@ export function PassportPhotos({
     (side) => !frames.some((x) => x.side === side),
   );
   const p = useOrzellPalette();
+  const styles = useStyles();
+  const candidate = frames.find((frame) => frame.side === null);
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
       if (state !== "active") gallery.close();
@@ -56,7 +59,7 @@ export function PassportPhotos({
         disabled={busy}
         onPress={action}
         style={{
-          padding: 10,
+          padding: 7,
           borderRadius: 14,
           minHeight: 44,
           backgroundColor: p.raised,
@@ -85,50 +88,76 @@ export function PassportPhotos({
       <>
         {message && <Text accessibilityRole="alert">{message}</Text>}
         {busy && <Text>Kontrol ediliyor…</Text>}
-        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          {frames.map((f) => (
-            <View
-              key={f.id}
-              style={{ flexGrow: 1, flexBasis: "45%", minWidth: 110, gap: 6 }}
-            >
-              <Text style={{ fontWeight: "600" }}>
-                {f.side ? photoSlotLabels[f.side] : "Önizleme"}
-              </Text>
-              <Image
-                source={{ uri: f.uri }}
-                accessibilityLabel={
-                  f.side ? photoSlotLabels[f.side] : "Önizleme"
-                }
-                resizeMode="contain"
-                style={{
-                  width: "100%",
-                  aspectRatio: 0.9,
-                  borderRadius: 14,
-                  backgroundColor: p.field,
-                }}
-              />
-              <Text style={{ fontSize: 12, color: p.muted }}>
-                İzin sonu · {new Date(f.expiresAt).toLocaleString("tr-TR")}
-              </Text>
-              {f.side ? (
-                button(
-                  "Bağlantıyı kaldır",
-                  () => void gallery.load({ photo: f, side: null }),
-                )
-              ) : (
-                <>
-                  <Text>{passportPhotoNotice}</Text>
-                  {free.map((side) =>
-                    button(
-                      photoSlotLabels[side] + " olarak bağla",
-                      () => void gallery.load({ photo: f, side }),
-                    ),
+        <View style={styles.pair}>
+          {(["BEFORE", "AFTER"] as const).map((side) => {
+            const frame = frames.find((item) => item.side === side);
+            return (
+              <View key={side} style={styles.slot}>
+                <View style={styles.frame}>
+                  {frame ? (
+                    <Image
+                      source={{ uri: frame.uri }}
+                      accessibilityLabel={photoSlotLabels[side]}
+                      resizeMode="contain"
+                      style={styles.image}
+                    />
+                  ) : (
+                    <View style={styles.placeholder}>
+                      <StudioIcon name="passport" size={22} />
+                      <Text style={styles.muted}>
+                        {busy
+                          ? "Kontrol"
+                          : message
+                            ? "Görsel yok"
+                            : "Bağlı değil"}
+                      </Text>
+                    </View>
                   )}
-                </>
-              )}
-            </View>
-          ))}
+                </View>
+                <Text style={styles.slotLabel}>{photoSlotLabels[side]}</Text>
+                {frame && (
+                  <>
+                    <Text style={styles.muted}>
+                      İzin sonu ·{" "}
+                      {new Date(frame.expiresAt).toLocaleString("tr-TR")}
+                    </Text>
+                    {button(
+                      photoSlotLabels[side] + " bağlantısını kaldır",
+                      () => void gallery.load({ photo: frame, side: null }),
+                    )}
+                  </>
+                )}
+              </View>
+            );
+          })}
         </View>
+        {candidate && (
+          <View style={styles.candidate}>
+            <Text style={styles.slotLabel}>Seçilen fotoğraf · Önizleme</Text>
+            <Image
+              source={{ uri: candidate.uri }}
+              accessibilityLabel="Seçilen fotoğraf önizlemesi"
+              resizeMode="contain"
+              style={styles.candidateImage}
+            />
+            <Text style={styles.muted}>
+              İzin sonu ·{" "}
+              {new Date(candidate.expiresAt).toLocaleString("tr-TR")}
+            </Text>
+            <Text>{passportPhotoNotice}</Text>
+            {free.map((side) =>
+              button(
+                photoSlotLabels[side] + " olarak bağla",
+                () => void gallery.load({ photo: candidate, side }),
+              ),
+            )}
+          </View>
+        )}
+        {free.length > 0 && choices.length > 0 && (
+          <Text accessibilityRole="header" style={styles.slotLabel}>
+            İzinli fotoğraflarından seç
+          </Text>
+        )}
         {free.length > 0 &&
           choices.map((x, i) =>
             button(
@@ -144,3 +173,45 @@ export function PassportPhotos({
     </View>
   );
 }
+
+const useStyles = createThemedStyles((p) =>
+  StyleSheet.create({
+    pair: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
+    slot: { flex: 1, minWidth: 0, gap: 6 },
+    frame: {
+      aspectRatio: 1,
+      borderRadius: 12,
+      overflow: "hidden",
+      backgroundColor: p.field,
+      borderWidth: 1,
+      borderColor: p.border,
+    },
+    image: { width: "100%", height: "100%" },
+    placeholder: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 4,
+      gap: 4,
+    },
+    slotLabel: { fontWeight: "600", fontSize: 13, textAlign: "center" },
+    muted: {
+      fontSize: 12,
+      lineHeight: 17,
+      color: p.muted,
+      textAlign: "center",
+    },
+    candidate: {
+      gap: 8,
+      backgroundColor: p.field,
+      borderRadius: 14,
+      padding: 10,
+    },
+    candidateImage: {
+      width: "100%",
+      maxHeight: 250,
+      aspectRatio: 1,
+      borderRadius: 12,
+    },
+  }),
+);

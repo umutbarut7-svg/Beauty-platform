@@ -717,6 +717,7 @@ export function CustomerPanel({
                 key={actor}
                 api={api}
                 items={passport?.items ?? []}
+                more={!!passport?.nextCursor}
                 rebook={rebook}
                 outcomes={outcomes}
                 assistant={(businessId) =>

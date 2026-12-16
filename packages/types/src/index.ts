@@ -349,6 +349,7 @@ export {
   appendPassportPage,
   passportServiceName,
   passportVisitDate,
+  passportUsedProducts,
   passportProductNames,
   type PassportEntry,
 } from "./passport-page.js";

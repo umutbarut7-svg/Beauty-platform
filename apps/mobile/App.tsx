@@ -2667,6 +2667,7 @@ export default function App() {
                   key={user.id}
                   api={api}
                   items={passport}
+                  more={!!passportCursor}
                   rebook={user.role === "CUSTOMER" ? rebook : undefined}
                 />
                 {passportReady &&

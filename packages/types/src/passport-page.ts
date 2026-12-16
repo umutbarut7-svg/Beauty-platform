@@ -176,3 +176,18 @@ export function passportVisitDate(entry: PassportEntry) {
     year: part("year"),
   };
 }
+
+/** Only products actually returned in the displayed care records. Do not
+ * extrapolate to older pages or interpret product use as a sensitivity. */
+export function passportUsedProducts(entries: readonly PassportEntry[]) {
+  const unique = new Map<string, string>();
+  for (const entry of entries) {
+    for (const product of entry.appointment?.products ?? []) {
+      const name = product.trim();
+      if (!name) continue;
+      const key = name.normalize("NFC").toLocaleLowerCase("tr-TR");
+      if (!unique.has(key)) unique.set(key, name);
+    }
+  }
+  return [...unique.values()];
+}
