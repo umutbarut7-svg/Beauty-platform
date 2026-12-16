@@ -1,4 +1,5 @@
 import { PublishedGoals } from "./PublishedGoals";
+import { ConsultationLayout } from "./ConsultationLayout";
 import {
   type PlanEditor,
   AreaPicker,
@@ -328,6 +329,7 @@ export default function App() {
   const [refresh, setRefresh] = useState(0);
   const planEditor = useRef<PlanEditor>(null);
   const [choice, setChoice] = useState<Selection>("hair");
+  const [reportFocused, setReportFocused] = useState(false);
   const [plans, setPlans] = useState<Plans>({});
   const [intent, setIntent] = useState("");
   const [target, setTarget] = useState("");
@@ -506,6 +508,7 @@ export default function App() {
     setRevenue(null);
     setPlans({});
     setChoice("hair");
+    setReportFocused(false);
     setIntent("");
     setTarget("");
     setSummary("");
@@ -2852,114 +2855,137 @@ export default function App() {
                   },
                   true,
                 )}
-                <AreaPicker value={choice} change={setChoice} busy={busy} />
-                {included(choice, "skin") && (
-                  <SkinOptions key={user.id} api={api} busy={busy} />
-                )}
-                <CarePlanner
-                  browse={browsePlan}
-                  ref={planEditor}
-                  key={JSON.stringify([user.id, choice])}
-                  api={api}
-                  choice={choice}
-                  plans={plans}
-                  update={setPlans}
+                <AreaPicker
+                  value={choice}
+                  change={(next) => {
+                    setChoice(next);
+                    if (next === "skin") setReportFocused(false);
+                  }}
                   busy={busy}
                 />
-                <PublishedGoals
-                  key={user.id}
-                  api={api}
-                  busy={busy}
-                  browse={browsePlan}
-                />
-                {included(choice, "hair") && (
-                  <View style={styles.card}>
-                    <VisualJourney
-                      key={user.id}
-                      api={api}
-                      intent={intent}
-                      target={target}
-                      busy={busy}
-                      run={run}
-                      report={report}
-                      focusReport={() =>
-                        workspaceScroll.current?.scrollTo({
-                          y: 0,
-                          animated: false,
-                        })
-                      }
-                      onReportClosed={() => planEditor.current?.revoke()}
-                      onPlan={(step) => {
-                        if (!planEditor.current?.suggest(step)) {
-                          setNotice(
-                            "Önce açık düzenlemeyi bitir veya takvimi yeniden yükle.",
-                          );
-                          return;
-                        }
-                        workspaceScroll.current?.scrollTo({
-                          y: 0,
-                          animated: false,
-                        });
-                      }}
-                      onCategories={() => {
-                        openDock("discover");
-                        setDiscoveryQuery("");
-                        setDiscoveryCategory(null);
-                        setDiscoveryMode("service");
-                        clearDiscoveryResults();
-                      }}
-                      onPassport={(section) => {
-                        openDock("passport");
-                        setPassportStart(section);
-                      }}
-                      onExplore={(query) => {
-                        openDock("discover");
-                        setDiscoveryMode("service");
-                        setDiscoveryCategory(null);
-                        clearDiscoveryResults();
-                        setDiscoveryQuery(query);
-                      }}
-                      choose={async (business, serviceId) => {
-                        if (!serviceId) return;
-                        const value = await api.request<MvpCatalog>(
-                          "/mvp/v1/catalog/" + encodeURIComponent(business.id),
-                        );
-                        if (
-                          !canBookSharedSelection(value, {
-                            businessId: business.id,
-                            serviceId,
-                          })
-                        ) {
-                          setNotice(
-                            "Hizmet veya uzman artık uygun değil. Keşfet’ten başka bir seçenek seçebilirsin.",
-                          );
-                          return;
-                        }
-                        await choose(business, serviceId, undefined, value);
-                      }}
-                      restoreContext={(restoredIntent, restoredTarget) => {
-                        setIntent(restoredIntent);
-                        setTarget(restoredTarget);
-                      }}
-                    >
-                      <View style={styles.hero}>
-                        <Text style={styles.eyebrow}>
-                          SANA ÖZEL DANIŞMANLIK
-                        </Text>
-                        <Text style={styles.title}>
-                          Saçında nasıl bir görünüm istiyorsun?
-                        </Text>
-                        <Text style={styles.body}>
-                          Yalnızca saçını gösteren, net ve iyi aydınlatılmış bir
-                          fotoğraf seç. Bu izin cilt analizi için kullanılmaz.
-                        </Text>
-                      </View>
+                <ConsultationLayout
+                  reportFirst={reportFocused}
+                  tools={
+                    <>
+                      {included(choice, "skin") && (
+                        <SkinOptions key={user.id} api={api} busy={busy} />
+                      )}
+                      <CarePlanner
+                        browse={browsePlan}
+                        ref={planEditor}
+                        key={JSON.stringify([user.id, choice])}
+                        api={api}
+                        choice={choice}
+                        plans={plans}
+                        update={setPlans}
+                        busy={busy}
+                      />
+                      <PublishedGoals
+                        key={user.id}
+                        api={api}
+                        busy={busy}
+                        browse={browsePlan}
+                      />
+                    </>
+                  }
+                  visual={
+                    included(choice, "hair") ? (
+                      <View style={styles.card}>
+                        <VisualJourney
+                          key={user.id}
+                          api={api}
+                          intent={intent}
+                          target={target}
+                          busy={busy}
+                          run={run}
+                          report={report}
+                          focusReport={() => {
+                            setReportFocused(true);
+                            workspaceScroll.current?.scrollTo({
+                              y: 0,
+                              animated: false,
+                            });
+                          }}
+                          onReportClosed={() => {
+                            setReportFocused(false);
+                            planEditor.current?.revoke();
+                          }}
+                          onPlan={(step) => {
+                            if (!planEditor.current?.suggest(step)) {
+                              setNotice(
+                                "Önce açık düzenlemeyi bitir veya takvimi yeniden yükle.",
+                              );
+                              return;
+                            }
+                            setReportFocused(false);
+                            workspaceScroll.current?.scrollTo({
+                              y: 0,
+                              animated: false,
+                            });
+                          }}
+                          onCategories={() => {
+                            openDock("discover");
+                            setDiscoveryQuery("");
+                            setDiscoveryCategory(null);
+                            setDiscoveryMode("service");
+                            clearDiscoveryResults();
+                          }}
+                          onPassport={(section) => {
+                            openDock("passport");
+                            setPassportStart(section);
+                          }}
+                          onExplore={(query) => {
+                            openDock("discover");
+                            setDiscoveryMode("service");
+                            setDiscoveryCategory(null);
+                            clearDiscoveryResults();
+                            setDiscoveryQuery(query);
+                          }}
+                          choose={async (business, serviceId) => {
+                            if (!serviceId) return;
+                            const value = await api.request<MvpCatalog>(
+                              "/mvp/v1/catalog/" +
+                                encodeURIComponent(business.id),
+                            );
+                            if (
+                              !canBookSharedSelection(value, {
+                                businessId: business.id,
+                                serviceId,
+                              })
+                            ) {
+                              setNotice(
+                                "Hizmet veya uzman artık uygun değil. Keşfet’ten başka bir seçenek seçebilirsin.",
+                              );
+                              return;
+                            }
+                            await choose(business, serviceId, undefined, value);
+                          }}
+                          restoreContext={(restoredIntent, restoredTarget) => {
+                            setIntent(restoredIntent);
+                            setTarget(restoredTarget);
+                          }}
+                        >
+                          <View style={styles.hero}>
+                            <Text style={styles.eyebrow}>
+                              SANA ÖZEL DANIŞMANLIK
+                            </Text>
+                            <Text style={styles.title}>
+                              Saçında nasıl bir görünüm istiyorsun?
+                            </Text>
+                            <Text style={styles.body}>
+                              Yalnızca saçını gösteren, net ve iyi aydınlatılmış
+                              bir fotoğraf seç. Bu izin cilt analizi için
+                              kullanılmaz.
+                            </Text>
+                          </View>
 
-                      {input("İsteğiniz", intent, setIntent)}
-                      {input("Hedefiniz", target, setTarget)}
-                    </VisualJourney>
-                  </View>
-                )}
+                          {input("İsteğiniz", intent, setIntent)}
+                          {input("Hedefiniz", target, setTarget)}
+                        </VisualJourney>
+                      </View>
+                    ) : null
+                  }
+                />
               </>
             )}
             {mode === "customer" && screen === "passport" && (
