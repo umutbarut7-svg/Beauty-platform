@@ -1,4 +1,4 @@
-export type PassportSection = "history" | "photos" | "products";
+export type PassportSection = "history" | "photos" | "products" | "program";
 export type PassportView = {
   section: PassportSection;
   expandedId?: string;
@@ -8,6 +8,7 @@ export const initialPassportView: PassportView = { section: "history" };
 export type PassportViewAction =
   | { type: "section"; section: PassportSection }
   | { type: "record"; id: string }
+  | { type: "clearRecords" }
   | { type: "openPhoto"; id: string }
   | { type: "closePhoto"; id: string | undefined };
 
@@ -23,8 +24,11 @@ export function passportView(
       return state.section === action.section
         ? state
         : { section: action.section };
+    case "clearRecords":
+      return { section: state.section };
     case "record":
-      if (state.section === "products") return state;
+      if (state.section === "products" || state.section === "program")
+        return state;
       if (state.section === "photos")
         return {
           section: state.section,

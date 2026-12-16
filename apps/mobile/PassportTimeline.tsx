@@ -1,5 +1,5 @@
 import { earlierVisits } from "./care-history";
-import { useCallback, useReducer, type ReactNode } from "react";
+import { useCallback, useEffect, useReducer, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import {
   historicalBookingTarget,
@@ -19,6 +19,10 @@ export function PassportTimeline({
   items,
   rebook,
   more,
+  ready,
+  program,
+  emptyHistory,
+  moreRecords,
   initialSection = "history",
 }: {
   initialSection?: "history" | "photos";
@@ -26,6 +30,10 @@ export function PassportTimeline({
   items: readonly PassportEntry[];
   rebook?: (target: OrzellShareTarget | null) => ReactNode;
   more?: boolean;
+  ready: boolean;
+  program: ReactNode;
+  emptyHistory?: ReactNode;
+  moreRecords?: ReactNode;
 }) {
   const [{ section, expandedId, photoId }, dispatch] = useReducer(
     passportView,
@@ -36,7 +44,9 @@ export function PassportTimeline({
     [photoId],
   );
   const styles = useStyles();
-  if (!items.length) return null;
+  useEffect(() => {
+    if (!ready) dispatch({ type: "clearRecords" });
+  }, [ready]);
   const earlier = earlierVisits(items);
   const products = passportUsedProducts(items);
   return (
@@ -51,30 +61,54 @@ export function PassportTimeline({
             ["history", "Bakım geçmişi", "bookings"],
             ["photos", "Değişim", "passport"],
             ["products", "Ürünler", "inventory"],
+            ["program", "Programım", "bookings"],
           ] as const
         ).map(([key, label, icon]) => (
           <Pressable
             key={key}
             accessibilityRole="tab"
+            accessibilityLabel={label}
             accessibilityState={{ selected: section === key }}
             onPress={() => dispatch({ type: "section", section: key })}
             style={[styles.tab, section === key && styles.activeTab]}
           >
             <StudioIcon name={icon} size={19} />
-            <Text style={section === key ? styles.photoLabel : styles.meta}>
+            <Text
+              style={[
+                styles.tabLabel,
+                section === key && styles.activeTabLabel,
+              ]}
+            >
               {label}
             </Text>
           </Pressable>
         ))}
       </View>
-      <Text accessibilityRole="header" style={styles.heading}>
-        {section === "history"
-          ? "Bakım geçmişim"
-          : section === "photos"
-            ? "Değişim yolculuğum"
-            : "Kullanılan ürünler"}
-      </Text>
-      {section === "products" && (
+      {/* Keep the calendar mounted for the same account so a section switch
+          does not discard its draft or cause an extra private-care read. */}
+      <View
+        style={section === "program" ? undefined : styles.hidden}
+        accessibilityElementsHidden={section !== "program"}
+        importantForAccessibility={
+          section === "program" ? "auto" : "no-hide-descendants"
+        }
+      >
+        {program}
+      </View>
+      {section !== "program" && (
+        <Text accessibilityRole="header" style={styles.heading}>
+          {section === "history"
+            ? "Bakım geçmişim"
+            : section === "photos"
+              ? "Değişim yolculuğum"
+              : "Kullanılan ürünler"}
+        </Text>
+      )}
+      {section === "history" && ready && !items.length && emptyHistory}
+      {section === "photos" && ready && !items.length && (
+        <Text style={styles.meta}>Henüz kayıtlı bakım sonucu yok.</Text>
+      )}
+      {section === "products" && ready && (
         <View style={styles.overview}>
           <Text style={styles.meta}>
             {products.length
@@ -89,12 +123,13 @@ export function PassportTimeline({
           ))}
         </View>
       )}
-      {section === "photos" && (
+      {section === "photos" && ready && items.length > 0 && (
         <Text style={styles.meta}>
           Özel önce/sonra fotoğraflarını yalnızca seçtiğin bakım kaydında aç.
         </Text>
       )}
-      {section !== "products" &&
+      {ready &&
+        (section === "history" || section === "photos") &&
         items.map((item) => {
           const previous = earlier.get(item.id);
           const prior = previous && passportVisitDate(previous);
@@ -226,6 +261,7 @@ export function PassportTimeline({
             </View>
           );
         })}
+      {section !== "program" && ready && moreRecords}
     </View>
   );
 }
@@ -246,7 +282,16 @@ const useStyles = createThemedStyles((palette) =>
       borderColor: palette.border,
       backgroundColor: palette.surface,
     },
-    tabs: { flexDirection: "row", gap: 6 },
+    tabs: { flexDirection: "row", gap: 5 },
+    hidden: { display: "none" },
+    tabLabel: {
+      color: palette.muted,
+      fontSize: 11,
+      lineHeight: 15,
+      textAlign: "center",
+      fontWeight: "500",
+    },
+    activeTabLabel: { color: palette.lavender, fontWeight: "700" },
     tab: {
       flex: 1,
       minHeight: 60,

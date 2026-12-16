@@ -415,7 +415,7 @@ export function CarePlanner({
   passport?: boolean;
 }) {
   const p = useOrzellPalette();
-  const [open, toggle] = useState(false);
+  const [open, toggle] = useState(passport);
   const [editing, edit] = useState<Area>();
   type Row = Plan & { area: Area; revision: string };
   const [active, setActive] = useState(

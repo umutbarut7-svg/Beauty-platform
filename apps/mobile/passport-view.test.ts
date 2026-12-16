@@ -37,3 +37,37 @@ it("closes a gallery on section changes and ignores stale result close events", 
     passportView(products, { type: "section", section: "photos" }).photoId,
   ).toBeUndefined();
 });
+
+it("keeps the program section independent, closes a gallery and rejects photo actions", () => {
+  const photos = passportView(initialPassportView, {
+    type: "section",
+    section: "photos",
+  });
+  const opened = passportView(photos, { type: "record", id: "a" });
+  const program = passportView(opened, { type: "section", section: "program" });
+  expect(program).toEqual({ section: "program" });
+  expect(passportView(program, { type: "record", id: "a" })).toEqual(program);
+  expect(passportView(program, { type: "openPhoto", id: "a" })).toEqual(
+    program,
+  );
+  expect(passportView(program, { type: "closePhoto", id: "a" })).toEqual(
+    program,
+  );
+  expect(passportView(program, { type: "section", section: "photos" })).toEqual(
+    photos,
+  );
+});
+
+it("clears private record selection on reload without resetting the program section", () => {
+  const expanded = passportView(initialPassportView, {
+    type: "record",
+    id: "a",
+  });
+  const opened = passportView(expanded, { type: "openPhoto", id: "a" });
+  expect(passportView(opened, { type: "clearRecords" })).toEqual(
+    initialPassportView,
+  );
+  expect(
+    passportView({ section: "program" }, { type: "clearRecords" }),
+  ).toEqual({ section: "program" });
+});

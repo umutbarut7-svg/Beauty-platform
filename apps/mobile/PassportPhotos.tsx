@@ -33,6 +33,10 @@ export function PassportPhotos({
     [api, resultId, onClose],
   );
   const { frames, choices, busy, message } = state;
+  // An explicit measured height also works on older WebEngines where CSS
+  // aspect-ratio can collapse private photo slots to a single border.
+  const [pairWidth, setPairWidth] = useState(272);
+  const frameHeight = Math.max(96, Math.min(220, (pairWidth - 8) / 2));
   const free = (["BEFORE", "AFTER"] as const).filter(
     (side) => !frames.some((x) => x.side === side),
   );
@@ -88,12 +92,18 @@ export function PassportPhotos({
       <>
         {message && <Text accessibilityRole="alert">{message}</Text>}
         {busy && <Text>Kontrol ediliyor…</Text>}
-        <View style={styles.pair}>
+        <View
+          style={styles.pair}
+          onLayout={(event) => {
+            const width = event.nativeEvent.layout.width;
+            if (width > 0) setPairWidth(width);
+          }}
+        >
           {(["BEFORE", "AFTER"] as const).map((side) => {
             const frame = frames.find((item) => item.side === side);
             return (
               <View key={side} style={styles.slot}>
-                <View style={styles.frame}>
+                <View style={[styles.frame, { height: frameHeight }]}>
                   {frame ? (
                     <Image
                       source={{ uri: frame.uri }}
@@ -179,7 +189,6 @@ const useStyles = createThemedStyles((p) =>
     pair: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
     slot: { flex: 1, minWidth: 0, gap: 6 },
     frame: {
-      aspectRatio: 1,
       borderRadius: 12,
       overflow: "hidden",
       backgroundColor: p.field,
@@ -209,8 +218,7 @@ const useStyles = createThemedStyles((p) =>
     },
     candidateImage: {
       width: "100%",
-      maxHeight: 250,
-      aspectRatio: 1,
+      height: 220,
       borderRadius: 12,
     },
   }),

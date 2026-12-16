@@ -3007,38 +3007,52 @@ export default function App() {
                   more={!!passportCursor}
                   ready={passportReady}
                 />
-                {passportReady && !loading && !passport.length && (
-                  <View style={styles.empty}>
-                    <StudioIcon name="passport" size={34} />
-                    <Text style={styles.heading}>Hikâyen burada birikecek</Text>
-                    <Text style={styles.body}>
-                      İşletmenin kaydettiği sonuç ve senin memnuniyet bildirimin
-                      tamamlandığında bakım geçmişin güncellenir.
-                    </Text>
-                    {button(
-                      "Randevularıma git",
-                      async () => navigate("bookings"),
-                      true,
-                    )}
-                  </View>
-                )}
-                <CarePlanner
-                  browse={browsePlan}
-                  key={user.id}
-                  api={api}
-                  passport
-                  choice="both"
-                  plans={plans}
-                  update={setPlans}
-                  busy={busy}
-                />
                 <PassportTimeline
                   initialSection={passportStart}
-                  key={JSON.stringify([user.id, passportReady])}
+                  key={user.id}
                   api={api}
                   items={passport}
+                  ready={passportReady}
                   more={!!passportCursor}
                   rebook={user.role === "CUSTOMER" ? rebook : undefined}
+                  program={
+                    <CarePlanner
+                      browse={browsePlan}
+                      key={user.id}
+                      api={api}
+                      passport
+                      choice="both"
+                      plans={plans}
+                      update={setPlans}
+                      busy={busy}
+                    />
+                  }
+                  emptyHistory={
+                    <View style={styles.empty}>
+                      <StudioIcon name="passport" size={34} />
+                      <Text style={styles.heading}>
+                        Hikâyen burada birikecek
+                      </Text>
+                      <Text style={styles.body}>
+                        İşletmenin kaydettiği sonuç ve senin memnuniyet
+                        bildirimin tamamlandığında bakım geçmişin güncellenir.
+                      </Text>
+                      {button(
+                        "Randevularıma git",
+                        async () => navigate("bookings"),
+                        true,
+                      )}
+                    </View>
+                  }
+                  moreRecords={
+                    passportCursor
+                      ? button(
+                          "Daha eski bakım kayıtları",
+                          loadMorePassport,
+                          true,
+                        )
+                      : null
+                  }
                 />
                 {button(
                   "Fotoğraflı danışmanlığa git",
@@ -3048,9 +3062,6 @@ export default function App() {
                   },
                   true,
                 )}
-                {passportReady &&
-                  passportCursor &&
-                  button("Daha eski bakım kayıtları", loadMorePassport, true)}
                 {user.role === "CUSTOMER" && (
                   <View style={styles.card}>
                     <PassportAssistant
