@@ -57,6 +57,12 @@ it("rejects unsupported policy queries and checks current owner, area and notice
     policy: null,
     reason: "SKIN_PROVIDER_ACCEPTANCE_REQUIRED",
   });
+  expect(service.capability("NAIL")).toMatchObject({
+    area: "NAIL",
+    available: false,
+    policy: null,
+    reason: "NAIL_PROVIDER_ACCEPTANCE_REQUIRED",
+  });
   expect(service.capability("BOTH")).toMatchObject({
     area: null,
     available: false,

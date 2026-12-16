@@ -5,7 +5,8 @@ export interface PhotoCapability {
   policy: { version: string; notice: string; retentionHours: number } | null;
   reason: string;
 }
-export type VisualArea = "HAIR" | "SKIN";
+export const VISUAL_AREAS = ["HAIR", "SKIN", "NAIL"] as const;
+export type VisualArea = (typeof VISUAL_AREAS)[number];
 export interface MvpVisualSession {
   area: VisualArea;
   id: string;

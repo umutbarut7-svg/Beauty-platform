@@ -8,6 +8,7 @@ import {
   GetBucketVersioningCommand,
 } from "@aws-sdk/client-s3";
 import sharp from "sharp";
+import { requireConsultationPhotoQuality } from "./consultation-photo-quality.js";
 
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 export function storageConfigured() {
@@ -118,7 +119,8 @@ export class PrivatePhotoStore {
       throw new ServiceUnavailableException("PRIVATE_STORAGE_UNAVAILABLE");
     }
   }
-  async normalize(bytes: Buffer, mime: string) {
+  async normalize(bytes: Buffer, mime: string, consultation = false) {
+    let jpeg: Buffer;
     try {
       if (
         !bytes.length ||
@@ -138,7 +140,7 @@ export class PrivatePhotoStore {
         (metadata.pages ?? 1) > 1
       )
         throw new Error("InvalidPhotoFormat");
-      return await image
+      jpeg = await image
         .rotate()
         .resize({
           width: 1600,
@@ -151,8 +153,16 @@ export class PrivatePhotoStore {
     } catch {
       throw new ServiceUnavailableException("PRIVATE_PHOTO_INVALID");
     }
+    if (consultation) await requireConsultationPhotoQuality(jpeg);
+    return jpeg;
   }
-  async sanitizedJpeg(key: string, expectedBytes: number, mime: string) {
+  async sanitizedJpeg(
+    key: string,
+    expectedBytes: number,
+    mime: string,
+    consultation = false,
+  ) {
+    let jpeg: Buffer;
     await this.assertPrivateBucket();
     try {
       const object = await this.client().send(
@@ -190,7 +200,7 @@ export class PrivatePhotoStore {
       )
         throw new Error("InvalidPhotoFormat");
       // Decoding/re-encoding strips EXIF/GPS; only the bounded normalized JPEG is sent to the provider.
-      return await image
+      jpeg = await image
         .rotate()
         .resize({
           width: 1600,
@@ -203,6 +213,8 @@ export class PrivatePhotoStore {
     } catch {
       throw new ServiceUnavailableException("PRIVATE_PHOTO_NOT_READY");
     }
+    if (consultation) await requireConsultationPhotoQuality(jpeg);
+    return jpeg;
   }
   async erase(key: string) {
     try {

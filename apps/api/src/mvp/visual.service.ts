@@ -165,12 +165,12 @@ export class VisualService {
   capability(area: unknown = "HAIR") {
     // Skin has a distinct read-only readiness state, not a shared hair
     // consent or permission to call a vision provider.
-    if (area === "SKIN")
+    if (area === "SKIN" || area === "NAIL")
       return {
-        area: "SKIN" as const,
+        area,
         available: false,
         policy: null,
-        reason: "SKIN_PROVIDER_ACCEPTANCE_REQUIRED",
+        reason: area + "_PROVIDER_ACCEPTANCE_REQUIRED",
       };
     if (area !== "HAIR")
       return {
@@ -345,7 +345,7 @@ export class VisualService {
       ).allowed
     )
       throw new HttpException("PHOTO_UPLOAD_LIMIT_REACHED", 429);
-    const jpeg = await this.storage.normalize(bytes, mime);
+    const jpeg = await this.storage.normalize(bytes, mime, true);
     const photo = await this.db.$transaction(async (tx: PrismaService) => {
       await this.lock(tx, user.id);
       const consent = await tx.mvpPhotoConsent.findFirst({
@@ -609,6 +609,7 @@ export class VisualService {
         photo.objectKey,
         photo.bytes,
         photo.mime,
+        true,
       );
       // Storage and sanitization can finish after withdrawal. Re-check before disclosure.
       if (!(await this.activePhoto(user.id, session.photoId)))

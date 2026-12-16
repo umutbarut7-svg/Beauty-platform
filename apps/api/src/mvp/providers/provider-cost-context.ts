@@ -1,3 +1,4 @@
+import type { VisualArea } from "@beauty-platform/types";
 import { ServiceUnavailableException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { configuredInteger } from "./provider-config.js";
@@ -16,6 +17,7 @@ export function providerCostContext(
   resource: "embeddings" | "responses",
   model: string,
   actor: ProviderActor,
+  area: VisualArea = "HAIR",
 ): ProviderCostContext {
   const deny = () =>
     new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
@@ -33,7 +35,12 @@ export function providerCostContext(
       (resource !== "responses" || actor.businessId !== undefined))
   )
     throw deny();
-  const key = resource === "embeddings" ? "EMBEDDING" : "VISION";
+  const key =
+    resource === "embeddings"
+      ? "EMBEDDING"
+      : area === "HAIR"
+        ? "VISION"
+        : area + "_VISION";
   const scope = actor.businessId ? "TENANT" : "PUBLIC";
   const configurationId =
     process.env["MVP_AI_" + scope + "_" + key + "_COST_CONFIGURATION_ID"];
@@ -54,6 +61,7 @@ export function providerCostContext(
             actor.event.id,
             actor.businessId ?? null,
             actor.actorId,
+            ...(resource === "responses" && area !== "HAIR" ? [area] : []),
           ]),
         )
         .digest("hex")
