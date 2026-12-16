@@ -7,6 +7,8 @@ import {
   useState,
 } from "react";
 import { ApiError } from "@beauty-platform/types";
+import { StudioIcon } from "./StudioIcon";
+import { visibleVisualReport } from "./visual-report-view";
 import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { PhotoPreparationError, prepareWebPhoto } from "./photo-upload";
@@ -245,6 +247,7 @@ export function VisualJourney({
     setAnswers([]);
     clearMatches();
   }
+  const currentReport = visibleVisualReport(session);
   return (
     <View style={styles.panel}>
       <Text style={styles.heading}>Fotoğraflı danışmanlık</Text>
@@ -494,20 +497,33 @@ export function VisualJourney({
       )}
       {session && (
         <>
-          <Text>
-            Danışmanlık durumu:{" "}
-            {(
-              {
-                CREATED: "Analize hazır",
-                RUNNING: "İşleniyor",
-                NEEDS_INFORMATION: "Yanıtınız bekleniyor",
-                PLAN: "Plan hazır",
-                FAILED: "Analiz tamamlanamadı",
-                REVOKED: "İzin geri çekildi",
-                EXPIRED: "Süresi doldu",
-              } as Record<string, string>
-            )[session.status] ?? "Yenileme gerekiyor"}
-          </Text>
+          <View style={styles.reportHero}>
+            <View style={styles.reportHeading}>
+              <StudioIcon name="spark" size={23} />
+              <Text accessibilityRole="header" style={styles.heading}>
+                Görsel danışmanlık
+              </Text>
+            </View>
+            <Text style={styles.statusText}>
+              {(
+                {
+                  CREATED: "Analize hazır",
+                  RUNNING: "İşleniyor",
+                  NEEDS_INFORMATION: "Yanıtın bekleniyor",
+                  PLAN: "Rapor hazır",
+                  FAILED: "Analiz tamamlanamadı",
+                  REVOKED: "İzin geri çekildi",
+                  EXPIRED: "Süresi doldu",
+                } as Record<string, string>
+              )[session.status] ?? "Yenileme gerekiyor"}
+            </Text>
+            {currentReport && (
+              <Text style={styles.reportMeta}>
+                Yapay zekâ destekli gözlem ve öneri · Ölçülmüş sağlık veya cilt
+                skoru değildir.
+              </Text>
+            )}
+          </View>
           {button("Analiz durumunu yenile", async () => {
             const epoch = generation.current;
             const next = await api.request<MvpVisualSession>(
@@ -521,12 +537,41 @@ export function VisualJourney({
           })}
           {["CREATED", "FAILED"].includes(session.status) &&
             button("Görsel analizi başlat", analyze)}
-          {session.output?.observations.map((line, i) => (
-            <Text key={`o-${i}`}>{line}</Text>
-          ))}
-          {session.status === "NEEDS_INFORMATION" && (
+          {currentReport && (
+            <View style={styles.reportCard}>
+              <View style={styles.reportHeading}>
+                <StudioIcon name="passport" size={20} />
+                <Text accessibilityRole="header" style={styles.heading}>
+                  Görsel gözlemler
+                </Text>
+              </View>
+              {currentReport.observations.map((line, i) => (
+                <View key={`o-${i}`} style={styles.reportLine}>
+                  <View style={styles.reportDot} />
+                  <Text style={styles.reportText}>{line}</Text>
+                </View>
+              ))}
+              {!!currentReport.limitations.length && (
+                <View style={styles.limitations}>
+                  <Text style={styles.reportMeta}>Değerlendirme sınırları</Text>
+                  {currentReport.limitations.map((line, i) => (
+                    <Text key={`l-${i}`} style={styles.limitationText}>
+                      {line}
+                    </Text>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+          {["NEEDS_INFORMATION", "PLAN"].includes(session.status) &&
+            !currentReport && (
+              <Text accessibilityRole="alert">
+                Güncel rapor doğrulanamadı. Analiz durumunu yenile.
+              </Text>
+            )}
+          {session.status === "NEEDS_INFORMATION" && currentReport && (
             <>
-              {session.output?.questions.map((question, i) => (
+              {currentReport.questions.map((question, i) => (
                 <View key={`${session.attempts}-${i}`}>
                   <Text>{question}</Text>
                   <TextInput
@@ -549,14 +594,24 @@ export function VisualJourney({
               {button("Yanıtlarla analizi sürdür", analyze)}
             </>
           )}
-          {session.status === "PLAN" && (
+          {session.status === "PLAN" && currentReport && (
             <>
-              <Text style={styles.heading}>Önerilen danışmanlık planı</Text>
-              {session.output?.steps.map((line, i) => (
-                <Text key={`s-${i}`}>
-                  {i + 1}. {line}
-                </Text>
-              ))}
+              <View style={styles.reportCard}>
+                <View style={styles.reportHeading}>
+                  <StudioIcon name="bookings" size={20} />
+                  <Text accessibilityRole="header" style={styles.heading}>
+                    Önerilen danışmanlık planı
+                  </Text>
+                </View>
+                {currentReport.steps.map((line, i) => (
+                  <View key={`s-${i}`} style={styles.reportLine}>
+                    <View style={styles.step}>
+                      <Text style={styles.stepText}>{i + 1}</Text>
+                    </View>
+                    <Text style={styles.reportText}>{line}</Text>
+                  </View>
+                ))}
+              </View>
               {matchRead === "loading" && (
                 <Text>Kayıtlı arama sonucu yükleniyor…</Text>
               )}
@@ -694,8 +749,11 @@ export function VisualJourney({
                   </>
                 )}
               {matches?.items.map((match) => (
-                <View key={`${match.businessId}-${match.serviceId}`}>
-                  <Text>
+                <View
+                  key={`${match.businessId}-${match.serviceId}`}
+                  style={styles.reportCard}
+                >
+                  <Text style={styles.heading}>
                     {match.businessName} · {match.serviceName}
                   </Text>
                   <Text>
@@ -715,9 +773,7 @@ export function VisualJourney({
               ))}
             </>
           )}
-          {session.output?.limitations.map((line, i) => (
-            <Text key={`l-${i}`}>{line}</Text>
-          ))}
+
           <Text>
             Öneriler profesyonel değerlendirmesi gerektirir. İşlem veya sonuç
             garantisi verilmez.
@@ -730,6 +786,50 @@ export function VisualJourney({
 const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     panel: { gap: 12 },
+    reportHero: {
+      gap: 10,
+      borderRadius: 20,
+      padding: 16,
+      backgroundColor: palette.raised,
+      borderColor: palette.lavender,
+      borderWidth: 1,
+    },
+    reportHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
+    statusText: { fontSize: 23, fontWeight: "700", color: palette.lavender },
+    reportMeta: { fontSize: 13, lineHeight: 19, color: palette.muted },
+    reportCard: {
+      gap: 11,
+      borderRadius: 18,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.surface,
+    },
+    reportLine: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+    reportText: { flex: 1, color: palette.text, lineHeight: 22 },
+    limitationText: { color: palette.text, lineHeight: 21 },
+    reportDot: {
+      height: 8,
+      width: 8,
+      marginTop: 7,
+      borderRadius: 4,
+      backgroundColor: palette.lavender,
+    },
+    limitations: {
+      gap: 6,
+      borderRadius: 12,
+      backgroundColor: palette.field,
+      padding: 10,
+    },
+    step: {
+      minWidth: 26,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: palette.raised,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    stepText: { color: palette.lavender, fontWeight: "700" },
     heading: { fontSize: 18, fontWeight: "600", color: palette.text },
     button: { backgroundColor: palette.primary, borderRadius: 8, padding: 12 },
     white: { color: "white" },
