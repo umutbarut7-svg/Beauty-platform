@@ -4,6 +4,7 @@ import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { SearchCandidate, SearchProvider } from "./search-provider.js";
 import { discoverySearchKey } from "@beauty-platform/types";
+import { publicPortfolio } from "./public-portfolio.js";
 interface DatabaseBusinessRow {
   id: string;
   name: string;
@@ -38,6 +39,8 @@ interface DatabaseBusinessRow {
     displayName: string;
     title: string | null;
     portfolioLinks?: string[];
+    portfolioApprovedAt?: Date | null;
+    portfolioApprovedBy?: string | null;
     services: { serviceId: string }[];
     _count: { appointments: number };
   }[];
@@ -394,6 +397,8 @@ export class DatabaseSearchProvider implements SearchProvider {
             displayName: true,
             title: true,
             portfolioLinks: true,
+            portfolioApprovedAt: true,
+            portfolioApprovedBy: true,
             services: {
               where: {
                 isActive: true,
@@ -472,14 +477,31 @@ GROUP BY r."businessId",r."staffId"`
                 ),
             )
             .map((s) => ({ ...s, price: String(s.price) })),
-          staff: r.staff.map(({ services, _count, ...staff }) => ({
-            ...staff,
-            staffRating: r.discoveryRatingsHidden
-              ? undefined
-              : scores.get(JSON.stringify([r.id, staff.id])),
-            serviceIds: services.map((service) => service.serviceId),
-            completedAppointments: _count.appointments,
-          })),
+          staff: r.staff.map(
+            ({
+              services,
+              _count,
+              portfolioLinks,
+              portfolioApprovedAt,
+              portfolioApprovedBy,
+              ...staff
+            }) => {
+              const published = publicPortfolio({
+                portfolioLinks,
+                portfolioApprovedAt,
+                portfolioApprovedBy,
+              });
+              return {
+                ...staff,
+                ...(published.length ? { portfolioLinks: published } : {}),
+                staffRating: r.discoveryRatingsHidden
+                  ? undefined
+                  : scores.get(JSON.stringify([r.id, staff.id])),
+                serviceIds: services.map((service) => service.serviceId),
+                completedAppointments: _count.appointments,
+              };
+            },
+          ),
           ratingsHidden: r.discoveryRatingsHidden,
           ratings: r.discoveryRatingsHidden
             ? []

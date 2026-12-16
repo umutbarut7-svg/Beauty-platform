@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { googleRatingFor } from "../discovery/google-rating.js";
+import { publicPortfolio } from "../discovery/public-portfolio.js";
 import { passportProducts } from "./passport-products.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import { randomUUID } from "node:crypto";
@@ -129,6 +130,10 @@ export class MvpService {
           select: {
             id: true,
             displayName: true,
+            title: true,
+            portfolioLinks: true,
+            portfolioApprovedAt: true,
+            portfolioApprovedBy: true,
             locations: { select: { locationId: true } },
             services: {
               where: { isActive: true },
@@ -140,7 +145,25 @@ export class MvpService {
       },
     });
     if (!business) throw new NotFoundException("Public business not found");
-    return { ...business, inventoryAvailable: inventoryEnabled() };
+    return {
+      ...business,
+      staff: business.staff.map(
+        ({
+          portfolioLinks,
+          portfolioApprovedAt,
+          portfolioApprovedBy,
+          ...person
+        }) => ({
+          ...person,
+          portfolioLinks: publicPortfolio({
+            portfolioLinks,
+            portfolioApprovedAt,
+            portfolioApprovedBy,
+          }),
+        }),
+      ),
+      inventoryAvailable: inventoryEnabled(),
+    };
   }
   async ownAssistantBusinesses(user: AuthenticatedUser) {
     this.enabled();

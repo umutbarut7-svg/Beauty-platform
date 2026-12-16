@@ -1,21 +1,54 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { portfolio } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
+import { StudioIcon } from "./StudioIcon";
 export function ExpertPortfolio({
   links,
   name,
   initiallyOpen = false,
+  refresh,
 }: {
   links?: string[];
   name: string;
   initiallyOpen?: boolean;
+  refresh?: () => Promise<string[] | undefined>;
 }) {
   const colors = useOrzellPalette();
   const [open, setOpen] = useState(initiallyOpen);
   const [failed, setFailed] = useState(false);
+  const [missing, markMissing] = useState<string[]>([]);
+  const [confirmed, setConfirmed] =
+    useState<ReturnType<typeof portfolio.samples>>();
+  const [checking, setChecking] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const epoch = useRef(0);
+  useEffect(
+    () => () => {
+      epoch.current++;
+    },
+    [],
+  );
   const samples = portfolio.samples(links);
+  const visible = refresh ? (confirmed ?? []) : samples;
   if (!samples.length) return null;
+  async function toggle() {
+    const id = ++epoch.current;
+    setOpen(!open);
+    setConfirmed(undefined);
+    setChecking(false);
+    setReadFailed(false);
+    if (open || !refresh) return;
+    setChecking(true);
+    try {
+      const current = await refresh();
+      if (id === epoch.current) setConfirmed(portfolio.samples(current));
+    } catch {
+      if (id === epoch.current) setReadFailed(true);
+    } finally {
+      if (id === epoch.current) setChecking(false);
+    }
+  }
   return (
     <View
       style={{
@@ -30,7 +63,7 @@ export function ExpertPortfolio({
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
+        onPress={() => void toggle()}
         style={{
           minHeight: 44,
           alignItems: "center",
@@ -62,9 +95,24 @@ export function ExpertPortfolio({
           {open ? "−" : "+"}
         </Text>
       </Pressable>
-      {open && (
+      {open && checking && (
+        <Text style={{ color: colors.muted }}>
+          Yayın izni kontrol ediliyor…
+        </Text>
+      )}
+      {open && readFailed && (
+        <Text accessibilityRole="alert">
+          Yayın izni doğrulanamadı. Kapatıp yeniden aç.
+        </Text>
+      )}
+      {open && confirmed?.length === 0 && (
+        <Text style={{ color: colors.muted }}>
+          Güncel yayınlı portföy bulunmuyor.
+        </Text>
+      )}
+      {open && visible.length > 0 && (
         <ScrollView horizontal contentContainerStyle={{ gap: 10 }}>
-          {samples.map(({ url, kind }, i) => (
+          {visible.map(({ url, kind }, i) => (
             <Pressable
               key={url}
               accessibilityRole="link"
@@ -81,13 +129,44 @@ export function ExpertPortfolio({
                 minHeight: 52,
               }}
             >
-              {kind === "Fotoğraf" && (
-                <Image
-                  source={{ uri: url }}
-                  accessibilityLabel={name + " çalışma " + (i + 1)}
-                  style={{ height: 152, width: 128, borderRadius: 12 }}
-                />
-              )}
+              {kind === "Fotoğraf" &&
+                (missing.includes(url) ? (
+                  <View
+                    style={{
+                      height: 152,
+                      width: 128,
+                      borderRadius: 12,
+                      backgroundColor: colors.field,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 7,
+                      padding: 8,
+                    }}
+                  >
+                    <StudioIcon name="passport" size={24} />
+                    <Text
+                      style={{
+                        color: colors.muted,
+                        fontSize: 13,
+                        textAlign: "center",
+                      }}
+                    >
+                      Önizleme açılamadı
+                    </Text>
+                  </View>
+                ) : (
+                  <Image
+                    source={{ uri: url }}
+                    accessibilityLabel={name + " çalışma " + (i + 1)}
+                    onError={() =>
+                      markMissing((previous) =>
+                        previous.includes(url) ? previous : [...previous, url],
+                      )
+                    }
+                    resizeMode="cover"
+                    style={{ height: 152, width: 128, borderRadius: 12 }}
+                  />
+                ))}
               <Text style={{ color: colors.lavender }}>
                 {kind} · {i + 1} ↗
               </Text>

@@ -5,6 +5,44 @@ import { BackgroundJobsService } from "../infrastructure/background-jobs.service
 import { MetricsService } from "../infrastructure/metrics.service.js";
 const user = { id: "u", email: "u@example.test", role: "CUSTOMER" as const };
 afterEach(() => vi.unstubAllEnvs());
+it("projects approved portfolio links into the public catalogue without exposing approver metadata", async () => {
+  vi.stubEnv("STAGE33_MVP_ENABLED", "true");
+  const links = ["https://www.instagram.com/p/Example123/"];
+  const staff = [
+    {
+      id: "p",
+      displayName: "CI",
+      title: "Expert",
+      portfolioLinks: links,
+      portfolioApprovedAt: new Date(),
+      portfolioApprovedBy: "private-owner",
+    },
+    {
+      id: "q",
+      displayName: "Other",
+      title: null,
+      portfolioLinks: links,
+      portfolioApprovedAt: null,
+      portfolioApprovedBy: null,
+    },
+  ];
+  const findFirst = vi.fn().mockResolvedValue({ id: "b", staff });
+  const service = new MvpService(
+    { business: { findFirst } } as never,
+    {} as never,
+    {} as never,
+  );
+  const catalog = await service.catalog("b");
+  expect(catalog.staff).toEqual([
+    { id: "p", displayName: "CI", title: "Expert", portfolioLinks: links },
+    { id: "q", displayName: "Other", title: null, portfolioLinks: [] },
+  ]);
+  expect(findFirst.mock.calls[0]?.[0].where).toEqual({
+    id: "b",
+    status: "ACTIVE",
+    isPublic: true,
+  });
+});
 describe("MVP fail-closed boundaries (unit doubles only)", () => {
   it("keeps private workflows disabled unless explicitly enabled", async () => {
     vi.stubEnv("STAGE33_MVP_ENABLED", "false");

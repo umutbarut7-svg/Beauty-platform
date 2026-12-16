@@ -1890,6 +1890,17 @@ export default function App() {
                               <ExpertPortfolio
                                 links={expert.portfolioLinks}
                                 name={expert.displayName}
+                                refresh={async () => {
+                                  const current = await api.request<MvpCatalog>(
+                                    "/mvp/v1/catalog/" +
+                                      encodeURIComponent(item.businessId),
+                                  );
+                                  if (current.id !== item.businessId)
+                                    throw new Error("Portfolio scope");
+                                  return current.staff.find(
+                                    (person) => person.id === expert.id,
+                                  )?.portfolioLinks;
+                                }}
                               />
                               {expert.title && (
                                 <Text style={styles.small}>{expert.title}</Text>
@@ -1947,6 +1958,7 @@ export default function App() {
                     )}
                     <View style={styles.hero}>
                       <StorefrontHeader
+                        api={api}
                         key={catalog.id}
                         catalog={catalog}
                         venue={venue}

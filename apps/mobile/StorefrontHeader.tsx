@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Image, Linking, Pressable, View } from "react-native";
 import {
   customerPanel,
@@ -6,6 +6,7 @@ import {
   portfolio,
   storefront,
   type MvpCatalog,
+  type MvpApiClient,
 } from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
 import { ExpertPortfolio } from "./ExpertPortfolio";
@@ -27,12 +28,14 @@ type Venue = storefront.Storefront & {
   }[];
 };
 export function StorefrontHeader({
+  api,
   catalog,
   venue,
   reviews,
   busy,
   onChooseExpert,
 }: {
+  api: MvpApiClient;
   catalog: MvpCatalog;
   venue: Venue | undefined;
   reviews?: ReactNode;
@@ -45,6 +48,15 @@ export function StorefrontHeader({
   >(null);
   const [failed, setFailed] = useState(false);
   const [missing, setMissing] = useState("");
+  const [published, setPublished] = useState<MvpCatalog["staff"]>();
+  const [portfolioError, setPortfolioError] = useState(false);
+  const portfolioEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      portfolioEpoch.current++;
+    },
+    [],
+  );
   const match = venue?.businessId === catalog.id ? venue : undefined;
   const location =
     [match?.district, match?.city].filter(Boolean).join(" · ") ||
@@ -57,11 +69,31 @@ export function StorefrontHeader({
   const orzell = orzellScore(match?.rating);
   const google = googlePlaces.parseGoogleRating(match?.googleRating);
   const portfolios = catalog.staff.flatMap((person) => {
-    const expert = match?.professionals.find((x) => x.id === person.id);
-    return portfolio.samples(expert?.portfolioLinks).length
-      ? [{ person, expert }]
-      : [];
+    // The freshly loaded catalogue is authoritative; a cached discovery
+    // result may contain links whose publication permission was withdrawn.
+    return portfolio.samples(person.portfolioLinks).length ? [person] : [];
   });
+  async function openPortfolio() {
+    const id = ++portfolioEpoch.current;
+    setPublished(undefined);
+    setPortfolioError(false);
+    setPanel("portfolio");
+    try {
+      const current = await api.request<MvpCatalog>(
+        "/mvp/v1/catalog/" + encodeURIComponent(catalog.id),
+      );
+      if (id !== portfolioEpoch.current) return;
+      if (current.id !== catalog.id || !Array.isArray(current.staff))
+        throw new Error("Portfolio scope");
+      setPublished(
+        current.staff.filter(
+          (person) => portfolio.samples(person.portfolioLinks).length,
+        ),
+      );
+    } catch {
+      if (id === portfolioEpoch.current) setPortfolioError(true);
+    }
+  }
   const action = {
     flexGrow: 1,
     flexBasis: 68,
@@ -87,7 +119,11 @@ export function StorefrontHeader({
         accessibilityRole="button"
         accessibilityState={{ expanded: active }}
         disabled={busy}
-        onPress={() => setPanel(active ? null : key)}
+        onPress={() => {
+          if (key === "portfolio" && !active) return void openPortfolio();
+          portfolioEpoch.current++;
+          setPanel(active ? null : key);
+        }}
         style={[
           action,
           active && { backgroundColor: p.raised, borderColor: p.lavender },
@@ -217,12 +253,30 @@ export function StorefrontHeader({
           {reviews}
         </View>
       )}
+      {panel === "portfolio" && portfolioError && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void openPortfolio()}
+          disabled={busy}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <Text accessibilityRole="alert" style={{ color: p.lavender }}>
+            Yayın izni doğrulanamadı. Yeniden dene ›
+          </Text>
+        </Pressable>
+      )}
+      {panel === "portfolio" && !portfolioError && !published && (
+        <Text style={small}>Yayınlı portföy kontrol ediliyor…</Text>
+      )}
+      {panel === "portfolio" && published?.length === 0 && (
+        <Text style={small}>Güncel yayınlı portföy bulunmuyor.</Text>
+      )}
       {panel === "portfolio" &&
-        portfolios.map(({ person, expert }) => (
+        published?.map((person) => (
           <ExpertPortfolio
             key={person.id}
             name={person.displayName}
-            links={expert?.portfolioLinks}
+            links={person.portfolioLinks}
             initiallyOpen
           />
         ))}
@@ -240,7 +294,9 @@ export function StorefrontHeader({
               }}
             >
               <Text style={{ fontWeight: "600" }}>{person.displayName}</Text>
-              {!!expert?.title && <Text style={small}>{expert.title}</Text>}
+              {!!(person.title || expert?.title) && (
+                <Text style={small}>{person.title || expert?.title}</Text>
+              )}
               {orzellScore(expert?.staffRating) && expert?.staffRating && (
                 <Text style={small}>
                   {customerPanel.staffRatingLabel(expert.staffRating)}

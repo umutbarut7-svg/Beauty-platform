@@ -839,6 +839,13 @@ it("connects published service discovery, consented demand and observed growth m
       ?.professionals.find((x) => x.id === staff.id);
     expect(publicStaff?.portfolioLinks).toEqual(portfolioLinks);
     expect(publicStaff).not.toHaveProperty("portfolioApprovedBy");
+    const direct = await anonymous.request<{
+      staff: { id: string; portfolioLinks: string[] }[];
+    }>("/mvp/v1/catalog/" + business.id);
+    const directExpert = direct.staff.find((x) => x.id === staff.id);
+    expect(directExpert?.portfolioLinks).toEqual(portfolioLinks);
+    expect(directExpert).not.toHaveProperty("portfolioApprovedBy");
+    expect(directExpert).not.toHaveProperty("portfolioApprovedAt");
     await manager.request(staffPath, "PATCH", { portfolioLinks: [] });
     const withdrawn = await anonymous.request<DiscoverySearchResponse>(
       "/discovery/professionals?professionalId=" + staff.id,
@@ -848,6 +855,13 @@ it("connects published service discovery, consented demand and observed growth m
         .find((x) => x.businessId === business.id)
         ?.professionals.find((x) => x.id === staff.id)?.portfolioLinks,
     ).toBeUndefined();
+    const directAfterWithdrawal = await anonymous.request<{
+      staff: { id: string; portfolioLinks: string[] }[];
+    }>("/mvp/v1/catalog/" + business.id);
+    expect(
+      directAfterWithdrawal.staff.find((x) => x.id === staff.id)
+        ?.portfolioLinks,
+    ).toEqual([]);
     // The web pilot is scoped per published service. A basket may not widen it.
     const addon = await db.service.create({
       data: {
