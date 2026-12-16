@@ -10,7 +10,7 @@ type Venue = storefront.Storefront & {
   city?: string | null;
   district?: string | null;
   description?: string | null;
-  professionals: {
+  professionals: readonly {
     id: string;
     title?: string | null;
     portfolioLinks?: string[];

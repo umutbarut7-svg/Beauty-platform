@@ -16,6 +16,22 @@ import {
   type Recovery,
   type RecoveryCommand,
 } from "./cash-recovery";
+import { StudioIcon } from "./StudioIcon";
+function closingPreview(input: string, expected: string) {
+  if (!input.trim()) return null;
+  try {
+    const delta = BigInt(tryMinor(input)) - BigInt(expected);
+    if (delta === 0n) return "Sayım beklenen nakitle eşleşiyor.";
+    return (
+      (delta < 0n ? "Kasa açığı" : "Kasa fazlası") +
+      " · " +
+      money((delta < 0n ? -delta : delta).toString(), "TRY") +
+      " · Açıklama gerekli"
+    );
+  } catch {
+    return "Tutarı 125,50 biçiminde yazın.";
+  }
+}
 type Props = {
   api: MvpApiClient;
   authScopeKey: string;
@@ -273,6 +289,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
     <TextInput
       accessibilityLabel={label}
       placeholder={label}
+      placeholderTextColor={palette.muted}
       value={value}
       onChangeText={change}
       maxLength={maxLength}
@@ -282,10 +299,17 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
         color: palette.text,
         borderColor: palette.border,
         borderWidth: 1,
-        padding: 10,
+        borderRadius: 12,
+        minHeight: 46,
+        backgroundColor: palette.field,
+        padding: 12,
       }}
     />
   );
+  const preview =
+    data?.current && data.currency === "TRY"
+      ? closingPreview(amount, data.current.expectedClosingMinor)
+      : null;
   const describe = (c: RecoveryCommand) =>
     c.kind === "open"
       ? "Kasa açılışı · " + money(c.amountMinor, "TRY")
@@ -311,22 +335,42 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       )}
       {data && (
         <>
-          <Text>{data.current ? "Kasa açık" : "Açık kasa yok"}</Text>
-          {data.current && (
-            <>
-              <Text>
-                Açılış nakdi:{" "}
-                {money(data.current.openingMinor, data.current.currency)}
+          <View
+            style={{
+              padding: 16,
+              gap: 9,
+              borderWidth: 1,
+              borderColor: palette.border,
+              borderRadius: 18,
+              backgroundColor: palette.raised,
+            }}
+          >
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+            >
+              <StudioIcon name="insights" size={18} />
+              <Text style={{ color: palette.lavender, fontWeight: "600" }}>
+                {data.current ? "Kasa açık" : "Açık kasa yok"}
               </Text>
-              <Text>
-                Beklenen nakit:{" "}
-                {money(
-                  data.current.expectedClosingMinor,
-                  data.current.currency,
-                )}
-              </Text>
-            </>
-          )}
+            </View>
+            {data.current && (
+              <>
+                <Text style={{ color: palette.muted, fontSize: 13 }}>
+                  Beklenen nakit
+                </Text>
+                <Text style={{ fontSize: 25, fontWeight: "700" }}>
+                  {money(
+                    data.current.expectedClosingMinor,
+                    data.current.currency,
+                  )}
+                </Text>
+                <Text>
+                  Açılış nakdi:{" "}
+                  {money(data.current.openingMinor, data.current.currency)}
+                </Text>
+              </>
+            )}
+          </View>
           {data.lastClosed && (
             <>
               <Text>
@@ -346,6 +390,11 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
             </>
           )}
           <Text>Son kasa hareketleri</Text>
+          {!(history?.items ?? data.movements).length && (
+            <Text style={{ fontSize: 13, color: palette.muted }}>
+              Gösterilecek hareket yok.
+            </Text>
+          )}
           {(history?.items ?? data.movements).map((row) => (
             <Text key={row.id}>
               {row.direction === "IN" ? "Giriş" : "Çıkış"} ·{" "}
@@ -381,20 +430,36 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
                     <Text style={{ fontWeight: "600" }}>
                       Satış ve iade dışı nakit hareketi
                     </Text>
-                    {(["IN", "OUT"] as const).map((v) => (
-                      <Pressable
-                        key={v}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: direction === v }}
-                        disabled={busy}
-                        onPress={() => setDirection(v)}
-                      >
-                        <Text>
-                          {direction === v ? "✓ " : ""}
-                          {v === "IN" ? "Giriş" : "Çıkış"}
-                        </Text>
-                      </Pressable>
-                    ))}
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      {(["IN", "OUT"] as const).map((v) => (
+                        <Pressable
+                          key={v}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: direction === v }}
+                          disabled={busy}
+                          onPress={() => setDirection(v)}
+                          style={{
+                            flex: 1,
+                            minHeight: 46,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            borderRadius: 12,
+                            borderWidth: 1,
+                            borderColor:
+                              direction === v
+                                ? palette.lavender
+                                : palette.border,
+                            backgroundColor:
+                              direction === v ? palette.raised : palette.field,
+                          }}
+                        >
+                          <Text>
+                            {direction === v ? "✓ " : ""}
+                            {v === "IN" ? "Giriş" : "Çıkış"}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
                     {field(
                       "Kasa hareketi tutarı (TL)",
                       moveAmount,
@@ -406,12 +471,37 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
                     {link("Hareketi hazırla", () => prepare(true))}
                   </>
                 )}
+                <Text style={{ fontWeight: "600" }}>
+                  {data.current
+                    ? "Gün sonu · Fiziksel sayım (TL)"
+                    : "Açılış nakdi (TL)"}
+                </Text>
                 {field(
                   data.current ? "Fiziksel sayım (TL)" : "Açılış nakdi (TL)",
                   amount,
                   setAmount,
                   20,
                   true,
+                )}
+                {preview && (
+                  <View
+                    style={{
+                      backgroundColor: palette.raised,
+                      padding: 12,
+                      borderRadius: 12,
+                      gap: 5,
+                    }}
+                  >
+                    <Text style={{ color: palette.lavender, fontSize: 13 }}>
+                      Sayım önizlemesi · Henüz kaydedilmedi
+                    </Text>
+                    <Text
+                      accessibilityLiveRegion="polite"
+                      style={{ fontWeight: "600" }}
+                    >
+                      {preview}
+                    </Text>
+                  </View>
                 )}
                 {data.current &&
                   field("Kasa farkı açıklaması", reason, setReason, 500)}
