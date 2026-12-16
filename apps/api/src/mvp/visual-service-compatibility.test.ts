@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compatibleVisualService,
+  visualCatalogFilter,
   resolveVisualServiceKind,
 } from "./visual-service-compatibility.js";
 
@@ -60,5 +61,45 @@ describe("conservative hair-only consultation compatibility", () => {
     expect(compatibleVisualService("CUT", "Premium salon paketi")).toBe(false);
     expect(compatibleVisualService("CARE", "Cilt bakımı")).toBe(false);
     expect(compatibleVisualService("EXTENSIONS", "Kirpik kaynak")).toBe(false);
+  });
+});
+
+describe("pilot service variants in visual matching", () => {
+  it.each([
+    [
+      "Mikro kaynak",
+      "Gold",
+      "saç kaynağı",
+      "Gold mikro kaynak",
+      "Mikro kaynak Silver",
+    ],
+    ["V-Light kaynak", "", "kaynak", "V Light kaynak", "Hayalet kaynak"],
+    ["Kaynak söküm", "", "kaynak", "Kaynak sökme", "Kaynak yenileme"],
+    ["Bant kaynak", "", "saç uzatma", "Bant kaynak", "Bant kaynak söküm"],
+    ["Dip boya", "", "renklendirme", "Dip boyası", "Dip açma boyama"],
+    ["Facelight", "", "saç boyama", "Face light", "Babylight"],
+    ["Fön", "", "şekillendirme", "Fön", "Topuz"],
+  ])(
+    "requires the requested technique for %s",
+    (intent, target, query, right, wrong) => {
+      const accepts = visualCatalogFilter(intent, target, query);
+      expect(accepts?.(right)).toBe(true);
+      expect(accepts?.(wrong)).toBe(false);
+    },
+  );
+  it("does not substitute conflicting techniques, areas or series", () => {
+    expect(
+      visualCatalogFilter("Mikro kaynak", "Silver", "Bant kaynak"),
+    ).toBeNull();
+    expect(
+      visualCatalogFilter("Mikro kaynak", "Silver", "Gold mikro kaynak"),
+    ).toBeNull();
+    expect(
+      visualCatalogFilter("Ombre ve sombre", "", "renklendirme"),
+    ).toBeNull();
+    expect(visualCatalogFilter("Fön hariç", "", "fön")).toBeNull();
+    const accepts = visualCatalogFilter("Saç bakımı", "", "bakım");
+    expect(accepts?.("Yüz bakımı")).toBe(false);
+    expect(accepts?.("Ayak bakımı")).toBe(false);
   });
 });

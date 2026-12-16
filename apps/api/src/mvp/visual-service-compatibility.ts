@@ -7,7 +7,7 @@ const operations: ReadonlyArray<readonly [HairServiceKind, RegExp]> = [
   ["CUT", /\b(?:kesim|kesimi|kesimini|kesimine|haircuts?)\b|\bhair cuts?\b/],
   [
     "COLOR",
-    /\b(?:boya|boyama|boyasi|boyasini|renklendirme|renklendirmesi|balyaj|ombre|sombre|rofle|coloring|colouring|highlights?)\b/,
+    /\b(?:boya|boyama|boyasi|boyasini|renklendirme|renklendirmesi|facelight|face light|babylights?|balyaj|ombre|sombre|rofle|coloring|colouring|highlights?)\b/,
   ],
   [
     "EXTENSIONS",
@@ -34,7 +34,7 @@ function kinds(text: string): HairServiceKind[] | null {
   const value = normalize(text);
   // Do not reinterpret a negated request or match other body areas to hair.
   if (
-    /\b(?:istemiyorum|istemem|olmasin|yapma|without|not|no|sakal\w*|tirnak\w*|cilt\w*|kas|kirpik\w*|beard\w*|nails?|skin|eyelash\w*)\b/.test(
+    /\b(?:istemiyorum|istemem|istemiyoruz|istemiyor|haric|degil|olmadan|istemeyen|olmasin|yapma|without|not|no|sakal\w*|tirnak\w*|cilt\w*|yuz|vucut|ayak|dis|kas|kirpik\w*|beard\w*|nails?|skin|eyelash\w*)\b/.test(
       value,
     )
   )
@@ -63,4 +63,71 @@ export function compatibleVisualService(kind: HairServiceKind, name: string) {
   const candidate = kinds(name);
   // A compound or unclassified catalog title is not evidence of suitability.
   return candidate?.length === 1 && candidate[0] === kind;
+}
+
+// An explicit technique or series must be visible in the published title.
+// Compare within each dimension. A generic query may retrieve candidates,
+// but a conflicting query must not replace the customer's choice.
+const dimensions: Partial<Record<HairServiceKind, RegExp[][]>> = {
+  EXTENSIONS: [
+    [/\bmikro\b/, /\bhayalet\b/, /\bbant\b/, /\bv ?light\b/],
+    [/\bsilver\b/, /\bgold\b/, /\bblack\b/],
+  ],
+  COLOR: [
+    [
+      /\bombre\b/,
+      /\bsombre\b/,
+      /\bbalyaj\b/,
+      /\bface ?light\b/,
+      /\bbabylights?\b/,
+      /\brofle\b/,
+      /\bdip\b/,
+      /\bkomple\b/,
+    ],
+  ],
+  STYLING: [[/\b(?:fon|fonu|blow ?dry)\b/, /\btopuz(?:u)?\b/, /\bmasa\b/]],
+};
+
+// Do not add a removal, repair, renewal or lightening step by implication.
+const extraSteps: Partial<Record<HairServiceKind, RegExp[]>> = {
+  EXTENSIONS: [
+    /\b(?:sok|sokum|sokme)\b/,
+    /\b(?:yenileme|yenile)\b/,
+    /\btamir\b/,
+  ],
+  COLOR: [/\b(?:acma|acici)\b/],
+};
+
+export function visualCatalogFilter(
+  intent: string,
+  target: string,
+  query: string,
+) {
+  const kind = resolveVisualServiceKind(intent, target, query);
+  if (!kind) return null;
+  const requested = normalize(intent + " " + target);
+  const planned = normalize(query);
+  const constraints: RegExp[] = [];
+  for (const group of dimensions[kind] ?? []) {
+    const selected = group.filter((pattern) => pattern.test(requested));
+    const inferred = group.filter((pattern) => pattern.test(planned));
+    if (selected.length > 1 || inferred.length > 1) return null;
+    const explicit = selected[0];
+    if (explicit && inferred[0] && explicit !== inferred[0]) return null;
+    if (explicit) constraints.push(explicit);
+  }
+  const steps = extraSteps[kind] ?? [];
+  if (steps.some((step) => step.test(planned) && !step.test(requested)))
+    return null;
+  return (name: string) => {
+    if (!compatibleVisualService(kind, name)) return false;
+    const title = normalize(name);
+    return (
+      constraints.every((pattern) => pattern.test(title)) &&
+      steps.every((step) => step.test(title) === step.test(requested)) &&
+      (dimensions[kind] ?? []).every(
+        (group) => group.filter((pattern) => pattern.test(title)).length <= 1,
+      )
+    );
+  };
 }
