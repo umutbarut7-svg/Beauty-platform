@@ -317,6 +317,7 @@ enum GrowthActionClass {
 }
 
 model User {
+  privateCarePlans PrivateCarePlan[]
   ticketOperatorGrants         TicketOperator[]
   productOrders                ProductOrder[]
   id                           String                     @id @default(cuid())
@@ -5177,4 +5178,21 @@ model PassportPhoto {
 
   @@unique([ownerId, photoId])
   @@unique([resultId, side])
+}
+
+model PrivateCarePlan {
+  ownerId    String
+  area       String
+  revision   String
+  goal       String   @db.VarChar(120)
+  step       String   @db.VarChar(220)
+  date       String   @db.VarChar(10)
+  interval   Int
+  remind     Boolean  @default(false)
+  completed  String[] @default([])
+  acceptedAt DateTime @default(now())
+  notice     String
+  owner      User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@id([ownerId, area])
 }

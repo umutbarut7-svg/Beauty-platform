@@ -1,4 +1,5 @@
-import { useState } from "react";
+import type { MvpApiClient } from "@beauty-platform/types";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import {
   areas,
@@ -127,13 +128,14 @@ function EditPlan({
 }: {
   area: Area;
   entry?: Plan;
-  save: (next?: Plan) => void;
+  save: (next?: Plan, persist?: boolean) => void;
   close: () => void;
 }) {
   const p = useOrzellPalette();
   const [draft, set] = useState<Plan>(
     entry ?? { goal: "", step: "", date: todayIso(), interval: 0 },
   );
+  const [consent, accept] = useState(false);
   const [error, warn] = useState("");
   const [confirm, ask] = useState(false);
   const field = (key: "goal" | "step" | "date", label: string, max: number) => (
@@ -173,7 +175,7 @@ function EditPlan({
       {field("step", "Planladığım adım", 220)}
       {field("date", "Takip tarihi (YYYY-MM-DD)", 10)}
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        {([0, 1, 7, 14, 28] as const).map((v, i) => (
+        {([0, 1, 7, 14, 28, -1] as const).map((v, i) => (
           <Pressable
             key={v}
             accessibilityRole="button"
@@ -203,22 +205,56 @@ function EditPlan({
                   "Haftalık",
                   "2 haftada bir",
                   "4 haftada bir",
+                  "Aylık",
                 ][i]
               }
             </Text>
           </Pressable>
         ))}
       </View>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: !!draft.remind }}
+        onPress={() => set({ ...draft, remind: !draft.remind })}
+        style={{ minHeight: 44, justifyContent: "center" }}
+      >
+        <Text>{draft.remind ? "☑" : "☐"} Takvimde bugünkü adımı hatırlat</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: consent }}
+        onPress={() => accept(!consent)}
+        style={{ minHeight: 48, justifyContent: "center" }}
+      >
+        <Text style={{ lineHeight: 21 }}>
+          {consent ? "☑" : "☐"} {labels[area]} hedefimi, adımımı, tarihleri ve
+          tamamlanma geçmişimi silene kadar hesabımda saklamaya izin veriyorum.
+        </Text>
+      </Pressable>
+      <Text style={{ color: p.muted, fontSize: 13 }}>
+        Sağlık bilgisi yazma. Son 366 tamamlanma tarihi saklanır. Kaldır ile
+        programı ve geçmişini silip izni geri çekebilirsin.
+      </Text>
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       <Pressable
         accessibilityRole="button"
         onPress={() => {
-          const issue = planError(draft);
+          if (entry?.revision && !consent) {
+            warn("Değişikliği hesabına kaydetmek için izni işaretle.");
+            return;
+          }
+          const issue = planError(
+            draft,
+            entry?.date === draft.date ? draft.date : todayIso(),
+          );
           if (issue) {
             warn(issue);
             return;
           }
-          save({ ...draft, goal: draft.goal.trim(), step: draft.step.trim() });
+          save(
+            { ...draft, goal: draft.goal.trim(), step: draft.step.trim() },
+            consent,
+          );
         }}
         style={{
           backgroundColor: p.primary,
@@ -230,7 +266,9 @@ function EditPlan({
         <Text
           style={{ color: "white", fontWeight: "700", textAlign: "center" }}
         >
-          Oturum takvimine ekle
+          {consent || entry?.revision
+            ? "Pasaportuma kaydet"
+            : "Oturum takvimine ekle"}
         </Text>
       </Pressable>
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -256,12 +294,14 @@ function EditPlan({
 }
 export function CarePlanner({
   choice,
-  plans,
+  plans: temporary,
+  api,
   update,
-  busy,
+  busy: externalBusy,
   passport = false,
 }: {
   choice: Selection;
+  api: MvpApiClient;
   plans: Plans;
   update: (next: Plans) => void;
   busy: boolean;
@@ -270,7 +310,86 @@ export function CarePlanner({
   const p = useOrzellPalette();
   const [open, toggle] = useState(false);
   const [editing, edit] = useState<Area>();
-  const dates = careDates(plans, choice);
+  type Row = Plan & { area: Area; revision: string };
+  const [saved, store] = useState<Plans>({});
+  const [pending, wait] = useState(true);
+  const [failure, fail] = useState(false);
+  const [reload, retry] = useState(0);
+  const epoch = useRef(0);
+  const lock = useRef(false);
+  const path = "/mvp/v1/private-care";
+  function records(rows: Row[]): Plans {
+    if (
+      !Array.isArray(rows) ||
+      rows.some(
+        (r) =>
+          !areas.includes(r.area) || !r.revision || planError(r, "0001-01-01"),
+      )
+    )
+      throw Error("CARE_INVALID");
+    return Object.fromEntries(rows.map((r) => [r.area, r]));
+  }
+  useEffect(() => {
+    const id = ++epoch.current;
+    wait(true);
+    api
+      .request<Row[]>(path)
+      .then((rows) => {
+        if (id === epoch.current) {
+          store(records(rows));
+          fail(false);
+        }
+      })
+      .catch(() => {
+        if (id === epoch.current) {
+          store({});
+          fail(true);
+        }
+      })
+      .finally(() => {
+        if (id === epoch.current) wait(false);
+      });
+    return () => {
+      epoch.current++;
+    };
+  }, [api, reload]);
+  const plans = { ...temporary, ...saved };
+  const busy = externalBusy || pending;
+  const today = todayIso();
+  const dates = careDates(plans, choice, today);
+  const due = dates.filter(
+    (d) =>
+      d.date === today &&
+      plans[d.area]?.remind &&
+      !plans[d.area]?.completed?.includes(today),
+  );
+  async function change(area: Area, action: string, data: object) {
+    if (busy || lock.current) return;
+    lock.current = true;
+    const id = epoch.current;
+    wait(true);
+    try {
+      const rows = await api.request<Row[]>(path + "/" + action, "POST", {
+        area,
+        revision: saved[area]?.revision ?? null,
+        ...data,
+      });
+      if (id !== epoch.current) return;
+      store(records(rows));
+      fail(false);
+      update({ ...temporary, [area]: undefined });
+      edit(undefined);
+    } catch {
+      if (id === epoch.current) {
+        fail(true);
+        store({});
+        edit(undefined);
+      }
+    } finally {
+      lock.current = false;
+      if (id === epoch.current) wait(false);
+    }
+  }
   return (
     <View
       style={{
@@ -296,24 +415,38 @@ export function CarePlanner({
             Bakım takvimim
           </Text>
           <Text style={{ fontSize: 13, color: p.muted }}>
-            {dates.length
-              ? labels[dates[0]!.area] +
-                " · " +
-                dates[0]!.date.split("-").reverse().join(".")
-              : passport
-                ? "Saç ve cilt takibi"
-                : "Kendi adımlarını planla"}
+            {due.length
+              ? "Bugün · " + due.map((d) => labels[d.area]).join(" ve ")
+              : dates.length
+                ? labels[dates[0]!.area] +
+                  " · " +
+                  dates[0]!.date.split("-").reverse().join(".")
+                : passport
+                  ? "Saç ve cilt takibi"
+                  : "Kendi adımlarını planla"}
           </Text>
         </View>
         <Text style={{ fontSize: 20, color: p.lavender }}>
           {open ? "−" : "+"}
         </Text>
       </Pressable>
-      {open && (
+      {failure && (
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => retry(reload + 1)}
+          style={{ padding: 12 }}
+        >
+          <Text accessibilityRole="alert">
+            Kayıt doğrulanamadı. Güncel takvimi yeniden yükle ›
+          </Text>
+        </Pressable>
+      )}
+      {open && !pending && (
         <>
           <Text style={{ fontSize: 13, color: p.muted, lineHeight: 19 }}>
-            Yalnızca bu oturumda görünür. Uygulama kapanınca silinir. Fotoğraf,
-            rapor ve özel notlar aktarılmaz. Randevu oluşturulmaz.
+            İzin verirsen programın hesabında saklanır. Hatırlatmalar yalnız bu
+            ekranda görünür. Fotoğraf aktarılmaz.
           </Text>
           {editing && included(choice, editing) ? (
             <EditPlan
@@ -321,7 +454,21 @@ export function CarePlanner({
               area={editing}
               entry={plans[editing]}
               close={() => edit(undefined)}
-              save={(next) => {
+              save={(next, persist) => {
+                if (!next && saved[editing])
+                  return void change(editing, "remove", {});
+                if (next && persist) {
+                  const { goal, step, interval, date, remind } = next;
+                  return void change(editing, "save", {
+                    goal,
+                    step,
+                    interval,
+                    date,
+                    remind: !!remind,
+                    accepted: true,
+                    notice: "care-v1",
+                  });
+                }
                 update({ ...plans, [editing]: next });
                 edit(undefined);
               }}
@@ -348,7 +495,18 @@ export function CarePlanner({
                       {labels[area]}{" "}
                       {plans[area] ? "planını düzenle" : "planı ekle"} ›
                     </Text>
-                    {!!plans[area] && <Text>{plans[area]!.goal}</Text>}
+                    {!!plans[area] && (
+                      <>
+                        <Text>{plans[area]!.goal}</Text>
+                        <Text style={{ fontSize: 13, color: p.muted }}>
+                          {saved[area]
+                            ? "Pasaport · " +
+                              (saved[area]?.completed?.length ?? 0) +
+                              " adım tamamlandı"
+                            : "Bu oturum"}
+                        </Text>
+                      </>
+                    )}
                   </Pressable>
                 ))}
               {!!dates.length && (
@@ -369,6 +527,28 @@ export function CarePlanner({
                     {d.date.split("-").reverse().join(".")} · {labels[d.area]}
                   </Text>
                   <Text>{d.step}</Text>
+                  {saved[d.area] && d.date <= today && (
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      disabled={busy}
+                      accessibilityState={{
+                        checked: !!saved[d.area]?.completed?.includes(d.date),
+                      }}
+                      onPress={() =>
+                        void change(d.area, "progress", {
+                          day: d.date,
+                          done: !saved[d.area]?.completed?.includes(d.date),
+                        })
+                      }
+                      style={{ minHeight: 44, justifyContent: "center" }}
+                    >
+                      <Text style={{ color: p.lavender }}>
+                        {saved[d.area]?.completed?.includes(d.date)
+                          ? "☑ Tamamlandı"
+                          : "☐ Tamamladım"}
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
               ))}
             </>

@@ -1,0 +1,84 @@
+import { randomUUID } from "node:crypto";
+import { PrismaClient } from "@prisma/client";
+import { expect, it, vi } from "vitest";
+import { PrivateCareController } from "../src/mvp/private-care.controller.js";
+const url = process.env.STAGE32_TEST_DATABASE_URL;
+if (
+  url !==
+    "postgresql://postgres:postgres@localhost:5432/beauty_platform_ci?schema=public" ||
+  url !== process.env.DATABASE_URL
+)
+  throw Error("Requires disposable CI database");
+it("isolates care plans, serializes competing writes, removes each consent and purges on soft deletion", async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  const make = () =>
+    db.user.create({
+      data: {
+        email: randomUUID() + "@example.test",
+        passwordHash: "disabled",
+        role: "CUSTOMER",
+      },
+    });
+  const api = new PrivateCareController(db);
+  vi.stubEnv("STAGE33_MVP_ENABLED", "true");
+  const a = await make(),
+    b = await make();
+  try {
+    const input = {
+      area: "hair" as const,
+      revision: null,
+      accepted: true,
+      notice: "care-v1",
+      goal: "A",
+      step: "B",
+      interval: -1,
+      date: "2020-01-31",
+      remind: true,
+    };
+    await expect(
+      api.save(a, { ...input, accepted: false }),
+    ).rejects.toMatchObject({ status: 403 });
+    const [row] = await api.save(a, input);
+    expect(await api.read(b)).toEqual([]);
+    await expect(
+      api.remove(b, { area: "hair", revision: row!.revision }),
+    ).rejects.toMatchObject({ status: 409 });
+    const change = { ...input, revision: row!.revision };
+    const results = await Promise.allSettled([
+      api.save(a, change),
+      api.save(a, change),
+    ]);
+    expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const revision = (await api.read(a))[0]!.revision;
+    await expect(
+      api.progress(a, {
+        area: "hair",
+        revision,
+        day: "2020-02-28",
+        done: true,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    const [current] = await api.progress(a, {
+      area: "hair",
+      revision,
+      day: "2020-02-29",
+      done: true,
+    });
+    expect(current?.completed).toEqual(["2020-02-29"]);
+    await api.save(a, { ...input, area: "skin" });
+    expect(
+      await api.remove(a, { area: "hair", revision: current!.revision }),
+    ).toMatchObject([{ area: "skin" }]);
+    await db.user.update({
+      where: { id: a.id },
+      data: { accountDeletedAt: new Date() },
+    });
+    expect(await db.privateCarePlan.count({ where: { ownerId: a.id } })).toBe(
+      0,
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    await db.user.deleteMany({ where: { id: { in: [a.id, b.id] } } });
+    await db.$disconnect();
+  }
+});

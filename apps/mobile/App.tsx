@@ -2850,7 +2850,8 @@ export default function App() {
                   />
                 )}
                 <CarePlanner
-                  key={choice}
+                  key={JSON.stringify([user.id, choice])}
+                  api={api}
                   choice={choice}
                   plans={plans}
                   update={setPlans}
@@ -2949,6 +2950,8 @@ export default function App() {
                   </View>
                 )}
                 <CarePlanner
+                  key={user.id}
+                  api={api}
                   passport
                   choice="both"
                   plans={plans}

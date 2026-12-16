@@ -5,7 +5,10 @@ export type Plan = {
   goal: string;
   step: string;
   date: string;
-  interval: 0 | 1 | 7 | 14 | 28;
+  interval: -1 | 0 | 1 | 7 | 14 | 28;
+  revision?: string;
+  remind?: boolean;
+  completed?: string[];
 };
 export type Plans = Partial<Record<Area, Plan>>;
 export const areas = ["hair", "skin"] as const;
@@ -20,24 +23,60 @@ export function planError(draft: Plan, today = todayIso()) {
     draft.step.length > 220
   )
     return "Hedefini ve bakım adımını yaz.";
-  if (![0, 1, 7, 14, 28].includes(draft.interval)) return "Sıklığı seç.";
+  if (![-1, 0, 1, 7, 14, 28].includes(draft.interval)) return "Sıklığı seç.";
   return bookingDateError(draft.date, today);
 }
 // Expand civil days in UTC to avoid DST or time-zone changes shifting a follow-up.
-export function careDates(plans: Plans, choice: Selection) {
+export function careDates(
+  plans: Plans,
+  choice: Selection,
+  from = "0001-01-01",
+) {
   return areas
     .flatMap((area) => {
       const entry = plans[area];
       if (!entry || !included(choice, area) || planError(entry, "0001-01-01"))
         return [];
       const start = Date.parse(entry.date + "T12:00:00Z");
-      return Array.from({ length: entry.interval ? 3 : 1 }, (_, i) => ({
+      const origin = new Date(start);
+      const after = new Date(from + "T12:00:00Z");
+      const monthOffset =
+        (after.getUTCFullYear() - origin.getUTCFullYear()) * 12 +
+        after.getUTCMonth() -
+        origin.getUTCMonth();
+      const first = Math.max(
+        0,
+        entry.interval === -1
+          ? monthOffset
+          : entry.interval
+            ? Math.ceil((after.getTime() - start) / 86400000 / entry.interval)
+            : 0,
+      );
+      const occurrence = (index: number) => {
+        if (entry.interval !== -1)
+          return new Date(start + 86400000 * index * entry.interval);
+        const last = new Date(
+          Date.UTC(
+            origin.getUTCFullYear(),
+            origin.getUTCMonth() + index + 1,
+            0,
+            12,
+          ),
+        );
+        last.setUTCDate(Math.min(origin.getUTCDate(), last.getUTCDate()));
+        return last;
+      };
+      return Array.from({ length: entry.interval ? 4 : 1 }, (_, i) => ({
         area,
         step: entry.step,
-        date: new Date(start + 86400000 * i * entry.interval)
+        date: occurrence(first + i)
           .toISOString()
           .split("T")[0]!,
-      })).filter((x) => x.date.length === 10);
+      }))
+        .filter(
+          (x) => x.date.length === 10 && (!entry.interval || x.date >= from),
+        )
+        .slice(0, 3);
     })
     .sort((a, b) => a.date.localeCompare(b.date));
 }
