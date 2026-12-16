@@ -1,4 +1,9 @@
-import { AreaPicker, CarePlanner, SkinOptions } from "./CarePlanner";
+import {
+  type PlanEditor,
+  AreaPicker,
+  CarePlanner,
+  SkinOptions,
+} from "./CarePlanner";
 import { included, type Selection, type Plans } from "./care-plan";
 import {
   localVenues,
@@ -320,6 +325,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const planEditor = useRef<PlanEditor>(null);
   const [choice, setChoice] = useState<Selection>("hair");
   const [plans, setPlans] = useState<Plans>({});
   const [intent, setIntent] = useState("");
@@ -2840,16 +2846,17 @@ export default function App() {
                 {included(choice, "skin") && (
                   <SkinOptions
                     busy={busy}
-                    open={() => {
+                    open={(term) => {
                       openDock("discover");
                       setDiscoveryMode("service");
                       setDiscoveryCategory(null);
                       clearDiscoveryResults();
-                      setDiscoveryQuery("Cilt bakımı");
+                      setDiscoveryQuery(term);
                     }}
                   />
                 )}
                 <CarePlanner
+                  ref={planEditor}
                   key={JSON.stringify([user.id, choice])}
                   api={api}
                   choice={choice}
@@ -2873,6 +2880,26 @@ export default function App() {
                           animated: false,
                         })
                       }
+                      onReportClosed={() => planEditor.current?.revoke()}
+                      onPlan={(step) => {
+                        if (!planEditor.current?.suggest(step)) {
+                          setNotice(
+                            "Önce açık düzenlemeyi bitir veya takvimi yeniden yükle.",
+                          );
+                          return;
+                        }
+                        workspaceScroll.current?.scrollTo({
+                          y: 0,
+                          animated: false,
+                        });
+                      }}
+                      onCategories={() => {
+                        openDock("discover");
+                        setDiscoveryQuery("");
+                        setDiscoveryCategory(null);
+                        setDiscoveryMode("service");
+                        clearDiscoveryResults();
+                      }}
                       onPassport={(section) => {
                         openDock("passport");
                         setPassportStart(section);

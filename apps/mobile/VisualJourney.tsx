@@ -40,11 +40,17 @@ export function VisualJourney({
   choose,
   restoreContext,
   children,
+  onReportClosed,
+  onPlan,
+  onCategories,
   onPassport,
   onExplore,
   focusReport,
 }: {
   children?: ReactNode;
+  onReportClosed: () => void;
+  onPlan: (step: string) => void;
+  onCategories: () => void;
   onPassport: (section: "history" | "photos") => void;
   onExplore: (query: string) => void;
   focusReport: () => void;
@@ -351,6 +357,10 @@ export function VisualJourney({
   const currentReport = reportOpen ? verifiedReport : null;
   const focusCurrent = useEffectEvent(focusReport);
   const closeDenied = useEffectEvent(denyReport);
+  const closeDraft = useEffectEvent(onReportClosed);
+  useEffect(() => {
+    if (!currentReport) closeDraft();
+  }, [currentReport]);
   useEffect(() => {
     if (!currentReport || !session) return;
     focusCurrent();
@@ -811,7 +821,58 @@ export function VisualJourney({
                     <View style={styles.step}>
                       <Text style={styles.stepText}>{i + 1}</Text>
                     </View>
-                    <Text style={styles.reportText}>{line}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.reportText}>{line}</Text>
+                      {line.length <= 220 && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            String(i + 1) + ". adımı takvimde incele"
+                          }
+                          disabled={busy || withdrawing}
+                          style={{ minHeight: 44, justifyContent: "center" }}
+                          onPress={() =>
+                            void run(async () => {
+                              const epoch = generation.current,
+                                visibility = reportVisibility.current;
+                              try {
+                                const fresh =
+                                  await api.request<MvpVisualSession>(
+                                    "/mvp/v1/visual/sessions/" +
+                                      encodeURIComponent(session.id),
+                                  );
+                                if (
+                                  epoch !== generation.current ||
+                                  visibility !== reportVisibility.current
+                                )
+                                  return;
+                                if (
+                                  fresh.id !== session.id ||
+                                  fresh.attempts !== session.attempts ||
+                                  fresh.status !== "PLAN" ||
+                                  visibleVisualReport(fresh)?.steps[i] !== line
+                                ) {
+                                  denyReport();
+                                  return;
+                                }
+                                onPlan(line);
+                              } catch {
+                                if (epoch === generation.current) denyReport();
+                              }
+                            })
+                          }
+                        >
+                          <Text
+                            style={{
+                              color: palette.lavender,
+                              fontWeight: "600",
+                            }}
+                          >
+                            Takvimde incele ›
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
                   </View>
                 ))}
               </View>
@@ -828,6 +889,19 @@ export function VisualJourney({
                 </Text>
                 <Text style={styles.reportMeta}>
                   {currentReport.searchQuery} · Aramadan önce düzenleyebilirsin.
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                style={[styles.button, { backgroundColor: palette.raised }]}
+                onPress={onCategories}
+              >
+                <Text style={{ color: palette.lavender, fontWeight: "600" }}>
+                  Tüm hizmet kategorilerine göz at ›
+                </Text>
+                <Text style={styles.reportMeta}>
+                  Kendi tercihinle keşfet. Fotoğrafın aramaya eklenmez.
                 </Text>
               </Pressable>
               {matchRead === "loading" && (

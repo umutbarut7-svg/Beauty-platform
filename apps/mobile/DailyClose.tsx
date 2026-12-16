@@ -1,3 +1,4 @@
+import { TenderRing, tenderColor } from "./TenderRing";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
@@ -145,19 +146,54 @@ function Panel({ api, businessId, busy, run }: Props) {
                 }}
               >
                 <View
-                  style={{ flexDirection: "row", gap: 8, alignItems: "center" }}
+                  style={{
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: 14,
+                  }}
                 >
-                  <StudioIcon name="insights" size={24} />
-                  <Text style={{ color: palette.muted }}>
-                    Günlük tahsilat · {row.currency}
-                  </Text>
+                  {BigInt(row.collectedMinor) > 0n && (
+                    <TenderRing
+                      center={palette.raised}
+                      parts={dailyTenderBreakdown(row).map((t) => ({
+                        method: t.method,
+                        share:
+                          Number(
+                            (BigInt(t.collectedMinor) * 1000000n) /
+                              BigInt(row.collectedMinor),
+                          ) / 1000000,
+                      }))}
+                    />
+                  )}
+                  <View
+                    style={{
+                      flexGrow: 1,
+                      flexBasis: 144,
+                      paddingLeft: 10,
+                      gap: 5,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        gap: 8,
+                        alignItems: "center",
+                      }}
+                    >
+                      <StudioIcon name="insights" size={17} />
+                      <Text style={{ color: palette.muted }}>
+                        Günlük tahsilat · {row.currency}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 27, fontWeight: "700" }}>
+                      {money(row.collectedMinor, row.currency)}
+                    </Text>
+                    <Text style={{ color: palette.muted }}>
+                      İade · {money(row.refundedMinor, row.currency)}
+                    </Text>
+                  </View>
                 </View>
-                <Text style={{ fontSize: 27, fontWeight: "700" }}>
-                  {money(row.collectedMinor, row.currency)}
-                </Text>
-                <Text style={{ color: palette.muted }}>
-                  İade · {money(row.refundedMinor, row.currency)}
-                </Text>
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
                 {dailyTenderBreakdown(row).map((t) => (
@@ -176,6 +212,7 @@ function Panel({ api, businessId, busy, run }: Props) {
                     }}
                   >
                     <Text style={{ fontSize: 13, color: palette.lavender }}>
+                      <Text style={{ color: tenderColor(t.method) }}>● </Text>
                       {t.method ? names[t.method] : "Yöntemi bilinmeyen"}
                     </Text>
                     <Text style={{ fontSize: 16, fontWeight: "700" }}>

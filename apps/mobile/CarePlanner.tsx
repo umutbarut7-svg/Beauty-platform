@@ -1,5 +1,11 @@
 import type { MvpApiClient } from "@beauty-platform/types";
-import { useEffect, useRef, useState } from "react";
+import {
+  useImperativeHandle,
+  type Ref,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Pressable, TextInput, View } from "react-native";
 import {
   areas,
@@ -76,7 +82,7 @@ export function SkinOptions({
   open,
   busy,
 }: {
-  open: () => void;
+  open: (term: string) => void;
   busy: boolean;
 }) {
   const p = useOrzellPalette();
@@ -104,7 +110,7 @@ export function SkinOptions({
       <Pressable
         accessibilityRole="button"
         disabled={busy}
-        onPress={open}
+        onPress={() => open("Cilt bakımı")}
         style={{
           minHeight: 46,
           justifyContent: "center",
@@ -117,17 +123,33 @@ export function SkinOptions({
           Cilt bakımı hizmetlerini keşfet ›
         </Text>
       </Pressable>
+      <Text style={{ fontSize: 13, color: p.muted }}>
+        Tıbbi estetik için yalnız görüşme ara. Yetkiyi ve uygunluğu uzmanla
+        doğrula.
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() => open("Estetik danışmanlık")}
+        style={{ minHeight: 44, justifyContent: "center" }}
+      >
+        <Text style={{ fontWeight: "600", color: p.lavender }}>
+          Estetik danışmanlık ara ›
+        </Text>
+      </Pressable>
     </View>
   );
 }
 function EditPlan({
   area,
   entry,
+  suggestion,
   save,
   close,
 }: {
   area: Area;
   entry?: Plan;
+  suggestion?: string;
   save: (next?: Plan, persist?: boolean) => void;
   close: () => void;
 }) {
@@ -171,6 +193,32 @@ function EditPlan({
       <Text style={{ color: p.lavender, fontWeight: "700" }}>
         {labels[area]} takibi
       </Text>
+      {suggestion && (
+        <View
+          style={{
+            padding: 12,
+            borderRadius: 14,
+            backgroundColor: p.raised,
+            gap: 5,
+          }}
+        >
+          <Text style={{ color: p.lavender }}>Rapordan seçtiğin adım</Text>
+          <Text>{suggestion}</Text>
+          <Pressable
+            accessibilityRole="button"
+            style={{ minHeight: 44, justifyContent: "center" }}
+            onPress={() => {
+              set({ ...draft, step: suggestion });
+              ask(false);
+              accept(false);
+            }}
+          >
+            <Text style={{ color: p.lavender, fontWeight: "600" }}>
+              Taslakta bu adımı kullan ›
+            </Text>
+          </Pressable>
+        </View>
+      )}
       {field("goal", "Bakım hedefim", 120)}
       {field("step", "Planladığım adım", 220)}
       {field("date", "Takip tarihi (YYYY-MM-DD)", 10)}
@@ -292,7 +340,12 @@ function EditPlan({
     </View>
   );
 }
+export type PlanEditor = {
+  revoke: () => void;
+  suggest: (step: string) => boolean;
+};
 export function CarePlanner({
+  ref,
   choice,
   plans: temporary,
   api,
@@ -301,6 +354,7 @@ export function CarePlanner({
   passport = false,
 }: {
   choice: Selection;
+  ref?: Ref<PlanEditor>;
   api: MvpApiClient;
   plans: Plans;
   update: (next: Plans) => void;
@@ -353,6 +407,33 @@ export function CarePlanner({
       epoch.current++;
     };
   }, [api, reload]);
+  const [suggestion, suggest] = useState<string>();
+  useImperativeHandle(
+    ref,
+    () => ({
+      revoke() {
+        if (suggestion) {
+          suggest(undefined);
+          edit(undefined);
+        }
+      },
+      suggest(step) {
+        if (
+          pending ||
+          failure ||
+          lock.current ||
+          editing ||
+          !included(choice, "hair")
+        )
+          return false;
+        suggest(step);
+        toggle(true);
+        edit("hair");
+        return true;
+      },
+    }),
+    [pending, failure, editing, choice, suggestion],
+  );
   const plans = { ...temporary, ...saved };
   const busy = externalBusy || pending;
   const today = todayIso();
@@ -453,6 +534,7 @@ export function CarePlanner({
               key={editing}
               area={editing}
               entry={plans[editing]}
+              suggestion={editing === "hair" ? suggestion : undefined}
               close={() => edit(undefined)}
               save={(next, persist) => {
                 if (!next && saved[editing])
@@ -482,7 +564,10 @@ export function CarePlanner({
                     key={area}
                     accessibilityRole="button"
                     disabled={busy}
-                    onPress={() => edit(area)}
+                    onPress={() => {
+                      suggest(undefined);
+                      edit(area);
+                    }}
                     style={{
                       padding: 12,
                       minHeight: 46,

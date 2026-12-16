@@ -1,3 +1,4 @@
+import { TenderRing, tenderColor } from "./TenderRing";
 import { LocalVenues, type AreaProps } from "./LocalVenues";
 import { useEffect, useState } from "react";
 import { Image, Pressable, View, StyleSheet, ScrollView } from "react-native";
@@ -38,15 +39,6 @@ function Glow() {
       }}
     />
   );
-}
-function tenderColor(method: string | null) {
-  return method === "CASH"
-    ? "#c395ff"
-    : method === "POS"
-      ? "#9056f0"
-      : method === "BANK_TRANSFER"
-        ? "#75dbcd"
-        : "#d4cedf";
 }
 type Base = { api: MvpApiClient; busy: boolean };
 type Picked = { target: OrzellShareTarget; service: PublishedShareService };
@@ -484,21 +476,34 @@ export function BusinessHome({
           </View>
           {data.money.totals.map((t) => (
             <View key={t.gross} style={{ gap: 4 }}>
-              <Text style={s.white}>{t.gross}</Text>
-              <Text style={s.whiteSmall}>İade sonrası {t.net}</Text>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 14,
+                }}
+              >
+                {!!t.breakdown?.length && (
+                  <TenderRing
+                    parts={t.breakdown}
+                    center={s.hero.backgroundColor}
+                  />
+                )}
+                <View
+                  style={{
+                    flexBasis: 145,
+                    paddingLeft: 10,
+                    flexGrow: 1,
+                    gap: 6,
+                  }}
+                >
+                  <Text style={s.white}>{t.gross}</Text>
+                  <Text style={s.whiteSmall}>İade sonrası {t.net}</Text>
+                </View>
+              </View>
               {!!t.breakdown?.length && (
                 <>
-                  <View style={s.meter} accessible={false}>
-                    {t.breakdown.map((part) => (
-                      <View
-                        key={part.label}
-                        style={{
-                          flex: part.share,
-                          backgroundColor: tenderColor(part.method),
-                        }}
-                      />
-                    ))}
-                  </View>
                   <View style={s.legend}>
                     {t.breakdown.map((part) => (
                       <View
@@ -772,14 +777,6 @@ const useStudio = createThemedStyles((p) =>
       paddingVertical: 8,
       paddingHorizontal: 14,
       backgroundColor: p.primary,
-    },
-    meter: {
-      height: 7,
-      borderRadius: 4,
-      flexDirection: "row",
-      gap: 2,
-      overflow: "hidden",
-      marginTop: 10,
     },
     legend: {
       flexDirection: "row",
