@@ -1,3 +1,5 @@
+import { AreaPicker, CarePlanner, SkinOptions } from "./CarePlanner";
+import { included, type Selection, type Plans } from "./care-plan";
 import {
   localVenues,
   localQuery,
@@ -318,6 +320,8 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [choice, setChoice] = useState<Selection>("hair");
+  const [plans, setPlans] = useState<Plans>({});
   const [intent, setIntent] = useState("");
   const [target, setTarget] = useState("");
   const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>("service");
@@ -493,6 +497,8 @@ export default function App() {
     setBusiness(null);
     setRestock(undefined);
     setRevenue(null);
+    setPlans({});
+    setChoice("hair");
     setIntent("");
     setTarget("");
     setSummary("");
@@ -2830,68 +2836,94 @@ export default function App() {
                   },
                   true,
                 )}
-                <View style={styles.card}>
-                  <VisualJourney
-                    key={user.id}
-                    api={api}
-                    intent={intent}
-                    target={target}
+                <AreaPicker value={choice} change={setChoice} busy={busy} />
+                {included(choice, "skin") && (
+                  <SkinOptions
                     busy={busy}
-                    run={run}
-                    report={report}
-                    focusReport={() =>
-                      workspaceScroll.current?.scrollTo({
-                        y: 0,
-                        animated: false,
-                      })
-                    }
-                    onPassport={(section) => {
-                      openDock("passport");
-                      setPassportStart(section);
-                    }}
-                    onExplore={(query) => {
+                    open={() => {
                       openDock("discover");
                       setDiscoveryMode("service");
                       setDiscoveryCategory(null);
                       clearDiscoveryResults();
-                      setDiscoveryQuery(query);
+                      setDiscoveryQuery("Cilt bakımı");
                     }}
-                    choose={async (business, serviceId) => {
-                      if (!serviceId) return;
-                      const value = await api.request<MvpCatalog>(
-                        "/mvp/v1/catalog/" + encodeURIComponent(business.id),
-                      );
-                      if (
-                        !canBookSharedSelection(value, {
-                          businessId: business.id,
-                          serviceId,
+                  />
+                )}
+                <CarePlanner
+                  key={choice}
+                  choice={choice}
+                  plans={plans}
+                  update={setPlans}
+                  busy={busy}
+                />
+                {included(choice, "hair") && (
+                  <View style={styles.card}>
+                    <VisualJourney
+                      key={user.id}
+                      api={api}
+                      intent={intent}
+                      target={target}
+                      busy={busy}
+                      run={run}
+                      report={report}
+                      focusReport={() =>
+                        workspaceScroll.current?.scrollTo({
+                          y: 0,
+                          animated: false,
                         })
-                      ) {
-                        setNotice(
-                          "Hizmet veya uzman artık uygun değil. Keşfet’ten başka bir seçenek seçebilirsin.",
-                        );
-                        return;
                       }
-                      await choose(business, serviceId, undefined, value);
-                    }}
-                    restoreContext={(restoredIntent, restoredTarget) => {
-                      setIntent(restoredIntent);
-                      setTarget(restoredTarget);
-                    }}
-                  >
-                    <View style={styles.hero}>
-                      <Text style={styles.eyebrow}>SANA ÖZEL DANIŞMANLIK</Text>
-                      <Text style={styles.title}>Aklındaki görünüm.</Text>
-                      <Text style={styles.body}>
-                        İsteğini ve hedefini paylaş. Fotoğrafın için izin her
-                        zaman senin kontrolünde.
-                      </Text>
-                    </View>
+                      onPassport={(section) => {
+                        openDock("passport");
+                        setPassportStart(section);
+                      }}
+                      onExplore={(query) => {
+                        openDock("discover");
+                        setDiscoveryMode("service");
+                        setDiscoveryCategory(null);
+                        clearDiscoveryResults();
+                        setDiscoveryQuery(query);
+                      }}
+                      choose={async (business, serviceId) => {
+                        if (!serviceId) return;
+                        const value = await api.request<MvpCatalog>(
+                          "/mvp/v1/catalog/" + encodeURIComponent(business.id),
+                        );
+                        if (
+                          !canBookSharedSelection(value, {
+                            businessId: business.id,
+                            serviceId,
+                          })
+                        ) {
+                          setNotice(
+                            "Hizmet veya uzman artık uygun değil. Keşfet’ten başka bir seçenek seçebilirsin.",
+                          );
+                          return;
+                        }
+                        await choose(business, serviceId, undefined, value);
+                      }}
+                      restoreContext={(restoredIntent, restoredTarget) => {
+                        setIntent(restoredIntent);
+                        setTarget(restoredTarget);
+                      }}
+                    >
+                      <View style={styles.hero}>
+                        <Text style={styles.eyebrow}>
+                          SANA ÖZEL DANIŞMANLIK
+                        </Text>
+                        <Text style={styles.title}>
+                          Saçında nasıl bir görünüm istiyorsun?
+                        </Text>
+                        <Text style={styles.body}>
+                          Yalnızca saçını gösteren, net ve iyi aydınlatılmış bir
+                          fotoğraf seç. Bu izin cilt analizi için kullanılmaz.
+                        </Text>
+                      </View>
 
-                    {input("İsteğiniz", intent, setIntent)}
-                    {input("Hedefiniz", target, setTarget)}
-                  </VisualJourney>
-                </View>
+                      {input("İsteğiniz", intent, setIntent)}
+                      {input("Hedefiniz", target, setTarget)}
+                    </VisualJourney>
+                  </View>
+                )}
               </>
             )}
             {mode === "customer" && screen === "passport" && (
@@ -2916,6 +2948,13 @@ export default function App() {
                     )}
                   </View>
                 )}
+                <CarePlanner
+                  passport
+                  choice="both"
+                  plans={plans}
+                  update={setPlans}
+                  busy={busy}
+                />
                 <PassportTimeline
                   initialSection={passportStart}
                   key={JSON.stringify([user.id, passportReady])}
