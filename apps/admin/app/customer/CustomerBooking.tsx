@@ -109,6 +109,7 @@ export function CustomerBooking({
         ? { professionalId: choice.professionalId }
         : {}),
     });
+    if (city?.trim()) query.set("city", city.trim());
     const raw = await api.request<unknown>(
       "/discovery/shared-service?" + query,
     );

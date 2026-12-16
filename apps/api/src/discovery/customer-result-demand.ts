@@ -133,7 +133,8 @@ export class CustomerResultDemandService {
       select: { service: true, city: true, resultSkill: true },
     });
     if (!request) throw new NotFoundException("Demand not found");
-    return this.matchRequest(id, request, undefined, user.id);
+    const result = await this.matchRequest(id, request, undefined, user.id);
+    return { ...result, city: request.city };
   }
 
   // This is a platform-owned in-app inbox, not a business notification.

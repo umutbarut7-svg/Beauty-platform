@@ -788,12 +788,12 @@ export default function App() {
     setSearched(true);
   }
   async function checkSavedDemand(id: string) {
-    const items = await customerDemand.checkDemand(api, id);
+    const { city, items } = await customerDemand.checkDemandSelection(api, id);
     setCatalog(null);
     setDiscoveryMode("smart");
     setDiscoveryQuery("");
     setDiscoveryCategory(null);
-    setMatchCity("");
+    setMatchCity(city);
     setVerifiedMatchesOnly(false);
     setDiscoveryCursor(null);
     setMatches(items.map((item) => ({ ...item, professionals: [] })));
