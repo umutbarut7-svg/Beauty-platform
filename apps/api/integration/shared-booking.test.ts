@@ -757,4 +757,63 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     ).toBe(404);
     vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "true");
   });
+  it("quotes per-unit staff prices, rejects stale totals and stores counted service lines", async () => {
+    const params = new URLSearchParams({
+      date: day.plus({ days: 7 }).toISODate()!,
+      serviceId,
+      staffMemberId: professionalId,
+      locationId,
+    });
+    const path = "/businesses/" + businessId;
+    const quotes = (units: string) =>
+      request(
+        "GET",
+        path +
+          "/availability?" +
+          params.toString() +
+          "&serviceQuantities=" +
+          encodeURIComponent(units),
+      );
+    for (const bad of ["0", "2,3", "1000", "1.5", "50"])
+      expect((await quotes(bad)).statusCode).toBe(400);
+    await db.service.update({
+      where: { id: serviceId },
+      data: { measure: "adet · 50–65 cm" },
+    });
+    const slots = await quotes("50");
+    expect(slots.statusCode).toBe(200);
+    const slot = slots.json()[0];
+    expect(Number(slot.quote.price)).toBe(85012.5);
+    const payload = {
+      locationId,
+      serviceId,
+      staffMemberId: professionalId,
+      bookForSelf: true,
+      startsAt: slot.startsAt,
+      serviceQuantities: "50",
+      confirmedQuote: { ...slot.quote, endsAt: slot.endsAt },
+    };
+    expect(
+      (
+        await request("POST", path + "/appointments", userId, {
+          ...payload,
+          serviceQuantities: "51",
+        })
+      ).statusCode,
+    ).toBe(409);
+    const response = await request(
+      "POST",
+      path + "/appointments",
+      userId,
+      payload,
+    );
+    expect(response.statusCode).toBe(201);
+    const row = await db.appointment.findFirstOrThrow({
+      where: { businessId, startsAt: new Date(slot.startsAt) },
+    });
+    expect(row.price.toFixed(2)).toBe("85012.50");
+    expect(row.bookedServiceLines).toEqual([
+      expect.objectContaining({ serviceId, quantity: 50, price: "1700.25" }),
+    ]);
+  });
 });

@@ -1,3 +1,4 @@
+import { bookingBasket } from "@beauty-platform/types";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import type { MvpCatalog } from "@beauty-platform/types";
@@ -44,11 +45,18 @@ function Group({
   const accent = { backgroundColor: p.raised, borderColor: p.lavender };
   function choice(row: Item) {
     const chosen = row.id === selected;
-    const price = formatPrice(row.price, row.currency);
+    const price =
+      formatPrice(row.price, row.currency) +
+      (bookingBasket.perUnit(row.measure) ? " / adet" : "");
     const duration = row.durationMinutes > 0 ? row.durationMinutes + " dk" : "";
-    const detail = [row.modelName, row.measure]
-      .filter((x) => x && !row.name.includes(x))
-      .join(" · ");
+    const detail =
+      grouped &&
+      row.modelName &&
+      row.name.startsWith(first.serviceGroup + " · ")
+        ? (row.measure?.replace(/^adet(?:$|\s*·\s*)/i, "") ?? "")
+        : [row.modelName, row.measure]
+            .filter((x) => x && !row.name.includes(x))
+            .join(" · ");
     return (
       <Pressable
         key={row.id}
@@ -69,7 +77,13 @@ function Group({
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {!grouped && <StudioIcon name="service" size={18} />}
-          <Text style={{ flex: 1, fontWeight: "600" }}>{row.name}</Text>
+          <Text style={{ flex: 1, fontWeight: "600" }}>
+            {grouped &&
+            row.modelName &&
+            row.name.startsWith(first.serviceGroup + " · ")
+              ? row.modelName
+              : row.name}
+          </Text>
           <Text style={{ color: p.lavender, fontSize: 17 }}>
             {chosen ? "✓" : "+"}
           </Text>

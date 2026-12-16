@@ -3,6 +3,28 @@ import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 
+import { bookingBasket } from "@beauty-platform/types";
+// Quantities are positional, in the same order as primary and additional IDs.
+export function quantities(raw: string | undefined, length: number): number[] {
+  if (raw === undefined) return Array<number>(length).fill(1);
+  if (
+    typeof raw !== "string" ||
+    !/^[1-9][0-9]{0,2}(?:,[1-9][0-9]{0,2}){0,3}$/.test(raw) ||
+    raw.split(",").length !== length
+  )
+    throw new BadRequestException("Invalid service quantities");
+  return raw.split(",").map(Number);
+}
+export function pricedUnits(
+  unit: Prisma.Decimal,
+  measure: string | null | undefined,
+  n: number,
+) {
+  if (n === 1) return unit;
+  if (!bookingBasket.perUnit(measure))
+    throw new BadRequestException("Service is not sold per unit");
+  return new Prisma.Decimal(unit).times(n);
+}
 export function validateExtras(primary: string, extras: readonly string[]) {
   if (
     extras.length > 3 ||
@@ -21,6 +43,7 @@ export async function serviceExtras(
   primary: string,
   ids: string[],
   currency: string,
+  counts?: number[],
 ) {
   validateExtras(primary, ids);
   const rows = await db.staffProfileService.findMany({
@@ -45,6 +68,7 @@ export async function serviceExtras(
         select: {
           name: true,
           price: true,
+          measure: true,
           durationMinutes: true,
           bufferBeforeMinutes: true,
           bufferAfterMinutes: true,
@@ -56,7 +80,7 @@ export async function serviceExtras(
   const prices: string[] = [];
   let minutes = 0,
     amount = new Prisma.Decimal(0);
-  for (const id of ids) {
+  for (const [index, id] of ids.entries()) {
     const row = rows.find((x: { serviceId: string }) => x.serviceId === id);
     if (!row)
       throw new ConflictException("Service unavailable for this professional");
@@ -71,7 +95,9 @@ export async function serviceExtras(
     )
       throw new ConflictException("Invalid service option");
     minutes += duration + s.bufferBeforeMinutes + s.bufferAfterMinutes;
-    amount = amount.plus(price);
+    amount = amount.plus(
+      pricedUnits(price, s.measure, counts?.[index + 1] ?? 1),
+    );
     names.push(s.name);
     prices.push(new Prisma.Decimal(price).toFixed(2));
   }

@@ -10,7 +10,12 @@ import {
 } from "@nestjs/common";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
-import { productRequests, serviceExtras } from "./booking-basket.js";
+import {
+  pricedUnits,
+  quantities,
+  productRequests,
+  serviceExtras,
+} from "./booking-basket.js";
 import { Prisma } from "@prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -63,9 +68,11 @@ export class AppointmentsService {
     date: string,
     locationId?: string,
     additionalServiceIds?: string[],
+    serviceQuantities?: string,
   ) {
     return this.availability.calculate({
       ...(additionalServiceIds ? { additionalServiceIds } : {}),
+      ...(serviceQuantities ? { serviceQuantities } : {}),
       businessId,
       serviceId,
       staffMemberId,
@@ -513,6 +520,10 @@ export class AppointmentsService {
     if (managerBooking && (!actor.manages || publicBooking || dto.bookForSelf))
       throw new ForbiddenException("Manager booking access denied");
     const extras = dto.additionalServiceIds ?? [];
+    const counts = quantities(dto.serviceQuantities, extras.length + 1);
+    const multiplied = counts.some((n) => n !== 1);
+    if (multiplied && !dto.confirmedQuote)
+      throw new BadRequestException("Confirm the quantity quote first");
     const checkedQuote = dto.confirmedQuote ?? publicBooking?.basketQuote;
     if ((extras.length || dto.requestedProducts?.length) && !checkedQuote)
       throw new BadRequestException("Confirm the basket quote first");
@@ -683,6 +694,9 @@ export class AppointmentsService {
               businessId,
               serviceId: dto.serviceId,
               ...(extras.length ? { additionalServiceIds: extras } : {}),
+              ...(multiplied
+                ? { serviceQuantities: dto.serviceQuantities }
+                : {}),
               staffMemberId: dto.staffMemberId,
               locationId: dto.locationId,
               date,
@@ -761,32 +775,43 @@ export class AppointmentsService {
                 dto.serviceId,
                 extras,
                 assignment.service.currency,
+                counts,
               )
             : null;
           const basePrice = assignment.customPrice ?? assignment.service.price;
-          const price = add ? add.amount.plus(basePrice) : basePrice;
-          if (add && price.gt("9999999999.99"))
+          const primary = pricedUnits(
+            basePrice,
+            assignment.service.measure,
+            counts[0]!,
+          );
+          const price = add ? add.amount.plus(primary) : primary;
+          if ((add || multiplied) && price.gt("9999999999.99"))
             throw new BadRequestException("Booking total out of range");
-          const basket = add
-            ? {
-                additionalServiceIds: extras,
-                bookedServiceLines: [
-                  {
-                    serviceId: dto.serviceId,
-                    name: assignment.service.name,
-                    price: basePrice.toFixed(2),
-                  },
-                  ...extras.map((serviceId, i) => ({
-                    serviceId,
-                    name: add.names[i]!,
-                    price: add.prices[i]!,
-                  })),
-                ],
-                bookingLabel: [assignment.service.name, ...add.names].join(
-                  " + ",
-                ),
-              }
-            : {};
+          const basket =
+            add || multiplied
+              ? {
+                  additionalServiceIds: extras,
+                  bookedServiceLines: [
+                    {
+                      serviceId: dto.serviceId,
+                      name: assignment.service.name,
+                      price: basePrice.toFixed(2),
+                      ...(multiplied ? { quantity: counts[0]! } : {}),
+                    },
+                    ...extras.map((serviceId, i) => ({
+                      serviceId,
+                      name: add!.names[i]!,
+                      ...(multiplied ? { quantity: counts[i + 1]! } : {}),
+                      price: add!.prices[i]!,
+                    })),
+                  ],
+                  bookingLabel: [assignment.service.name, ...(add?.names ?? [])]
+                    .map((name, i) =>
+                      counts[i] === 1 ? name : name + " × " + counts[i],
+                    )
+                    .join(" + "),
+                }
+              : {};
           const requested = dto.requestedProducts?.length
             ? await productRequests(
                 tx,
@@ -1051,6 +1076,7 @@ export class AppointmentsService {
     if (
       reschedules &&
       (appointment.additionalServiceIds?.length ||
+        appointment.bookedServiceLines ||
         appointment.requestedProducts)
     )
       throw new ConflictException(

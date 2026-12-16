@@ -3150,7 +3150,15 @@ export class MonetizationService {
           if (
             !Array.isArray(parts) ||
             parts.length !== ids.length ||
-            ids.length < 2 ||
+            (ids.length === 1 &&
+              !(
+                parts[0] &&
+                typeof parts[0] === "object" &&
+                !Array.isArray(parts[0]) &&
+                typeof parts[0].quantity === "number" &&
+                parts[0].quantity > 1
+              )) ||
+            ids.length < 1 ||
             ids.length > 4 ||
             new Set(ids).size !== ids.length
           )
@@ -3162,6 +3170,11 @@ export class MonetizationService {
               typeof part !== "object" ||
               Array.isArray(part) ||
               part.serviceId !== ids[i] ||
+              (part.quantity !== undefined &&
+                (typeof part.quantity !== "number" ||
+                  !Number.isInteger(part.quantity) ||
+                  part.quantity < 1 ||
+                  part.quantity > 999)) ||
               typeof part.name !== "string" ||
               !part.name.trim() ||
               part.name.length > 500 ||
@@ -3174,7 +3187,7 @@ export class MonetizationService {
               kind: "SERVICE",
               referenceId: ids[i]!,
               label: part.name,
-              quantity: 1,
+              quantity: typeof part.quantity === "number" ? part.quantity : 1,
               unitAmountMinor: await this.appointmentAmount(tx, {
                 currency,
                 price: part.price,

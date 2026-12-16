@@ -4,7 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { serviceExtras, validateExtras } from "./booking-basket.js";
+import {
+  pricedUnits,
+  quantities,
+  serviceExtras,
+  validateExtras,
+} from "./booking-basket.js";
 import { DateTime } from "luxon";
 import type { PrismaService } from "../database/prisma.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -28,6 +33,7 @@ export interface AvailabilityRequest {
   excludeAppointmentId?: string;
   includeQuote?: boolean;
   additionalServiceIds?: string[];
+  serviceQuantities?: string;
 }
 export interface AvailabilitySlot {
   startsAt: string;
@@ -47,6 +53,7 @@ export class AvailabilityService {
   ): Promise<AvailabilitySlot[]> {
     const extras = input.additionalServiceIds ?? [];
     validateExtras(input.serviceId, extras);
+    const counts = quantities(input.serviceQuantities, extras.length + 1);
     if (extras.length && !input.staffMemberId)
       throw new BadRequestException(
         "Select a professional for multiple services",
@@ -85,6 +92,7 @@ export class AvailabilityService {
       select: {
         id: true,
         price: true,
+        measure: true,
         currency: true,
         durationMinutes: true,
         bufferBeforeMinutes: true,
@@ -214,28 +222,27 @@ export class AvailabilityService {
           input.serviceId,
           extras,
           service.currency,
+          counts,
         )
       : null;
+    const base = pricedUnits(
+      assignment.customPrice ?? service.price,
+      service.measure,
+      counts[0]!,
+    );
+    if (counts[0] !== 1 && base.gt("9999999999.99"))
+      throw new BadRequestException("Booking total out of range");
     const duration =
       (assignment.customDurationMinutes ?? service.durationMinutes) +
       (add?.minutes ?? 0);
     if (!Number.isInteger(duration) || duration <= 0)
       throw new BadRequestException("Invalid appointment duration");
-    if (
-      add &&
-      add.amount
-        .plus(assignment.customPrice ?? service.price)
-        .gt("9999999999.99")
-    )
+    if (add && add.amount.plus(base).gt("9999999999.99"))
       throw new BadRequestException("Booking total out of range");
     const quote =
       input.includeQuote && business.isPublic
         ? {
-            price: add
-              ? add.amount
-                  .plus(assignment.customPrice ?? service.price)
-                  .toFixed(2)
-              : String(assignment.customPrice ?? service.price),
+            price: add ? add.amount.plus(base).toFixed(2) : String(base),
             currency: service.currency,
           }
         : undefined;

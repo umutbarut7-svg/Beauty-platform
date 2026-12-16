@@ -62,3 +62,23 @@ export function total(
   }
   return String(amount / 100n) + "." + String(amount % 100n).padStart(2, "0");
 }
+
+// Opt-in only. No inference from category, price or service name.
+export function perUnit(measure?: string | null) {
+  return (
+    typeof measure === "string" && /^adet(?:$|\s*·\s*\S)/i.test(measure.trim())
+  );
+}
+export function serviceSubtotal(price: string, quantity: number) {
+  if (
+    !money.test(price) ||
+    !Number.isInteger(quantity) ||
+    quantity < 1 ||
+    quantity > 999
+  )
+    throw new Error("Geçersiz hizmet fiyatı veya adedi");
+  const [whole, frac = ""] = price.split(".");
+  const amount =
+    (BigInt(whole!) * 100n + BigInt(frac.padEnd(2, "0"))) * BigInt(quantity);
+  return String(amount / 100n) + "." + String(amount % 100n).padStart(2, "0");
+}

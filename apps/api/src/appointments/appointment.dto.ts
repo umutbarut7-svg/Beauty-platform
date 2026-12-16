@@ -40,6 +40,10 @@ const DAYS = [
 export class AvailabilityQueryDto {
   @ValidateIf((_o, v) => v !== undefined)
   @IsString()
+  @Matches(/^[1-9][0-9]{0,2}(?:,[1-9][0-9]{0,2}){0,3}$/)
+  serviceQuantities?: string;
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
   @Matches(/^[A-Za-z0-9_-]{1,64}(?:,[A-Za-z0-9_-]{1,64}){0,2}$/)
   extra?: string;
   @IsString() @Matches(ID) locationId!: string;
@@ -60,6 +64,10 @@ export class RequestedProductDto {
   @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;
 }
 export class CreateAppointmentDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
+  @Matches(/^[1-9][0-9]{0,2}(?:,[1-9][0-9]{0,2}){0,3}$/)
+  serviceQuantities?: string;
   @ValidateIf((_o, v) => v !== undefined)
   @IsArray()
   @ArrayMaxSize(3)

@@ -77,6 +77,7 @@ import {
 import { TeamSchedule } from "./PersonnelSchedule";
 import { BusinessSetup } from "./BusinessSetup";
 import { StorefrontHeader } from "./StorefrontHeader";
+import { ServiceUnits } from "./ServiceUnits";
 import { ServiceMenu } from "./ServiceMenu";
 import { ProductInventory } from "./ProductInventory";
 import { AppointmentMaterials } from "./AppointmentMaterials";
@@ -317,7 +318,11 @@ export default function App() {
     [],
   );
   const [adding, setAdding] = useState(false);
+  const [serviceCounts, setServiceCounts] = useState<Record<string, string>>(
+    {},
+  );
   function resetBasket() {
+    setServiceCounts({});
     setExtraIds([]);
     setProducts([]);
     setAdding(false);
@@ -769,6 +774,7 @@ export default function App() {
       staffId: string;
       date: string;
       extra?: string[];
+      serviceQuantities?: string;
     },
   ) {
     setAvailabilityNotice("");
@@ -807,6 +813,9 @@ export default function App() {
       locationId: selection.locationId,
       serviceId: selection.serviceId,
       date: selection.date,
+      ...(selection.serviceQuantities
+        ? { serviceQuantities: selection.serviceQuantities }
+        : {}),
       ...(selection.extra?.length ? { extra: selection.extra.join(",") } : {}),
       ...(selection.staffId ? { staffMemberId: selection.staffId } : {}),
     });
@@ -828,6 +837,8 @@ export default function App() {
       if (!available.length) {
         setEmptyQuote(
           JSON.stringify([
+            selection.serviceQuantities,
+            ...(selection.extra ?? []),
             currentCatalog.id,
             selection.serviceId,
             selection.locationId,
@@ -1090,12 +1101,29 @@ export default function App() {
           ),
         ]
       : [];
+  const unitText = (s: MvpCatalog["services"][number]) =>
+    bookingBasket.perUnit(s.measure)
+      ? (serviceCounts["id:" + s.id] ?? "1")
+      : "1";
+  const units = serviceBasket.map(unitText);
+  const serviceQuantities = units.some((n) => n !== "1")
+    ? units.join(",")
+    : undefined;
+  const catalogLines = serviceBasket.map((s, i) => ({
+    ...s,
+    price: bookingBasket.serviceSubtotal(s.price, Number(units[i] || 1)),
+  }));
+  const invalidUnits =
+    units.includes("") ||
+    catalogLines.some((line) => line.price.split(".")[0]!.length > 10);
   const basketStaff = catalog
     ? staffForBooking(catalog, serviceId, locationId).filter((s) =>
         extraIds.every((id) => s.services.some((x) => x.serviceId === id)),
       )
     : [];
   const quotedSelection = JSON.stringify([
+    serviceQuantities,
+    ...extraIds,
     catalog?.id,
     serviceId,
     locationId,
@@ -1710,10 +1738,31 @@ export default function App() {
                                 {s.name} · {s.durationMinutes} dk ·{" "}
                                 {formatPrice(s.price, s.currency)}
                               </Text>
+                              {bookingBasket.perUnit(s.measure) && (
+                                <ServiceUnits
+                                  service={s}
+                                  value={unitText(s)}
+                                  busy={busy}
+                                  change={(value) => {
+                                    setServiceCounts((old) => ({
+                                      ...old,
+                                      ["id:" + s.id]: value,
+                                    }));
+                                    setSlots([]);
+                                    setPendingSlot(null);
+                                    setAvailabilityNotice("");
+                                    setEmptyQuote("");
+                                  }}
+                                />
+                              )}
                               {s.id !== serviceId &&
                                 button(
                                   s.name + " hizmetini çıkar",
                                   async () => {
+                                    setServiceCounts((old) => ({
+                                      ...old,
+                                      ["id:" + s.id]: "1",
+                                    }));
                                     setExtraIds(
                                       extraIds.filter((id) => id !== s.id),
                                     );
@@ -1759,13 +1808,15 @@ export default function App() {
                           ))}
                           <Text style={styles.price}>
                             Katalog toplamı ·{" "}
-                            {formatPrice(
-                              bookingBasket.total(
-                                [...serviceBasket, ...products],
-                                selectedService.currency,
-                              ),
-                              selectedService.currency,
-                            )}{" "}
+                            {invalidUnits
+                              ? "Adet veya tutarı kontrol et"
+                              : formatPrice(
+                                  bookingBasket.total(
+                                    [...catalogLines, ...products],
+                                    selectedService.currency,
+                                  ),
+                                  selectedService.currency,
+                                )}{" "}
                             ·{" "}
                             {serviceBasket.reduce(
                               (n, s) => n + s.durationMinutes,
@@ -2139,15 +2190,17 @@ export default function App() {
                           setSlots([]);
                           setPendingSlot(null);
                         })}
-                        {button("Müsait saatleri bul", () =>
-                          loadQuotedSlots(catalog, {
-                            serviceId,
-                            extra: extraIds,
-                            locationId,
-                            staffId,
-                            date,
-                          }),
-                        )}
+                        {!invalidUnits &&
+                          button("Müsait saatleri bul", () =>
+                            loadQuotedSlots(catalog, {
+                              serviceId,
+                              extra: extraIds,
+                              serviceQuantities,
+                              locationId,
+                              staffId,
+                              date,
+                            }),
+                          )}
                         {availabilityNotice ? (
                           <Text
                             accessibilityLiveRegion="polite"
@@ -2218,8 +2271,16 @@ export default function App() {
                         <Text style={styles.eyebrow}>SON BİR KONTROL</Text>
                         <Text style={styles.heading}>Randevun hazır</Text>
                         <Text style={styles.body}>
-                          {serviceBasket.map((s) => s.name).join(" + ")} ·{" "}
-                          {catalog.name}
+                          {serviceBasket
+                            .map(
+                              (s) =>
+                                s.name +
+                                (bookingBasket.perUnit(s.measure)
+                                  ? " × " + unitText(s)
+                                  : ""),
+                            )
+                            .join(" + ")}{" "}
+                          · {catalog.name}
                         </Text>
                         <Text style={styles.body}>
                           {catalog.staff.find(
@@ -2286,6 +2347,9 @@ export default function App() {
                                 locationId,
                                 serviceId,
                                 staffMemberId: pendingSlot.staffId,
+                                ...(serviceQuantities
+                                  ? { serviceQuantities }
+                                  : {}),
                                 ...(extraIds.length
                                   ? { additionalServiceIds: extraIds }
                                   : {}),

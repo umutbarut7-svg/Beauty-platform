@@ -42,13 +42,16 @@ export class AppointmentsController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() query: AvailabilityQueryDto,
   ) {
+    const options: [string[]?, string?] = [];
+    if (query.extra) options[0] = query.extra.split(",");
+    if (query.serviceQuantities) options[1] = query.serviceQuantities;
     return this.appointments.availabilityFor(
       businessId,
       query.serviceId,
       query.staffMemberId,
       query.date,
       query.locationId,
-      ...(query.extra ? [query.extra.split(",")] : []),
+      ...options,
     );
   }
   @Get("appointments") list(
