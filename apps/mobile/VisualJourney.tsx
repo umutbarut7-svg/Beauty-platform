@@ -284,7 +284,7 @@ export function VisualJourney({
       { timeoutMs: 45000 },
     );
     if (generation.current !== epoch) return;
-    if (next.id !== session.id) {
+    if (next.id !== session.id || next.area !== "HAIR") {
       denyReport();
       return;
     }
@@ -306,7 +306,7 @@ export function VisualJourney({
         `/mvp/v1/visual/sessions/${session.id}`,
       );
       if (epoch !== generation.current) return;
-      if (next.id !== session.id) {
+      if (next.id !== session.id || next.area !== "HAIR") {
         setSession(null);
         setAnswers([]);
         clearMatches();
@@ -428,7 +428,10 @@ export function VisualJourney({
             const value = await api.request<{
               items: MvpVisualSessionSummary[];
             }>("/mvp/v1/visual/sessions");
-            if (epoch === generation.current) setConsultations(value.items);
+            if (epoch === generation.current)
+              setConsultations(
+                value.items.filter((item) => item.area === "HAIR"),
+              );
           })}
           {consultations?.length === 0 && (
             <Text>
@@ -457,6 +460,7 @@ export function VisualJourney({
                 if (epoch !== generation.current) return;
                 if (
                   restored.id !== item.id ||
+                  restored.area !== "HAIR" ||
                   !(Date.parse(restored.expiresAt) > Date.now())
                 ) {
                   denyReport();
@@ -648,6 +652,10 @@ export function VisualJourney({
                     { area: "HAIR", photoId: photo.id, intent, target },
                   );
                   if (epoch !== generation.current) return;
+                  if (next.area !== "HAIR") {
+                    denyReport();
+                    return;
+                  }
                   setSession(next);
                   setUploadMessage(
                     "Fotoğraf kaydedildi. Analizi başlatabilirsiniz.",

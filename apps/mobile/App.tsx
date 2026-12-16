@@ -2853,7 +2853,9 @@ export default function App() {
                   true,
                 )}
                 <AreaPicker value={choice} change={setChoice} busy={busy} />
-                {included(choice, "skin") && <SkinOptions />}
+                {included(choice, "skin") && (
+                  <SkinOptions key={user.id} api={api} busy={busy} />
+                )}
                 <CarePlanner
                   browse={browsePlan}
                   ref={planEditor}

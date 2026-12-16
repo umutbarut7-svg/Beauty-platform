@@ -52,6 +52,13 @@ it("rejects unsupported policy queries and checks current owner, area and notice
     {} as never,
   );
   expect(service.capability("SKIN")).toMatchObject({
+    area: "SKIN",
+    available: false,
+    policy: null,
+    reason: "SKIN_PROVIDER_ACCEPTANCE_REQUIRED",
+  });
+  expect(service.capability("BOTH")).toMatchObject({
+    area: null,
     available: false,
     policy: null,
   });
@@ -77,5 +84,47 @@ it("rejects unsupported policy queries and checks current owner, area and notice
     policyVersion: "v1",
     revokedAt: null,
     expiresAt: { gt: expect.any(Date) },
+  });
+});
+
+it("labels only a currently consented hair session and never an inferred skin result", async () => {
+  for (const [key, value] of Object.entries({
+    STAGE33_MVP_ENABLED: "true",
+    MVP_PHOTO_POLICY_REVIEWED: "true",
+    MVP_PHOTO_POLICY_VERSION: "v1",
+    MVP_PHOTO_NOTICE: "test",
+    MVP_PHOTO_RETENTION_HOURS: "1",
+    MVP_PHOTO_AUDIT_RETENTION_DAYS: "1",
+  }))
+    vi.stubEnv(key, value);
+  const user = {
+    id: "owner",
+    role: "CUSTOMER" as const,
+    email: "owner@example.test",
+  };
+  const row = { id: "session", status: "CREATED" };
+  const findFirst = vi.fn().mockResolvedValue(row);
+  const findMany = vi
+    .fn()
+    .mockResolvedValue([{ ...row, photo: { consentId: "hair-consent" } }]);
+  const service = new VisualService(
+    { mvpPhotoAnalysis: { findFirst, findMany } } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+  expect(await service.get(user, row.id)).toEqual({ ...row, area: "HAIR" });
+  expect(findFirst.mock.calls[0]?.[0].where.photo.consent).toMatchObject({
+    ownerId: user.id,
+    area: "HAIR",
+    policyVersion: "v1",
+  });
+  expect(await service.list(user)).toEqual({
+    items: [{ ...row, area: "HAIR", consentId: "hair-consent" }],
+  });
+  expect(findMany.mock.calls[0]?.[0].where.photo.consent).toMatchObject({
+    ownerId: user.id,
+    area: "HAIR",
   });
 });

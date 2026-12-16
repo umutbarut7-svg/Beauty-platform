@@ -1,5 +1,17 @@
 import type { MvpVisualSession } from "@beauty-platform/types";
 
+// SKIN is a read-only status until its own provider, policy, quality and cost
+// acceptance exists. Never infer permission from the available HAIR capability.
+export function skinReadiness(value: unknown): "closed" | "unverified" {
+  const row = value as Record<string, unknown> | null;
+  return row?.area === "SKIN" &&
+    row.available === false &&
+    row.policy === null &&
+    row.reason === "SKIN_PROVIDER_ACCEPTANCE_REQUIRED"
+    ? "closed"
+    : "unverified";
+}
+
 // The server owns consent and attribution. Reject incomplete or stale responses
 // before attempting to render their text, actions or linked photographs.
 export function visibleVisualReport(
@@ -8,6 +20,7 @@ export function visibleVisualReport(
 ) {
   if (
     !session ||
+    session.area !== "HAIR" ||
     !session.output ||
     session.provider !== "OPENAI" ||
     typeof session.model !== "string" ||
@@ -51,6 +64,7 @@ export function visibleVisualReport(
 }
 
 export type ReportPreview = {
+  area: "HAIR" | "SKIN";
   sessionId: string;
   attempts: number;
   expiresAt: string;
@@ -63,6 +77,7 @@ export function reportPreviewUri(
 ) {
   if (
     !visibleVisualReport(session, now) ||
+    preview?.area !== session.area ||
     preview?.sessionId !== session.id ||
     preview.attempts !== session.attempts ||
     !(Date.parse(preview.expiresAt) > now) ||

@@ -163,6 +163,15 @@ export class VisualService {
     private readonly abuse: AbuseProtectionService,
   ) {}
   capability(area: unknown = "HAIR") {
+    // Skin has a distinct read-only readiness state, not a shared hair
+    // consent or permission to call a vision provider.
+    if (area === "SKIN")
+      return {
+        area: "SKIN" as const,
+        available: false,
+        policy: null,
+        reason: "SKIN_PROVIDER_ACCEPTANCE_REQUIRED",
+      };
     if (area !== "HAIR")
       return {
         area: null,
@@ -394,7 +403,7 @@ export class VisualService {
       await this.lock(tx, user.id);
       const photo = await this.activePhoto(user.id, dto.photoId, tx);
       if (!photo) throw new NotFoundException("PHOTO_UNAVAILABLE");
-      return tx.mvpPhotoAnalysis.create({
+      const row = await tx.mvpPhotoAnalysis.create({
         data: {
           ownerId: user.id,
           photoId: photo.id,
@@ -405,6 +414,7 @@ export class VisualService {
         },
         select: visualProjection,
       });
+      return { ...row, area: "HAIR" as const };
     });
   }
   async list(user: AuthenticatedUser) {
@@ -448,6 +458,7 @@ export class VisualService {
     return {
       items: rows.map(({ photo, ...row }) => ({
         ...row,
+        area: "HAIR" as const,
         consentId: photo.consentId,
       })),
     };
@@ -476,7 +487,7 @@ export class VisualService {
       select: visualProjection,
     });
     if (!row) throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
-    return row;
+    return { ...row, area: "HAIR" as const };
   }
   // The caller supplies a session, never a storage key or a photo identifier.
   async reportPreview(user: AuthenticatedUser, id: string) {
@@ -531,6 +542,7 @@ export class VisualService {
       throw new NotFoundException("VISUAL_SESSION_UNAVAILABLE");
     return {
       sessionId: id,
+      area: "HAIR" as const,
       attempts: session.attempts,
       expiresAt: new Date(
         Math.min(

@@ -1,11 +1,13 @@
 import type { MvpApiClient } from "./mvp-client.js";
 export interface PhotoCapability {
-  area?: "HAIR" | null;
+  area?: VisualArea | null;
   available: boolean;
   policy: { version: string; notice: string; retentionHours: number } | null;
   reason: string;
 }
+export type VisualArea = "HAIR" | "SKIN";
 export interface MvpVisualSession {
+  area: VisualArea;
   id: string;
   status: string;
   attempts: number;
@@ -22,6 +24,7 @@ export interface MvpVisualSession {
   };
 }
 export interface MvpVisualSessionSummary {
+  area: VisualArea;
   id: string;
   status: string;
   expiresAt: string;

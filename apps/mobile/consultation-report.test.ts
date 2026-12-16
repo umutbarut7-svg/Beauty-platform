@@ -1,5 +1,9 @@
 import { it, expect } from "vitest";
-import { reportPreviewUri, visibleVisualReport } from "./visual-report-view";
+import {
+  reportPreviewUri,
+  visibleVisualReport,
+  skinReadiness,
+} from "./visual-report-view";
 const expiresAt = new Date(60000).toISOString();
 const output = {
   status: "PLAN" as const,
@@ -10,6 +14,7 @@ const output = {
   searchQuery: "fixture",
 };
 const session = {
+  area: "HAIR" as const,
   id: "test",
   status: "PLAN",
   attempts: 1,
@@ -21,6 +26,8 @@ const session = {
 it("requires attribution, a current plan and valid display fields", () => {
   expect(visibleVisualReport(session, 1)).toBe(output);
   for (const change of [
+    { area: "SKIN" },
+    { area: undefined },
     { provider: null },
     { model: null },
     { attempts: 0 },
@@ -53,6 +60,7 @@ it("only displays clarifying questions during a matching follow-up", () => {
 });
 it("binds a private preview to the requested session, attempt and lifetime", () => {
   const preview = {
+    area: "HAIR" as const,
     sessionId: "test",
     expiresAt,
     attempts: 1,
@@ -62,6 +70,7 @@ it("binds a private preview to the requested session, attempt and lifetime", () 
     "data:image/jpeg;base64,/9j/AAAA",
   );
   for (const change of [
+    { area: "SKIN" as const },
     { sessionId: "foreign" },
     { attempts: 2 },
     { jpeg: "https://example.org" },
@@ -70,4 +79,22 @@ it("binds a private preview to the requested session, attempt and lifetime", () 
   ]) {
     expect(reportPreviewUri(session, { ...preview, ...change }, 1)).toBeNull();
   }
+});
+
+it("keeps the independent skin area closed even if another policy or unexpected availability is returned", () => {
+  const closed = {
+    area: "SKIN",
+    available: false,
+    policy: null,
+    reason: "SKIN_PROVIDER_ACCEPTANCE_REQUIRED",
+  };
+  expect(skinReadiness(closed)).toBe("closed");
+  for (const value of [
+    { ...closed, area: "HAIR" },
+    { ...closed, available: true },
+    { ...closed, policy: { version: "hair" } },
+    { ...closed, reason: "other" },
+    null,
+  ])
+    expect(skinReadiness(value)).toBe("unverified");
 });

@@ -23,6 +23,7 @@ import {
 } from "./care-plan";
 import { AppText as Text, useOrzellPalette, todayIso } from "./ui";
 import { StudioIcon } from "./StudioIcon";
+import { skinReadiness } from "./visual-report-view";
 const labels = { skin: "Cilt", hair: "Saç", both: "Birlikte" };
 export function AreaPicker({
   value,
@@ -82,13 +83,77 @@ export function AreaPicker({
     </View>
   );
 }
-export function SkinOptions() {
+export function SkinOptions({
+  api,
+  busy,
+}: {
+  api: MvpApiClient;
+  busy: boolean;
+}) {
   const p = useOrzellPalette();
+  const [status, setStatus] = useState<
+    "idle" | "loading" | "closed" | "unverified"
+  >("idle");
+  const epoch = useRef(0);
+  useEffect(
+    () => () => {
+      epoch.current++;
+    },
+    [],
+  );
+  async function check() {
+    if (busy || status === "loading") return;
+    const id = ++epoch.current;
+    setStatus("loading");
+    try {
+      const result = await api.request<unknown>(
+        "/mvp/v1/photos/policy?area=SKIN",
+      );
+      if (id === epoch.current) setStatus(skinReadiness(result));
+    } catch {
+      if (id === epoch.current) setStatus("unverified");
+    }
+  }
   return (
-    <Text style={{ color: p.muted, lineHeight: 20 }}>
-      Cilt için görsel analiz henüz açık değil. Fotoğraf yüklemeden bakım
-      programı oluşturabilir ve hizmet seçebilirsin.
-    </Text>
+    <View
+      style={{
+        backgroundColor: p.surface,
+        borderWidth: 1,
+        borderColor: p.border,
+        borderRadius: 18,
+        padding: 12,
+        gap: 5,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <StudioIcon name="spark" size={20} />
+        <Text style={{ fontWeight: "600", fontSize: 16, flex: 1 }}>
+          Cilt analizi
+        </Text>
+        <Text style={{ color: p.muted, fontSize: 13 }}>Kapalı</Text>
+      </View>
+      <Text style={{ color: p.muted, lineHeight: 20 }}>
+        {status === "unverified"
+          ? "Cilt analizinin durumu doğrulanamadı. Fotoğraf yükleme kapalı."
+          : status === "closed"
+            ? "Cilde özel sağlayıcı ve izin kabulü bekleniyor. Saç izni ciltte geçerli değil."
+            : "Cilt analizi henüz açık değil. Fotoğrafsız bakım programını kullanabilirsin."}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy || status === "loading"}
+        onPress={() => void check()}
+        style={{ minHeight: 44, justifyContent: "center" }}
+      >
+        <Text style={{ color: p.lavender, fontWeight: "600" }}>
+          {status === "loading"
+            ? "Durum kontrol ediliyor…"
+            : status === "idle"
+              ? "Cilt analiz durumunu kontrol et ›"
+              : "Durumu yeniden kontrol et ›"}
+        </Text>
+      </Pressable>
+    </View>
   );
 }
 function EditPlan({
@@ -430,7 +495,6 @@ export function CarePlanner({
       suggest(step) {
         if (
           !active ||
-          externalBusy ||
           pending ||
           failure ||
           lock.current ||
@@ -444,7 +508,7 @@ export function CarePlanner({
         return true;
       },
     }),
-    [active, externalBusy, pending, failure, editing, choice, suggestion],
+    [active, pending, failure, editing, choice, suggestion],
   );
   const plans = { ...temporary, ...saved };
   const busy = externalBusy || pending;

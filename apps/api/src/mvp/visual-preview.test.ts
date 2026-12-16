@@ -50,6 +50,7 @@ function fixture() {
 it("reads only the actor's session and current photo, without leaking a storage locator", async () => {
   const { service, session, photo, expiresAt } = fixture();
   expect(await service.reportPreview(user, "s")).toEqual({
+    area: "HAIR",
     sessionId: "s",
     attempts: 1,
     expiresAt,
@@ -65,7 +66,12 @@ it("reads only the actor's session and current photo, without leaking a storage 
     id: "photo",
     revokedAt: null,
     deletedAt: null,
-    consent: { ownerId: user.id, revokedAt: null, policyVersion: "v1" },
+    consent: {
+      ownerId: user.id,
+      revokedAt: null,
+      policyVersion: "v1",
+      area: "HAIR",
+    },
   });
   expect(photo).toHaveBeenCalledTimes(2);
 });
