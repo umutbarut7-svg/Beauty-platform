@@ -148,9 +148,13 @@ export interface MvpCatalog {
   name: string;
   timezone?: string;
   isVerified: boolean;
+  description?: string | null;
+  logoUrl?: string | null;
+  coverImageUrl?: string | null;
   services: Array<{
     id: string;
     name: string;
+    description?: string | null;
     price: string;
     currency: string;
     durationMinutes: number;

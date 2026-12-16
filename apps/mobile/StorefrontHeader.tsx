@@ -38,6 +38,8 @@ export function StorefrontHeader({
       " · ",
     );
   const route = match?.point ? storefront.directions(match.point) : null;
+  const cover = storefront.storefront(catalog).cover ?? match?.cover;
+  const description = catalog.description?.trim() || match?.description;
   const action = {
     flexGrow: 1,
     flexBasis: 86,
@@ -72,17 +74,27 @@ export function StorefrontHeader({
   }
   return (
     <View style={{ gap: 10 }}>
-      {match?.cover && missing !== match.cover && (
+      {cover && missing !== cover && (
         <Image
-          source={{ uri: match.cover }}
+          source={{ uri: cover }}
           accessibilityLabel={catalog.name}
-          onError={() => setMissing(match.cover ?? "")}
-          style={{ width: "100%", aspectRatio: 2, borderRadius: 16 }}
+          onError={() => setMissing(cover)}
+          resizeMode="cover"
+          accessibilityIgnoresInvertColors
+          style={{
+            width: "100%",
+            aspectRatio: 1.85,
+            maxHeight: 330,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: p.border,
+            backgroundColor: p.field,
+          }}
         />
       )}
       <Text
         accessibilityRole="header"
-        style={{ fontSize: 23, fontWeight: "700" }}
+        style={{ fontSize: 26, fontWeight: "600" }}
       >
         {catalog.name}
       </Text>
@@ -97,7 +109,7 @@ export function StorefrontHeader({
       {score}
       <View style={{ flexDirection: "row", gap: 7, flexWrap: "wrap" }}>
         {!!catalog.staff.length && tab("team", "Uzmanlar", "customers")}
-        {!!match?.description && tab("about", "Hakkında", "workspace")}
+        {!!description && tab("about", "Hakkında", "workspace")}
         {route && (
           <Pressable
             accessibilityRole="link"
@@ -119,7 +131,7 @@ export function StorefrontHeader({
           Yol tarifi açılamadı. Tekrar deneyebilirsin.
         </Text>
       )}
-      {panel === "about" && <Text>{match?.description}</Text>}
+      {panel === "about" && <Text>{description}</Text>}
       {panel === "team" &&
         catalog.staff.map((person) => {
           const expert = match?.professionals.find((x) => x.id === person.id);

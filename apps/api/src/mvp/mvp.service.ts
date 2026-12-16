@@ -97,11 +97,15 @@ export class MvpService {
         name: true,
         isVerified: true,
         timezone: true,
+        description: true,
+        logoUrl: true,
+        coverImageUrl: true,
         services: {
           where: { isActive: true, isBookable: true },
           select: {
             id: true,
             name: true,
+            description: true,
             price: true,
             currency: true,
             durationMinutes: true,

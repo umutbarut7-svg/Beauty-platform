@@ -53,6 +53,8 @@ it("uses the full application module for three authenticated assistants and cust
     data: {
       slug: "ai-" + key,
       name: "Synthetic assistant salon",
+      coverImageUrl: "https://catalog.example.test/salon.jpg",
+      description: "Public storefront description",
       isVerified: true,
       city: "Kocaeli",
       status: "ACTIVE",
@@ -95,6 +97,7 @@ it("uses the full application module for three authenticated assistants and cust
       businessId,
       categoryId: category.id,
       name: "CI care — Saç Işıltısı",
+      description: "Public service description",
       slug: "ci-care",
       price: "100",
       durationMinutes: 30,
@@ -170,6 +173,14 @@ it("uses the full application module for three authenticated assistants and cust
     const ready = await fetch(base + "/health/ready");
     expect(ready.status).toBe(200);
     expect(await ready.json()).toEqual({ status: "ready" });
+    const catalog = await fetch(base + "/mvp/v1/catalog/" + businessId);
+    expect(catalog.status).toBe(200);
+    expect(await catalog.json()).toMatchObject({
+      id: businessId,
+      coverImageUrl: business.coverImageUrl,
+      description: business.description,
+      services: [{ id: service.id, description: service.description }],
+    });
     let serviceResultCacheControl: string | null = null;
     const manager = new MvpApiClient(base, async (url, options) => {
       const response = await fetch(url, options);

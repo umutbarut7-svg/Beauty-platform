@@ -88,6 +88,11 @@ function Group({
             {chosen ? "✓" : "+"}
           </Text>
         </View>
+        {!!row.description?.trim() && (
+          <Text numberOfLines={2} style={muted}>
+            {row.description.trim()}
+          </Text>
+        )}
         {!!detail && <Text style={muted}>{detail}</Text>}
         <View
           style={{
