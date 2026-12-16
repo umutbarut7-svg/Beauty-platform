@@ -1,5 +1,6 @@
 import type { MvpApiClient } from "./mvp-client.js";
 export interface PhotoCapability {
+  area?: "HAIR" | null;
   available: boolean;
   policy: { version: string; notice: string; retentionHours: number } | null;
   reason: string;

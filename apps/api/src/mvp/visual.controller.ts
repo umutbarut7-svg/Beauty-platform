@@ -6,6 +6,7 @@ import {
   Get,
   Header,
   Param,
+  Query,
   Post,
   Req,
   ServiceUnavailableException,
@@ -78,8 +79,10 @@ export class VisualController {
   ) {
     return this.visual.linkPassportPhoto(user, resultId, photoId, null);
   }
-  @Get("photos/policy") policy() {
-    return this.visual.capability();
+  @Get("photos/policy") @Header("Cache-Control", "private, no-store") policy(
+    @Query("area") area?: string,
+  ) {
+    return this.visual.capability(area);
   }
   @Post("photos/consents") consent(
     @CurrentUser() user: AuthenticatedUser,
@@ -100,9 +103,11 @@ export class VisualController {
     @CurrentUser() user: AuthenticatedUser,
     @Param("consentId", ResourceIdPipe) id: string,
     @Req() req: { file(options: unknown): Promise<MultipartFile | undefined> },
+    @Query("area") area?: string,
   ) {
-    if (!this.visual.capability().available)
+    if (!this.visual.capability(area).available)
       throw new ServiceUnavailableException("VISUAL_WORKFLOW_UNAVAILABLE");
+    await this.visual.assertUploadConsent(user, id);
     let file: MultipartFile | undefined;
     let bytes: Buffer;
     try {

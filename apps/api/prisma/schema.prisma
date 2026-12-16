@@ -4777,6 +4777,7 @@ model BeautyJobSatisfaction {
 }
 
 model MvpPhotoConsent {
+  area           String     @default("HAIR") @db.VarChar(16)
   id             String     @id @default(uuid())
   ownerId        String
   policyVersion  String     @db.VarChar(100)

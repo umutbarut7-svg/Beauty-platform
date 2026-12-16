@@ -1,4 +1,5 @@
 import {
+  ValidateIf,
   IsArray,
   IsIn,
   IsString,
@@ -12,15 +13,24 @@ import {
   Max,
 } from "class-validator";
 export class PhotoConsentDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(["HAIR"])
+  area?: "HAIR";
   @IsString() @MinLength(1) @MaxLength(100) policyVersion!: string;
   @IsIn([true]) accepted!: true;
 }
 export class VisualSessionDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(["HAIR"])
+  area?: "HAIR";
   @IsString() @MinLength(1) @MaxLength(100) photoId!: string;
   @IsString() @MinLength(1) @MaxLength(1000) @Matches(/\S/) intent!: string;
   @IsString() @MinLength(1) @MaxLength(1000) @Matches(/\S/) target!: string;
 }
 export class VisualAnswersDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(["HAIR"])
+  area?: "HAIR";
   @IsInt() @Min(0) @Max(3) expectedAttempt!: number;
   @IsArray()
   @ArrayMaxSize(3)

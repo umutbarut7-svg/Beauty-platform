@@ -268,6 +268,7 @@ export function VisualJourney({
       "POST",
       {
         answers: session.status === "NEEDS_INFORMATION" ? answers : [],
+        area: "HAIR",
         expectedAttempt: session.attempts,
       },
       { timeoutMs: 45000 },
@@ -392,10 +393,20 @@ export function VisualJourney({
         <>
           {children}
           {button("Görsel danışmanlık durumunu yükle", async () => {
+            setAccepted(false);
+            setCapability(null);
             const value = await api.request<PhotoCapability>(
-              "/mvp/v1/photos/policy",
+              "/mvp/v1/photos/policy?area=HAIR",
             );
-            setCapability(value);
+            setCapability(
+              value.area === "HAIR"
+                ? value
+                : {
+                    available: false,
+                    reason: "UNSUPPORTED_VISUAL_AREA",
+                    policy: null,
+                  },
+            );
             setAccepted(false);
           })}
           {button("Aktif danışmanlıklarımı yükle", async () => {
@@ -501,7 +512,7 @@ export function VisualJourney({
               </Text>
               <Pressable
                 accessibilityRole="checkbox"
-                accessibilityLabel="Fotoğraf ve AI işlemeye açık izin veriyorum"
+                accessibilityLabel="Saç fotoğrafımın AI ile incelenmesine izin veriyorum"
                 accessibilityState={{ checked: accepted }}
                 aria-checked={accepted}
                 disabled={busy || withdrawing}
@@ -509,8 +520,8 @@ export function VisualJourney({
                 style={styles.check}
               >
                 <Text>
-                  {accepted ? "☑" : "☐"} Fotoğraf ve AI işlemeye açık izin
-                  veriyorum
+                  {accepted ? "☑" : "☐"} Saç fotoğrafımın AI ile incelenmesine
+                  izin veriyorum
                 </Text>
               </Pressable>
               {button("İzinle fotoğraf seç ve yükle", async () => {
@@ -567,14 +578,15 @@ export function VisualJourney({
                   setConsentId("");
                   setAccepted(false);
                   if (epoch !== generation.current) return;
-                  const consent = await api.request<{ id: string }>(
-                    "/mvp/v1/photos/consents",
-                    "POST",
-                    {
-                      policyVersion: capability.policy!.version,
-                      accepted: true,
-                    },
-                  );
+                  const consent = await api.request<{
+                    id: string;
+                    area?: string;
+                    policyVersion?: string;
+                  }>("/mvp/v1/photos/consents", "POST", {
+                    policyVersion: capability.policy!.version,
+                    area: "HAIR",
+                    accepted: true,
+                  });
                   if (epoch !== generation.current) {
                     await api.request(
                       `/mvp/v1/photos/consents/${consent.id}/withdraw`,
@@ -582,11 +594,20 @@ export function VisualJourney({
                     );
                     return;
                   }
+                  if (
+                    consent.area !== "HAIR" ||
+                    consent.policyVersion !== capability.policy!.version
+                  ) {
+                    setMessage(
+                      "Saç analizi izni doğrulanamadı. Fotoğraf gönderilmedi.",
+                    );
+                    return;
+                  }
                   setConsentId(consent.id);
                   setUploadMessage("Fotoğraf yükleniyor…");
                   if (epoch !== generation.current) return;
                   const photo = await api.request<{ id: string }>(
-                    `/mvp/v1/photos/upload/${consent.id}`,
+                    `/mvp/v1/photos/upload/${consent.id}?area=HAIR`,
                     "POST",
                     form,
                     { multipart: true, timeoutMs: 45000 },
@@ -595,7 +616,7 @@ export function VisualJourney({
                   const next = await api.request<MvpVisualSession>(
                     "/mvp/v1/visual/sessions",
                     "POST",
-                    { photoId: photo.id, intent, target },
+                    { area: "HAIR", photoId: photo.id, intent, target },
                   );
                   if (epoch !== generation.current) return;
                   setSession(next);

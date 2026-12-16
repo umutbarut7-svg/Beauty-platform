@@ -45,6 +45,7 @@ type VisualSessionSummaryRow = {
 
 function consentPolicy(policy: NonNullable<ReturnType<typeof photoPolicy>>) {
   return {
+    area: "HAIR",
     policyVersion: policy.version,
     noticeHash: createHash("sha256").update(policy.notice).digest("hex"),
   };
@@ -161,9 +162,17 @@ export class VisualService {
     private readonly guard: MvpExternalGuard,
     private readonly abuse: AbuseProtectionService,
   ) {}
-  capability() {
+  capability(area: unknown = "HAIR") {
+    if (area !== "HAIR")
+      return {
+        area: null,
+        available: false,
+        policy: null,
+        reason: "UNSUPPORTED_VISUAL_AREA",
+      };
     const policy = photoPolicy();
     return {
+      area: "HAIR" as const,
       available:
         process.env.STAGE33_MVP_ENABLED === "true" &&
         Boolean(policy) &&
@@ -237,7 +246,11 @@ export class VisualService {
   }
   async consent(user: AuthenticatedUser, dto: PhotoConsentDto) {
     const policy = this.enabled();
-    if (dto.policyVersion !== policy.version || dto.accepted !== true)
+    if (
+      (dto.area !== undefined && dto.area !== "HAIR") ||
+      dto.policyVersion !== policy.version ||
+      dto.accepted !== true
+    )
       throw new ConflictException("PHOTO_NOTICE_CHANGED");
     await this.storage.assertPrivateBucket();
     const row = await this.db.$transaction(async (tx: PrismaService) => {
@@ -269,6 +282,7 @@ export class VisualService {
     return {
       id: row.id,
       expiresAt: row.expiresAt,
+      area: row.area,
       policyVersion: row.policyVersion,
     };
   }
@@ -291,6 +305,20 @@ export class VisualService {
       },
       include: { consent: true },
     });
+  }
+  async assertUploadConsent(user: AuthenticatedUser, id: string) {
+    const policy = this.enabled();
+    const valid = await this.db.mvpPhotoConsent.findFirst({
+      where: {
+        id,
+        ownerId: user.id,
+        ...consentPolicy(policy),
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (!valid) throw new NotFoundException("PHOTO_UNAVAILABLE");
   }
   async upload(
     user: AuthenticatedUser,
@@ -359,6 +387,8 @@ export class VisualService {
     }
   }
   async create(user: AuthenticatedUser, dto: VisualSessionDto) {
+    if (dto.area !== undefined && dto.area !== "HAIR")
+      throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
     this.enabled();
     return this.db.$transaction(async (tx: PrismaService) => {
       await this.lock(tx, user.id);
