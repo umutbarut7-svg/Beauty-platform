@@ -140,6 +140,10 @@ export function BusinessAppointments({
     setPage(next);
     setMessage("Durum değişikliği kaydedildi; liste yenilendi.");
   }
+  const experts = columns && page ? appointments.expertColumns(page.items) : [];
+  const rows = columns
+    ? appointments.appointmentTimeline(experts, timezone)
+    : [];
   return (
     <section aria-label="Randevu yönetimi">
       <h3>Randevu takvimi</h3>
@@ -214,45 +218,71 @@ export function BusinessAppointments({
           )}
           <div
             style={{
-              display: "flex",
-              gap: 12,
+              display: "grid",
+              gridTemplateColumns:
+                columns && experts.length
+                  ? "4rem repeat(" + experts.length + ", minmax(15rem,1fr))"
+                  : "minmax(0,1fr)",
+              gap: 10,
               overflowX: "auto",
               paddingBlock: 12,
               alignItems: "start",
+              overflowWrap: "anywhere",
             }}
           >
-            {(columns
-              ? appointments.expertColumns(page.items)
-              : [{ id: "all", name: "", items: page.items }]
-            ).map((column) => (
-              <div
-                key={column.id}
+            {experts.map((expert, i) => (
+              <h3
+                key={expert.id}
                 style={{
-                  flex: columns ? "1 0 min(88%, 18rem)" : "1 0 100%",
-                  minWidth: 0,
-                  overflowWrap: "anywhere",
+                  gridColumn: i + 2,
+                  gridRow: 1,
+                  margin: 0,
+                  background: "var(--raised)",
+                  color: "var(--accent)",
+                  borderRadius: 14,
+                  padding: 14,
                 }}
               >
-                {columns && (
-                  <h3
-                    style={{
-                      background: "#231738",
-                      color: "#eddfff",
-                      borderRadius: 14,
-                      padding: 14,
-                    }}
-                  >
-                    {column.name} · {column.items.length}
-                  </h3>
-                )}
-                {column.items.map((item) => (
+                {expert.name} · {expert.items.length}
+              </h3>
+            ))}
+            {rows.map((row, i) => (
+              <time
+                key={row.at}
+                dateTime={new Date(row.at).toISOString()}
+                style={{
+                  gridColumn: 1,
+                  gridRow: i + 2,
+                  paddingTop: 14,
+                  fontWeight: 600,
+                  position: "sticky",
+                  left: 0,
+                  background: "var(--background)",
+                }}
+              >
+                {row.label}
+              </time>
+            ))}
+            {(columns
+              ? rows.flatMap((row, i) =>
+                  row.cells.map((cell) => ({
+                    key: row.at + ":" + cell.column,
+                    style: { gridColumn: cell.column + 2, gridRow: i + 2 },
+                    items: cell.items,
+                  })),
+                )
+              : [{ key: "list", style: {}, items: page.items }]
+            ).map((cell) => (
+              <div key={cell.key} style={cell.style}>
+                {cell.items.map((item) => (
                   <article key={item.id}>
                     <h4>
                       {item.serviceName} · {labels[item.status]}
                     </h4>
                     <p>
                       {local(item.startsAt, timezone)} –{" "}
-                      {local(item.endsAt, timezone)}
+                      {local(item.endsAt, timezone)} ·{" "}
+                      {appointments.visitMinutes(item)} dk
                     </p>
                     <p>
                       {item.customerName || "Müşteri profili"} ·{" "}

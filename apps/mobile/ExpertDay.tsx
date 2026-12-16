@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { View, ScrollView, Pressable } from "react-native";
 import {
   businessAppointments as appointments,
@@ -37,6 +37,7 @@ export function ExpertDay({
   ) => Promise<void>;
 }) {
   const p = useOrzellPalette();
+  const grid = useRef<ScrollView>(null);
   const [page, setPage] = useState<(Page & { day: string }) | null>(null);
   const clock = new Intl.DateTimeFormat("tr-TR", {
     hour: "2-digit",
@@ -55,6 +56,9 @@ export function ExpertDay({
   });
   const columns = appointments.expertColumns(page?.items ?? []);
   const [focus, setFocus] = useState<string | null>(null);
+  const visible = columns.filter((c) => !focus || focus === c.id);
+  const rows = appointments.appointmentTimeline(visible, timezone);
+  const width = visible.length === 1 ? 200 : 158;
   function read(day: string, prior?: Page) {
     void run(async () => {
       if (!prior) {
@@ -158,60 +162,158 @@ export function ExpertDay({
             </ScrollView>
           )}
           {!page.items.length && <Text>Bu gün için randevu yok.</Text>}
-          <ScrollView horizontal contentContainerStyle={{ gap: 10 }}>
-            {columns
-              .filter((c) => !focus || c.id === focus)
-              .map((col) => (
-                <View
-                  key={col.id}
-                  style={{
-                    width: focus || columns.length === 1 ? 220 : 175,
-                    gap: 8,
-                  }}
-                >
-                  <Text style={{ fontWeight: "600", color: p.lavender }}>
-                    {col.name}
-                  </Text>
-                  {col.items.map((item) => (
-                    <Pressable
-                      key={item.id}
-                      accessibilityRole="button"
-                      disabled={busy}
-                      onPress={() => {
-                        setPage(null);
-                        void run(() =>
-                          open({
-                            ...item,
-                            service: { name: item.serviceName },
-                            staffId: item.expertId,
-                          }),
-                        );
-                      }}
+          {rows.length > 0 && (
+            <ScrollView horizontal ref={grid} key={focus ?? "all"}>
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: "row", paddingLeft: 54, gap: 8 }}>
+                  {visible.map((c) => (
+                    <View
+                      key={c.id}
                       style={{
-                        padding: 12,
-                        backgroundColor: p.field,
-                        borderColor: p.border,
-                        borderWidth: 1,
-                        borderLeftWidth: 3,
-                        borderLeftColor: p.lavender,
-                        borderRadius: 12,
-                        gap: 4,
+                        width,
+                        padding: 9,
+                        backgroundColor: p.raised,
+                        borderRadius: 14,
+                        gap: 5,
+                        alignItems: "center",
                       }}
                     >
-                      <Text style={{ color: p.lavender }}>
-                        {clock.format(new Date(item.startsAt))} –{" "}
-                        {clock.format(new Date(item.endsAt))}
+                      <StudioIcon name="account" size={20} />
+                      <Text style={{ fontWeight: "600", color: p.lavender }}>
+                        {c.name}
                       </Text>
-                      <Text>{item.serviceName}</Text>
-                      {item.customerName && <Text>{item.customerName}</Text>}
-                      <Text style={{ color: p.muted }}>
-                        {statusLabels[item.status]}
-                      </Text>
-                    </Pressable>
+                    </View>
                   ))}
                 </View>
-              ))}
-          </ScrollView>
+                {rows.map((row) => (
+                  <View
+                    key={row.at}
+                    style={{
+                      flexDirection: "row",
+                      borderTopWidth: 1,
+                      borderColor: p.border,
+                      paddingTop: 7,
+                    }}
+                  >
+                    {row.cells[0]!.column > 0 ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={busy}
+                        accessibilityLabel={
+                          row.label +
+                          " · " +
+                          visible[row.cells[0]!.column]!.name +
+                          " randevusuna git"
+                        }
+                        onPress={() =>
+                          grid.current?.scrollTo({
+                            x: row.cells[0]!.column * (width + 8),
+                            animated: true,
+                          })
+                        }
+                        style={{
+                          width: 54,
+                          minHeight: 44,
+                          paddingTop: 8,
+                          gap: 4,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: "600",
+                            color: p.lavender,
+                          }}
+                        >
+                          {row.label}
+                        </Text>
+                        <Text
+                          style={{ fontSize: 12, color: p.lavender }}
+                          numberOfLines={1}
+                        >
+                          {visible[row.cells[0]!.column]!.name}
+                        </Text>
+                        <Text style={{ color: p.lavender }}>→</Text>
+                      </Pressable>
+                    ) : (
+                      <Text
+                        style={{
+                          width: 54,
+                          fontSize: 13,
+                          fontWeight: "600",
+                          color: p.muted,
+                          paddingTop: 8,
+                        }}
+                      >
+                        {row.label}
+                      </Text>
+                    )}
+                    {row.cells.map(({ column, items }, index) => (
+                      <View
+                        key={column}
+                        style={{
+                          width,
+                          gap: 6,
+                          marginLeft:
+                            (column -
+                              (row.cells[index - 1]?.column ?? -1) -
+                              1) *
+                              (width + 8) +
+                            (index ? 8 : 0),
+                        }}
+                      >
+                        {items.map((item) => (
+                          <Pressable
+                            key={item.id}
+                            accessibilityRole="button"
+                            disabled={busy}
+                            onPress={() => {
+                              setPage(null);
+                              void run(() =>
+                                open({
+                                  ...item,
+                                  service: { name: item.serviceName },
+                                  staffId: item.expertId,
+                                }),
+                              );
+                            }}
+                            style={{
+                              padding: 9,
+                              backgroundColor: p.field,
+                              borderColor: p.border,
+                              borderWidth: 1,
+                              borderLeftWidth: 3,
+                              borderLeftColor: p.lavender,
+                              borderRadius: 12,
+                              gap: 4,
+                            }}
+                          >
+                            <Text style={{ color: p.lavender }}>
+                              {clock.format(new Date(item.startsAt))} –{" "}
+                              {clock.format(new Date(item.endsAt))}
+                            </Text>
+                            <Text style={{ fontWeight: "600" }}>
+                              {item.serviceName}
+                            </Text>
+                            <Text style={{ fontSize: 13, color: p.muted }}>
+                              {appointments.visitMinutes(item)} dk ·{" "}
+                              {item.staffName ?? "Uzman atanmamış"}
+                            </Text>
+                            {item.customerName && (
+                              <Text>{item.customerName}</Text>
+                            )}
+                            <Text style={{ color: p.muted }}>
+                              {statusLabels[item.status]}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ))}
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          )}
           {page.nextCursor && (
             <Pressable
               accessibilityRole="button"

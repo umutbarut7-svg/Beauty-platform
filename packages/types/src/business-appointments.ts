@@ -72,7 +72,11 @@ export function parseDayAppointment(input: unknown, businessId: string) {
   };
 }
 export type DayAppointment = ReturnType<typeof parseDayAppointment>;
-export { expertColumns } from "./expert-columns.js";
+export {
+  expertColumns,
+  appointmentTimeline,
+  visitMinutes,
+} from "./expert-columns.js";
 export function parseAppointmentDay(
   input: unknown,
   businessId: string,

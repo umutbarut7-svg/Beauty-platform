@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { expertColumns } from "./expert-columns.js";
+import {
+  expertColumns,
+  appointmentTimeline,
+  visitMinutes,
+} from "./expert-columns.js";
 import { stockPreview, parseProduct } from "./business-inventory.js";
 it("keeps namesakes separate and sorts loaded appointments without mutating the page", () => {
   const later = {
@@ -47,4 +51,47 @@ it("previews actual usage once against scoped stock and excludes planned quantit
   );
   expect(stockPreview("other", product, actual, "adet")).not.toContain("170");
   expect(product.stockQuantity).toBe("215");
+});
+
+it("aligns simultaneous starts, keeps repeated staff slots and measures actual elapsed minutes", () => {
+  const base = {
+    id: "1",
+    expertId: "a",
+    staffName: "A",
+    startsAt: "2026-12-17T06:00:00Z",
+    endsAt: "2026-12-17T07:05:00Z",
+  };
+  const columns = expertColumns([
+    base,
+    { ...base, id: "2", expertId: "b" },
+    { ...base, id: "3" },
+    { ...base, id: "4", expertId: "b", startsAt: "2026-12-17T06:15:00Z" },
+  ]);
+  const rows = appointmentTimeline(columns, "Europe/Istanbul");
+  expect(rows.map((r) => r.label)).toEqual(["09:00", "09:15"]);
+  expect(rows[0]?.cells.map((c) => c.items.map((x) => x.id))).toEqual([
+    ["1", "3"],
+    ["2"],
+  ]);
+  expect(rows[1]?.cells[0]?.column).toBe(1);
+  expect(visitMinutes(base)).toBe(65);
+  const fallback = {
+    ...base,
+    startsAt: "2026-10-25T00:30:00Z",
+    endsAt: "2026-10-25T01:30:00Z",
+  };
+  const repeated = appointmentTimeline(
+    expertColumns([
+      fallback,
+      {
+        ...fallback,
+        id: "5",
+        startsAt: fallback.endsAt,
+        endsAt: "2026-10-25T02:30:00Z",
+      },
+    ]),
+    "Europe/Berlin",
+  );
+  expect(repeated.map((r) => r.label)).toEqual(["02:30", "02:30"]);
+  expect(visitMinutes(fallback)).toBe(60);
 });
