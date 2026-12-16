@@ -12,6 +12,7 @@ import {
   areas,
   included,
   careDates,
+  previousCareDates,
   careHistory,
   sessionChange,
   planError,
@@ -171,6 +172,41 @@ function EditPlan({
       )}
       {field("goal", "Bakım hedefim", 120)}
       {field("step", "Planladığım adım", 220)}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {(
+          [
+            [0, "Bugün"],
+            [1, "Yarın"],
+            [7, "1 hafta sonra"],
+          ] as const
+        ).map(([offset, label]) => {
+          const date = todayIso(offset);
+          const selected = draft.date === date;
+          return (
+            <Pressable
+              key={offset}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                set({ ...draft, date });
+                warn("");
+                ask(false);
+              }}
+              style={{
+                minHeight: 44,
+                paddingHorizontal: 12,
+                justifyContent: "center",
+                borderRadius: 12,
+                backgroundColor: selected ? p.raised : p.field,
+              }}
+            >
+              <Text style={{ color: selected ? p.lavender : p.muted }}>
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       {field("date", "Takip tarihi (YYYY-MM-DD)", 10)}
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
         {([0, 1, 7, 14, 28, -1] as const).map((v, i) => (
@@ -393,6 +429,8 @@ export function CarePlanner({
       },
       suggest(step) {
         if (
+          !active ||
+          externalBusy ||
           pending ||
           failure ||
           lock.current ||
@@ -406,12 +444,13 @@ export function CarePlanner({
         return true;
       },
     }),
-    [pending, failure, editing, choice, suggestion],
+    [active, externalBusy, pending, failure, editing, choice, suggestion],
   );
   const plans = { ...temporary, ...saved };
   const busy = externalBusy || pending;
   const today = todayIso();
   const dates = careDates(plans, choice, today);
+  const previous = previousCareDates(saved, choice, today);
   const history = careHistory(saved, choice, today);
   const due = dates.filter(
     (d) =>
@@ -420,7 +459,7 @@ export function CarePlanner({
       !plans[d.area]?.completed?.includes(today),
   );
   async function change(area: Area, action: string, data: object) {
-    if (busy || lock.current) return;
+    if (!active || busy || failure || lock.current) return;
     lock.current = true;
     const id = epoch.current;
     wait(true);
@@ -495,11 +534,11 @@ export function CarePlanner({
           style={{ padding: 12 }}
         >
           <Text accessibilityRole="alert">
-            Kayıt doğrulanamadı. Güncel takvimi yeniden yükle ›
+            Takvim doğrulanamadı. Değişiklik yapmadan önce yeniden yükle ›
           </Text>
         </Pressable>
       )}
-      {open && !pending && (
+      {open && !pending && !failure && (
         <>
           <Text style={{ fontSize: 13, color: p.muted, lineHeight: 19 }}>
             İzin verirsen programın hesabında saklanır. Hatırlatmalar yalnız bu
@@ -617,6 +656,7 @@ export function CarePlanner({
                         paddingVertical: 10,
                         flexDirection: "row",
                         justifyContent: "space-between",
+                        alignItems: "center",
                         flexWrap: "wrap",
                       }}
                     >
@@ -624,6 +664,31 @@ export function CarePlanner({
                       <Text style={{ color: p.lavender }}>
                         ✓ {labels[area]}
                       </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          labels[area] +
+                          " " +
+                          date.split("-").reverse().join(".") +
+                          " tamamlanmasını geri al"
+                        }
+                        disabled={busy}
+                        onPress={() =>
+                          void change(area, "progress", {
+                            day: date,
+                            done: false,
+                          })
+                        }
+                        style={{
+                          minHeight: 44,
+                          justifyContent: "center",
+                          paddingHorizontal: 8,
+                        }}
+                      >
+                        <Text style={{ color: p.lavender, fontSize: 13 }}>
+                          Geri al
+                        </Text>
+                      </Pressable>
                     </View>
                   ))}
                   {limit > 0 && history.length > limit && (
@@ -637,6 +702,40 @@ export function CarePlanner({
                   )}
                 </View>
               )}
+              {previous.map(({ area, date }) => (
+                <View
+                  key={area + date}
+                  style={{
+                    borderTopWidth: 1,
+                    borderTopColor: p.border,
+                    paddingVertical: 9,
+                  }}
+                >
+                  <Text style={{ fontWeight: "600", color: p.muted }}>
+                    Önceki takip · {labels[area]} ·{" "}
+                    {date.split("-").reverse().join(".")}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={
+                      labels[area] +
+                      " " +
+                      date.split("-").reverse().join(".") +
+                      " tamamladım"
+                    }
+                    accessibilityState={{ checked: false }}
+                    disabled={busy}
+                    onPress={() =>
+                      void change(area, "progress", { day: date, done: true })
+                    }
+                    style={{ minHeight: 44, justifyContent: "center" }}
+                  >
+                    <Text style={{ color: p.lavender }}>
+                      ☐ O gün tamamladım
+                    </Text>
+                  </Pressable>
+                </View>
+              ))}
               {!!dates.length && (
                 <Text style={{ fontSize: 13, color: p.muted, marginTop: 7 }}>
                   Takip tarihleri · Her alanda en fazla üç tarih

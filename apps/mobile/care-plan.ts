@@ -24,7 +24,63 @@ export function planError(draft: Plan, today = todayIso()) {
   )
     return "Hedefini ve bakım adımını yaz.";
   if (![-1, 0, 1, 7, 14, 28].includes(draft.interval)) return "Sıklığı seç.";
+  if (!/^20\d{2}-/.test(draft.date)) return "2000–2099 arasında bir tarih seç.";
   return bookingDateError(draft.date, today);
+}
+// A missed recurring check-in must not disappear from the calendar the next
+// day. Offer only the latest scheduled day before today, not an invented
+// historical step or an unbounded list of overdue appointments.
+export function previousCareDates(
+  plans: Plans,
+  choice: Selection,
+  today: string,
+) {
+  if (bookingDateError(today, "2000-01-01")) return [];
+  const yesterday = new Date(today + "T12:00:00Z");
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  return areas
+    .flatMap((area) => {
+      const entry = plans[area];
+      if (
+        !included(choice, area) ||
+        !entry?.revision ||
+        !entry.interval ||
+        planError(entry, "2000-01-01") ||
+        entry.date >= today
+      )
+        return [];
+      const origin = new Date(entry.date + "T12:00:00Z");
+      let date: string;
+      if (entry.interval === -1) {
+        const occurrence = (monthOffset: number) => {
+          const last = new Date(
+            Date.UTC(
+              yesterday.getUTCFullYear(),
+              yesterday.getUTCMonth() + monthOffset + 1,
+              0,
+              12,
+            ),
+          );
+          last.setUTCDate(Math.min(last.getUTCDate(), origin.getUTCDate()));
+          return last;
+        };
+        const candidate = occurrence(0);
+        date = (candidate > yesterday ? occurrence(-1) : candidate)
+          .toISOString()
+          .slice(0, 10);
+      } else {
+        const count = Math.floor(
+          (yesterday.getTime() - origin.getTime()) /
+            (86400000 * entry.interval),
+        );
+        date = new Date(origin.getTime() + count * entry.interval * 86400000)
+          .toISOString()
+          .slice(0, 10);
+      }
+      if (date < entry.date || entry.completed?.includes(date)) return [];
+      return [{ area, date }];
+    })
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 // Expand civil days in UTC to avoid DST or time-zone changes shifting a follow-up.
 export function careDates(
