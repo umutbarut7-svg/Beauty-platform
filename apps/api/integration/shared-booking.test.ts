@@ -778,7 +778,14 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       expect((await quotes(bad)).statusCode).toBe(400);
     await db.service.update({
       where: { id: serviceId },
-      data: { measure: "adet · 50–65 cm" },
+      data: {
+        serviceGroup: "Kaynak",
+        subgroup: "Mikro kaynak",
+        series: "Gold",
+        modelName: "Doğal",
+        measure: "adet · 50–65 cm",
+        name: "Kaynak · Mikro kaynak · Gold · Doğal · adet · 50–65 cm",
+      },
     });
     const slots = await quotes("50");
     expect(slots.statusCode).toBe(200);

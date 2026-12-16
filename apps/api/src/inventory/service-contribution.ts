@@ -110,11 +110,14 @@ export async function readServiceContribution(
             CASE WHEN cardinality(a.ids) = 1 THEN a.price
               WHEN a."bookedServiceLines"->(item.ord::int - 1)->>'serviceId' = item.id
                 AND a."bookedServiceLines"->(item.ord::int - 1)->>'price' ~ '^[0-9]{1,10}[.][0-9]{2}$'
-              THEN (a."bookedServiceLines"->(item.ord::int - 1)->>'price')::numeric END)
+              THEN (a."bookedServiceLines"->(item.ord::int - 1)->>'price')::numeric
+                * CASE WHEN NOT ((a."bookedServiceLines"->(item.ord::int - 1)) ? 'quantity') THEN 1
+                       WHEN a."bookedServiceLines"->(item.ord::int - 1)->>'quantity' ~ '^[1-9][0-9]{0,2}$'
+                       THEN (a."bookedServiceLines"->(item.ord::int - 1)->>'quantity')::numeric END END)
           END AS gross
       ) quote
       CROSS JOIN LATERAL (
-        SELECT CASE WHEN ticket.id IS NULL THEN quote.gross ELSE part."unitAmountMinor"::numeric END AS net,
+        SELECT CASE WHEN ticket.id IS NULL THEN quote.gross ELSE part."unitAmountMinor"::numeric * part.quantity END AS net,
                (cardinality(a.ids) > 1 OR billed.products > 0) AS shared
       ) sale
       CROSS JOIN LATERAL (

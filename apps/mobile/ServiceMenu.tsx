@@ -134,9 +134,8 @@ function Group({
               ? [
                   "Seçili",
                   active.series,
-                  active.name,
-                  active.modelName,
-                  active.measure,
+                  active.modelName || active.name,
+                  active.measure?.replace(/^adet(?:$|\s*·\s*)/i, ""),
                 ]
                   .filter(Boolean)
                   .join(" · ")

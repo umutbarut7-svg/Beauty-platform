@@ -2,6 +2,7 @@ import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
+  bookingBasket,
   salonImport as setup,
   portfolio,
   businessManagement as m,
@@ -159,6 +160,10 @@ export function BusinessSetup({
     await load();
   }
 
+  const byUnit = bookingBasket.perUnit(option?.measure);
+  const sizeText = byUnit
+    ? option!.measure.trimStart().replace(/^adet(?:$|\s*·\s*)/i, "")
+    : (option?.measure ?? "");
   function serviceFields(record?: m.Service): m.ServiceFields {
     return {
       categoryId,
@@ -492,12 +497,63 @@ export function BusinessSetup({
           {field("Model", option.modelName, (modelName) =>
             setOption({ ...option, modelName }),
           )}
-          {field("Ölçü (isteğe bağlı)", option.measure, (measure) =>
-            setOption({ ...option, measure }),
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Adet başına fiyatlandır"
+            disabled={busy}
+            accessibilityState={{ checked: byUnit, disabled: busy }}
+            onPress={() =>
+              setOption({
+                ...option,
+                measure: byUnit
+                  ? sizeText
+                  : sizeText.trim()
+                    ? "adet · " + sizeText.trim()
+                    : "adet",
+              })
+            }
+            style={{
+              minHeight: 48,
+              padding: 12,
+              borderWidth: 1,
+              borderColor: byUnit ? palette.lavender : palette.border,
+              backgroundColor: byUnit ? palette.raised : palette.field,
+              borderRadius: 14,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <Text style={{ flex: 1, fontWeight: "600" }}>
+              Adet başına fiyatlandır
+            </Text>
+            <Text style={{ color: palette.lavender }}>
+              {byUnit ? "Açık ✓" : "Kapalı"}
+            </Text>
+          </Pressable>
+          {field("Ölçü (isteğe bağlı)", sizeText, (measure) =>
+            setOption({
+              ...option,
+              measure: byUnit
+                ? measure.trim()
+                  ? "adet · " + measure
+                  : "adet"
+                : measure,
+            }),
+          )}
+          {byUnit && (
+            <Text style={{ color: palette.muted, fontSize: 13 }}>
+              Fiyat tek adet içindir. Süre, randevunun tamamı içindir. Stok,
+              gerçek kullanım kaydedildiğinde düşer.
+            </Text>
           )}
         </>
       )}
-      {field("Fiyat (ondalık metin)", price, setPrice)}
+      {field(
+        byUnit ? "Birim fiyat (adet)" : "Fiyat (ondalık metin)",
+        price,
+        setPrice,
+      )}
       {field("Para birimi", currency, setCurrency)}
       {field("Süre (dakika)", duration, setDuration)}
       {button("Hizmet ekle", async () => {

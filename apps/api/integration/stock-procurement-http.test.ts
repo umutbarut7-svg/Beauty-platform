@@ -562,7 +562,8 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
     const booked = split.map(({ id, name }, index) => ({
       serviceId: id,
       name,
-      price: index ? "40.00" : "60.00",
+      price: index ? "40.00" : "1.20",
+      quantity: index ? 1 : 50,
     }));
     const visit = await db.appointment.create({
       data: {
@@ -595,8 +596,8 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
             kind: "SERVICE",
             referenceId: id,
             label: name,
-            quantity: 1,
-            unitAmountMinor: index ? 3600n : 5400n,
+            quantity: index ? 1 : 50,
+            unitAmountMinor: index ? 3600n : 108n,
           })),
         },
       },
