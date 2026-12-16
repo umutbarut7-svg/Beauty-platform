@@ -110,6 +110,10 @@ export class AgentPlanner {
   }
   private businessTool(text: string): string | undefined {
     const matches = [
+      [
+        /^gün sonu kasa kontrolü$|^daily cash closing status$/u,
+        "financial.daily_close_status",
+      ],
       [/^düşük stoktaki ürünler$|^low stock products$/u, "inventory.low_stock"],
       [
         /^gelir ve gider tahmini$|^revenue and expense forecast$/u,

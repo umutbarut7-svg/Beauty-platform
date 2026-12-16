@@ -4,6 +4,7 @@ export type BusinessAssistantDestination =
   | "recovery"
   | "inventory"
   | "finance"
+  | "daily-close"
   | "contribution";
 
 export const businessAssistantDestinationLabels: Record<
@@ -16,9 +17,13 @@ export const businessAssistantDestinationLabels: Record<
   contribution: "Hizmet katkısını incele",
   inventory: "Ürün ve stok kayıtlarını aç",
   finance: "Finansal tahmini aç",
+  "daily-close": "Gün sonu mutabakatını aç",
 };
 
-type OperationsTool = "inventory.low_stock" | "financial.forecast_summary";
+type OperationsTool =
+  | "inventory.low_stock"
+  | "financial.forecast_summary"
+  | "financial.daily_close_status";
 
 const units: Readonly<Record<string, string>> = {
   UNIT: "adet",
@@ -34,6 +39,39 @@ function record(value: unknown): Record<string, unknown> | null {
 
 export function businessOperationsResult(tool: OperationsTool, value: unknown) {
   const result = record(value);
+  if (tool === "financial.daily_close_status") {
+    if (
+      !result ||
+      typeof result.day !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(result.day) ||
+      typeof result.netExpenseRecorded !== "boolean"
+    )
+      return null;
+    const counts = [
+      [result.open, "açık kasa"],
+      [result.balanced, "farksız kapanış"],
+      [result.discrepancy, "sayım farkı olan kapanış"],
+    ] as const;
+    const rows: string[] = [];
+    for (const [count, label] of counts) {
+      if (
+        typeof count !== "number" ||
+        !Number.isSafeInteger(count) ||
+        count < 0
+      )
+        return null;
+      if (count) rows.push(count + " " + label);
+    }
+    return {
+      title: "Gün sonu kasa kontrolü · " + result.day,
+      rows,
+      empty: "Bu işletme günü için kasa vardiyası yok.",
+      detail: result.netExpenseRecorded
+        ? "Gün sonu raporunda net işletme gideri var."
+        : null,
+      destination: "daily-close" as const,
+    };
+  }
   if (!result || typeof result.hasMore !== "boolean") return null;
   const rows: string[] = [];
 

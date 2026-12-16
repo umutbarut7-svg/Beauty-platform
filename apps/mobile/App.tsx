@@ -3105,6 +3105,7 @@ export default function App() {
                             if (
                               kind !== "inventory.low_stock" &&
                               kind !== "financial.forecast_summary" &&
+                              kind !== "financial.daily_close_status" &&
                               kind !== "business_intelligence.insights" &&
                               kind !== "business_intelligence.opportunities" &&
                               kind !==
@@ -3121,12 +3122,15 @@ export default function App() {
                                 onOpen={(destination) => {
                                   if (
                                     destination === "finance" ||
+                                    destination === "daily-close" ||
                                     destination === "contribution"
                                   ) {
                                     setInsightSection(
                                       destination === "contribution"
                                         ? "contribution"
-                                        : "growth",
+                                        : destination === "daily-close"
+                                          ? "cash"
+                                          : "growth",
                                     );
                                     workspaceScroll.current?.scrollTo({ y: 0 });
                                     return;

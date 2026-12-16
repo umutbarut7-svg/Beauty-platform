@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { ToolRegistry } from "./tool-registry.service.js";
-function registry(search = vi.fn(), ledgerForecast = vi.fn()) {
+function registry(
+  search = vi.fn(),
+  ledgerForecast = vi.fn(),
+  dailyClose = vi.fn(),
+) {
   return new ToolRegistry(
     { search } as never,
     { calculate: vi.fn() } as never,
@@ -29,7 +33,7 @@ function registry(search = vi.fn(), ledgerForecast = vi.fn()) {
     } as never,
     { business: { findFirst: vi.fn() } } as never,
     { lowStockOverview: vi.fn() } as never,
-    { ledgerForecast } as never,
+    { ledgerForecast, dailyClose } as never,
   );
 }
 describe("tool registry", () => {
@@ -81,6 +85,43 @@ describe("tool registry", () => {
         limit: 20,
       }),
     );
+  });
+  it("reports cash counts without exposing drawer amounts or operator names", async () => {
+    const dailyClose = vi.fn().mockResolvedValue({
+      day: "2026-12-16",
+      totals: [{ operatingExpenseMinor: "1234" }],
+      shifts: [
+        { closedAt: null, openingMinor: "9999" },
+        {
+          closedAt: "2026-12-16T12:00:00Z",
+          closingVarianceMinor: "0",
+          closedByName: "Hidden",
+        },
+        { closedAt: "2026-12-16T12:00:00Z", closingVarianceMinor: "-5" },
+      ],
+    });
+    const registryWithClose = registry(vi.fn(), vi.fn(), dailyClose);
+    const tool = registryWithClose.get("financial.daily_close_status");
+    const user = {
+      id: "owner",
+      email: "owner@test",
+      role: "BUSINESS_OWNER",
+    } as const;
+    expect(tool.operationType).toBe("READ");
+    expect(() =>
+      registryWithClose.validate(tool, { businessId: "other" }),
+    ).toThrow();
+    await expect(
+      tool.execute({}, { user, businessId: "b", sessionId: "s" }),
+    ).resolves.toEqual({
+      day: "2026-12-16",
+      open: 1,
+      balanced: 1,
+      discrepancy: 1,
+      netExpenseRecorded: true,
+    });
+    expect(dailyClose).toHaveBeenCalledOnce();
+    expect(dailyClose).toHaveBeenCalledWith(user, "b");
   });
   it("summarizes tenant ledger projections without leaking financial values", async () => {
     const ledgerForecast = vi.fn().mockResolvedValue({

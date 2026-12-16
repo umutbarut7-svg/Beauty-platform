@@ -49,3 +49,25 @@ describe("business operations results", () => {
     ).toBeNull();
   });
 });
+
+it("turns day close counts into the finance shortcut and rejects invalid counts", () => {
+  const summary = {
+    day: "2026-12-16",
+    open: 1,
+    balanced: 0,
+    discrepancy: 2,
+    netExpenseRecorded: true,
+  };
+  expect(
+    businessOperationsResult("financial.daily_close_status", summary),
+  ).toMatchObject({
+    destination: "daily-close",
+    rows: ["1 açık kasa", "2 sayım farkı olan kapanış"],
+  });
+  expect(
+    businessOperationsResult("financial.daily_close_status", {
+      ...summary,
+      discrepancy: -1,
+    }),
+  ).toBeNull();
+});

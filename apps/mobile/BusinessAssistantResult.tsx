@@ -11,6 +11,7 @@ import {
 type Kind =
   | "inventory.low_stock"
   | "financial.forecast_summary"
+  | "financial.daily_close_status"
   | "business_intelligence.insights"
   | "business_intelligence.opportunities"
   | "business_intelligence.recommendations"
@@ -33,7 +34,11 @@ export { marketplaceObservationView };
 // Parent supplies actual tool identity and authorized business-scoped response.
 // Observations are historical, not live booking availability or verified conversions.
 export function BusinessAssistantResult({ kind, result, onOpen, busy }: Props) {
-  if (kind === "inventory.low_stock" || kind === "financial.forecast_summary") {
+  if (
+    kind === "inventory.low_stock" ||
+    kind === "financial.forecast_summary" ||
+    kind === "financial.daily_close_status"
+  ) {
     const overview = businessOperationsResult(kind, result);
     if (!overview) return <Text>İşletme kayıtları doğrulanamadı.</Text>;
     return (

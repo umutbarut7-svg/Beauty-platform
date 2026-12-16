@@ -11,6 +11,7 @@ export const assistantPrompts: Record<AssistantKind, readonly string[]> = {
     "Müşteri kazanımı",
     "Gelirimi artır",
     "Gelir ve gider tahmini",
+    "Gün sonu kasa kontrolü",
     "Düşük stoktaki ürünler",
     "Hizmet talebi",
     "Boş saat kapasite",

@@ -666,18 +666,21 @@ export default function HomePage() {
                           ? "management"
                           : destination === "recovery"
                             ? "customers"
-                            : destination === "contribution"
+                            : destination === "contribution" ||
+                                destination === "daily-close"
                               ? "finance"
                               : destination,
                         destination === "inventory"
                           ? "business-stock-heading"
                           : destination === "finance"
                             ? "business-forecast-heading"
-                            : destination === "recovery"
-                              ? "business-recovery-heading"
-                              : destination === "contribution"
-                                ? "business-service-contribution"
-                                : undefined,
+                            : destination === "daily-close"
+                              ? "business-close"
+                              : destination === "recovery"
+                                ? "business-recovery-heading"
+                                : destination === "contribution"
+                                  ? "business-service-contribution"
+                                  : undefined,
                       )
                     }
                     api={api}

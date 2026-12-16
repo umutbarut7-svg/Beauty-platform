@@ -80,6 +80,7 @@ export class AgentAuthorizationService {
         "business.get",
         "inventory.low_stock",
         "financial.forecast_summary",
+        "financial.daily_close_status",
         "business_intelligence.metrics",
         "business_intelligence.insights",
         "business_intelligence.opportunities",

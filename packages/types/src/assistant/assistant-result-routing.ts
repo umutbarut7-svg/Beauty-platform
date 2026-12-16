@@ -15,6 +15,7 @@ const tools = {
   BUSINESS_GROWTH: [
     "inventory.low_stock",
     "financial.forecast_summary",
+    "financial.daily_close_status",
     "business_intelligence.insights",
     "business_intelligence.opportunities",
     "business_intelligence.recommendations",

@@ -308,6 +308,32 @@ export class ToolRegistry {
           };
         },
       ),
+      this.tool(
+        "financial.daily_close_status",
+        "READ",
+        false,
+        [],
+        async (_i, c) => {
+          const report = await monetization.dailyClose(c.user, c.businessId);
+          let open = 0;
+          let balanced = 0;
+          let discrepancy = 0;
+          for (const shift of report.shifts) {
+            if (!shift.closedAt) open++;
+            else if (shift.closingVarianceMinor === "0") balanced++;
+            else discrepancy++;
+          }
+          return {
+            day: report.day,
+            open,
+            balanced,
+            discrepancy,
+            netExpenseRecorded: report.totals.some(
+              (total) => total.operatingExpenseMinor !== "0",
+            ),
+          };
+        },
+      ),
       this.tool("business_intelligence.metrics", "READ", false, [], (_i, c) =>
         businessIntelligence.metrics(c.user, c.businessId),
       ),
