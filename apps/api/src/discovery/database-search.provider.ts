@@ -67,14 +67,49 @@ export class DatabaseSearchProvider implements SearchProvider {
     const duration: Record<string, number> = {};
     if (q.minDurationMinutes !== undefined) duration.gte = q.minDurationMinutes;
     if (q.maxDurationMinutes !== undefined) duration.lte = q.maxDurationMinutes;
+    // Explicit catalogue filters must remain valid after a category is
+    // unpublished. They also need an active, accepting staff/service assignment,
+    // independently of the business verification badge.
+    const exactCatalogue =
+      q.serviceTypeId !== undefined || q.subcategoryId !== undefined;
     const serviceWhere: Record<string, unknown> = {
       isActive: true,
       isBookable: true,
       category: { isActive: true },
       ...(q.serviceId ? { id: q.serviceId } : {}),
       ...(q.currency ? { currency: q.currency.toUpperCase() } : {}),
-      ...(q.subcategoryId ? { platformSubcategoryId: q.subcategoryId } : {}),
-      ...(q.serviceTypeId ? { platformServiceTypeId: q.serviceTypeId } : {}),
+      ...(q.subcategoryId
+        ? {
+            platformSubcategoryId: q.subcategoryId,
+            platformSubcategory: {
+              isActive: true,
+              category: { isActive: true },
+            },
+          }
+        : {}),
+      ...(q.serviceTypeId
+        ? {
+            platformServiceTypeId: q.serviceTypeId,
+            platformServiceType: {
+              isActive: true,
+              category: { isActive: true },
+              OR: [
+                { subcategoryId: null },
+                { subcategory: { isActive: true } },
+              ],
+            },
+          }
+        : {}),
+      ...(exactCatalogue
+        ? {
+            staffProfiles: {
+              some: {
+                isActive: true,
+                staff: { isActive: true, acceptsBookings: true },
+              },
+            },
+          }
+        : {}),
       ...(q.capability
         ? {
             platformCategory: {
@@ -128,7 +163,8 @@ export class DatabaseSearchProvider implements SearchProvider {
             },
           }
         : {}),
-      ...(q.serviceId ||
+      ...(exactCatalogue ||
+      q.serviceId ||
       (q.service && q.entityType === "SERVICE") ||
       q.verifiedResultSkill ||
       (q.professionalSkill && needsServiceFilter)
@@ -145,7 +181,8 @@ export class DatabaseSearchProvider implements SearchProvider {
       ...(q.entityType === "SERVICE"
         ? { services: { some: serviceWhere } }
         : {}),
-      ...(q.entityType === "PROFESSIONAL" ||
+      ...(exactCatalogue ||
+      q.entityType === "PROFESSIONAL" ||
       q.professionalSkill ||
       q.verifiedResultSkill ||
       q.professionalId ||
@@ -358,7 +395,10 @@ export class DatabaseSearchProvider implements SearchProvider {
             title: true,
             portfolioLinks: true,
             services: {
-              where: { isActive: true },
+              where: {
+                isActive: true,
+                ...(exactCatalogue ? { service: serviceWhere } : {}),
+              },
               select: { serviceId: true },
             },
             _count: {
@@ -424,7 +464,7 @@ GROUP BY r."businessId",r."staffId"`
           services: r.services
             .filter(
               (service) =>
-                !q.verifiedResultSkill ||
+                (!exactCatalogue && !q.verifiedResultSkill) ||
                 r.staff.some((staff) =>
                   staff.services.some(
                     ({ serviceId }) => serviceId === service.id,
@@ -450,7 +490,8 @@ GROUP BY r."businessId",r."staffId"`
       })
       .filter(
         (candidate) =>
-          (!q.verifiedResultSkill || candidate.services.length > 0) &&
+          ((!exactCatalogue && !q.verifiedResultSkill) ||
+            candidate.services.length > 0) &&
           (!(q.service && q.entityType === "SERVICE") ||
             candidate.services.length > 0),
       );

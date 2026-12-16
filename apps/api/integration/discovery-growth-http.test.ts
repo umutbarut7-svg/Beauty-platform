@@ -472,6 +472,48 @@ it("connects published service discovery, consented demand and observed growth m
       bookings: "1",
       customers: "1",
     });
+    // A verified business can employ an unrelated or inactive specialist.
+    // An exact catalogue match must prove the active service assignment.
+    const unrelated = await db.staff.create({
+      data: {
+        businessId: business.id,
+        firstName: "CI",
+        lastName: "Unrelated",
+        displayName: "CI Unrelated",
+      },
+    });
+    const unrelatedService = await db.service.create({
+      data: {
+        businessId: business.id,
+        categoryId: service.categoryId,
+        name: "Unrelated CI",
+        slug: "ci-unrelated",
+        price: "50",
+        durationMinutes: 30,
+        currency: "TRY",
+      },
+    });
+    await db.staffProfileService.create({
+      data: {
+        businessId: business.id,
+        staffId: unrelated.id,
+        serviceId: unrelatedService.id,
+      },
+    });
+    await db.service.create({
+      data: {
+        businessId: business.id,
+        categoryId: service.categoryId,
+        name: "Unassigned CI",
+        slug: "ci-unassigned",
+        price: "50",
+        durationMinutes: 30,
+        currency: "TRY",
+        platformCategoryId: sector.id,
+        platformSubcategoryId: movement.id,
+        platformServiceTypeId: serviceType.id,
+      },
+    });
     const filtered =
       await anonymous.request<DiscoverySearchResponse>(filteredPath);
     expect(filtered.items).toEqual([
@@ -484,6 +526,46 @@ it("connects published service discovery, consented demand and observed growth m
     ]);
     const sectorMatch = filtered.items[0];
     if (!sectorMatch) throw new Error("Missing published sector match");
+    expect(sectorMatch.professionals.map(({ id }) => id)).toEqual([staff.id]);
+    expect(
+      (
+        await anonymous.request<DiscoverySearchResponse>(
+          "/discovery/professionals?" +
+            new URLSearchParams({
+              city,
+              serviceTypeId: serviceType.id,
+              professionalId: unrelated.id,
+              verifiedOnly: "true",
+            }),
+        )
+      ).items,
+    ).toEqual([]);
+    await db.platformServiceType.update({
+      where: { id: serviceType.id },
+      data: { isActive: false },
+    });
+    expect(
+      (await anonymous.request<DiscoverySearchResponse>(filteredPath)).items,
+    ).toEqual([]);
+    await db.platformServiceType.update({
+      where: { id: serviceType.id },
+      data: { isActive: true },
+    });
+    await db.staffProfileService.update({
+      where: {
+        staffId_serviceId: { staffId: staff.id, serviceId: service.id },
+      },
+      data: { isActive: false },
+    });
+    expect(
+      (await anonymous.request<DiscoverySearchResponse>(filteredPath)).items,
+    ).toEqual([]);
+    await db.staffProfileService.update({
+      where: {
+        staffId_serviceId: { staffId: staff.id, serviceId: service.id },
+      },
+      data: { isActive: true },
+    });
     const discovered = await serviceMatch.readMatchPublication(
       anonymous,
       { ...sectorMatch, services: [...sectorMatch.services] },
