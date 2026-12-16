@@ -40,6 +40,24 @@ export const resultSelect = {
   satisfaction: { select: { outcome: true, createdAt: true } },
 } as const;
 
+const publicStaffSelect = {
+  id: true,
+  displayName: true,
+  title: true,
+  portfolioLinks: true,
+  portfolioApprovedAt: true,
+  portfolioApprovedBy: true,
+  locations: { select: { locationId: true } },
+  services: {
+    where: { isActive: true },
+    select: { serviceId: true },
+  },
+} satisfies Prisma.StaffSelect;
+
+type PublicStaffRow = Prisma.StaffGetPayload<{
+  select: typeof publicStaffSelect;
+}>;
+
 @Injectable()
 export class MvpService {
   constructor(
@@ -127,19 +145,7 @@ export class MvpService {
         },
         staff: {
           where: { isActive: true, acceptsBookings: true },
-          select: {
-            id: true,
-            displayName: true,
-            title: true,
-            portfolioLinks: true,
-            portfolioApprovedAt: true,
-            portfolioApprovedBy: true,
-            locations: { select: { locationId: true } },
-            services: {
-              where: { isActive: true },
-              select: { serviceId: true },
-            },
-          },
+          select: publicStaffSelect,
           take: 100,
         },
       },
@@ -147,21 +153,14 @@ export class MvpService {
     if (!business) throw new NotFoundException("Public business not found");
     return {
       ...business,
-      staff: business.staff.map(
-        ({
-          portfolioLinks,
-          portfolioApprovedAt,
-          portfolioApprovedBy,
-          ...person
-        }) => ({
-          ...person,
-          portfolioLinks: publicPortfolio({
-            portfolioLinks,
-            portfolioApprovedAt,
-            portfolioApprovedBy,
-          }),
-        }),
-      ),
+      staff: business.staff.map((person: PublicStaffRow) => ({
+        id: person.id,
+        displayName: person.displayName,
+        title: person.title,
+        locations: person.locations,
+        services: person.services,
+        portfolioLinks: publicPortfolio(person),
+      })),
       inventoryAvailable: inventoryEnabled(),
     };
   }

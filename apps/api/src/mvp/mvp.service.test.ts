@@ -16,6 +16,9 @@ it("projects approved portfolio links into the public catalogue without exposing
       portfolioLinks: links,
       portfolioApprovedAt: new Date(),
       portfolioApprovedBy: "private-owner",
+      locations: [{ locationId: "l" }],
+      services: [{ serviceId: "s" }],
+      email: "private@example.test",
     },
     {
       id: "q",
@@ -24,6 +27,8 @@ it("projects approved portfolio links into the public catalogue without exposing
       portfolioLinks: links,
       portfolioApprovedAt: null,
       portfolioApprovedBy: null,
+      locations: [],
+      services: [],
     },
   ];
   const findFirst = vi.fn().mockResolvedValue({ id: "b", staff });
@@ -34,8 +39,22 @@ it("projects approved portfolio links into the public catalogue without exposing
   );
   const catalog = await service.catalog("b");
   expect(catalog.staff).toEqual([
-    { id: "p", displayName: "CI", title: "Expert", portfolioLinks: links },
-    { id: "q", displayName: "Other", title: null, portfolioLinks: [] },
+    {
+      id: "p",
+      displayName: "CI",
+      title: "Expert",
+      locations: [{ locationId: "l" }],
+      services: [{ serviceId: "s" }],
+      portfolioLinks: links,
+    },
+    {
+      id: "q",
+      displayName: "Other",
+      title: null,
+      locations: [],
+      services: [],
+      portfolioLinks: [],
+    },
   ]);
   expect(findFirst.mock.calls[0]?.[0].where).toEqual({
     id: "b",
