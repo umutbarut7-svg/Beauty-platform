@@ -153,6 +153,10 @@ type Business = {
   isVerified: boolean;
   description?: string;
   timezone?: string;
+  coverImageUrl?: string | null;
+  logoUrl?: string | null;
+  city?: string | null;
+  district?: string | null;
 };
 const discoveryModes = {
   service: { path: "services", label: "Hizmet" },
@@ -2698,30 +2702,20 @@ export default function App() {
             {mode === "business" && screen === "workspace" && (
               <>
                 {business?.timezone ? (
-                  <>
-                    <View style={styles.row}>
-                      <View style={styles.avatar}>
-                        <StudioIcon name="workspace" size={22} />
-                      </View>
-                      <Text style={[styles.title, { flex: 1 }]}>
-                        {business.name}
-                      </Text>
-                    </View>
-                    <BusinessHome
-                      key={JSON.stringify([
-                        user.id,
-                        business.id,
-                        business.canReadFinance,
-                        business.canManageSchedule,
-                        business.canManageAppointments,
-                      ])}
-                      api={api}
-                      b={business}
-                      role={user.role}
-                      busy={busy}
-                      open={openWorkspaceDestination}
-                    />
-                  </>
+                  <BusinessHome
+                    key={JSON.stringify([
+                      user.id,
+                      business.id,
+                      business.canReadFinance,
+                      business.canManageSchedule,
+                      business.canManageAppointments,
+                    ])}
+                    api={api}
+                    b={business}
+                    role={user.role}
+                    busy={busy}
+                    open={openWorkspaceDestination}
+                  />
                 ) : (
                   <Text style={styles.title}>İşletmem</Text>
                 )}
@@ -2765,13 +2759,15 @@ export default function App() {
                   <>
                     <View style={styles.card}>
                       {!business.timezone && (
-                        <Text style={styles.heading}>{business.name}</Text>
+                        <>
+                          <Text style={styles.heading}>{business.name}</Text>
+                          <Text style={styles.small}>
+                            {business.isVerified
+                              ? "Doğrulanmış işletme"
+                              : "Doğrulama bekleniyor"}
+                          </Text>
+                        </>
                       )}
-                      <Text style={styles.small}>
-                        {business.isVerified
-                          ? "Doğrulanmış işletme"
-                          : "Doğrulama bekleniyor"}
-                      </Text>
                       {business.timezone && (
                         <TeamSchedule
                           key={JSON.stringify([

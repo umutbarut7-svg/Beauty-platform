@@ -122,6 +122,7 @@ export async function readWorkspaceDay(
             timeZone: zone,
           }),
           name: v.serviceName,
+          customer: v.customerName,
           staff: v.staffName,
         })),
       };

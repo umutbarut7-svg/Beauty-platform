@@ -477,9 +477,17 @@ export function ServiceMatchPanel({
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
+                      setBooking(null);
                       setSelected(null);
                       setSelected({
-                        publication: await m.readMatchPublication(api, b, s.id),
+                        publication: await m.readMatchPublication(
+                          api,
+                          b,
+                          s.id,
+                          {
+                            city: selectedCity,
+                          },
+                        ),
                         specialistIds:
                           mode === "professional"
                             ? (b.professionals?.map(

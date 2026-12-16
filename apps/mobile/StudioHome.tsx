@@ -5,6 +5,7 @@ import {
   historicalBookingTarget,
   readPublishedBooking,
   readWorkspaceDay,
+  storefront,
   type WorkspaceScope,
   type WorkspaceDay,
   type MvpApiClient,
@@ -302,7 +303,14 @@ export function BusinessHome({
   busy,
   open,
 }: Base & {
-  b: WorkspaceScope;
+  b: WorkspaceScope & {
+    name: string;
+    isVerified: boolean;
+    coverImageUrl?: string | null;
+    logoUrl?: string | null;
+    city?: string | null;
+    district?: string | null;
+  };
   role: string;
   open: (x: { screen: Screen; section?: InsightSection }) => void;
 }) {
@@ -310,6 +318,41 @@ export function BusinessHome({
     [data, setData] = useState<WorkspaceDay>(),
     [error, setError] = useState(false),
     [rev, setRev] = useState(0);
+  const [failedCover, setFailedCover] = useState<string>();
+  const cover = storefront.storefront(b).cover;
+  const place = [b.district, b.city].filter(Boolean).join(" · ");
+  const identity = (
+    <>
+      {cover && cover !== failedCover ? (
+        <Image
+          accessible={false}
+          accessibilityIgnoresInvertColors
+          source={{ uri: cover }}
+          resizeMode="cover"
+          onError={() => setFailedCover(cover)}
+          style={s.businessCover}
+        />
+      ) : (
+        <View style={s.businessPlaceholder}>
+          <StudioIcon name="workspace" size={26} />
+        </View>
+      )}
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text accessibilityRole="header" style={s.heading}>
+          {b.name}
+        </Text>
+        {!!place && <Text style={s.small}>{place}</Text>}
+        <Text style={s.small}>
+          {b.isVerified ? "Doğrulanmış işletme" : "Doğrulama bekleniyor"}
+        </Text>
+      </View>
+      {b.canManageSchedule && (
+        <Text aria-hidden style={s.action}>
+          ›
+        </Text>
+      )}
+    </>
+  );
   useEffect(() => {
     let live = true;
     void readWorkspaceDay(api, b, role).then(
@@ -326,6 +369,19 @@ export function BusinessHome({
   }, [api, b, role, rev]);
   return (
     <View style={s.stack}>
+      {b.canManageSchedule ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={b.name + " işletme ayarları"}
+          disabled={busy}
+          onPress={() => open({ screen: "setup" })}
+          style={s.businessIdentity}
+        >
+          {identity}
+        </Pressable>
+      ) : (
+        <View style={s.businessIdentity}>{identity}</View>
+      )}
       <Text style={s.kicker}>{data?.date ?? "Gün özeti"}</Text>
       {data?.money && (
         <Pressable
@@ -468,8 +524,16 @@ export function BusinessHome({
             <View key={x.id} style={s.agenda}>
               <StudioIcon name="bookings" size={20} />
               <View style={{ flex: 1 }}>
-                <Text style={{ fontWeight: "600" }}>{x.name}</Text>
-                {!!x.staff && <Text style={s.small}>{x.staff}</Text>}
+                <Text style={{ fontWeight: "600" }}>
+                  {x.customer || x.name}
+                </Text>
+                {(x.customer || x.staff) && (
+                  <Text style={s.small}>
+                    {[x.customer ? x.name : null, x.staff]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                )}
               </View>
               <View style={s.time}>
                 <Text style={s.action}>{x.time}</Text>
@@ -665,6 +729,31 @@ const useStudio = createThemedStyles((p) =>
       borderColor: p.border,
       borderTopWidth: 1,
       borderTopColor: p.lavender,
+    },
+    businessIdentity: {
+      backgroundColor: p.surface,
+      borderWidth: 1,
+      borderColor: p.border,
+      borderRadius: 18,
+      padding: 10,
+      gap: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      minHeight: 68,
+    },
+    businessCover: {
+      width: 74,
+      height: 62,
+      borderRadius: 11,
+      backgroundColor: p.field,
+    },
+    businessPlaceholder: {
+      width: 74,
+      height: 62,
+      borderRadius: 11,
+      backgroundColor: p.raised,
+      justifyContent: "center",
+      alignItems: "center",
     },
     kicker: {
       letterSpacing: 2,

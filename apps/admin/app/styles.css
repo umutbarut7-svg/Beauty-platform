@@ -970,3 +970,70 @@ main :where(form, section) :where(form, section) {
     grid-column: 1/-1;
   }
 }
+
+.oz-business-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 1.1rem;
+  background: var(--surface);
+}
+
+.oz-business-identity > div:last-child {
+  flex: 1 1 9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.oz-business-identity img,
+.oz-identity-icon {
+  width: 5.5rem;
+  height: 4.5rem;
+  flex: none;
+  border-radius: 0.75rem;
+  background: var(--raised);
+}
+
+.oz-business-identity img {
+  object-fit: cover;
+}
+
+.oz-identity-icon {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.oz-business-identity h2 {
+  margin: 0;
+  font-size: clamp(1.1rem, 2vw, 1.45rem);
+}
+
+.oz-business-identity p {
+  margin: 0.25rem 0;
+  color: var(--muted);
+}
+
+.oz-business-identity small {
+  color: var(--accent);
+}
+
+.oz-board .oz-visit {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.oz-visit > div {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.oz-visit > div span {
+  margin: 0;
+  max-width: none;
+}

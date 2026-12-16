@@ -86,6 +86,7 @@ export function DailyBoard({
   const [day, setDay] = useState<WorkspaceDay>(),
     [failed, setFailed] = useState(false),
     [revision, setRevision] = useState(0);
+  const [failedCover, setFailedCover] = useState<string>();
   useEffect(() => {
     let live = true;
     void readWorkspaceDay(api, b, role).then(
@@ -120,6 +121,27 @@ export function DailyBoard({
     );
   return (
     <div className="oz-board">
+      <div className="oz-business-identity">
+        {b.cover && b.cover !== failedCover ? (
+          <img
+            src={b.cover}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setFailedCover(b.cover)}
+          />
+        ) : (
+          <div className="oz-identity-icon">
+            <Glyph name="home" />
+          </div>
+        )}
+        <div>
+          <h2>{b.name}</h2>
+          {b.place && <p>{b.place}</p>}
+          <small>
+            {b.isVerified ? "Doğrulanmış işletme" : "Doğrulama bekleniyor"}
+          </small>
+        </div>
+      </div>
       <div className="oz-head">
         <div>
           <small>{day.date}</small>
@@ -275,8 +297,16 @@ export function DailyBoard({
             {day.calendar.items.map((v) => (
               <div key={v.id} className="oz-visit">
                 <time>{v.time}</time>
-                <b>{v.name}</b>
-                {v.staff && <span>{v.staff}</span>}
+                <div>
+                  <b>{v.customer || v.name}</b>
+                  {(v.customer || v.staff) && (
+                    <span>
+                      {[v.customer ? v.name : null, v.staff]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
             {day.calendar.more ? (

@@ -1,4 +1,8 @@
-import { financialCash, type MvpApiClient } from "@beauty-platform/types";
+import {
+  financialCash,
+  storefront,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 export type Business = {
   canReadFinance?: boolean;
   canWriteFinance?: boolean;
@@ -10,6 +14,8 @@ export type Business = {
   currency: string;
   timezone: string;
   isVerified: boolean;
+  cover?: string;
+  place?: string;
 };
 export function parseBusinesses(value: unknown): Business[] {
   if (!Array.isArray(value)) throw new Error("Invalid business list");
@@ -29,6 +35,15 @@ export function parseBusinesses(value: unknown): Business[] {
     )
       throw new Error("Invalid business");
     seen.add(b.id);
+    const { cover } = storefront.storefront(b);
+    const place = [b.district, b.city]
+      .filter(
+        (part): part is string =>
+          typeof part === "string" &&
+          part.trim().length > 0 &&
+          part.length <= 120,
+      )
+      .join(" · ");
     return {
       id: b.id,
       ...(typeof b.canReadFinance === "boolean"
@@ -50,6 +65,8 @@ export function parseBusinesses(value: unknown): Business[] {
       currency: financialCash.currencyCode(b.currency),
       timezone: b.timezone,
       isVerified: b.isVerified,
+      ...(cover ? { cover } : {}),
+      ...(place ? { place } : {}),
     };
   });
 }
