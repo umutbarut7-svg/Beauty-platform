@@ -173,14 +173,6 @@ it("uses the full application module for three authenticated assistants and cust
     const ready = await fetch(base + "/health/ready");
     expect(ready.status).toBe(200);
     expect(await ready.json()).toEqual({ status: "ready" });
-    const catalog = await fetch(base + "/mvp/v1/catalog/" + businessId);
-    expect(catalog.status).toBe(200);
-    expect(await catalog.json()).toMatchObject({
-      id: businessId,
-      coverImageUrl: business.coverImageUrl,
-      description: business.description,
-      services: [{ id: service.id, description: service.description }],
-    });
     let serviceResultCacheControl: string | null = null;
     const manager = new MvpApiClient(base, async (url, options) => {
       const response = await fetch(url, options);
@@ -202,6 +194,14 @@ it("uses the full application module for three authenticated assistants and cust
       "customer-" + key + "@example.test",
       password,
     );
+    await expect(
+      customer.request("/mvp/v1/catalog/" + businessId),
+    ).resolves.toMatchObject({
+      id: businessId,
+      coverImageUrl: business.coverImageUrl,
+      description: business.description,
+      services: [{ id: service.id, description: service.description }],
+    });
     await stranger.signIn(
       "register",
       "stranger-" + key + "@example.test",
