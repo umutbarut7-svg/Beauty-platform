@@ -86,29 +86,66 @@ export function directions(point: Point) {
   return `https://www.google.com/maps/dir/?api=1&destination=${safe.latitude}%2C${safe.longitude}`;
 }
 
-// A fixed-height Web Mercator viewport. Fetch only visible tiles, on explicit
+// A fixed-height Web Mercator viewport. Fetch only visible tiles on explicit
 // request. No user position, query, business identifiers or application token.
-export function streetTiles(point: Point, width: number, zoom: number) {
-  const tiles: { url: string; left: number; top: number }[] = [];
+function streetPixel(point: Point, zoom: number) {
   if (
     !storefront(point).point ||
     Math.abs(point.latitude) > 85 ||
     !Number.isInteger(zoom) ||
     zoom < 14 ||
-    zoom > 18 ||
-    !(width > 0 && width <= 1024)
+    zoom > 18
   )
-    return tiles;
-  const n = 2 ** zoom;
-  const x = Math.round(((point.longitude + 180) / 360) * n * 256 - width / 2);
-  const y = Math.round(
-    (1 - Math.asinh(Math.tan((point.latitude * Math.PI) / 180)) / Math.PI) *
-      n *
-      128 -
-      128,
-  );
+    return null;
+  const world = 2 ** zoom * 256;
+  return {
+    world,
+    x: ((point.longitude + 180) / 360) * world,
+    y:
+      ((1 - Math.asinh(Math.tan((point.latitude * Math.PI) / 180)) / Math.PI) *
+        world) /
+      2,
+  };
+}
+function streetViewport(point: Point, width: number, zoom: number) {
+  const center = streetPixel(point, zoom);
+  if (!center || !Number.isInteger(width) || width <= 0 || width > 1024)
+    return null;
+  return {
+    ...center,
+    left: Math.round(center.x - width / 2),
+    top: Math.round(center.y - 128),
+  };
+}
+// Public business points only; use the very same pixel transform as the tiles.
+// Positions outside the viewport are not moved or clamped to fake locations.
+export function streetMarkers<
+  T extends Storefront & { businessId: string; name: string },
+>(center: Point, width: number, zoom: number, rows: readonly T[]) {
+  const view = streetViewport(center, width, zoom);
+  if (!view) return [];
+  return rows.flatMap((row) => {
+    const point = row.point && streetPixel(row.point, zoom);
+    if (!point) return [];
+    const dx =
+      ((point.x - view.x + view.world * 1.5) % view.world) - view.world / 2;
+    const left = view.x + dx - view.left,
+      top = point.y - view.top;
+    return left >= 0 && left <= width && top >= 0 && top <= 256
+      ? [{ row, left, top }]
+      : [];
+  });
+}
+export function streetTiles(point: Point, width: number, zoom: number) {
+  const tiles: { url: string; left: number; top: number }[] = [];
+  const view = streetViewport(point, width, zoom);
+  if (!view) return tiles;
+  const n = 2 ** zoom,
+    x = view.left,
+    y = view.top;
   for (let col = Math.floor(x / 256); col * 256 < x + width; col++) {
     for (let row = Math.floor(y / 256); row * 256 < y + 256; row++) {
+      if (row < 0 || row >= n) continue;
       const wrapped = (col + n) % n;
       tiles.push({
         url: `https://tile.openstreetmap.org/${zoom}/${wrapped}/${row}.png`,

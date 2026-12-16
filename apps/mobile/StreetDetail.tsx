@@ -5,13 +5,32 @@ import { AppText as Text, useOrzellPalette } from "./ui";
 
 type Point = NonNullable<storefront.Storefront["point"]>;
 
-export function StreetDetail({ point, name }: { point: Point; name: string }) {
+type Marker = storefront.Storefront & { businessId: string; name: string };
+export function StreetDetail({
+  point,
+  name,
+  businessId,
+  expanded,
+  toggle,
+  markers,
+  select,
+}: {
+  point: Point;
+  name: string;
+  businessId: string;
+  expanded: boolean;
+  toggle: () => void;
+  markers: readonly Marker[];
+  select: (id: string) => void;
+}) {
   const p = useOrzellPalette();
-  const [expanded, toggle] = useState(false);
   const [error, fail] = useState(false);
   const [width, resize] = useState(0);
   const [zoom, setZoom] = useState(16);
   const [linkError, linkFail] = useState(false);
+  const [loaded, markLoaded] = useState<ReadonlySet<string>>(new Set());
+  const tiles = expanded ? storefront.streetTiles(point, width, zoom) : [];
+  const ready = tiles.length > 0 && tiles.every((tile) => loaded.has(tile.url));
   function visit(url: string) {
     linkFail(false);
     void Linking.openURL(url).catch(() => linkFail(true));
@@ -54,13 +73,20 @@ export function StreetDetail({ point, name }: { point: Point; name: string }) {
         {Math.abs(point.latitude) <= 85 &&
           action(
             expanded ? "Sokakları kapat" : "Sokakları göster · OpenStreetMap",
-            () => toggle(!expanded),
+            () => {
+              fail(false);
+              markLoaded(new Set());
+              toggle();
+            },
           )}
-        {action("Yol tarifi ↗", () => visit(route), false, true)}
+        {action("Yol tarifi", () => visit(route), false, true)}
       </View>
       {expanded &&
         (error ? (
-          action("Harita yüklenemedi · Yeniden dene", () => fail(false))
+          action("Harita yüklenemedi · Yeniden dene", () => {
+            markLoaded(new Set());
+            fail(false);
+          })
         ) : (
           <>
             <View
@@ -73,52 +99,103 @@ export function StreetDetail({ point, name }: { point: Point; name: string }) {
                 backgroundColor: p.field,
               }}
               onLayout={(e) => resize(Math.round(e.nativeEvent.layout.width))}
-              accessible
               accessibilityLabel={name + " · Sokak haritası"}
-              accessibilityRole="image"
             >
-              {storefront
-                .streetTiles(point, width, zoom)
-                .map(({ url, top, left }) => (
-                  <Image
-                    key={url}
-                    accessible={false}
-                    source={
-                      Platform.OS === "web"
-                        ? { uri: url }
-                        : {
-                            uri: url,
-                            headers: {
-                              "User-Agent": "ORZELL/1.0 (+https://orzell.app)",
-                            },
-                            cache: "default",
-                          }
-                    }
-                    onError={() => fail(true)}
-                    style={{
-                      position: "absolute",
-                      top,
-                      left,
-                      height: 256,
-                      width: 256,
-                    }}
-                  />
-                ))}
-              <View
-                style={{
-                  position: "absolute",
-                  left: "50%",
-                  top: "50%",
-                  marginLeft: -11,
-                  marginTop: -11,
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  borderWidth: 3,
-                  borderColor: "#fff",
-                  backgroundColor: "#7124cf",
-                }}
-              />
+              {tiles.map(({ url, top, left }) => (
+                <Image
+                  key={url}
+                  accessible={false}
+                  source={
+                    Platform.OS === "web"
+                      ? { uri: url }
+                      : {
+                          uri: url,
+                          headers: {
+                            "User-Agent": "ORZELL/1.0 (+https://orzell.app)",
+                          },
+                          cache: "default",
+                        }
+                  }
+                  onLoad={() =>
+                    markLoaded((previous) =>
+                      previous.has(url)
+                        ? previous
+                        : new Set([...previous, url]),
+                    )
+                  }
+                  onError={() => fail(true)}
+                  style={{
+                    position: "absolute",
+                    top,
+                    left,
+                    height: 256,
+                    width: 256,
+                  }}
+                />
+              ))}
+              {!ready && (
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    backgroundColor: p.field,
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                >
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={{ color: p.muted }}
+                  >
+                    Sokak haritası yükleniyor…
+                  </Text>
+                </View>
+              )}
+              {ready &&
+                storefront
+                  .streetMarkers(point, width, zoom, markers)
+                  .map(({ row, left, top }) => (
+                    <Pressable
+                      key={row.businessId}
+                      accessibilityRole="button"
+                      accessibilityLabel={row.name + " · Konumu seç"}
+                      accessibilityState={{
+                        selected: row.businessId === businessId,
+                      }}
+                      onPress={() => select(row.businessId)}
+                      style={{
+                        position: "absolute",
+                        left,
+                        top,
+                        marginLeft: -16,
+                        marginTop: -16,
+                        width: 32,
+                        height: 32,
+                        borderRadius: 16,
+                        borderWidth: 2,
+                        borderColor: "#fff",
+                        backgroundColor:
+                          row.businessId === businessId ? "#7124cf" : "#291c3f",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        zIndex: row.businessId === businessId ? 2 : 1,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: "#fff",
+                          fontSize: 14,
+                          fontWeight: "700",
+                        }}
+                      >
+                        {row.businessId === businessId ? "●" : "•"}
+                      </Text>
+                    </Pressable>
+                  ))}
             </View>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {action(
@@ -127,8 +204,22 @@ export function StreetDetail({ point, name }: { point: Point; name: string }) {
                 false,
                 true,
               )}
-              {action("− Uzaklaştır", () => setZoom(zoom - 1), zoom <= 14)}
-              {action("+ Yakınlaştır", () => setZoom(zoom + 1), zoom >= 18)}
+              {action(
+                "− Uzaklaştır",
+                () => {
+                  markLoaded(new Set());
+                  setZoom(zoom - 1);
+                },
+                zoom <= 14,
+              )}
+              {action(
+                "+ Yakınlaştır",
+                () => {
+                  markLoaded(new Set());
+                  setZoom(zoom + 1);
+                },
+                zoom >= 18,
+              )}
             </View>
           </>
         ))}

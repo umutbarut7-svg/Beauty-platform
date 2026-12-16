@@ -22,6 +22,7 @@ export function DiscoveryMap({
 }) {
   const p = useOrzellPalette();
   const [selected, pick] = useState("");
+  const [streetId, showStreet] = useState("");
   const [facet, filter] = useState<storefront.Facet>("all");
   const [width, measure] = useState(0);
   const [selectedRegion, selectRegion] = useState("");
@@ -46,7 +47,10 @@ export function DiscoveryMap({
             key={key}
             accessibilityRole="button"
             accessibilityState={{ selected: key === facet }}
-            onPress={() => filter(key)}
+            onPress={() => {
+              filter(key);
+              showStreet("");
+            }}
             style={{
               minHeight: 44,
               justifyContent: "center",
@@ -74,7 +78,10 @@ export function DiscoveryMap({
               key={area || "all"}
               accessibilityRole="button"
               accessibilityState={{ selected: area === selectedRegion }}
-              onPress={() => selectRegion(area)}
+              onPress={() => {
+                selectRegion(area);
+                showStreet("");
+              }}
               style={{
                 minHeight: 44,
                 justifyContent: "center",
@@ -109,6 +116,7 @@ export function DiscoveryMap({
             onPress={() => {
               setOrder(value);
               pick("");
+              showStreet("");
             }}
             style={{
               minHeight: 44,
@@ -167,93 +175,125 @@ export function DiscoveryMap({
         </Text>
       </View>
       {header}
-      <Text style={{ color: p.muted, fontSize: 12 }}>
-        Şematik konum görünümü · Sokak haritasını aşağıdan aç.
-      </Text>
-      <View
-        onLayout={(e) => measure(e.nativeEvent.layout.width)}
-        style={{
-          width: "100%",
-          height: width > 0 ? width / 2 : 160,
-          borderRadius: 14,
-          backgroundColor: p.field,
-          overflow: "hidden",
-        }}
-      >
-        {Array.from({ length: 9 }, (_, i) => (
+      {active.row.point && (
+        <StreetDetail
+          key={active.row.businessId}
+          point={active.row.point}
+          name={active.row.name}
+          businessId={active.row.businessId}
+          expanded={streetId === active.row.businessId}
+          toggle={() =>
+            showStreet((id) =>
+              id === active.row.businessId ? "" : active.row.businessId,
+            )
+          }
+          markers={filtered}
+          select={(id) => {
+            if (id !== active.row.businessId) {
+              pick(id);
+              showStreet("");
+            }
+          }}
+        />
+      )}
+      {streetId !== active.row.businessId && (
+        <>
+          <Text style={{ color: p.muted, fontSize: 12 }}>
+            Şematik konum görünümü · Gerçek sokaklar için haritayı aç.
+          </Text>
           <View
-            key={i}
+            onLayout={(e) => measure(e.nativeEvent.layout.width)}
             style={{
-              position: "absolute",
-              backgroundColor: p.border,
-              ...(i < 6
-                ? {
-                    width: 1,
-                    height: "100%",
-                    left: `${((i + 1) * 100) / 7}%` as const,
-                  }
-                : {
-                    height: 1,
-                    width: "100%",
-                    top: `${(i - 5) * 25}%` as const,
-                  }),
+              width: "100%",
+              height: width > 0 ? width / 2 : 160,
+              borderRadius: 14,
+              backgroundColor: p.field,
+              overflow: "hidden",
             }}
-          />
-        ))}
-        {groups.map(({ left, top, indices }) => {
-          const position = indices.findIndex(
-            (i) => points[i]?.row === active.row,
-          );
-          const current = position >= 0;
-          const next = points[indices[(position + 1) % indices.length]!]!.row;
-          const multiple = indices.length > 1;
-          return (
-            <Pressable
-              key={indices[0]}
-              accessibilityLabel={
-                multiple
-                  ? indices.length + " işletme · " + next.name + " konumunu seç"
-                  : next.name
-              }
-              accessibilityRole="button"
-              accessibilityState={{ selected: current }}
-              onPress={() => pick(next.businessId)}
-              hitSlop={6}
-              style={{
-                position: "absolute",
-                left: `${left}%`,
-                top: `${top}%`,
-                marginTop: -16,
-                marginLeft: -16,
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                borderWidth: current ? 2 : 1,
-                borderColor: p.lavender,
-                backgroundColor: current ? p.primary : p.raised,
-                justifyContent: "center",
-                alignItems: "center",
-                zIndex: current ? 2 : 1,
-              }}
-            >
-              <Text
+          >
+            {Array.from({ length: 9 }, (_, i) => (
+              <View
+                key={i}
                 style={{
-                  color: current ? "white" : p.text,
-                  fontSize: 13,
-                  fontWeight: "600",
+                  position: "absolute",
+                  backgroundColor: p.border,
+                  ...(i < 6
+                    ? {
+                        width: 1,
+                        height: "100%",
+                        left: `${((i + 1) * 100) / 7}%` as const,
+                      }
+                    : {
+                        height: 1,
+                        width: "100%",
+                        top: `${(i - 5) * 25}%` as const,
+                      }),
                 }}
-              >
-                {multiple ? "×" + indices.length : indices[0]! + 1}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {groups.length < points.length && (
-        <Text style={{ color: p.muted, fontSize: 13 }}>
-          Aynı bölgede birden fazla işletme var. İşarete dokunarak sıradakini
-          seç.
-        </Text>
+              />
+            ))}
+            {groups.map(({ left, top, indices }) => {
+              const position = indices.findIndex(
+                (i) => points[i]?.row === active.row,
+              );
+              const current = position >= 0;
+              const next =
+                points[indices[(position + 1) % indices.length]!]!.row;
+              const multiple = indices.length > 1;
+              return (
+                <Pressable
+                  key={indices[0]}
+                  accessibilityLabel={
+                    multiple
+                      ? indices.length +
+                        " işletme · " +
+                        next.name +
+                        " konumunu seç"
+                      : next.name
+                  }
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: current }}
+                  onPress={() => {
+                    pick(next.businessId);
+                    showStreet("");
+                  }}
+                  hitSlop={6}
+                  style={{
+                    position: "absolute",
+                    left: `${left}%`,
+                    top: `${top}%`,
+                    marginTop: -16,
+                    marginLeft: -16,
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    borderWidth: current ? 2 : 1,
+                    borderColor: p.lavender,
+                    backgroundColor: current ? p.primary : p.raised,
+                    justifyContent: "center",
+                    alignItems: "center",
+                    zIndex: current ? 2 : 1,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: current ? "white" : p.text,
+                      fontSize: 13,
+                      fontWeight: "600",
+                    }}
+                  >
+                    {multiple ? "×" + indices.length : indices[0]! + 1}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {groups.length < points.length && (
+            <Text style={{ color: p.muted, fontSize: 13 }}>
+              Aynı bölgede birden fazla işletme var. İşarete dokunarak
+              sıradakini seç.
+            </Text>
+          )}
+        </>
       )}
       <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
         {points.map(({ row }, i) => (
@@ -261,7 +301,10 @@ export function DiscoveryMap({
             key={row.businessId}
             accessibilityRole="button"
             accessibilityState={{ selected: row === active.row }}
-            onPress={() => pick(row.businessId)}
+            onPress={() => {
+              pick(row.businessId);
+              showStreet("");
+            }}
             style={{
               minHeight: 44,
               justifyContent: "center",
@@ -343,13 +386,6 @@ export function DiscoveryMap({
       >
         <Text style={{ color: "white" }}>İşletmeyi gör ›</Text>
       </Pressable>
-      {active.row.point && (
-        <StreetDetail
-          key={active.row.businessId}
-          point={active.row.point}
-          name={active.row.name}
-        />
-      )}
     </View>
   );
 }
