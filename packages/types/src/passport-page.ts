@@ -9,6 +9,7 @@ export type PassportEntry = MvpResult & {
   appointment?: HistoricalService & {
     products?: string[];
     startsAt: string;
+    timezone?: string;
     completedAt: string | null;
     service: { name: string };
     business: { name: string };
@@ -24,6 +25,10 @@ function context(input: unknown): NonNullable<PassportEntry["appointment"]> {
   if (
     !date(row.startsAt) ||
     !(row.completedAt === null || date(row.completedAt)) ||
+    (row.timezone !== undefined &&
+      (typeof row.timezone !== "string" ||
+        !row.timezone ||
+        row.timezone.length > 100)) ||
     typeof service.name !== "string" ||
     typeof business.name !== "string"
   )
@@ -43,6 +48,7 @@ function context(input: unknown): NonNullable<PassportEntry["appointment"]> {
     ...readHistoricalService(row),
     startsAt: row.startsAt,
     completedAt: row.completedAt,
+    ...(row.timezone ? { timezone: row.timezone } : {}),
     service: { name: service.name },
     business: { name: business.name },
   };
@@ -145,4 +151,28 @@ export function passportProductNames(
   ...args: Parameters<typeof passportContext>
 ) {
   return passportContext(...args)?.products?.join(" · ") || null;
+}
+
+export function passportVisitDate(entry: PassportEntry) {
+  const instant = new Date(entry.appointment?.startsAt ?? entry.createdAt);
+  const options = { day: "numeric", month: "short", year: "numeric" } as const;
+  const format = (timeZone?: string) =>
+    new Intl.DateTimeFormat("tr-TR", { ...options, timeZone }).formatToParts(
+      instant,
+    );
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = format(entry.appointment?.timezone);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    parts = format("UTC");
+  }
+  const part = (key: Intl.DateTimeFormatPartTypes) =>
+    parts.find(({ type }) => type === key)?.value ?? "";
+  return {
+    instant: instant.toISOString(),
+    day: part("day"),
+    month: part("month"),
+    year: part("year"),
+  };
 }

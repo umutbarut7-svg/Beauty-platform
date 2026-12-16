@@ -592,7 +592,7 @@ export class MvpService {
     const anchor = after
       ? await this.db.beautyJobResult.findFirst({
           where: { ...scope, id: after },
-          select: { id: true, createdAt: true },
+          select: { id: true, appointment: { select: { startsAt: true } } },
         })
       : null;
     if (after && !anchor)
@@ -603,8 +603,15 @@ export class MvpService {
         ...(anchor
           ? {
               OR: [
-                { createdAt: { lt: anchor.createdAt } },
-                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+                {
+                  appointment: {
+                    startsAt: { lt: anchor.appointment.startsAt },
+                  },
+                },
+                {
+                  appointment: { startsAt: anchor.appointment.startsAt },
+                  id: { lt: anchor.id },
+                },
               ],
             }
           : {}),
@@ -615,6 +622,7 @@ export class MvpService {
           select: {
             startsAt: true,
             completedAt: true,
+            bookingTimezone: true,
             bookingLabel: true,
             materialMovements: {
               where: {
@@ -637,15 +645,21 @@ export class MvpService {
             serviceId: true,
             staffId: true,
             service: { select: { name: true } },
-            business: { select: { name: true } },
+            business: { select: { name: true, timezone: true } },
           },
         },
       },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      orderBy: [{ appointment: { startsAt: "desc" } }, { id: "desc" }],
       take: 51,
     });
     const items = rows.slice(0, 50).map(({ appointment, ...row }) => {
-      const { materialMovements, bookingLabel, ...visit } = appointment ?? {};
+      const {
+        materialMovements,
+        bookingLabel,
+        bookingTimezone,
+        business,
+        ...visit
+      } = appointment ?? {};
       const products = inventoryEnabled()
         ? passportProducts(row.appointmentId, materialMovements ?? [])
         : [];
@@ -653,6 +667,12 @@ export class MvpService {
         ...row,
         appointment: {
           ...visit,
+          ...(business
+            ? {
+                business: { name: business.name },
+                timezone: bookingTimezone ?? business.timezone,
+              }
+            : {}),
           ...(bookingLabel
             ? {
                 service: { name: bookingLabel },

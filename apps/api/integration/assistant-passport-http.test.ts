@@ -589,6 +589,67 @@ it("uses the full application module for three authenticated assistants and cust
         where: { businessId, appointmentId: appointment.id },
       }),
     ).toBe(1);
+    // Publish older visits after the first result, including a tie at the page boundary.
+    const batch = randomUUID();
+    const date = new Date();
+    const recordedBy = (
+      await db.beautyJobResult.findUniqueOrThrow({
+        where: { id: result.id },
+        select: { recordedById: true },
+      })
+    ).recordedById;
+    const olderVisits = Array.from({ length: 50 }, (_, index) => {
+      const position = String(index).padStart(2, "0");
+      const startsAt = new Date(
+        appointment.startsAt.getTime() - (Math.min(index, 48) + 1) * 86400000,
+      );
+      return {
+        id: batch + "-visit-" + position,
+        resultId: batch + "-result-" + position,
+        startsAt,
+      };
+    });
+    await db.appointment.createMany({
+      data: olderVisits.map(({ id, startsAt }) => ({
+        id,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 1800000),
+        businessId,
+        customerId: subject.id,
+        serviceId: service.id,
+        status: "COMPLETED",
+        price: "100",
+        currency: "TRY",
+        bookingTimezone: "Europe/Istanbul",
+      })),
+    });
+    await db.beautyJobResult.createMany({
+      data: olderVisits.map(({ id, resultId }, index) => ({
+        id: resultId,
+        businessId,
+        appointmentId: id,
+        summary: "Synthetic historical service",
+        recordedById: recordedBy,
+        idempotencyKey: resultId,
+        passportPublishedAt: date,
+        createdAt: new Date(date.getTime() - 50000 + index * 1000),
+      })),
+    });
+    const recent = parsePassportPage(
+      await customer.request("/mvp/v1/passport"),
+    );
+    expect(recent.items).toHaveLength(50);
+    expect(recent.items[0]?.id).toBe(result.id);
+    expect(recent.items[1]?.id).toBe(olderVisits[0]?.resultId);
+    expect(recent.items[1]?.appointment?.timezone).toBe("Europe/Istanbul");
+    expect(recent.nextCursor).toBe(olderVisits[49]?.resultId);
+    const older = parsePassportPage(
+      await customer.request("/mvp/v1/passport?after=" + recent.nextCursor),
+    );
+    expect(older.items.map((row) => row.id)).toEqual([
+      olderVisits[48]?.resultId,
+    ]);
+    expect(older.nextCursor).toBeNull();
   } catch (failure) {
     const unexpected = exceptions.mock.calls
       .map(([error]) => error)

@@ -3,6 +3,7 @@ import {
   appendPassportPage,
   parsePassportPage,
   passportServiceName,
+  passportVisitDate,
 } from "./passport-page";
 const row = {
   id: "record",
@@ -119,4 +120,19 @@ describe("passport assistant history", () => {
       ),
     ).toBeNull();
   });
+});
+
+it("shows the booked day in the appointment timezone rather than the result publication day", () => {
+  expect(
+    passportVisitDate({
+      ...row,
+      appointment: {
+        startsAt: "2026-12-02T22:00:00Z",
+        completedAt: null,
+        timezone: "Europe/Istanbul",
+        service: { name: "Kesim" },
+        business: { name: "Salon" },
+      },
+    }),
+  ).toMatchObject({ day: "3", month: "Ara", year: "2026" });
 });

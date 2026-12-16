@@ -1,5 +1,5 @@
 "use client";
-import { PassportPhotos } from "./PassportPhotos";
+import { PassportTimeline } from "./PassportTimeline";
 import { ProductOrders } from "../ProductOrders";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
@@ -684,11 +684,16 @@ export function CustomerPanel({
               tabIndex={-1}
               aria-labelledby="customer-passport-heading"
             >
-              <h2 id="customer-passport-heading">Beauty Passport</h2>
-              <p>
-                Yayımlanmış kişisel hizmet sonuçlarınız. Yeni sonuçların
-                işlenmesi zaman alabilir.
-              </p>
+              <header className="passport-banner">
+                <h2 id="customer-passport-heading">Güzellik Pasaportun</h2>
+                <p>
+                  {passport?.items.length
+                    ? passport.items.length +
+                      (passport.nextCursor ? "+" : "") +
+                      " bakım kaydı"
+                    : "Hizmetlerin ve bakım sonuçların bir arada."}
+                </p>
+              </header>
               {btn(
                 passport
                   ? "Hizmet geçmişimi yenile"
@@ -708,59 +713,18 @@ export function CustomerPanel({
                   </a>
                 </p>
               )}
-              {passport?.items
-                .slice()
-                .sort(
-                  (a, b) =>
-                    Date.parse(
-                      b.appointment?.completedAt ??
-                        b.appointment?.startsAt ??
-                        b.createdAt,
-                    ) -
-                    Date.parse(
-                      a.appointment?.completedAt ??
-                        a.appointment?.startsAt ??
-                        a.createdAt,
-                    ),
-                )
-                .map((v) => (
-                  <article key={v.id}>
-                    {v.appointment && (
-                      <h3>
-                        {v.appointment.service.name} ·{" "}
-                        {v.appointment.business.name}
-                      </h3>
-                    )}
-                    <p>
-                      {new Date(
-                        v.appointment?.completedAt ??
-                          v.appointment?.startsAt ??
-                          v.createdAt,
-                      ).toLocaleDateString("tr-TR")}{" "}
-                      · {v.summary}
-                    </p>
-                    <PassportPhotos
-                      key={actor + ":" + v.id}
-                      api={api}
-                      resultId={v.id}
-                    />
-                    {v.appointment?.products?.length ? (
-                      <p>
-                        Kullanılan ürünler ·{" "}
-                        {v.appointment.products.join(" · ")}
-                      </p>
-                    ) : null}
-                    {v.satisfaction && (
-                      <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
-                    )}
-                    {rebook(
-                      historicalBookingTarget(v.businessId, v.appointment),
-                    )}
-                    {btn("Bu işletmenin bakım asistanını aç", () =>
-                      openPassportAssistant(v.businessId),
-                    )}
-                  </article>
-                ))}
+              <PassportTimeline
+                key={actor}
+                api={api}
+                items={passport?.items ?? []}
+                rebook={rebook}
+                outcomes={outcomes}
+                assistant={(businessId) =>
+                  btn("Bakım asistanını aç", () =>
+                    openPassportAssistant(businessId),
+                  )
+                }
+              />
               {passport?.nextCursor &&
                 btn("Daha eski sonuçlar", () => loadPassport(true))}
             </section>

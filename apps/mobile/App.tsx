@@ -1,5 +1,5 @@
 import { ActionButton } from "./ActionButton";
-import { PassportPhotos } from "./PassportPhotos";
+import { PassportTimeline } from "./PassportTimeline";
 import { ExpertPortfolio } from "./ExpertPortfolio";
 import { ExpertDay } from "./ExpertDay";
 import { DiscoveryMap } from "./DiscoveryMap";
@@ -2497,76 +2497,12 @@ export default function App() {
                     )}
                   </View>
                 )}
-                {passport.length > 0 && (
-                  <Text style={styles.heading}>Bakım geçmişim</Text>
-                )}
-                {[...passport]
-                  .sort(
-                    (a, b) =>
-                      Date.parse(
-                        b.appointment?.completedAt ??
-                          b.appointment?.startsAt ??
-                          b.createdAt,
-                      ) -
-                      Date.parse(
-                        a.appointment?.completedAt ??
-                          a.appointment?.startsAt ??
-                          a.createdAt,
-                      ),
-                  )
-                  .map((item) => (
-                    <View key={item.id} style={styles.timeline}>
-                      <View style={styles.timelineDot} />
-                      <View style={styles.card}>
-                        {item.appointment && (
-                          <Text style={styles.heading}>
-                            {item.appointment.service.name} ·{" "}
-                            {item.appointment.business.name}
-                          </Text>
-                        )}
-                        <Text style={styles.small}>
-                          {item.appointment
-                            ? "Hizmet tarihi: "
-                            : "Sonucun kaydedildiği tarih: "}
-                          {new Date(
-                            item.appointment?.completedAt ??
-                              item.appointment?.startsAt ??
-                              item.createdAt,
-                          ).toLocaleDateString("tr-TR", {
-                            day: "numeric",
-                            month: "long",
-                            year: "numeric",
-                          })}
-                        </Text>
-                        <Text style={styles.body}>{item.summary}</Text>
-                        <PassportPhotos
-                          key={JSON.stringify([user.id, item.id])}
-                          resultId={item.id}
-                          api={api}
-                        />
-                        {item.appointment?.products?.length ? (
-                          <Text style={styles.body}>
-                            Kullanılan ürünler ·{" "}
-                            {item.appointment.products.join(" · ")}
-                          </Text>
-                        ) : null}
-                        <Text style={styles.badge}>
-                          Memnuniyet:{" "}
-                          {item.satisfaction
-                            ? (outcomeLabels[item.satisfaction.outcome] ??
-                              "Bildirildi")
-                            : "Henüz bildirilmedi"}
-                        </Text>
-                        {user.role === "CUSTOMER" &&
-                          rebook(
-                            historicalBookingTarget(
-                              item.businessId,
-                              item.appointment,
-                            ),
-                          )}
-                      </View>
-                    </View>
-                  ))}
+                <PassportTimeline
+                  key={user.id}
+                  api={api}
+                  items={passport}
+                  rebook={user.role === "CUSTOMER" ? rebook : undefined}
+                />
                 {passportReady &&
                   passportCursor &&
                   button("Daha eski bakım kayıtları", loadMorePassport, true)}
@@ -3773,23 +3709,6 @@ export default function App() {
 
 const useAppStyles = createThemedStyles((palette) =>
   StyleSheet.create({
-    timeline: {
-      borderLeftWidth: 1,
-      borderColor: palette.border,
-      marginLeft: 7,
-      paddingLeft: 16,
-    },
-    timelineDot: {
-      position: "absolute",
-      left: -6,
-      top: 20,
-      width: 11,
-      height: 11,
-      borderRadius: 6,
-      borderWidth: 2,
-      borderColor: palette.lavender,
-      backgroundColor: palette.primary,
-    },
     header: {
       paddingHorizontal: 16,
       paddingVertical: 5,

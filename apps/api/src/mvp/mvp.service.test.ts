@@ -98,6 +98,7 @@ it("paginates published passport results without accepting a foreign cursor", as
   const rows = Array.from({ length: 51 }, (_, i) => ({
     id: `result-${51 - i}`,
     createdAt,
+    appointment: { startsAt: createdAt },
   }));
   const findFirst = vi
     .fn()
@@ -117,7 +118,10 @@ it("paginates published passport results without accepting a foreign cursor", as
   expect(first.nextCursor).toBe("result-2");
   await expect(
     service.passport(user, first.nextCursor!),
-  ).resolves.toMatchObject({ items: [rows[50]], nextCursor: null });
+  ).resolves.toMatchObject({
+    items: [expect.objectContaining({ id: rows[50]?.id })],
+    nextCursor: null,
+  });
   await expect(service.passport(user, "foreign")).rejects.toThrow(
     "Passport cursor not found",
   );
@@ -132,10 +136,11 @@ it("paginates published passport results without accepting a foreign cursor", as
   );
   expect(findMany).toHaveBeenLastCalledWith(
     expect.objectContaining({
+      orderBy: [{ appointment: { startsAt: "desc" } }, { id: "desc" }],
       where: expect.objectContaining({
         OR: [
-          { createdAt: { lt: createdAt } },
-          { createdAt, id: { lt: "result-2" } },
+          { appointment: { startsAt: { lt: createdAt } } },
+          { appointment: { startsAt: createdAt }, id: { lt: "result-2" } },
         ],
       }),
     }),

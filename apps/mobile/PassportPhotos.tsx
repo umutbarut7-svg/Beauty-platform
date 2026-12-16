@@ -11,21 +11,27 @@ import {
 export function PassportPhotos({
   api,
   resultId,
+  onClose,
 }: {
   api: MvpApiClient;
   resultId: string;
+  onClose: () => void;
 }) {
   const [state, set] = useState<PassportGalleryState>({
-    busy: false,
-    open: false,
+    busy: true,
+    open: true,
     frames: [],
     choices: [],
   });
   const gallery = useMemo(
-    () => passportGallery(api, resultId, set),
-    [api, resultId],
+    () =>
+      passportGallery(api, resultId, (next) => {
+        if (next.open) set(next);
+        else onClose();
+      }),
+    [api, resultId, onClose],
   );
-  const { frames, choices, busy, open, message } = state;
+  const { frames, choices, busy, message } = state;
   const free = (["BEFORE", "AFTER"] as const).filter(
     (side) => !frames.some((x) => x.side === side),
   );
@@ -34,6 +40,9 @@ export function PassportPhotos({
     const sub = AppState.addEventListener("change", (state) => {
       if (state !== "active") gallery.close();
     });
+    if (AppState.currentState && AppState.currentState !== "active")
+      gallery.close();
+    else void gallery.load();
     return () => {
       sub.remove();
       gallery.dispose();
@@ -64,70 +73,74 @@ export function PassportPhotos({
   }
   return (
     <View style={{ gap: 10 }}>
-      {button(open ? "Fotoğrafları gizle" : "Özel fotoğraflarım", () =>
-        open ? gallery.close() : void gallery.load(),
-      )}
-      {open && (
-        <>
-          {message && <Text>{message}</Text>}
-          {busy && <Text>Kontrol ediliyor…</Text>}
-          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            {frames.map((f) => (
-              <View
-                key={f.id}
-                style={{ flexGrow: 1, flexBasis: "45%", minWidth: 110, gap: 6 }}
-              >
-                <Text style={{ fontWeight: "600" }}>
-                  {f.side ? photoSlotLabels[f.side] : "Önizleme"}
-                </Text>
-                <Image
-                  source={{ uri: f.uri }}
-                  accessibilityLabel={
-                    f.side ? photoSlotLabels[f.side] : "Önizleme"
-                  }
-                  resizeMode="contain"
-                  style={{
-                    width: "100%",
-                    aspectRatio: 0.85,
-                    borderRadius: 14,
-                    backgroundColor: p.field,
-                  }}
-                />
-                <Text style={{ fontSize: 12, color: p.muted }}>
-                  İzin sonu · {new Date(f.expiresAt).toLocaleString("tr-TR")}
-                </Text>
-                {f.side ? (
-                  button(
-                    "Bağlantıyı kaldır",
-                    () => void gallery.load({ photo: f, side: null }),
-                  )
-                ) : (
-                  <>
-                    <Text>{passportPhotoNotice}</Text>
-                    {free.map((side) =>
-                      button(
-                        photoSlotLabels[side] + " olarak bağla",
-                        () => void gallery.load({ photo: f, side }),
-                      ),
-                    )}
-                  </>
-                )}
-              </View>
-            ))}
-          </View>
-          {free.length > 0 &&
-            choices.map((x, i) =>
-              button(
-                i +
-                  1 +
-                  ". fotoğrafı göster · " +
-                  new Date(x.createdAt).toLocaleString("tr-TR"),
-                () => void gallery.choose(x.id),
-              ),
-            )}
-          {button("Yenile", () => void gallery.load())}
-        </>
-      )}
+      <Pressable
+        accessibilityRole="button"
+        onPress={gallery.close}
+        style={{ minHeight: 44, justifyContent: "center" }}
+      >
+        <Text style={{ color: p.lavender, fontWeight: "600" }}>
+          Fotoğrafları gizle
+        </Text>
+      </Pressable>
+      <>
+        {message && <Text accessibilityRole="alert">{message}</Text>}
+        {busy && <Text>Kontrol ediliyor…</Text>}
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          {frames.map((f) => (
+            <View
+              key={f.id}
+              style={{ flexGrow: 1, flexBasis: "45%", minWidth: 110, gap: 6 }}
+            >
+              <Text style={{ fontWeight: "600" }}>
+                {f.side ? photoSlotLabels[f.side] : "Önizleme"}
+              </Text>
+              <Image
+                source={{ uri: f.uri }}
+                accessibilityLabel={
+                  f.side ? photoSlotLabels[f.side] : "Önizleme"
+                }
+                resizeMode="contain"
+                style={{
+                  width: "100%",
+                  aspectRatio: 0.9,
+                  borderRadius: 14,
+                  backgroundColor: p.field,
+                }}
+              />
+              <Text style={{ fontSize: 12, color: p.muted }}>
+                İzin sonu · {new Date(f.expiresAt).toLocaleString("tr-TR")}
+              </Text>
+              {f.side ? (
+                button(
+                  "Bağlantıyı kaldır",
+                  () => void gallery.load({ photo: f, side: null }),
+                )
+              ) : (
+                <>
+                  <Text>{passportPhotoNotice}</Text>
+                  {free.map((side) =>
+                    button(
+                      photoSlotLabels[side] + " olarak bağla",
+                      () => void gallery.load({ photo: f, side }),
+                    ),
+                  )}
+                </>
+              )}
+            </View>
+          ))}
+        </View>
+        {free.length > 0 &&
+          choices.map((x, i) =>
+            button(
+              i +
+                1 +
+                ". fotoğrafı göster · " +
+                new Date(x.createdAt).toLocaleString("tr-TR"),
+              () => void gallery.choose(x.id),
+            ),
+          )}
+        {button("Yenile", () => void gallery.load())}
+      </>
     </View>
   );
 }

@@ -538,7 +538,7 @@ export function PassportIntro({
         <StudioIcon name="passport" size={22} color="#e6caff" />
         <Text style={s.eyeline}>BEAUTY PASSPORT</Text>
       </View>
-      <Text style={s.white}>Bakım yolculuğun</Text>
+      <Text style={s.white}>Güzellik Pasaportun</Text>
       <Text style={s.whiteSmall}>
         {count
           ? count +
