@@ -7,6 +7,7 @@ export interface PublishedShareService {
   service: {
     id: string;
     name: string;
+    measure?: string;
     price: string;
     currency: string;
     durationMinutes: number;
@@ -38,6 +39,8 @@ export function parsePublishedShareService(
     !text(row.business.timezone) ||
     row.service?.id !== target.serviceId ||
     !text(row.service.name) ||
+    (row.service.measure !== undefined &&
+      (!text(row.service.measure) || row.service.measure.length > 60)) ||
     !price(row.service.price) ||
     !/^[A-Z]{3}$/.test(row.service.currency ?? "") ||
     !duration(row.service.durationMinutes) ||

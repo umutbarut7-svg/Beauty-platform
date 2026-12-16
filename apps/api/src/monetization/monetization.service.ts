@@ -3358,7 +3358,7 @@ export class MonetizationService {
             currency,
             createdById: user.id,
             lines: {
-              create: lines.length === 1 && serviceLine ? serviceLine : lines,
+              create: lines.length === 1 ? lines[0]! : lines,
             },
           },
           include: { lines: { orderBy: { position: "asc" } } },

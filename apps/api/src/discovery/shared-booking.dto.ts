@@ -18,6 +18,10 @@ import {
 } from "class-validator";
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export class SharedBookingTargetDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
+  @Matches(/^[1-9]\d{0,2}(?:,[1-9]\d{0,2}){0,3}$/)
+  serviceQuantities?: string;
   @IsString() @Matches(ID) businessId!: string;
   @IsString() @Matches(ID) serviceId!: string;
   @IsString() @Matches(ID) professionalId!: string;

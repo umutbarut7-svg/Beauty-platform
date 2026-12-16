@@ -12,7 +12,12 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { serviceExtras } from "../appointments/booking-basket.js";
+import { Prisma } from "@prisma/client";
+import {
+  serviceExtras,
+  quantities,
+  pricedUnits,
+} from "../appointments/booking-basket.js";
 import { AppointmentsService } from "../appointments/appointments.service.js";
 import { AvailabilityService } from "../appointments/availability.service.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -149,6 +154,7 @@ export class SharedBookingService {
       if (!offer.professionals.some((s) => s.id === input.professionalId))
         throw new NotFoundException("Professional unavailable");
     }
+    const counts = quantities(input.serviceQuantities, extras.length + 1);
     const extra = await serviceExtras(
       db,
       input.businessId,
@@ -156,6 +162,7 @@ export class SharedBookingService {
       input.serviceId,
       extras,
       main.service.currency,
+      counts,
     );
     return {
       ...main,
@@ -163,7 +170,15 @@ export class SharedBookingService {
         .filter((s) => s.id === input.professionalId)
         .map((s) => ({
           ...s,
-          price: extra.amount.plus(s.price).toFixed(2),
+          price: extra.amount
+            .plus(
+              pricedUnits(
+                new Prisma.Decimal(s.price),
+                main.service.measure,
+                counts[0]!,
+              ),
+            )
+            .toFixed(2),
           durationMinutes: s.durationMinutes + extra.minutes,
         })),
     };
@@ -171,9 +186,10 @@ export class SharedBookingService {
   async quote(query: SharedAvailabilityQueryDto) {
     this.enabled(query);
     const extras = query.extra?.split(",") ?? [];
-    const published = extras.length
-      ? await this.basketPublication(query, extras, this.db)
-      : await this.published.resolve(query);
+    const published =
+      extras.length || query.serviceQuantities
+        ? await this.basketPublication(query, extras, this.db)
+        : await this.published.resolve(query);
     this.atLocation(published, query.locationId);
     const slots = await this.availability.calculate({
       businessId: query.businessId,
@@ -181,6 +197,9 @@ export class SharedBookingService {
       staffMemberId: query.professionalId,
       locationId: query.locationId,
       date: query.date,
+      ...(query.serviceQuantities
+        ? { serviceQuantities: query.serviceQuantities }
+        : {}),
       ...(extras.length ? { additionalServiceIds: extras } : {}),
     });
     return { published, slots, locationId: query.locationId, date: query.date };
@@ -189,7 +208,9 @@ export class SharedBookingService {
     this.enabled(input);
     const extras = input.additionalServiceIds ?? [];
     const products = input.requestedProducts ?? [];
-    const hasBasket = extras.length > 0 || products.length > 0;
+    const units = quantities(input.serviceQuantities, extras.length + 1);
+    const counted = units.some((n) => n !== 1);
+    const hasBasket = counted || extras.length > 0 || products.length > 0;
     const scope = {
       businessId: input.businessId,
       actorId: user.id,
@@ -210,6 +231,7 @@ export class SharedBookingService {
           ? [
               [
                 "basket",
+                ...(counted ? [units] : []),
                 extras,
                 products.map((p) => [
                   p.productId,
@@ -255,6 +277,7 @@ export class SharedBookingService {
             locationId: input.locationId,
             startsAt: input.startsAt,
             bookForSelf: true,
+            ...(counted ? { serviceQuantities: input.serviceQuantities } : {}),
             ...(hasBasket
               ? { additionalServiceIds: extras, requestedProducts: products }
               : {}),
@@ -305,9 +328,10 @@ export class SharedBookingService {
                 select: { id: true },
               });
               reservationId = reservation.id;
-              const current = extras.length
-                ? await this.basketPublication(input, extras, tx)
-                : await this.published.resolve(input, tx);
+              const current =
+                extras.length || counted
+                  ? await this.basketPublication(input, extras, tx)
+                  : await this.published.resolve(input, tx);
               this.atLocation(current, input.locationId);
               const staff = current.professionals.find(
                 (item) => item.id === input.professionalId,

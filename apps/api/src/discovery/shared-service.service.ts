@@ -48,6 +48,7 @@ export class SharedServiceService {
         id: true,
         name: true,
         price: true,
+        measure: true,
         currency: true,
         durationMinutes: true,
         business: {
@@ -112,6 +113,7 @@ export class SharedServiceService {
         id: row.id,
         name: row.name,
         price: String(row.price),
+        ...(row.measure ? { measure: row.measure } : {}),
         currency: row.currency.toUpperCase(),
         durationMinutes: row.durationMinutes,
       },

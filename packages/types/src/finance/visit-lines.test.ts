@@ -30,7 +30,10 @@ it("keeps service rows ahead of products in sale and collection receipts", () =>
     expect(collection).toThrow();
     row.kind = kind;
   }
-  lines[1]!.quantity = 2;
+  lines[1]!.quantity = 50;
+  expect(sale().lines[1]?.quantity).toBe(50);
+  expect(collection()?.lines[1]?.quantity).toBe(50);
+  lines[1]!.quantity = 1000;
   expect(sale).toThrow();
   expect(collection).toThrow();
 });

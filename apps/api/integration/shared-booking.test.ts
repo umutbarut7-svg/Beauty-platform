@@ -822,5 +822,44 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     expect(row.bookedServiceLines).toEqual([
       expect.objectContaining({ serviceId, quantity: 50, price: "1700.25" }),
     ]);
+
+    const webDate = day.plus({ days: 14 }).toISODate()!;
+    const query = new URLSearchParams({
+      ...target(),
+      date: webDate,
+      serviceQuantities: "50",
+    });
+    const web = await request(
+      "GET",
+      "/discovery/shared-service/availability?" + query,
+    );
+    expect(web.statusCode, web.body).toBe(200);
+    const published = web.json().published;
+    expect(published.service.measure).toBe("adet · 50–65 cm");
+    expect(published.professionals[0].price).toBe("85012.50");
+    const input = {
+      ...body(),
+      startsAt: web.json().slots[0].startsAt,
+      serviceQuantities: "50",
+      expectedPrice: "85012.50",
+    };
+    const send = (data: typeof input) =>
+      request("POST", "/discovery/shared-service/bookings", userId, data);
+    expect((await send({ ...input, serviceQuantities: "51" })).statusCode).toBe(
+      409,
+    );
+    const booked = await send(input);
+    expect(booked.statusCode, booked.body).toBe(201);
+    expect((await send(input)).json().id).toBe(booked.json().id);
+    expect((await send({ ...input, serviceQuantities: "49" })).statusCode).toBe(
+      409,
+    );
+    expect(
+      (
+        await db.appointment.findUniqueOrThrow({
+          where: { id: booked.json().id },
+        })
+      ).bookedServiceLines,
+    ).toEqual(row.bookedServiceLines);
   });
 });

@@ -522,9 +522,9 @@ export class AppointmentsService {
     const extras = dto.additionalServiceIds ?? [];
     const counts = quantities(dto.serviceQuantities, extras.length + 1);
     const multiplied = counts.some((n) => n !== 1);
-    if (multiplied && !dto.confirmedQuote)
-      throw new BadRequestException("Confirm the quantity quote first");
     const checkedQuote = dto.confirmedQuote ?? publicBooking?.basketQuote;
+    if (multiplied && !checkedQuote)
+      throw new BadRequestException("Confirm the quantity quote first");
     if ((extras.length || dto.requestedProducts?.length) && !checkedQuote)
       throw new BadRequestException("Confirm the basket quote first");
     if (publicBooking && !dto.bookForSelf)

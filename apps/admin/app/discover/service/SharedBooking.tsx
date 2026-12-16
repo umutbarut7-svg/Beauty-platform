@@ -43,6 +43,7 @@ export function SharedBooking({
   );
   const [signedIn, setSignedIn] = useState(!!existingSession);
   const [catalog, setCatalog] = useState<MvpCatalog | null>(null);
+  const [counts, setCounts] = useState<Map<string, string>>(new Map());
   const [extras, setExtras] = useState<string[]>([]);
   const [goods, setGoods] = useState<PublicProduct[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -105,6 +106,7 @@ export function SharedBooking({
     setCursor(null);
     setProducts([]);
     setExtras([]);
+    setCounts(new Map());
     clearQuote();
   }
   async function readGoods(after?: string) {
@@ -127,6 +129,70 @@ export function SharedBooking({
     catalog?.services.filter(
       (s) => s.id !== target.serviceId && s.currency === fee,
     ) ?? [];
+  const selectedServices = [
+    published.service,
+    ...extras.map((id) => choices.find((s) => s.id === id)!),
+  ];
+  const units = selectedServices.map((s) =>
+    bookingBasket.perUnit(s.measure) ? (counts.get(s.id) ?? "1") : "1",
+  );
+  const validUnits = units.every((v) => /^[1-9]\d{0,2}$/.test(v));
+  const quantityFields: Record<string, string> = units.some((n) => n !== "1")
+    ? { serviceQuantities: units.join(",") }
+    : {};
+  function unitControl(
+    s: typeof published.service | MvpCatalog["services"][number],
+  ) {
+    if (!bookingBasket.perUnit(s.measure)) return null;
+    const raw = counts.get(s.id) ?? "1";
+    const n = Number(raw);
+    const change = (value: string) => {
+      if (!/^\d{0,3}$/.test(value)) return;
+      setCounts(new Map(counts).set(s.id, value));
+      clearQuote();
+    };
+    return (
+      <div key={s.id} className="visit-product">
+        <span>
+          {s.name}
+          <small>
+            {s.price} {fee} / adet · Süre sabit
+          </small>
+        </span>
+        <div className="visit-quantity">
+          <button
+            type="button"
+            disabled={busy || n <= 1}
+            aria-label={s.name + " adedini azalt"}
+            onClick={() => change(String(n - 1))}
+          >
+            −
+          </button>
+          <input
+            disabled={busy}
+            inputMode="numeric"
+            maxLength={3}
+            aria-label={s.name + " adedi"}
+            value={raw}
+            onChange={(e) => change(e.target.value)}
+          />
+          <button
+            type="button"
+            disabled={busy || n >= 999}
+            aria-label={s.name + " adedini artır"}
+            onClick={() => change(String(n + 1))}
+          >
+            +
+          </button>
+        </div>
+        <strong aria-live="polite">
+          {/^[1-9]\d{0,2}$/.test(raw)
+            ? bookingBasket.serviceSubtotal(s.price, n) + " " + fee
+            : "1–999 adet girin"}
+        </strong>
+      </div>
+    );
+  }
   function supports(id: string, ids: string[]) {
     if (!ids.length) return true;
     return (
@@ -143,7 +209,9 @@ export function SharedBooking({
   }
   async function loadQuote(selection: typeof initialSelection) {
     clearQuote();
+    if (!validUnits) return;
     const params = new URLSearchParams({
+      ...quantityFields,
       businessId: target.businessId,
       serviceId: target.serviceId,
       ...selection,
@@ -311,6 +379,7 @@ export function SharedBooking({
             </button>
           )}
           {shop}
+          {unitControl(published.service)}
           {!catalog ? (
             <button
               type="button"
@@ -375,9 +444,11 @@ export function SharedBooking({
                   </span>
                   <strong>
                     {s.price} {fee}
+                    {bookingBasket.perUnit(s.measure) ? " / adet" : ""}
                   </strong>
                 </label>
               ))}
+              {selectedServices.slice(1).map(unitControl)}
               {catalog.inventoryAvailable && !goods.length && (
                 <button
                   type="button"
@@ -470,18 +541,26 @@ export function SharedBooking({
                   Diğer ürünler
                 </button>
               )}
-              <p className="visit-estimate">
-                Katalog toplamı ·{" "}
-                {bookingBasket.total(
-                  [
-                    published.service,
-                    ...choices.filter((s) => extras.includes(s.id)),
-                    ...products,
-                  ],
-                  fee,
-                )}{" "}
-                {fee}. Uzman seçimiyle kesin hizmet bedeli ve süre güncellenir.
-              </p>
+              {validUnits && (
+                <p className="visit-estimate">
+                  Katalog toplamı ·{" "}
+                  {bookingBasket.total(
+                    [
+                      ...selectedServices.map((s, i) => ({
+                        price: bookingBasket.serviceSubtotal(
+                          s.price,
+                          Number(units[i]),
+                        ),
+                        currency: s.currency,
+                      })),
+                      ...products,
+                    ],
+                    fee,
+                  )}{" "}
+                  {fee}. Uzman seçimiyle kesin hizmet bedeli ve süre
+                  güncellenir.
+                </p>
+              )}
               <button
                 className="visit-secondary"
                 type="button"
@@ -560,7 +639,9 @@ export function SharedBooking({
             <p>Saatler {timezone} saat dilimindedir.</p>
             <button
               type="submit"
-              disabled={busy || !supports(professionalId, extras)}
+              disabled={
+                busy || !validUnits || !supports(professionalId, extras)
+              }
             >
               Uygun saatleri göster
             </button>
@@ -632,12 +713,15 @@ export function SharedBooking({
                   <div className="visit-summary" aria-live="polite">
                     <p>
                       <strong>
-                        {[
-                          quote.published.service.name,
-                          ...choices
-                            .filter((s) => extras.includes(s.id))
-                            .map((s) => s.name),
-                        ].join(" + ")}
+                        {selectedServices
+                          .map(
+                            (s, i) =>
+                              s.name +
+                              (bookingBasket.perUnit(s.measure)
+                                ? " × " + units[i]
+                                : ""),
+                          )
+                          .join(" + ")}
                       </strong>
                       <br />
                       {selectedStaff.displayName} ·{" "}
@@ -694,6 +778,7 @@ export function SharedBooking({
                             campaignReference,
                             measure,
                           ),
+                          ...quantityFields,
                           idempotencyKey: globalThis.crypto.randomUUID(),
                           businessId: target.businessId,
                           serviceId: target.serviceId,

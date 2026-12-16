@@ -233,7 +233,6 @@ export function parseSaleTicket(
       !Number.isInteger(l.quantity) ||
       l.quantity < 1 ||
       l.quantity > 1000 ||
-      (kind === "SERVICE" && l.quantity !== 1) ||
       typeof l.returnedQuantity !== "number" ||
       !Number.isInteger(l.returnedQuantity) ||
       l.returnedQuantity < 0 ||
@@ -271,7 +270,10 @@ export function validTicketOrder(
     lines.length - count <= 20 &&
     lines.every((l, i) =>
       i < count
-        ? l.kind === "SERVICE" && l.quantity === 1
+        ? l.kind === "SERVICE" &&
+          Number.isInteger(l.quantity) &&
+          l.quantity >= 1 &&
+          l.quantity <= 999
         : l.kind === "PRODUCT",
     )
   );

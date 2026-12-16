@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   salonImport as setup,
+  bookingBasket,
   portfolio,
   businessManagement as m,
   type MvpApiClient,
@@ -98,6 +99,10 @@ export function BusinessManagement({
     await refresh();
   }
 
+  const byUnit = bookingBasket.perUnit(option?.measure);
+  const sizeText = byUnit
+    ? option!.measure.trimStart().replace(/^adet(?:$|\s*·\s*)/i, "")
+    : (option?.measure ?? "");
   function select(
     label: string,
     value: string,
@@ -778,23 +783,43 @@ export function BusinessManagement({
                   (modelName) => setOption({ ...option, modelName }),
                   60,
                 )}
+                {flag("Adet başına fiyatlandır", byUnit, (enabled) =>
+                  setOption({
+                    ...option,
+                    measure: enabled
+                      ? sizeText.trim()
+                        ? "adet · " + sizeText.trim()
+                        : "adet"
+                      : sizeText,
+                  }),
+                )}
                 {field(
                   "Ölçü (isteğe bağlı)",
-                  option.measure,
-                  (measure) => setOption({ ...option, measure }),
-                  60,
+                  sizeText,
+                  (measure) =>
+                    setOption({
+                      ...option,
+                      measure: byUnit
+                        ? measure.trim()
+                          ? "adet · " + measure
+                          : "adet"
+                        : measure,
+                    }),
+                  byUnit ? 53 : 60,
                   0,
                 )}
               </>
             )}
             {field(
-              `Fiyat (${service.currency})`,
+              byUnit
+                ? `Birim fiyat (${service.currency}/adet)`
+                : `Fiyat (${service.currency})`,
               service.price,
               (price) => setService({ ...service, price }),
               13,
             )}
             <label>
-              Süre (dakika)
+              {byUnit ? "Randevunun toplam süresi (dakika)" : "Süre (dakika)"}
               <input
                 type="number"
                 disabled={busy}
