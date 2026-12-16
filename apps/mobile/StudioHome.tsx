@@ -53,9 +53,11 @@ export function CustomerHome({
   onOpen,
   onBook,
   onSector,
+  onMap,
 }: {
   actor: string;
   onSector?: (sector: number) => void;
+  onMap: () => void;
   onOpen: (s: Screen) => void;
   onBook: (t: OrzellShareTarget) => Promise<boolean>;
 } & Base) {
@@ -160,6 +162,29 @@ export function CustomerHome({
             </View>
           </Pressable>
         ))}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Haritada işletme keşfet"
+          disabled={busy}
+          onPress={onMap}
+          style={({ pressed }) => [s.sector, pressed && { opacity: 0.75 }]}
+        >
+          <View
+            style={{
+              width: "100%",
+              aspectRatio: 1.45,
+              backgroundColor: "#28183c",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <StudioIcon name="discover" size={25} color="#e4cbff" />
+          </View>
+          <View style={s.sectorLabel}>
+            <StudioIcon name="discover" size={16} />
+            <Text style={s.sectorText}>Harita</Text>
+          </View>
+        </Pressable>
       </View>
       {!visits && !error && <Text style={s.small}>Randevular yükleniyor…</Text>}
       {visits && !next && (
@@ -652,12 +677,10 @@ const useStudio = createThemedStyles((p) =>
     sectorLabel: {
       alignItems: "center",
       justifyContent: "center",
-      flexWrap: "wrap",
       gap: 5,
-      flexDirection: "row",
       paddingVertical: 9,
     },
-    sectorText: { fontSize: 13, fontWeight: "500", flexShrink: 1 },
+    sectorText: { fontSize: 12, fontWeight: "500", textAlign: "center" },
     call: {
       alignSelf: "flex-start",
       marginTop: 4,

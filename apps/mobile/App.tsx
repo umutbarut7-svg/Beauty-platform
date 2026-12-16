@@ -315,6 +315,7 @@ export default function App() {
   const [intent, setIntent] = useState("");
   const [target, setTarget] = useState("");
   const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>("service");
+  const [mapMode, setMapMode] = useState(false);
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const [discoveryCategory, setDiscoveryCategory] =
     useState<DiscoveryCategoryFilter | null>(null);
@@ -451,6 +452,7 @@ export default function App() {
     setPendingSlot(null);
     setDate(todayIso());
     setDiscoveryMode("service");
+    setMapMode(false);
     setDiscoveryQuery("");
     setDiscoveryCategory(null);
     setMatchCity("");
@@ -1261,6 +1263,7 @@ export default function App() {
       setCatalog(null);
       setExploring(route === "discover");
       setSector(undefined);
+      setMapMode(false);
       if (route === "home") {
         setDiscoveryQuery("");
         setDiscoveryCategory(null);
@@ -1480,13 +1483,23 @@ export default function App() {
                               setDiscoveryMode("service");
                               setSector(index);
                             }}
+                            onMap={() => {
+                              openDock("discover");
+                              setMapMode(true);
+                              setDiscoveryMode("business");
+                              setDiscoveryCategory(null);
+                              setDiscoveryQuery("");
+                              clearDiscoveryResults();
+                            }}
                             onOpen={openDock}
                             onBook={openSharedBooking}
                           />
                         </View>
                       )}
                       {(user.role !== "CUSTOMER" || !home) && (
-                        <Text style={styles.title}>Hizmetleri keşfet</Text>
+                        <Text style={styles.title}>
+                          {mapMode ? "Haritada keşfet" : "Hizmetleri keşfet"}
+                        </Text>
                       )}
                     </View>
                     {(!home || user.role !== "CUSTOMER") && (
@@ -1495,6 +1508,12 @@ export default function App() {
                           <Text style={styles.body}>
                             Aradığın hizmeti yaz. Şehir ve doğrulanmış işletme
                             filtreleriyle sonuçları daraltabilirsin.
+                          </Text>
+                        )}
+                        {mapMode && !searched && (
+                          <Text style={styles.body}>
+                            Bir işletme ya da hizmet ara; yayınlanmış konumu
+                            olan sonuçları haritada gör.
                           </Text>
                         )}
                         <View style={styles.searchCard}>
@@ -1636,7 +1655,28 @@ export default function App() {
                           </Pressable>
                         )}
                         {searched && (
-                          <Text style={styles.heading}>Arama sonuçları</Text>
+                          <View style={styles.row}>
+                            <Text style={[styles.heading, styles.grow]}>
+                              Arama sonuçları
+                            </Text>
+                            {([false, true] as const).map((map) => (
+                              <Pressable
+                                key={String(map)}
+                                accessibilityRole="button"
+                                accessibilityState={{
+                                  selected: map === mapMode,
+                                }}
+                                disabled={busy}
+                                onPress={() => setMapMode(map)}
+                                style={[
+                                  styles.choice,
+                                  map === mapMode && styles.choiceSelected,
+                                ]}
+                              >
+                                <Text>{map ? "Harita" : "Liste"}</Text>
+                              </Pressable>
+                            ))}
+                          </View>
                         )}
                       </>
                     )}
@@ -1667,151 +1707,162 @@ export default function App() {
                           />
                         </View>
                       )}
-                    <DiscoveryMap
-                      items={matches}
-                      busy={busy}
-                      open={(id) => void run(() => choose({ id }))}
-                    />
-                    {matches.map((item) => (
-                      <View key={item.businessId} style={styles.card}>
-                        {item.cover && (
-                          <Image
-                            source={{ uri: item.cover }}
-                            accessibilityLabel={item.name}
-                            style={{
-                              width: "100%",
-                              aspectRatio: 2.4,
-                              borderRadius: 16,
-                            }}
-                          />
-                        )}
-                        <View style={styles.row}>
-                          {!item.cover && (
-                            <View style={styles.avatar}>
-                              <Text style={styles.avatarText}>
-                                {item.name
-                                  .trim()
-                                  .slice(0, 2)
-                                  .toLocaleUpperCase("tr")}
-                              </Text>
-                            </View>
+                    {mapMode &&
+                      searched &&
+                      matches.length > 0 &&
+                      (matches.some((item) => !!item.point) ? (
+                        <DiscoveryMap
+                          items={matches}
+                          busy={busy}
+                          open={(id) => void run(() => choose({ id }))}
+                        />
+                      ) : (
+                        <Text style={styles.body}>
+                          Bu sonuçlarda yayınlanmış harita konumu yok.
+                          İşletmeleri liste olarak inceleyebilirsin.
+                        </Text>
+                      ))}
+                    {(!mapMode || !matches.some((item) => !!item.point)) &&
+                      matches.map((item) => (
+                        <View key={item.businessId} style={styles.card}>
+                          {item.cover && (
+                            <Image
+                              source={{ uri: item.cover }}
+                              accessibilityLabel={item.name}
+                              style={{
+                                width: "100%",
+                                aspectRatio: 2.4,
+                                borderRadius: 16,
+                              }}
+                            />
                           )}
-                          <View style={styles.grow}>
-                            <Text style={styles.heading}>{item.name}</Text>
-                            <Text style={styles.small}>
-                              {[item.district, item.city]
-                                .filter(Boolean)
-                                .join(" · ") || "Konum belirtilmemiş"}
-                            </Text>
-                            {item.verified && (
-                              <Text style={styles.badge}>
-                                Doğrulanmış işletme
-                              </Text>
+                          <View style={styles.row}>
+                            {!item.cover && (
+                              <View style={styles.avatar}>
+                                <Text style={styles.avatarText}>
+                                  {item.name
+                                    .trim()
+                                    .slice(0, 2)
+                                    .toLocaleUpperCase("tr")}
+                                </Text>
+                              </View>
                             )}
+                            <View style={styles.grow}>
+                              <Text style={styles.heading}>{item.name}</Text>
+                              <Text style={styles.small}>
+                                {[item.district, item.city]
+                                  .filter(Boolean)
+                                  .join(" · ") || "Konum belirtilmemiş"}
+                              </Text>
+                              {item.verified && (
+                                <Text style={styles.badge}>
+                                  Doğrulanmış işletme
+                                </Text>
+                              )}
+                            </View>
                           </View>
-                        </View>
-                        {item.description && (
-                          <Text style={styles.body} numberOfLines={3}>
-                            {item.description}
-                          </Text>
-                        )}
-                        {item.city?.trim() &&
-                          button(
-                            "Google Haritalar’da ara ↗",
-                            async () => {
-                              const query = [
-                                item.name,
-                                item.district,
-                                item.city,
-                              ]
-                                .filter(Boolean)
-                                .join(", ");
-                              await Linking.openURL(
-                                "https://www.google.com/maps/search/?api=1&query=" +
-                                  encodeURIComponent(query),
-                              );
-                            },
-                            true,
+                          {item.description && (
+                            <Text style={styles.body} numberOfLines={3}>
+                              {item.description}
+                            </Text>
                           )}
-                        {(discoveryMode === "service" ||
-                          discoveryMode === "smart") &&
-                          item.services.map((service) => (
-                            <View key={service.id}>
-                              {button(
-                                `${service.name} · ${formatPrice(service.price, service.currency)}`,
-                                async () => {
-                                  if (discoveryMode === "smart")
-                                    return openPublishedService(
-                                      {
-                                        businessId: item.businessId,
-                                        serviceId: service.id,
-                                      },
-                                      () =>
-                                        serviceMatch.readMatchPublication(
-                                          api,
-                                          {
-                                            ...item,
-                                            services: [...item.services],
-                                          },
-                                          service.id,
-                                          { city: matchCity },
-                                        ),
-                                      undefined,
-                                      matchCity.trim(),
+                          {item.city?.trim() &&
+                            button(
+                              "Google Haritalar’da ara ↗",
+                              async () => {
+                                const query = [
+                                  item.name,
+                                  item.district,
+                                  item.city,
+                                ]
+                                  .filter(Boolean)
+                                  .join(", ");
+                                await Linking.openURL(
+                                  "https://www.google.com/maps/search/?api=1&query=" +
+                                    encodeURIComponent(query),
+                                );
+                              },
+                              true,
+                            )}
+                          {(discoveryMode === "service" ||
+                            discoveryMode === "smart") &&
+                            item.services.map((service) => (
+                              <View key={service.id}>
+                                {button(
+                                  `${service.name} · ${formatPrice(service.price, service.currency)}`,
+                                  async () => {
+                                    if (discoveryMode === "smart")
+                                      return openPublishedService(
+                                        {
+                                          businessId: item.businessId,
+                                          serviceId: service.id,
+                                        },
+                                        () =>
+                                          serviceMatch.readMatchPublication(
+                                            api,
+                                            {
+                                              ...item,
+                                              services: [...item.services],
+                                            },
+                                            service.id,
+                                            { city: matchCity },
+                                          ),
+                                        undefined,
+                                        matchCity.trim(),
+                                      );
+                                    await choose(
+                                      { id: item.businessId },
+                                      service.id,
                                     );
-                                  await choose(
+                                  },
+                                  true,
+                                )}
+                              </View>
+                            ))}
+                          {item.professionals.length > 0 && (
+                            <Text style={styles.heading}>Uzmanlar</Text>
+                          )}
+                          {item.professionals.map((expert) => (
+                            <View key={expert.id}>
+                              <ExpertPortfolio
+                                links={expert.portfolioLinks}
+                                name={expert.displayName}
+                              />
+                              {expert.title && (
+                                <Text style={styles.small}>{expert.title}</Text>
+                              )}
+                              {expert.staffRating && (
+                                <Text style={styles.small}>
+                                  {customerPanel.staffRatingLabel(
+                                    expert.staffRating,
+                                  )}
+                                </Text>
+                              )}
+                              {button(
+                                expert.displayName,
+                                () =>
+                                  choose(
                                     { id: item.businessId },
-                                    service.id,
-                                  );
-                                },
+                                    undefined,
+                                    expert.id,
+                                  ),
                                 true,
                               )}
                             </View>
                           ))}
-                        {item.professionals.length > 0 && (
-                          <Text style={styles.heading}>Uzmanlar</Text>
-                        )}
-                        {item.professionals.map((expert) => (
-                          <View key={expert.id}>
-                            <ExpertPortfolio
-                              links={expert.portfolioLinks}
-                              name={expert.displayName}
-                            />
-                            {expert.title && (
-                              <Text style={styles.small}>{expert.title}</Text>
-                            )}
-                            {expert.staffRating && (
-                              <Text style={styles.small}>
-                                {customerPanel.staffRatingLabel(
-                                  expert.staffRating,
-                                )}
-                              </Text>
-                            )}
-                            {button(
-                              expert.displayName,
-                              () =>
-                                choose(
-                                  { id: item.businessId },
-                                  undefined,
-                                  expert.id,
-                                ),
-                              true,
-                            )}
-                          </View>
-                        ))}
-                        {button(`${item.name} hizmetlerini gör`, () =>
-                          choose({ id: item.businessId }),
-                        )}
-                        {googleScore(item.googleRating)}
-                        <PublicContentReport
-                          api={api}
-                          businessId={item.businessId}
-                          hasRatings={Boolean(item.rating)}
-                          busy={busy}
-                          run={run}
-                        />
-                      </View>
-                    ))}
+                          {button(`${item.name} hizmetlerini gör`, () =>
+                            choose({ id: item.businessId }),
+                          )}
+                          {googleScore(item.googleRating)}
+                          <PublicContentReport
+                            api={api}
+                            businessId={item.businessId}
+                            hasRatings={Boolean(item.rating)}
+                            busy={busy}
+                            run={run}
+                          />
+                        </View>
+                      ))}
                     {discoveryCursor &&
                       button(
                         "Daha fazla sonuç göster",
@@ -1836,8 +1887,34 @@ export default function App() {
                         key={catalog.id}
                         catalog={catalog}
                         venue={venue}
-                        score={googleScore(venue?.googleRating)}
+                        reviews={
+                          venue ? (
+                            <>
+                              {googleScore(venue.googleRating)}
+                              <PublicContentReport
+                                api={api}
+                                businessId={catalog.id}
+                                hasRatings={Boolean(venue.rating)}
+                                busy={busy}
+                                run={run}
+                              />
+                            </>
+                          ) : undefined
+                        }
                         busy={busy}
+                        onChooseExpert={
+                          !selectedService
+                            ? (id) =>
+                                void run(() =>
+                                  choose(
+                                    { id: catalog.id },
+                                    undefined,
+                                    id,
+                                    catalog,
+                                  ),
+                                )
+                            : undefined
+                        }
                       />
                     </View>
                     <StorefrontSections
@@ -1908,6 +1985,31 @@ export default function App() {
                             >
                               Hizmet seç
                             </Text>
+                            {!selectedService &&
+                              preferredStaffId &&
+                              catalog.staff.some(
+                                (person) => person.id === preferredStaffId,
+                              ) && (
+                                <View style={styles.row}>
+                                  <Text style={[styles.body, styles.grow]}>
+                                    {
+                                      catalog.staff.find(
+                                        (person) =>
+                                          person.id === preferredStaffId,
+                                      )?.displayName
+                                    }{" "}
+                                    · uzmanın hizmetleri
+                                  </Text>
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    disabled={busy}
+                                    onPress={() => setPreferredStaffId("")}
+                                    style={styles.choice}
+                                  >
+                                    <Text>Tümü</Text>
+                                  </Pressable>
+                                </View>
+                              )}
                             {!catalog.services.length && (
                               <Text style={styles.body}>
                                 Bu işletmenin henüz rezervasyona açık hizmeti
@@ -2052,7 +2154,20 @@ export default function App() {
                             {(!selectedService || adding) && (
                               <ServiceMenu
                                 key={catalog.id}
-                                services={catalog.services}
+                                services={
+                                  !selectedService && preferredStaffId
+                                    ? catalog.services.filter((item) =>
+                                        catalog.staff.some(
+                                          (person) =>
+                                            person.id === preferredStaffId &&
+                                            person.services.some(
+                                              (link) =>
+                                                link.serviceId === item.id,
+                                            ),
+                                        ),
+                                      )
+                                    : catalog.services
+                                }
                                 selected={serviceId}
                                 busy={busy}
                                 onSelect={(service) => {

@@ -5,12 +5,14 @@ import { AppText as Text, useOrzellPalette } from "./ui";
 export function ExpertPortfolio({
   links,
   name,
+  initiallyOpen = false,
 }: {
   links?: string[];
   name: string;
+  initiallyOpen?: boolean;
 }) {
   const colors = useOrzellPalette();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [failed, setFailed] = useState(false);
   const samples = portfolio.samples(links);
   if (!samples.length) return null;

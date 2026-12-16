@@ -1,8 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { Image, Linking, Pressable, View } from "react-native";
-import { storefront, type MvpCatalog } from "@beauty-platform/types";
+import {
+  customerPanel,
+  googlePlaces,
+  portfolio,
+  storefront,
+  type MvpCatalog,
+} from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
 import { ExpertPortfolio } from "./ExpertPortfolio";
+import { orzellScore } from "./discovery-view";
 import { AppText as Text, useOrzellPalette } from "./ui";
 
 type Venue = storefront.Storefront & {
@@ -10,25 +17,32 @@ type Venue = storefront.Storefront & {
   city?: string | null;
   district?: string | null;
   description?: string | null;
+  rating?: unknown;
+  googleRating?: unknown;
   professionals: readonly {
     id: string;
     title?: string | null;
     portfolioLinks?: string[];
+    staffRating?: { average: number; count: number };
   }[];
 };
 export function StorefrontHeader({
   catalog,
   venue,
-  score,
+  reviews,
   busy,
+  onChooseExpert,
 }: {
   catalog: MvpCatalog;
   venue: Venue | undefined;
-  score: ReactNode;
+  reviews?: ReactNode;
   busy: boolean;
+  onChooseExpert?: (id: string) => void;
 }) {
   const p = useOrzellPalette();
-  const [panel, setPanel] = useState<"team" | "about" | null>(null);
+  const [panel, setPanel] = useState<
+    "team" | "portfolio" | "reviews" | "about" | null
+  >(null);
   const [failed, setFailed] = useState(false);
   const [missing, setMissing] = useState("");
   const match = venue?.businessId === catalog.id ? venue : undefined;
@@ -40,9 +54,17 @@ export function StorefrontHeader({
   const route = match?.point ? storefront.directions(match.point) : null;
   const cover = storefront.storefront(catalog).cover ?? match?.cover;
   const description = catalog.description?.trim() || match?.description;
+  const orzell = orzellScore(match?.rating);
+  const google = googlePlaces.parseGoogleRating(match?.googleRating);
+  const portfolios = catalog.staff.flatMap((person) => {
+    const expert = match?.professionals.find((x) => x.id === person.id);
+    return portfolio.samples(expert?.portfolioLinks).length
+      ? [{ person, expert }]
+      : [];
+  });
   const action = {
     flexGrow: 1,
-    flexBasis: 86,
+    flexBasis: 68,
     minHeight: 48,
     borderWidth: 1,
     borderColor: p.border,
@@ -54,7 +76,11 @@ export function StorefrontHeader({
     backgroundColor: p.field,
   } as const;
   const small = { fontSize: 13, color: p.muted };
-  function tab(key: "team" | "about", name: string, icon: string) {
+  function tab(
+    key: "team" | "portfolio" | "reviews" | "about",
+    name: string,
+    icon: string,
+  ) {
     const active = panel === key;
     return (
       <Pressable
@@ -106,10 +132,23 @@ export function StorefrontHeader({
         )}
         {!!location && <Text style={small}>{location}</Text>}
       </View>
-      {score}
+      {(orzell || google) && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          {orzell && (
+            <Text style={{ ...small, color: p.lavender }}>
+              ORZELL ★ {orzell.average.toFixed(1).replace(".", ",")} (
+              {orzell.count})
+            </Text>
+          )}
+          {google && (
+            <Text style={small}>{googlePlaces.googleRatingLabel(google)}</Text>
+          )}
+        </View>
+      )}
       <View style={{ flexDirection: "row", gap: 7, flexWrap: "wrap" }}>
         {!!catalog.staff.length && tab("team", "Uzmanlar", "customers")}
-        {!!description && tab("about", "Hakkında", "workspace")}
+        {!!portfolios.length && tab("portfolio", "Portföy", "passport")}
+        {(orzell || google || reviews) && tab("reviews", "Puanlar", "insights")}
         {route && (
           <Pressable
             accessibilityRole="link"
@@ -131,7 +170,56 @@ export function StorefrontHeader({
           Yol tarifi açılamadı. Tekrar deneyebilirsin.
         </Text>
       )}
+      {!!description && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: panel === "about" }}
+          disabled={busy}
+          onPress={() => setPanel(panel === "about" ? null : "about")}
+          style={{
+            minHeight: 44,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <Text style={small}>İşletme hakkında</Text>
+          <Text style={{ color: p.lavender }}>
+            {panel === "about" ? "−" : "+"}
+          </Text>
+        </Pressable>
+      )}
       {panel === "about" && <Text>{description}</Text>}
+      {panel === "reviews" && (
+        <View
+          style={{
+            gap: 6,
+            padding: 10,
+            borderRadius: 14,
+            backgroundColor: p.field,
+          }}
+        >
+          {orzell && (
+            <Text style={{ fontWeight: "600" }}>
+              ORZELL · {orzell.average.toFixed(1).replace(".", ",")} / 5 ·{" "}
+              {orzell.count} değerlendirme
+            </Text>
+          )}
+          {!orzell && !google && (
+            <Text style={small}>Henüz yayınlanmış işletme puanı yok.</Text>
+          )}
+          {reviews}
+        </View>
+      )}
+      {panel === "portfolio" &&
+        portfolios.map(({ person, expert }) => (
+          <ExpertPortfolio
+            key={person.id}
+            name={person.displayName}
+            links={expert?.portfolioLinks}
+            initiallyOpen
+          />
+        ))}
       {panel === "team" &&
         catalog.staff.map((person) => {
           const expert = match?.professionals.find((x) => x.id === person.id);
@@ -147,11 +235,25 @@ export function StorefrontHeader({
             >
               <Text style={{ fontWeight: "600" }}>{person.displayName}</Text>
               {!!expert?.title && <Text style={small}>{expert.title}</Text>}
-              {!!expert?.portfolioLinks?.length && (
-                <ExpertPortfolio
-                  name={person.displayName}
-                  links={expert.portfolioLinks}
-                />
+              {orzellScore(expert?.staffRating) && expert?.staffRating && (
+                <Text style={small}>
+                  {customerPanel.staffRatingLabel(expert.staffRating)}
+                </Text>
+              )}
+              {onChooseExpert && person.services.length > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    person.displayName + " ile rezervasyona devam et"
+                  }
+                  disabled={busy}
+                  onPress={() => onChooseExpert(person.id)}
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                >
+                  <Text style={{ color: p.lavender, fontWeight: "600" }}>
+                    Uzmanı seç ›
+                  </Text>
+                </Pressable>
               )}
             </View>
           );

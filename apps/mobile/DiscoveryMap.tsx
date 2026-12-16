@@ -2,21 +2,20 @@ import { useState } from "react";
 import { StreetDetail } from "./StreetDetail";
 import { StudioIcon } from "./StudioIcon";
 import { Image, View, Pressable, ScrollView } from "react-native";
-import { storefront } from "@beauty-platform/types";
+import { googlePlaces, storefront } from "@beauty-platform/types";
+import {
+  mapResults,
+  orzellScore,
+  type DiscoveryPlace,
+  type RatingSort,
+} from "./discovery-view";
 import { AppText as Text, useOrzellPalette } from "./ui";
-type Place = storefront.Storefront & {
-  businessId: string;
-  name: string;
-  verified?: boolean;
-  city?: string | null;
-  district?: string | null;
-};
 export function DiscoveryMap({
   items,
   busy,
   open,
 }: {
-  items: Place[];
+  items: DiscoveryPlace[];
   busy: boolean;
   open: (id: string) => void;
 }) {
@@ -24,39 +23,111 @@ export function DiscoveryMap({
   const [selected, pick] = useState("");
   const [facet, filter] = useState<storefront.Facet>("all");
   const [width, measure] = useState(0);
-  const pins = storefront.places(items);
-  const points = pins.filter(({ row }) => facet === "all" || !!row[facet]);
+  const [selectedRegion, selectRegion] = useState("");
+  const [order, setOrder] = useState<RatingSort>("default");
+  const { located, regions, filtered } = mapResults(
+    items,
+    facet,
+    selectedRegion,
+    order,
+  );
+  const points = storefront.places(filtered);
   const choices = storefront.facets.filter(([key]) => key !== "point");
   const header = (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ gap: 8 }}
-    >
-      {choices.map(([key, label]) => (
-        <Pressable
-          key={key}
-          accessibilityRole="button"
-          accessibilityState={{ selected: key === facet }}
-          onPress={() => filter(key)}
-          style={{
-            minHeight: 44,
-            justifyContent: "center",
-            paddingHorizontal: 12,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: key === facet ? p.lavender : p.border,
-            backgroundColor: key === facet ? p.raised : p.field,
-          }}
+    <View style={{ gap: 8 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {choices.map(([key, label]) => (
+          <Pressable
+            key={key}
+            accessibilityRole="button"
+            accessibilityState={{ selected: key === facet }}
+            onPress={() => filter(key)}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 12,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: key === facet ? p.lavender : p.border,
+              backgroundColor: key === facet ? p.raised : p.field,
+            }}
+          >
+            <Text style={{ color: key === facet ? p.lavender : p.text }}>
+              {label}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {(regions.length > 1 || !!selectedRegion) && (
+        <ScrollView
+          horizontal
+          contentContainerStyle={{ gap: 8 }}
+          showsHorizontalScrollIndicator={false}
         >
-          <Text style={{ color: key === facet ? p.lavender : p.text }}>
-            {label}
-          </Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+          {["", ...regions].map((area) => (
+            <Pressable
+              key={area || "all"}
+              accessibilityRole="button"
+              accessibilityState={{ selected: area === selectedRegion }}
+              onPress={() => selectRegion(area)}
+              style={{
+                minHeight: 44,
+                justifyContent: "center",
+                paddingHorizontal: 12,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: area === selectedRegion ? p.lavender : p.border,
+                backgroundColor: area === selectedRegion ? p.raised : p.field,
+              }}
+            >
+              <Text>{area || "Tüm bölgeler"}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+      <ScrollView
+        horizontal
+        contentContainerStyle={{ gap: 8 }}
+        showsHorizontalScrollIndicator={false}
+      >
+        {(
+          [
+            ["default", "Arama sırası"],
+            ["orzell", "ORZELL puanı"],
+            ["google", "Google puanı"],
+          ] as const
+        ).map(([value, label]) => (
+          <Pressable
+            key={value}
+            accessibilityRole="button"
+            accessibilityState={{ selected: value === order }}
+            onPress={() => {
+              setOrder(value);
+              pick("");
+            }}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: value === order ? p.lavender : p.border,
+              backgroundColor: value === order ? p.raised : p.field,
+            }}
+          >
+            <Text>{label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
   );
   const active = points.find((x) => x.row.businessId === selected) ?? points[0];
+  const orzell = orzellScore(active?.row.rating);
+  const google = googlePlaces.parseGoogleRating(active?.row.googleRating);
   // Preserve the 2:1 projection. Adjacent pins share a single touch target.
   const groups: { left: number; top: number; indices: number[] }[] = [];
   points.forEach(({ left, top }, i) => {
@@ -69,7 +140,7 @@ export function DiscoveryMap({
     if (near) near.indices.push(i);
     else groups.push({ left, top, indices: [i] });
   });
-  if (!pins.length) return null;
+  if (!located.length) return null;
   if (!active)
     return (
       <View style={{ gap: 10 }}>
@@ -91,10 +162,13 @@ export function DiscoveryMap({
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <StudioIcon name="discover" size={19} />
         <Text style={{ color: p.lavender, fontWeight: "600" }}>
-          Harita · {points.length} işletme · Kuzey ↑
+          Konum görünümü · {points.length} işletme
         </Text>
       </View>
       {header}
+      <Text style={{ color: p.muted, fontSize: 12 }}>
+        Şematik konum görünümü · Sokak haritasını aşağıdan aç.
+      </Text>
       <View
         onLayout={(e) => measure(e.nativeEvent.layout.width)}
         style={{
@@ -241,6 +315,22 @@ export function DiscoveryMap({
           )}
         </View>
       </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {orzell && (
+          <Text style={{ color: p.lavender }}>
+            ORZELL ★{" "}
+            {orzellScore(active.row.rating)!
+              .average.toFixed(1)
+              .replace(".", ",")}{" "}
+            ({orzell.count})
+          </Text>
+        )}
+        {google && (
+          <Text style={{ color: p.muted }}>
+            {googlePlaces.googleRatingLabel(google)}
+          </Text>
+        )}
+      </View>
       {active.row.point && (
         <StreetDetail
           key={active.row.businessId}
@@ -260,7 +350,7 @@ export function DiscoveryMap({
         }}
         onPress={() => open(active.row.businessId)}
       >
-        <Text style={{ color: "white" }}>Hizmetleri gör ›</Text>
+        <Text style={{ color: "white" }}>İşletmeyi gör ›</Text>
       </Pressable>
     </View>
   );
