@@ -52,6 +52,31 @@ export interface B2BQuote {
 
 export type B2BQuoteSide = "BUYER" | "SUPPLIER";
 
+export type B2BCatalogSearch = {
+  query: string;
+  mode: "supplier" | "product";
+  unit?: InventoryUnit;
+};
+
+/** Keep product and unit filters on every supplier and product page. A
+ * supplier-name filter must never be applied to the supplier's products. */
+export function b2bCatalogSearchParams(
+  search: B2BCatalogSearch,
+  scope: "suppliers" | "products",
+  after?: string | null,
+) {
+  const params = new URLSearchParams();
+  const query = search.query.trim();
+  if (search.mode === "product" || search.unit) {
+    if (query) params.set("productQuery", query);
+    if (search.unit) params.set("productUnit", search.unit);
+  } else if (scope === "suppliers" && query) {
+    params.set("query", query);
+  }
+  if (after) params.set("after", after);
+  return params;
+}
+
 export function b2bQuoteBelongsTo(
   quote: B2BQuote,
   businessId: string,

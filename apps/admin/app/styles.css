@@ -1037,3 +1037,105 @@ main :where(form, section) :where(form, section) {
   margin: 0;
   max-width: none;
 }
+
+.oz-b2b-actions,
+.oz-b2b-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+}
+.oz-b2b-actions button {
+  flex: 1 1 92px;
+  min-width: 0;
+  min-height: 86px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.oz-b2b-actions button svg {
+  color: var(--accent);
+}
+.oz-b2b-actions button:hover,
+.oz-b2b-filters button[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--raised);
+}
+.oz-b2b-filters button {
+  flex: 1 1 100px;
+  min-height: 46px;
+}
+.oz-b2b-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.oz-b2b-identity > div {
+  min-width: 0;
+}
+.oz-b2b-identity small {
+  color: var(--muted);
+}
+.oz-b2b-symbol {
+  display: grid;
+  place-items: center;
+  flex: 0 0 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--accent);
+}
+.oz-b2b-price {
+  color: var(--accent);
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+.oz-b2b-cards:empty {
+  display: none;
+}
+
+.oz-b2b-actions button {
+  margin: 0;
+  padding: 10px 6px;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.oz-b2b-actions button span {
+  max-width: 100%;
+  text-align: center;
+}
+.oz-b2b-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.oz-b2b-summary article {
+  padding: 10px;
+  border-radius: 14px;
+  gap: 4px;
+}
+.oz-b2b-summary article small {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.2;
+}
+.oz-b2b-summary article strong {
+  color: var(--accent);
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+.oz-b2b-summary article p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.3;
+}

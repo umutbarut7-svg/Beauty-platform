@@ -2876,7 +2876,7 @@ export default function App() {
                     setRestock(undefined);
                     navigate("inventory");
                   }}
-                  onShowQuote={() =>
+                  onShowDetails={() =>
                     workspaceScroll.current?.scrollTo({ y: 0 })
                   }
                   key={business.id}

@@ -4,6 +4,7 @@ import { useFirstRead, Glyph } from "./DailyBoard";
 import { PurchaseReceipt } from "./PurchaseReceipt";
 import { useEffect, useRef, useState } from "react";
 import {
+  b2bCatalogSearchParams,
   b2bQuoteBelongsTo,
   verifyB2BQuoteReceipt,
 } from "@beauty-platform/types";
@@ -62,6 +63,22 @@ export function BusinessB2B({
 }: Props) {
   const base = `/businesses/${businessId}/b2b`;
   const [query, setQuery] = useState(restockNeed?.query ?? "");
+  const [searchMode, setSearchMode] = useState<"supplier" | "product">(
+    restockNeed ? "product" : "supplier",
+  );
+  const [catalogFilter, setCatalogFilter] = useState({
+    query: restockNeed?.query ?? "",
+    mode: restockNeed ? ("product" as const) : ("supplier" as const),
+    unit: restockNeed?.unit,
+  });
+  function clearCatalog() {
+    setSuppliers(null);
+    setSupplier(null);
+    setProducts(null);
+    setProduct(null);
+    setQuantity("");
+    setNote("");
+  }
   const [suppliers, setSuppliers] = useState<ProductPage<B2BSupplier> | null>(
     null,
   );
@@ -85,9 +102,17 @@ export function BusinessB2B({
   const [listed, setListed] = useState(false);
   const [notice, setNotice] = useState("");
   const quoteHeading = useRef<HTMLHeadingElement>(null);
+  const productsHeading = useRef<HTMLHeadingElement>(null);
+  const quantityInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (quote) quoteHeading.current?.focus();
   }, [quote]);
+  useEffect(() => {
+    if (supplier) productsHeading.current?.focus();
+  }, [supplier]);
+  useEffect(() => {
+    if (product) quantityInput.current?.focus();
+  }, [product]);
 
   function showReceipt(receipt: B2BQuote, party: B2BQuoteSide) {
     setQuotes((page) =>
@@ -114,15 +139,19 @@ export function BusinessB2B({
   );
 
   async function search(prior: ProductPage<B2BSupplier> | null = null) {
-    const params = new URLSearchParams({
-      [restockNeed ? "productQuery" : "query"]: query.trim(),
-    });
-    if (prior?.nextCursor) params.set("after", prior.nextCursor);
-    if (restockNeed) params.set("productUnit", restockNeed.unit);
+    const filter = prior
+      ? catalogFilter
+      : { query, mode: searchMode, unit: restockNeed?.unit };
+    const params = b2bCatalogSearchParams(
+      filter,
+      "suppliers",
+      prior?.nextCursor,
+    );
     const next = await api.request<ProductPage<B2BSupplier>>(
       `${base}/suppliers?${params}`,
     );
     setSuppliers(append(prior, next));
+    setCatalogFilter(filter);
     if (!prior) {
       setSupplier(null);
       setProducts(null);
@@ -134,12 +163,11 @@ export function BusinessB2B({
     selected: B2BSupplier,
     prior: ProductPage<B2BProduct> | null = null,
   ) {
-    const params = new URLSearchParams();
-    if (prior?.nextCursor) params.set("after", prior.nextCursor);
-    if (restockNeed) {
-      params.set("productQuery", query.trim());
-      params.set("productUnit", restockNeed.unit);
-    }
+    const params = b2bCatalogSearchParams(
+      catalogFilter,
+      "products",
+      prior?.nextCursor,
+    );
     const next = await api.request<ProductPage<B2BProduct>>(
       `${base}/suppliers/${selected.id}/products?${params}`,
     );
@@ -246,18 +274,19 @@ export function BusinessB2B({
     setListed(next?.isListed ?? false);
   }
 
-  const initial = useFirstRead(() =>
-    restockNeed ? search() : readQuotes("BUYER"),
-  );
-  const busy = parentBusy || initial === "reading";
+  const initial = useFirstRead(() => search());
+  const initialQuotes = useFirstRead(async () => {
+    if (!restockNeed) await readQuotes("BUYER");
+  });
+  const busy =
+    parentBusy || initial === "reading" || initialQuotes === "reading";
   return (
     <section aria-label="Tedarikçiler ve teklifler">
-      {initial === "failed" && (restockNeed ? !suppliers : !quotes) && (
-        <p role="alert">
-          {restockNeed
-            ? "Tedarikçiler alınamadı. Tekrar arayabilirsin."
-            : "Alım talepleri alınamadı. Bağlantıyı kontrol edip tekrar deneyin."}
-        </p>
+      {initial === "failed" && !suppliers && (
+        <p role="alert">Tedarikçiler alınamadı. Tekrar arayabilirsin.</p>
+      )}
+      {initialQuotes === "failed" && !quotes && (
+        <p role="alert">Alım talepleri alınamadı. Tekrar deneyin.</p>
       )}
       {initial === "reading" && <p role="status">Kayıtlar hazırlanıyor…</p>}
       <div className="oz-kicker">
@@ -265,15 +294,39 @@ export function BusinessB2B({
         Satın alma
       </div>
       <h3 id="business-suppliers-heading" tabIndex={-1}>
-        Tedarikçiler ve teklifler
+        B2B Merkezi
       </h3>
-      <p>
-        Teklif talebi ve fiyat yanıtı, sipariş veya stok rezervasyonu
-        oluşturmaz.
-      </p>
+      <p>Tedarik, teklif ve siparişlerini tek yerden yönet.</p>
+      <div className="oz-b2b-actions">
+        {(
+          [
+            ["Pazar", "business-market", "bag"],
+            ["Teklif ve sipariş", "business-quotes", "box"],
+            ["Firma profili", "business-supplier-profile", "people"],
+          ] as const
+        ).map(([label, id, icon]) => (
+          <button
+            type="button"
+            key={id}
+            onClick={() => {
+              if (id === "business-market" && supplier) {
+                setSupplier(null);
+                setProducts(null);
+                setProduct(null);
+                setQuantity("");
+                setNote("");
+              }
+              document.getElementById(id)?.focus();
+            }}
+          >
+            <Glyph name={icon} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
       {notice && <p role="status">{notice}</p>}
       {quotes && (
-        <div className="oz-directory">
+        <div className="oz-directory oz-b2b-summary">
           {[
             [
               "Yanıt bekleyen",
@@ -285,97 +338,185 @@ export function BusinessB2B({
                 (q) => q.status === "QUOTED" && !q.orderRecordedAt,
               ).length,
             ],
-            ["Sipariş", quotes.items.filter((q) => q.orderRecordedAt).length],
+            [
+              "Sipariş",
+              quotes.items.filter(
+                (q) => q.orderRecordedAt && q.status === "QUOTED",
+              ).length,
+            ],
           ].map(([label, count]) => (
             <article key={label}>
               <small>
                 {side === "BUYER" ? "Alımlarım" : "Gelen talepler"}
                 {quotes.nextCursor ? " · yüklenenler" : ""}
               </small>
-              <h4>
-                {count} · {label}
-              </h4>
+              <strong>{count}</strong>
+              <p>{label}</p>
             </article>
           ))}
         </div>
       )}
-      <h4>Tedarikçi bul</h4>
-      {restockNeed && <p>Stok birimi · {units[restockNeed.unit]}</p>}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void run(() => search());
-        }}
-      >
-        <label>
-          {restockNeed ? "Ürün adı veya stok kodu" : "Tedarikçi veya marka"}
-          <input
-            value={query}
-            maxLength={120}
-            disabled={busy}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setSuppliers(null);
-              setSupplier(null);
-              setProducts(null);
-              setProduct(null);
-            }}
-          />
-        </label>
-        <button disabled={busy}>Tedarikçileri ara</button>
-      </form>
+      <h4 id="business-market" tabIndex={-1}>
+        Tedarikçi bul
+      </h4>
+      <div hidden={!!supplier}>
+        {!restockNeed && (
+          <div className="oz-b2b-filters">
+            {(["supplier", "product"] as const).map((mode) => (
+              <button
+                type="button"
+                key={mode}
+                disabled={busy}
+                aria-pressed={searchMode === mode}
+                onClick={() => {
+                  if (mode === searchMode) return;
+                  setSearchMode(mode);
+                  clearCatalog();
+                }}
+              >
+                {mode === "supplier" ? "Tedarikçi" : "Ürün / SKU"}
+              </button>
+            ))}
+          </div>
+        )}
+        {restockNeed && <p>Stok birimi · {units[restockNeed.unit]}</p>}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(() => search());
+          }}
+        >
+          <label>
+            {searchMode === "product"
+              ? "Ürün adı veya stok kodu"
+              : "Tedarikçi adı"}
+            <input
+              value={query}
+              maxLength={120}
+              disabled={busy}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                clearCatalog();
+              }}
+            />
+          </label>
+          <button disabled={busy}>Tedarikçileri ara</button>
+        </form>
+      </div>
       {suppliers && suppliers.items.length === 0 && (
         <p>Açık tedarikçi profili bulunamadı.</p>
       )}
-      {suppliers?.items.map((item) => (
-        <div key={item.id}>
-          <p>
-            {item.name} · {kinds[item.supplierProfile.kind]} ·{" "}
-            {item.isVerified ? "Doğrulanmış" : "Doğrulama bekliyor"}
-          </p>
-          {item.supplierProfile.description && (
-            <p>{item.supplierProfile.description}</p>
-          )}
-          {button(item.name + " ürünlerini aç", () => readProducts(item))}
-        </div>
-      ))}
-      {suppliers?.nextCursor &&
+      <div className="oz-directory oz-b2b-cards">
+        {!supplier &&
+          suppliers?.items.map((item) => (
+            <article key={item.id}>
+              <div className="oz-b2b-identity">
+                <span className="oz-b2b-symbol">
+                  <Glyph name="people" />
+                </span>
+                <div>
+                  <h4>{item.name}</h4>
+                  <small>
+                    {kinds[item.supplierProfile.kind]} ·{" "}
+                    {item.isVerified ? "Doğrulanmış" : "Doğrulama bekliyor"}
+                  </small>
+                </div>
+              </div>
+              {item.supplierProfile.description && (
+                <p>{item.supplierProfile.description}</p>
+              )}
+              {button(item.name + " ürünlerini aç", () => readProducts(item))}
+            </article>
+          ))}
+      </div>
+      {!supplier &&
+        suppliers?.nextCursor &&
         button("Diğer tedarikçileri yükle", () => search(suppliers))}
       {supplier && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setSupplier(null);
+            setProducts(null);
+            setProduct(null);
+            setQuantity("");
+            setNote("");
+            document.getElementById("business-market")?.focus();
+          }}
+        >
+          Tedarikçi listesine dön
+        </button>
+      )}
+      {supplier && (
         <div>
-          <h4>{supplier.name} · Ürünler</h4>
+          <h4 ref={productsHeading} tabIndex={-1}>
+            {supplier.name} · Ürünler
+          </h4>
+          {!!catalogFilter.query.trim() && catalogFilter.mode === "product" && (
+            <p>Aranan ürün · {catalogFilter.query.trim()}</p>
+          )}
           {products?.items.length === 0 && (
             <p>Bu aramaya uygun B2B ürünü bulunamadı.</p>
           )}
-          {products?.items.map((item) => (
-            <div key={item.id}>
-              <p>
-                {item.name} · {item.sku} ·{" "}
-                {new Intl.NumberFormat("tr-TR", {
-                  style: "currency",
-                  currency: item.currency,
-                  maximumFractionDigits: 4,
-                }).format(Number(item.price))}{" "}
-                / {units[item.unit]}
-              </p>
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={item.id === product?.id}
-                onClick={() => {
-                  setProduct(item);
-                  setQuantity("");
-                  setNote("");
-                }}
-              >
-                {item.name} için teklif iste
-              </button>
-            </div>
-          ))}
-          {products?.nextCursor &&
+          <div className="oz-directory oz-b2b-cards">
+            {(product ? [product] : products?.items)?.map((item) => (
+              <article key={item.id}>
+                <div className="oz-b2b-identity">
+                  <span className="oz-b2b-symbol">
+                    <Glyph name="box" />
+                  </span>
+                  <div>
+                    <h4>{item.name}</h4>
+                    <small>
+                      {[item.brand, item.sku].filter(Boolean).join(" · ")}
+                    </small>
+                  </div>
+                </div>
+                {item.description && <p>{item.description}</p>}
+                <strong className="oz-b2b-price">
+                  {new Intl.NumberFormat("tr-TR", {
+                    style: "currency",
+                    currency: item.currency,
+                    maximumFractionDigits: 4,
+                  }).format(Number(item.price))}{" "}
+                  / {units[item.unit]}
+                </strong>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={item.id === product?.id}
+                  onClick={() => {
+                    if (product?.id === item.id) return;
+                    setProduct(item);
+                    setQuantity("");
+                    setNote("");
+                  }}
+                >
+                  {item.name} için teklif iste
+                </button>
+              </article>
+            ))}
+          </div>
+          {!product &&
+            products?.nextCursor &&
             button("Diğer ürünleri yükle", () =>
               readProducts(supplier, products),
             )}
+          {product && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setProduct(null);
+                setQuantity("");
+                setNote("");
+                productsHeading.current?.focus();
+              }}
+            >
+              Ürün listesine dön
+            </button>
+          )}
           {product && (
             <form
               onSubmit={(event) => {
@@ -386,6 +527,7 @@ export function BusinessB2B({
               <label>
                 Miktar ({units[product.unit]}){" "}
                 <input
+                  ref={quantityInput}
                   required
                   inputMode="decimal"
                   disabled={busy}
@@ -403,6 +545,10 @@ export function BusinessB2B({
                   onChange={(event) => setNote(event.target.value)}
                 />
               </label>
+              <p>
+                Talep yalnızca fiyat teklifi ister; ödeme veya stok rezervasyonu
+                oluşturmaz.
+              </p>
               <button disabled={busy}>Teklif talebini gönder</button>
             </form>
           )}
@@ -528,7 +674,9 @@ export function BusinessB2B({
           )}
         </div>
       )}
-      <h4>Tedarikçi profilim</h4>
+      <h4 id="business-supplier-profile" tabIndex={-1}>
+        Tedarikçi profilim
+      </h4>
       {button("Profili yükle", loadProfile)}
       {profile !== undefined && (
         <form
