@@ -1,7 +1,7 @@
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Image, Pressable, StyleSheet, TextInput, View } from "react-native";
 import type {
   MvpApiClient,
   InventoryUnit,
@@ -17,7 +17,11 @@ import {
 } from "./ui";
 import { StudioIcon } from "./StudioIcon";
 import { parseProductRows } from "./product-import";
-import { ApiError, businessInventory } from "@beauty-platform/types";
+import {
+  ApiError,
+  b2bPicture,
+  businessInventory,
+} from "@beauty-platform/types";
 export const unitLabel = { UNIT: "adet", ML: "ml", G: "g" };
 const stockStatusLabels = {
   available: "Stok mevcut",
@@ -26,6 +30,59 @@ const stockStatusLabels = {
   inactive: "Pasif",
 };
 
+function StockIcon({ value }: { value?: string | null }) {
+  const styles = useStyles();
+  const uri = b2bPicture(value);
+  const [failed, setFailed] = useState<string>();
+  if (uri && failed !== uri)
+    return (
+      <Image
+        source={{ uri }}
+        accessible={false}
+        resizeMode="contain"
+        onError={() => setFailed(uri)}
+        style={{ width: 64, height: 64, borderRadius: 14, marginRight: 7 }}
+      />
+    );
+  return (
+    <View style={styles.productIcon}>
+      <StudioIcon name="inventory" size={23} />
+    </View>
+  );
+}
+function StockGauge({ item }: { item: businessInventory.ScopedProduct }) {
+  const p = useOrzellPalette();
+  const threshold = Number(item.lowStockThreshold);
+  if (!item.isActive || !(threshold > 0)) return null;
+  const fill = Math.min(100, (100 * Number(item.stockQuantity)) / threshold);
+  return (
+    <View style={{ marginVertical: 7 }}>
+      <View
+        style={{
+          height: 6,
+          borderRadius: 4,
+          backgroundColor: p.border,
+          overflow: "hidden",
+        }}
+      >
+        <View
+          style={{
+            height: 6,
+            backgroundColor: p.lavender,
+            width: (fill + "%") as `${number}%`,
+          }}
+        />
+      </View>
+      <Text style={{ fontSize: 12, color: p.muted, marginTop: 4 }}>
+        {fill >= 100
+          ? Number(item.stockQuantity) > threshold
+            ? "Uyarı eşiğinin üzerinde"
+            : "Uyarı eşiğinde"
+          : "Uyarı eşiğine göre stok · %" + Math.floor(fill)}
+      </Text>
+    </View>
+  );
+}
 export function ProductInventory({
   api,
   businessId,
@@ -349,9 +406,7 @@ export function ProductInventory({
                       }}
                     >
                       <View style={styles.productHeader}>
-                        <View style={styles.productIcon}>
-                          <StudioIcon name="inventory" size={23} />
-                        </View>
+                        <StockIcon value={product.b2bThumbnail} />
                         <View style={styles.productIdentity}>
                           <Text style={styles.heading}>{product.name}</Text>
                           <Text style={styles.body}>
@@ -381,6 +436,7 @@ export function ProductInventory({
                           </Text>
                         </View>
                       </View>
+                      <StockGauge item={product} />
                       <Text style={styles.body}>
                         {stockStatusLabels[level.status]} ·{" "}
                         {product.isPublic ? "Müşteriye açık" : "İşletmeye özel"}
@@ -435,9 +491,7 @@ export function ProductInventory({
           })}
           <View style={styles.card}>
             <View style={styles.productHeader}>
-              <View style={styles.productIcon}>
-                <StudioIcon name="inventory" size={23} />
-              </View>
+              <StockIcon value={selected.b2bThumbnail} />
               <View style={styles.productIdentity}>
                 <Text accessibilityRole="header" style={styles.heading}>
                   {selected.name}
@@ -464,6 +518,7 @@ export function ProductInventory({
               </View>
             </View>
           </View>
+          <StockGauge item={selected} />
           {businessInventory.stockLevel(selected).restock && (
             <View style={styles.card}>
               <Text style={styles.heading}>

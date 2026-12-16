@@ -1,3 +1,4 @@
+import { earlierVisits } from "./care-history";
 import { useCallback, useReducer, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import {
@@ -36,6 +37,7 @@ export function PassportTimeline({
   );
   const styles = useStyles();
   if (!items.length) return null;
+  const earlier = earlierVisits(items);
   const products = passportUsedProducts(items);
   return (
     <View style={styles.stack}>
@@ -94,6 +96,8 @@ export function PassportTimeline({
       )}
       {section !== "products" &&
         items.map((item) => {
+          const previous = earlier.get(item.id);
+          const prior = previous && passportVisitDate(previous);
           const visit = passportVisitDate(item);
           const satisfaction = item.satisfaction?.outcome;
           const expanded = section === "history" && expandedId === item.id;
@@ -146,7 +150,39 @@ export function PassportTimeline({
                     {(section === "photos" ? photoOpen : expanded) ? "−" : "›"}
                   </Text>
                 </Pressable>
-                {expanded && <Text style={styles.summary}>{item.summary}</Text>}
+                {section === "photos" && (
+                  <Text style={styles.meta}>
+                    {photoOpen
+                      ? "Seçilen bakım kaydı"
+                      : "Önce / sonra fotoğraflarını aç"}
+                  </Text>
+                )}
+                {expanded && previous && prior && (
+                  <View style={styles.products}>
+                    <Text style={styles.photoLabel}>
+                      Aynı hizmet · {prior.day} {prior.month} {prior.year}
+                    </Text>
+                    <Text style={styles.summary}>{previous.summary}</Text>
+                    {!!previous.satisfaction && (
+                      <Text style={styles.meta}>
+                        Memnuniyet ·{" "}
+                        {outcomeLabels[previous.satisfaction.outcome] ??
+                          "Bildirildi"}
+                      </Text>
+                    )}
+                    <Text style={styles.meta}>Yüklenen önceki kayıt</Text>
+                  </View>
+                )}
+                {expanded && (
+                  <View>
+                    {previous && (
+                      <Text style={styles.photoLabel}>
+                        Bu bakım · {visit.day} {visit.month}
+                      </Text>
+                    )}
+                    <Text style={styles.summary}>{item.summary}</Text>
+                  </View>
+                )}
                 {expanded && item.appointment?.products?.length ? (
                   <View style={styles.products}>
                     <Text style={styles.meta}>Kullanılan ürünler</Text>

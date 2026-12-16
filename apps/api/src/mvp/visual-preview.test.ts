@@ -20,23 +20,19 @@ function fixture() {
   }))
     vi.stubEnv(key, value);
   const expiresAt = new Date(Date.now() + 30000);
-  const session = vi
-    .fn()
-    .mockResolvedValue({
-      status: "PLAN",
-      attempts: 1,
-      expiresAt,
-      photoId: "photo",
-    });
-  const photo = vi
-    .fn()
-    .mockResolvedValue({
-      objectKey: "private",
-      bytes: 10,
-      mime: "image/jpeg",
-      expiresAt,
-      consent: { expiresAt },
-    });
+  const session = vi.fn().mockResolvedValue({
+    status: "PLAN",
+    attempts: 1,
+    expiresAt,
+    photoId: "photo",
+  });
+  const photo = vi.fn().mockResolvedValue({
+    objectKey: "private",
+    bytes: 10,
+    mime: "image/jpeg",
+    expiresAt,
+    consent: { expiresAt },
+  });
   const sanitizedJpeg = vi.fn().mockResolvedValue(Buffer.from("fixture"));
   const consume = vi.fn().mockResolvedValue({ allowed: true });
   const service = new VisualService(

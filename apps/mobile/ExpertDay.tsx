@@ -62,7 +62,8 @@ export function ExpertDay({
   const [reading, setReading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<appointments.AgendaFilter>("all");
-  const [focus, setFocus] = useState<string | null | undefined>(undefined);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [compact, setCompact] = useState(true);
   const [roster, setRoster] = useState<
     Awaited<ReturnType<typeof businessSchedule.listScheduleStaff>>
   >([]);
@@ -114,7 +115,7 @@ export function ExpertDay({
     };
   }, [api, businessId, day, timezone, revision]);
   const locked = busy || reading;
-  const counts = appointments.agendaCounts(page?.items ?? []);
+
   const today = todayIso(0, timezone);
   function chooseDay(next: string) {
     if (next === day) return;
@@ -141,12 +142,11 @@ export function ExpertDay({
     page?.items ?? [],
     canManageSchedule ? roster : [],
   );
-  const activeFocus =
-    focus === undefined
-      ? (columns.find((c) => c.items.length)?.id ?? columns[0]?.id ?? null)
-      : columns.some((c) => c.id === focus)
-        ? focus
-        : null;
+  const selectedColumn = columns.find((c) => c.id === focus);
+  const activeFocus = selectedColumn?.id ?? null;
+  const counts = appointments.agendaCounts(
+    selectedColumn?.items ?? page?.items ?? [],
+  );
   const visible = columns
     .filter((c) => !activeFocus || activeFocus === c.id)
     .map((c) => ({
@@ -154,6 +154,7 @@ export function ExpertDay({
       items: appointments.filterAgenda(c.items, filter),
     }));
   const rows = appointments.appointmentTimeline(visible, timezone);
+  const teamList = compact && visible.length > 1;
   const width = visible.length === 1 ? 230 : 158;
   const scale =
     visible.length === 1
@@ -267,7 +268,11 @@ export function ExpertDay({
           <Text style={{ color: p.lavender }}>Bugün</Text>
         </Pressable>
       </View>
-      <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8 }}
+      >
         {Array.from({ length: 7 }, (_, offset) => {
           const date = appointments.shiftAgendaDay(day, offset - 3);
           const active = date === day;
@@ -330,7 +335,11 @@ export function ExpertDay({
       )}
       {page && !reading && (
         <>
-          <ScrollView horizontal contentContainerStyle={{ gap: 7 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 7 }}
+          >
             {appointments.agendaFilters.map(([value, label]) => (
               <Pressable
                 key={value}
@@ -367,32 +376,149 @@ export function ExpertDay({
             </Text>
           )}
           {columns.length > 1 && (
-            <ScrollView horizontal contentContainerStyle={{ gap: 7 }}>
-              {[{ id: null, name: "Tümü" }, ...columns].map((c) => (
-                <Pressable
-                  key={c.id ?? "all"}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: c.id === activeFocus }}
-                  disabled={locked}
-                  onPress={() => setFocus(c.id)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 7,
-                    minHeight: 44,
-                    paddingHorizontal: 12,
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderColor: c.id === activeFocus ? p.lavender : p.border,
-                    backgroundColor: c.id === activeFocus ? p.raised : p.field,
-                  }}
-                >
-                  <StudioIcon name={c.id ? "account" : "customers"} size={16} />
-                  <Text>{c.name}</Text>
-                </Pressable>
-              ))}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 7 }}
+            >
+              {[{ id: null, name: "Tümü", items: page.items }, ...columns].map(
+                (c) => (
+                  <Pressable
+                    key={c.id ?? "all"}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: c.id === activeFocus }}
+                    disabled={locked}
+                    onPress={() => setFocus(c.id)}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 7,
+                      minHeight: 44,
+                      paddingHorizontal: 12,
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderColor: c.id === activeFocus ? p.lavender : p.border,
+                      backgroundColor:
+                        c.id === activeFocus ? p.raised : p.field,
+                    }}
+                  >
+                    <StudioIcon
+                      name={c.id ? "account" : "customers"}
+                      size={16}
+                    />
+                    <Text>
+                      {c.name} ·{" "}
+                      {appointments.filterAgenda(c.items, filter).length}
+                      {page.nextCursor ? "+" : ""}
+                    </Text>
+                  </Pressable>
+                ),
+              )}
             </ScrollView>
           )}
+          {visible.length > 1 && (
+            <View
+              style={{
+                flexDirection: "row",
+                padding: 4,
+                borderRadius: 15,
+                backgroundColor: p.field,
+              }}
+            >
+              {(["Gün akışı", "Uzman sütunları"] as const).map(
+                (title, index) => (
+                  <Pressable
+                    key={title}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: compact === (index === 0) }}
+                    disabled={locked}
+                    onPress={() => setCompact(index === 0)}
+                    style={{
+                      flex: 1,
+                      minHeight: 44,
+                      borderRadius: 12,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor:
+                        compact === (index === 0) ? p.raised : p.field,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        color: compact === (index === 0) ? p.lavender : p.muted,
+                        fontWeight: "600",
+                      }}
+                    >
+                      {title}
+                    </Text>
+                  </Pressable>
+                ),
+              )}
+            </View>
+          )}
+          {teamList &&
+            rows.map((row) => (
+              <View
+                key={row.at}
+                style={{ flexDirection: "row", marginVertical: 4 }}
+              >
+                <Text
+                  style={{
+                    width: 49,
+                    fontSize: 13,
+                    color: p.lavender,
+                    fontWeight: "700",
+                    paddingTop: 10,
+                  }}
+                >
+                  {row.label}
+                </Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  {row.cells.map((cell) =>
+                    cell.items.map((item) => (
+                      <Pressable
+                        accessibilityRole="button"
+                        key={item.id}
+                        disabled={locked}
+                        onPress={() => openVisit(item)}
+                        style={{
+                          padding: 11,
+                          marginBottom: 5,
+                          borderRadius: 14,
+                          borderWidth: 1,
+                          borderLeftWidth: 3,
+                          borderColor: p.border,
+                          borderLeftColor: p.lavender,
+                          backgroundColor: p.surface,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            color: p.lavender,
+                            fontWeight: "600",
+                          }}
+                        >
+                          {visible[cell.column]!.name} ·{" "}
+                          {clock.format(new Date(item.startsAt))} –{" "}
+                          {clock.format(new Date(item.endsAt))}
+                        </Text>
+                        <Text style={{ fontWeight: "700", marginVertical: 4 }}>
+                          {[item.customerName, item.serviceName]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                        <Text style={{ fontSize: 13, color: p.muted }}>
+                          {statusLabels[item.status]} ·{" "}
+                          {appointments.visitMinutes(item)} dk
+                        </Text>
+                      </Pressable>
+                    )),
+                  )}
+                </View>
+              </View>
+            ))}
           {!page.items.length && <Text>Bu gün için randevu yok.</Text>}
           {!!page.items.length && !rows.length && (
             <Text>Seçili filtrede yüklenmiş randevu yok.</Text>
@@ -482,7 +608,7 @@ export function ExpertDay({
               </View>
             </View>
           )}
-          {!scale && rows.length > 0 && (
+          {!teamList && !scale && rows.length > 0 && (
             <ScrollView horizontal ref={grid} key={activeFocus ?? "all"}>
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", paddingLeft: 54, gap: 8 }}>
