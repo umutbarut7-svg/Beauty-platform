@@ -12,6 +12,7 @@ import {
   recordAppointmentMaterials,
   type B2BQuote,
 } from "@beauty-platform/types";
+import sharp from "sharp";
 import { hash } from "bcryptjs";
 import { afterAll, expect, it, vi } from "vitest";
 import { AppModule } from "../src/app.module.js";
@@ -263,6 +264,70 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
     ).rejects.toMatchObject({ status: 409 });
     const buyerScope = `/businesses/${businessId}/b2b`;
     const vendorScope = `/businesses/${supplier.businessId}/b2b`;
+    // The supplier alone controls this thumbnail. The buyer can read it
+    // through the listed catalog but cannot mutate it from its own tenant.
+    const photoPath = `/businesses/${supplier.businessId}/products/${source.id}`;
+    const readThumbnail = async () => {
+      const catalog = await client.request<{
+        items: { id: string; b2bThumbnail: string | null }[];
+      }>(buyerScope + `/suppliers/${supplier.businessId}/products`);
+      const entry = catalog.items.find((item) => item.id === source.id);
+      expect(entry).toBeDefined();
+      return entry!.b2bThumbnail;
+    };
+    expect(await readThumbnail()).toBeNull();
+    const photo = await sharp({
+      create: { width: 256, height: 128, channels: 3, background: "purple" },
+    })
+      .withMetadata()
+      .jpeg()
+      .toBuffer();
+    await vendor.request(photoPath, "PATCH", {
+      expectedRevision: source.revision,
+      b2bThumbnail: photo.toString("base64"),
+    });
+    const published = await readThumbnail();
+    expect(published).toBeTruthy();
+    const metadata = await sharp(Buffer.from(published!, "base64")).metadata();
+    expect(metadata).toMatchObject({ format: "jpeg", width: 192, height: 96 });
+    expect(metadata.exif).toBeUndefined();
+    const clearPhoto = {
+      expectedRevision: source.revision + 1,
+      b2bThumbnail: "",
+    };
+    await expect(
+      client.request(photoPath, "PATCH", clearPhoto),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      vendor.request(photoPath, "PATCH", {
+        ...clearPhoto,
+        b2bThumbnail: "https://example.invalid/tracking.jpg",
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      client.request(
+        `/businesses/${businessId}/products/${source.id}`,
+        "PATCH",
+        clearPhoto,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      vendor.request(photoPath, "PATCH", {
+        ...clearPhoto,
+        expectedRevision: source.revision,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await readThumbnail()).toBe(published);
+    await vendor.request(photoPath, "PATCH", clearPhoto);
+    expect(await readThumbnail()).toBe("");
+    const unchanged = await db.catalogProduct.findUniqueOrThrow({
+      where: { id: source.id },
+    });
+    expect(unchanged.price.toString()).toBe(source.price.toString());
+    expect(unchanged.stockQuantity.toString()).toBe(
+      source.stockQuantity.toString(),
+    );
+    expect(unchanged.revision).toBe(source.revision + 2);
     const listed = await client.request<{ items: { id: string }[] }>(
       buyerScope + "/suppliers?productQuery=Care+concentrate",
     );
