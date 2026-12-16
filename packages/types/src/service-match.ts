@@ -1,3 +1,4 @@
+import { discoverySearchKey } from "./discovery-search-key.js";
 import { parseGoogleRating, type GoogleRating } from "./google-places.js";
 import { hasAsciiControlCharacters } from "./control-characters.js";
 import type { MvpApiClient } from "./mvp-client.js";
@@ -101,7 +102,9 @@ export function parseServiceMatches(raw: unknown, input: ServiceMatchInput) {
         !resourceId(s.id) ||
         serviceIds.has(s.id) ||
         !label(s.name) ||
-        !normalize(s.name).includes(request.service) ||
+        !discoverySearchKey(s.name).includes(
+          discoverySearchKey(request.service),
+        ) ||
         !price(s.price) ||
         typeof s.currency !== "string" ||
         !/^[A-Z]{3}$/.test(s.currency) ||
@@ -174,12 +177,13 @@ export function filterPublicationByCity(
   published: PublishedShareService,
   city: string,
 ) {
-  const selected = normalize(city);
+  const selected = discoverySearchKey(city);
   if (!selected) return published;
   return {
     ...published,
     locations: published.locations.filter(
-      (location) => location.city && normalize(location.city) === selected,
+      (location) =>
+        location.city && discoverySearchKey(location.city) === selected,
     ),
   };
 }

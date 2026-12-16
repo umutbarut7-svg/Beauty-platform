@@ -1,6 +1,6 @@
 import type { DiscoverySearchQuery } from "@beauty-platform/types";
 import type { SearchCandidate } from "./search-provider.js";
-import { normalizeSearchText } from "./search-normalization.js";
+import { discoverySearchKey } from "@beauty-platform/types";
 
 export interface RankingSignal {
   name: string;
@@ -11,15 +11,15 @@ export function textSignal(
   candidate: SearchCandidate,
   query: DiscoverySearchQuery,
 ): RankingSignal | null {
-  const text = normalizeSearchText(query.query);
+  const text = discoverySearchKey(query.query);
   if (!text) return null;
   const fields = [
-    normalizeSearchText(candidate.name),
-    normalizeSearchText(candidate.description ?? undefined),
-    ...candidate.categories.map((item) => normalizeSearchText(item.name)),
-    ...candidate.services.map((item) => normalizeSearchText(item.name)),
-    ...candidate.staff.map((item) => normalizeSearchText(item.displayName)),
-    ...candidate.locations.map((item) => normalizeSearchText(item.name)),
+    discoverySearchKey(candidate.name),
+    discoverySearchKey(candidate.description ?? undefined),
+    ...candidate.categories.map((item) => discoverySearchKey(item.name)),
+    ...candidate.services.map((item) => discoverySearchKey(item.name)),
+    ...candidate.staff.map((item) => discoverySearchKey(item.displayName)),
+    ...candidate.locations.map((item) => discoverySearchKey(item.name)),
   ];
   const matches = fields.filter((field) => field?.includes(text)).length;
   return matches
@@ -37,8 +37,8 @@ export function matchSignals(
       candidate.categories.some((item) => item.id === query.categoryId)) ||
     (query.category &&
       candidate.categories.some((item) =>
-        normalizeSearchText(item.name)?.includes(
-          normalizeSearchText(query.category)!,
+        discoverySearchKey(item.name)?.includes(
+          discoverySearchKey(query.category),
         ),
       ))
   )
@@ -48,19 +48,19 @@ export function matchSignals(
       candidate.services.some((item) => item.id === query.serviceId)) ||
     (query.service &&
       candidate.services.some((item) =>
-        normalizeSearchText(item.name)?.includes(
-          normalizeSearchText(query.service)!,
+        discoverySearchKey(item.name)?.includes(
+          discoverySearchKey(query.service),
         ),
       ))
   )
     signals.push({ name: "service", score: 15 });
-  const professionalName = normalizeSearchText(query.professional);
+  const professionalName = discoverySearchKey(query.professional);
   if (
     candidate.staff.some((staff) =>
       query.professionalId
         ? staff.id === query.professionalId
         : professionalName &&
-          normalizeSearchText(staff.displayName)?.includes(professionalName),
+          discoverySearchKey(staff.displayName)?.includes(professionalName),
     )
   )
     signals.push({ name: "professional", score: 10 });

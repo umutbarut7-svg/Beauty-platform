@@ -94,7 +94,7 @@ it("uses the full application module for three authenticated assistants and cust
     data: {
       businessId,
       categoryId: category.id,
-      name: "CI care",
+      name: "CI care — Saç Işıltısı",
       slug: "ci-care",
       price: "100",
       durationMinutes: 30,
@@ -252,7 +252,7 @@ it("uses the full application module for three authenticated assistants and cust
     });
     const matchClient = createAssistantClient(customer, businessId);
     const matchInput = {
-      service: "care",
+      service: "CI CARE",
       city: "Kocaeli",
       verifiedOnly: true,
     };
@@ -281,6 +281,34 @@ it("uses the full application module for three authenticated assistants and cust
         .filterPublicationByCity(publication, matchInput.city)
         .locations.map((row) => row.id),
     ).toEqual([branches.find((branch) => branch.city === "Kocaeli")?.id]);
+    const asciiInput = {
+      ...matchInput,
+      service: "SAC ISILTISI",
+      city: "ISTANBUL",
+    };
+    const asciiSession = await matchClient.start("CUSTOMER_BEAUTY");
+    const asciiMatch = await matchClient.searchServices(
+      asciiSession.sessionId,
+      asciiInput,
+    );
+    expect(asciiMatch).toMatchObject({
+      status: "COMPLETED",
+      pendingAction: null,
+    });
+    expect(
+      assistantServiceMatches(asciiMatch.result, asciiInput)?.items,
+    ).toEqual([
+      expect.objectContaining({
+        businessId,
+        city: "İstanbul",
+        services: [expect.objectContaining({ name: service.name })],
+      }),
+    ]);
+    expect(
+      serviceMatch
+        .filterPublicationByCity(publication, asciiInput.city)
+        .locations.map((row) => row.id),
+    ).toEqual([branches.find((branch) => branch.city === "İstanbul")?.id]);
     const outsideSession = await matchClient.start("CUSTOMER_BEAUTY");
     const outside = await matchClient.searchServices(outsideSession.sessionId, {
       ...matchInput,

@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { DiscoverySearchQuery, SearchSort } from "@beauty-platform/types";
 import type { SearchCandidate } from "./search-provider.js";
-import { normalizeSearchText } from "./search-normalization.js";
+import { discoverySearchKey } from "@beauty-platform/types";
 import { GeoService } from "./geo.service.js";
 import { HistoricalExpertiseProvider } from "./expertise.service.js";
 import {
@@ -59,14 +59,14 @@ export class RankingService implements RankingEngine {
     );
     if (
       q.city &&
-      normalizeSearchText(c.city ?? undefined) === normalizeSearchText(q.city)
+      discoverySearchKey(c.city ?? undefined) === discoverySearchKey(q.city)
     ) {
       weighted.push({ name: "city", score: 8 });
     }
     if (
       q.district &&
-      normalizeSearchText(c.district ?? undefined) ===
-        normalizeSearchText(q.district)
+      discoverySearchKey(c.district ?? undefined) ===
+        discoverySearchKey(q.district)
     ) {
       weighted.push({ name: "district", score: 7 });
     }

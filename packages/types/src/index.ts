@@ -342,6 +342,7 @@ export * from "./assistant/assistant-prompts.js";
 export * as businessGrowth from "./growth/business-growth.js";
 
 export * as serviceMatch from "./service-match.js";
+export { discoverySearchKey } from "./discovery-search-key.js";
 
 export {
   parsePassportPage,

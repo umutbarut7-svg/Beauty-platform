@@ -53,6 +53,12 @@ describe("service discovery and exact professional handoff", () => {
     expect(result.items[0]).not.toHaveProperty("professionals");
     expect(() => serviceMatchRequest({ ...input, service: " " })).toThrow();
   });
+  it("accepts ASCII service spelling and retains the published name", () => {
+    expect(
+      parseServiceMatches(raw, { ...input, service: "SAC BAKIMI" }).items[0]
+        ?.services,
+    ).toEqual([service]);
+  });
   it("rejects foreign service, unverified business and fallback response", () => {
     expect(() =>
       parseServiceMatches(
@@ -108,7 +114,7 @@ it("keeps only published branches in the selected city across the booking handof
     ],
   };
   expect(
-    filterPublicationByCity(published, " istanbul ").locations.map((l) => l.id),
+    filterPublicationByCity(published, " ISTANBUL ").locations.map((l) => l.id),
   ).toEqual(["west"]);
   expect(filterPublicationByCity(published, " ").locations).toHaveLength(3);
   expect(filterPublicationByCity(published, "Ankara").locations).toEqual([]);

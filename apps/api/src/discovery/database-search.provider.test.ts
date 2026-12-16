@@ -140,7 +140,7 @@ it("requires an active professional profile with verified evidence for the exact
     services: {
       some: {
         isActive: true,
-        service: { name: { contains: "colour" }, price: { lte: 500 } },
+        service: { searchName: { contains: "colour" }, price: { lte: 500 } },
       },
     },
   });
@@ -160,7 +160,7 @@ it("restricts named service discovery to active categories and assigned bookable
     isActive: true,
     isBookable: true,
     category: { isActive: true },
-    name: { contains: "saç bakımı" },
+    searchName: { contains: "sac bakimi" },
   });
   expect(query.select.staff.where.services.some).toMatchObject({
     isActive: true,

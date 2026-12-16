@@ -3,7 +3,7 @@ import type { DiscoverySearchQuery } from "@beauty-platform/types";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { SearchCandidate, SearchProvider } from "./search-provider.js";
-import { normalizeSearchText } from "./search-normalization.js";
+import { discoverySearchKey } from "@beauty-platform/types";
 interface DatabaseBusinessRow {
   id: string;
   name: string;
@@ -44,6 +44,10 @@ interface DatabaseBusinessRow {
   reviews: { rating: number }[];
   discoveryRatingsHidden: boolean;
 }
+function containsSearch(value: string) {
+  return { contains: discoverySearchKey(value).replace(/[\\%_]/g, "\\$&") };
+}
+
 @Injectable()
 export class DatabaseSearchProvider implements SearchProvider {
   readonly name = "DATABASE";
@@ -52,7 +56,7 @@ export class DatabaseSearchProvider implements SearchProvider {
     return { available: true };
   }
   async searchCandidates(q: DiscoverySearchQuery): Promise<SearchCandidate[]> {
-    const text = normalizeSearchText(q.query);
+    const text = q.query && discoverySearchKey(q.query);
     const price: Record<string, number> = {};
     if (q.minPrice !== undefined) price.gte = q.minPrice;
     if (q.maxPrice !== undefined) price.lte = q.maxPrice;
@@ -74,9 +78,7 @@ export class DatabaseSearchProvider implements SearchProvider {
             },
           }
         : {}),
-      ...(q.service
-        ? { name: { contains: q.service, mode: "insensitive" } }
-        : {}),
+      ...(q.service ? { searchName: containsSearch(q.service) } : {}),
       ...(Object.keys(price).length ? { price } : {}),
       ...(Object.keys(duration).length ? { durationMinutes: duration } : {}),
     };
@@ -93,9 +95,7 @@ export class DatabaseSearchProvider implements SearchProvider {
       isActive: true,
       acceptsBookings: true,
       ...(q.professionalId ? { id: q.professionalId } : {}),
-      ...(q.professional
-        ? { displayName: { contains: q.professional, mode: "insensitive" } }
-        : {}),
+      ...(q.professional ? { searchName: containsSearch(q.professional) } : {}),
       ...(q.professionalSkill
         ? {
             serviceTypeAssignments: {
@@ -136,9 +136,7 @@ export class DatabaseSearchProvider implements SearchProvider {
       status: "ACTIVE",
       ...(q.countryCode ? { country: q.countryCode.toUpperCase() } : {}),
       ...(q.businessId ? { id: q.businessId } : {}),
-      ...(q.business
-        ? { name: { contains: q.business, mode: "insensitive" } }
-        : {}),
+      ...(q.business ? { searchName: containsSearch(q.business) } : {}),
       ...(q.verifiedOnly ? { isVerified: true } : {}),
       ...(q.entityType === "SERVICE"
         ? { services: { some: serviceWhere } }
@@ -161,7 +159,7 @@ export class DatabaseSearchProvider implements SearchProvider {
         ? {
             locations: {
               some: {
-                name: { contains: q.location, mode: "insensitive" },
+                searchName: containsSearch(q.location),
                 isActive: true,
               },
             },
@@ -170,12 +168,12 @@ export class DatabaseSearchProvider implements SearchProvider {
       ...(text
         ? {
             OR: [
-              { name: { contains: text, mode: "insensitive" } },
-              { description: { contains: text, mode: "insensitive" } },
+              { searchName: containsSearch(text) },
+              { searchDescription: containsSearch(text) },
               {
                 services: {
                   some: {
-                    name: { contains: text, mode: "insensitive" },
+                    searchName: containsSearch(text),
                     isActive: true,
                   },
                 },
@@ -183,7 +181,7 @@ export class DatabaseSearchProvider implements SearchProvider {
               {
                 serviceCategories: {
                   some: {
-                    name: { contains: text, mode: "insensitive" },
+                    searchName: containsSearch(text),
                     isActive: true,
                   },
                 },
@@ -191,7 +189,7 @@ export class DatabaseSearchProvider implements SearchProvider {
               {
                 staff: {
                   some: {
-                    displayName: { contains: text, mode: "insensitive" },
+                    searchName: containsSearch(text),
                     isActive: true,
                   },
                 },
@@ -199,7 +197,7 @@ export class DatabaseSearchProvider implements SearchProvider {
               {
                 locations: {
                   some: {
-                    name: { contains: text, mode: "insensitive" },
+                    searchName: containsSearch(text),
                     isActive: true,
                   },
                 },
@@ -212,11 +210,11 @@ export class DatabaseSearchProvider implements SearchProvider {
     if (q.city)
       locationFilters.push({
         OR: [
-          { city: { equals: q.city, mode: "insensitive" } },
+          { searchCity: discoverySearchKey(q.city) },
           {
             locations: {
               some: {
-                city: { equals: q.city, mode: "insensitive" },
+                searchCity: discoverySearchKey(q.city),
                 isActive: true,
               },
             },
@@ -226,11 +224,11 @@ export class DatabaseSearchProvider implements SearchProvider {
     if (q.district)
       locationFilters.push({
         OR: [
-          { district: { equals: q.district, mode: "insensitive" } },
+          { searchDistrict: discoverySearchKey(q.district) },
           {
             locations: {
               some: {
-                district: { equals: q.district, mode: "insensitive" },
+                searchDistrict: discoverySearchKey(q.district),
                 isActive: true,
               },
             },
@@ -292,7 +290,7 @@ export class DatabaseSearchProvider implements SearchProvider {
     if (q.category)
       where.serviceCategories = {
         some: {
-          name: { contains: q.category, mode: "insensitive" },
+          searchName: containsSearch(q.category),
           isActive: true,
         },
       };

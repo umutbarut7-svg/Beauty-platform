@@ -375,6 +375,10 @@ model AccountDeletionRequest {
 }
 
 model Business {
+  searchName                       String?                           @default(dbgenerated())
+  searchDescription                String?                           @default(dbgenerated())
+  searchCity                       String?                           @default(dbgenerated())
+  searchDistrict                   String?                           @default(dbgenerated())
   ticketOperators                  TicketOperator[]
   productOrders                    ProductOrder[]
   providerConnections              ProviderConnection[]
@@ -535,6 +539,7 @@ model Business {
   @@index([isPublic, isVerified])
   @@index([isPublic, status, name])
   @@index([isPublic, status, latitude, longitude])
+  @@index([searchCity])
 }
 
 enum BackgroundJobStatus {
@@ -1268,32 +1273,37 @@ model CustomerNote {
 }
 
 model Location {
-  id           String          @id @default(cuid())
-  businessId   String
-  name         String
-  address      String
-  city         String
-  district     String?
-  country      String          @default("TR")
-  latitude     Decimal?        @db.Decimal(9, 6)
-  longitude    Decimal?        @db.Decimal(9, 6)
-  phone        String?
-  timezone     String          @default("Europe/Istanbul")
-  isActive     Boolean         @default(true)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  business     Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  staff        StaffLocation[]
-  appointments Appointment[]
+  searchName     String?         @default(dbgenerated())
+  searchCity     String?         @default(dbgenerated())
+  searchDistrict String?         @default(dbgenerated())
+  id             String          @id @default(cuid())
+  businessId     String
+  name           String
+  address        String
+  city           String
+  district       String?
+  country        String          @default("TR")
+  latitude       Decimal?        @db.Decimal(9, 6)
+  longitude      Decimal?        @db.Decimal(9, 6)
+  phone          String?
+  timezone       String          @default("Europe/Istanbul")
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  business       Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff          StaffLocation[]
+  appointments   Appointment[]
 
   @@unique([businessId, id])
   @@index([businessId])
   @@index([businessId, isActive])
   @@index([isActive, city, district])
   @@index([isActive, latitude, longitude])
+  @@index([searchCity])
 }
 
 model Staff {
+  searchName             String?                             @default(dbgenerated())
   portfolioLinks         String[]                            @default([])
   portfolioApprovedAt    DateTime?
   portfolioApprovedBy    String?
@@ -1337,6 +1347,7 @@ model Staff {
 }
 
 model Service {
+  searchName            String?                      @default(dbgenerated())
   serviceGroup          String?                      @db.VarChar(60)
   subgroup              String?                      @db.VarChar(60)
   series                String?                      @db.VarChar(60)
@@ -1385,6 +1396,7 @@ model Service {
 }
 
 model ServiceCategory {
+  searchName  String?   @default(dbgenerated())
   id          String    @id @default(cuid())
   businessId  String
   name        String
