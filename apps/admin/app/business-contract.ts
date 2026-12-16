@@ -2,6 +2,7 @@ import { financialCash, type MvpApiClient } from "@beauty-platform/types";
 export type Business = {
   canReadFinance?: boolean;
   canWriteFinance?: boolean;
+  canManageTicketOperators?: boolean;
   canManageSchedule?: boolean;
   canManageAppointments?: boolean;
   id: string;
@@ -32,6 +33,9 @@ export function parseBusinesses(value: unknown): Business[] {
       id: b.id,
       ...(typeof b.canReadFinance === "boolean"
         ? { canReadFinance: b.canReadFinance }
+        : {}),
+      ...(b.canManageTicketOperators === true
+        ? { canManageTicketOperators: true }
         : {}),
       ...(typeof b.canWriteFinance === "boolean"
         ? { canWriteFinance: b.canWriteFinance }

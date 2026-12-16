@@ -317,6 +317,7 @@ enum GrowthActionClass {
 }
 
 model User {
+  ticketOperatorGrants         TicketOperator[]
   productOrders                ProductOrder[]
   id                           String                     @id @default(cuid())
   email                        String                     @unique
@@ -374,6 +375,7 @@ model AccountDeletionRequest {
 }
 
 model Business {
+  ticketOperators                  TicketOperator[]
   productOrders                    ProductOrder[]
   providerConnections              ProviderConnection[]
   connectorOAuthAttempts           ConnectorOAuthAttempt[]
@@ -4572,6 +4574,17 @@ model CashShift {
   @@unique([businessId, openingRequestId])
   @@index([businessId, openedAt])
   @@index([businessId, closedAt])
+}
+
+model TicketOperator {
+  businessId String
+  userId     String
+  createdAt  DateTime @default(now())
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, userId])
+  @@index([userId])
 }
 
 model AppointmentTicket {

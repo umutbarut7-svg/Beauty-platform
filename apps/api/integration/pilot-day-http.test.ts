@@ -394,6 +394,101 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       items: [{ serviceId: model.id, productId: local.id, quantity: "45" }],
     });
     const sale = financial + "/appointments/" + appointmentId;
+    const desk = "/ticket-desk/" + businessId;
+    const issuePath = desk + "/appointments/" + appointmentId;
+    await expect(visitor.request(desk + "/appointments")).rejects.toMatchObject(
+      { status: 403 },
+    );
+    await expect(
+      visitor.request(desk + "/operators", "POST", { email: customer.email }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      await client.request(desk + "/operators", "POST", {
+        email: customer.email,
+      }),
+    ).toMatchObject({
+      businessId,
+      userId: customer.id,
+      enabled: true,
+    });
+    expect(
+      await db.businessMember.count({
+        where: { businessId, userId: customer.id },
+      }),
+    ).toBe(0);
+    expect(await visitor.request("/ticket-desk")).toMatchObject([
+      { id: businessId },
+    ]);
+    await expect(
+      visitor.request("/ticket-desk/" + supplier.businessId + "/appointments"),
+    ).rejects.toMatchObject({ status: 403 });
+    const entryPage = await visitor.request<{
+      items: Record<string, unknown>[];
+    }>(desk + "/appointments");
+    const listedAppointment = entryPage.items.find(
+      (row) => row.id === appointmentId,
+    );
+    expect(listedAppointment).toMatchObject({
+      id: appointmentId,
+      currency: "TRY",
+    });
+    expect(Object.keys(listedAppointment!).sort()).toEqual([
+      "currency",
+      "id",
+      "label",
+      "professional",
+      "startsAt",
+    ]);
+    await expect(
+      visitor.request(issuePath, "POST", {
+        expectedCurrency: "TRY",
+        discountPercent: 50,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      visitor.request(issuePath, "POST", { expectedCurrency: "USD" }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      visitor.request(sale + "/ticket", "POST", {}),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      visitor.request(sale + "/collection", "POST", {
+        method: "CASH",
+        amountMinor: "10000",
+        requestId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      visitor.request(financial + "/cash-shift"),
+    ).rejects.toMatchObject({ status: 403 });
+    const issueOperatorTicket = () =>
+      visitor.request(issuePath, "POST", { expectedCurrency: "TRY" });
+    const [operatorTicket, concurrentTicket] = await Promise.all([
+      issueOperatorTicket(),
+      issueOperatorTicket(),
+    ]);
+    expect(operatorTicket).toEqual({
+      businessId,
+      appointmentId,
+      ticketId: expect.any(String),
+    });
+    expect(concurrentTicket).toEqual(operatorTicket);
+    expect(
+      await db.appointmentTicket.count({
+        where: { businessId, appointmentId },
+      }),
+    ).toBe(1);
+    expect(
+      await db.auditLog.count({
+        where: {
+          businessId,
+          actorId: customer.id,
+          action: "financial.operator_service_ticket_issued",
+        },
+      }),
+    ).toBe(1);
+    await client.request(desk + "/operators/" + customer.id, "DELETE");
+    await expect(issueOperatorTicket()).rejects.toMatchObject({ status: 403 });
     expect(await client.request(sale + "/ticket", "POST", {})).toMatchObject({
       ticket: {
         appointmentId,

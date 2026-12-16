@@ -106,6 +106,8 @@ export class BusinessesService {
         ...business,
         canReadFinance: allowed("financial:read"),
         canWriteFinance: allowed("financial:manage"),
+        canManageTicketOperators:
+          role === "BUSINESS_OWNER" || role === "SUPER_ADMIN",
         canManageSchedule: allowed("staff_schedule:manage"),
         canManageAppointments: allowed("appointment:manage"),
       };

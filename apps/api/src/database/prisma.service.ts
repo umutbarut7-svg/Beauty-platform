@@ -11,6 +11,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     accountDeletionRequest: PrismaPackage.PrismaClient["accountDeletionRequest"];
     providerConnection: PrismaPackage.PrismaClient["providerConnection"];
     connectorOAuthAttempt: PrismaPackage.PrismaClient["connectorOAuthAttempt"];
+    ticketOperator: PrismaPackage.PrismaClient["ticketOperator"];
     appointmentTicket: PrismaPackage.PrismaClient["appointmentTicket"];
     productOrder: PrismaPackage.PrismaClient["productOrder"];
     ticketLineReturn: PrismaPackage.PrismaClient["ticketLineReturn"];

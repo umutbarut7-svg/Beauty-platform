@@ -291,6 +291,7 @@ export * from "./appointment-materials.js";
 export * from "./mvp-b2b.js";
 
 export * as financialCash from "./finance/financial-cash.js";
+export * as ticketDesk from "./finance/ticket-desk.js";
 export * as dailyClose from "./finance/daily-close.js";
 export * as financialReconciliation from "./finance/financial-reconciliation.js";
 export * as financialForecast from "./finance/financial-forecast.js";

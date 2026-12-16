@@ -2,6 +2,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -2969,6 +2970,26 @@ export class MonetizationService {
     );
   }
 
+  async issueOperatorServiceTicket(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    expectedCurrency: string,
+  ) {
+    const { ticket } = await this.createTicket(
+      user,
+      businessId,
+      appointmentId,
+      undefined,
+      undefined,
+      expectedCurrency,
+      undefined,
+      undefined,
+      true,
+    );
+    return { businessId, appointmentId, ticketId: ticket.id };
+  }
+
   private async createTicket(
     user: AuthenticatedUser,
     businessId: string,
@@ -2978,12 +2999,27 @@ export class MonetizationService {
     expectedCurrency?: string,
     discountPercent?: number,
     order?: import("@prisma/client").ProductOrder,
+    operator = false,
   ): Promise<{ ticket: ReturnType<MonetizationService["ticketReceipt"]> }> {
-    await this.permissions.assertBusinessAccess(
-      user,
-      businessId,
-      "financial:manage",
-    );
+    if (operator) {
+      if (
+        !appointmentId ||
+        !expectedCurrency ||
+        products ||
+        retail ||
+        discountPercent !== undefined ||
+        order
+      )
+        throw new BadRequestException(
+          "Operator access is limited to service ticket entry",
+        );
+    } else {
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "financial:manage",
+      );
+    }
     if (retail?.businessCustomerId)
       await this.permissions.assertBusinessAccess(
         user,
@@ -3024,6 +3060,19 @@ export class MonetizationService {
     }
     return this.db.$transaction(
       async (tx: PrismaService) => {
+        if (operator) {
+          // Serialize with revocation and authorize before returning any replay receipt.
+          const grant = await tx.$queryRaw<{ userId: string }[]>`
+            SELECT g."userId" FROM "TicketOperator" g
+            JOIN "Business" b ON b.id = g."businessId"
+            JOIN "User" u ON u.id = g."userId"
+            WHERE g."businessId" = ${businessId} AND g."userId" = ${user.id}
+              AND b.status = 'ACTIVE' AND u."accountDeletedAt" IS NULL
+            FOR UPDATE OF g
+          `;
+          if (!grant.length)
+            throw new ForbiddenException("Ticket entry access denied");
+        }
         await tx.$queryRawUnsafe(
           "SELECT pg_advisory_xact_lock(hashtext($1))::text",
           JSON.stringify([
@@ -3409,6 +3458,18 @@ export class MonetizationService {
             },
           });
         }
+        if (operator)
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              actorType: "USER",
+              action: "financial.operator_service_ticket_issued",
+              resourceType: "AppointmentTicket",
+              resourceId: ticket.id,
+              result: "SUCCEEDED",
+            },
+          });
         if (discountPercent)
           await tx.auditLog.create({
             data: {

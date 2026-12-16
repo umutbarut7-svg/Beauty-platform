@@ -14,6 +14,7 @@ import { BusinessCrm } from "./BusinessCrm";
 import { BusinessInventory } from "./BusinessInventory";
 import { BusinessB2B } from "./BusinessB2B";
 import { BusinessAppointments } from "./BusinessAppointments";
+import { TicketDesk, TicketOperatorSettings } from "./TicketDesk";
 import { BusinessManagement } from "./BusinessManagement";
 import { BusinessSchedule } from "./BusinessSchedule";
 import { BusinessAssistants } from "./BusinessAssistants";
@@ -278,6 +279,7 @@ export default function HomePage() {
       )}
       {api && user && (
         <>
+          <TicketDesk key={user.id} api={api} busy={busy} run={run} />
           <div className={styles.businessBar}>
             {businesses.length === 1 && selected ? null : (
               <label>
@@ -568,6 +570,15 @@ export default function HomePage() {
                 >
                   {selected.canManageSchedule && (
                     <>
+                      {selected.canManageTicketOperators && (
+                        <TicketOperatorSettings
+                          key={user.id + ":" + selected.id}
+                          api={api}
+                          businessId={selected.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                       <BusinessManagement
                         api={api}
                         businessId={selected.id}

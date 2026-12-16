@@ -29,6 +29,7 @@ import {
   InvoiceHandoffController,
   InvoiceHandoffService,
 } from "./invoice-handoff.js";
+import { TicketDeskController } from "./ticket-desk.js";
 import { MonetizationController } from "./monetization.controller.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import { TokenxWebhookController } from "./tokenx-webhook.js";
@@ -46,6 +47,7 @@ import {
   controllers: [
     ProductOrdersController,
     MonetizationController,
+    TicketDeskController,
     AICostOverviewController,
     StaffPerformanceController,
     StaffEarningsController,

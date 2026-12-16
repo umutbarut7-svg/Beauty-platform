@@ -105,6 +105,8 @@ import { OperatingExpenses } from "./OperatingExpenses";
 import { ServiceContribution } from "./ServiceContribution";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
+import { ticketDesk } from "@beauty-platform/types";
+import { TicketDesk, TicketOperatorSettings } from "./TicketDesk";
 import { DailyClose } from "./DailyClose";
 import { FinancialReconciliation } from "./FinancialReconciliation";
 import { StaffFinance } from "./StaffFinance";
@@ -141,6 +143,7 @@ const api = new MvpApiClient(
 type Business = {
   canReadFinance?: boolean;
   canWriteFinance?: boolean;
+  canManageTicketOperators?: boolean;
   canManageSchedule?: boolean;
   canManageAppointments?: boolean;
   id: string;
@@ -352,6 +355,30 @@ export default function App() {
   const [passportCursor, setPassportCursor] = useState<string | null>(null);
   const [passportReady, setPassportReady] = useState(false);
   const passportEpoch = useRef(0);
+  const [operatorSalons, setOperatorSalons] = useState<{
+    userId: string;
+    salons: ticketDesk.Salon[];
+  }>();
+  const operatorUser = user?.id;
+  useEffect(() => {
+    if (!operatorUser) {
+      setOperatorSalons(undefined);
+      return;
+    }
+    let live = true;
+    void ticketDesk.listSalons(api).then(
+      (salons) => {
+        if (live) setOperatorSalons({ userId: operatorUser, salons });
+      },
+      () => {
+        if (live) setOperatorSalons(undefined);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [operatorUser]);
+
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [business, setBusiness] = useState<Business | null>(null);
   const [restock, setRestock] = useState<{
@@ -1210,6 +1237,17 @@ export default function App() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
+        {user &&
+          operatorSalons?.userId === user.id &&
+          operatorSalons.salons.length > 0 && (
+            <TicketDesk
+              key={user.id}
+              salons={operatorSalons.salons}
+              api={api}
+              busy={busy}
+              run={run}
+            />
+          )}
         {!user ? (
           <>
             <OrzellBrand />
@@ -2885,6 +2923,17 @@ export default function App() {
                     )}
                   </View>
                   <View style={styles.card}>
+                    {business.canManageTicketOperators && (
+                      <View style={styles.card}>
+                        <TicketOperatorSettings
+                          key={user.id + ":" + business.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                    )}
                     <BusinessSetup
                       canManageSchedule={business.canManageSchedule === true}
                       key={business.id}
