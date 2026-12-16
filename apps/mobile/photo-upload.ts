@@ -43,6 +43,15 @@ export function photoDimensions(width: number, height: number) {
   };
 }
 
+// A framing check, not a statement about focus, lighting or clinical suitability.
+export function checkConsultationFrame(width: number, height: number) {
+  const size = photoDimensions(width, height);
+  if (Math.min(size.width, size.height) < 320)
+    throw new PhotoPreparationError(
+      "Fotoğraf küçük veya çok dar. Saçın tamamını eşit ışıkta, kısa kenarı en az 320 piksel olacak şekilde yeniden çekin.",
+    );
+}
+
 export async function prepareWebPhoto(asset: { uri: string; file?: Blob }) {
   const source = asset.file ?? (await (await fetch(asset.uri)).blob());
   if (!source.size || source.size > MAX_SOURCE_BYTES)

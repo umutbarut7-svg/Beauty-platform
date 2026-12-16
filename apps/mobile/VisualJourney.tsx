@@ -20,7 +20,11 @@ import {
   View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import { PhotoPreparationError, prepareWebPhoto } from "./photo-upload";
+import {
+  checkConsultationFrame,
+  PhotoPreparationError,
+  prepareWebPhoto,
+} from "./photo-upload";
 import type {
   MvpApiClient,
   MvpVisualSession,
@@ -516,6 +520,20 @@ export function VisualJourney({
           )}
           {capability?.available && capability.policy && (
             <>
+              <View style={styles.reportCard}>
+                <Text accessibilityRole="header" style={styles.heading}>
+                  Saç fotoğrafını hazırla
+                </Text>
+                <Text style={styles.reportText}>
+                  Saç diplerinden uçlara kadar kadraja al. Gün ışığında,
+                  filtresiz ve net bir fotoğraf seç. Yüzünün görünmesi
+                  gerekmiyor.
+                </Text>
+                <Text style={styles.reportMeta}>
+                  Küçük ve çok dar kareler gönderilmeden önce cihazında kontrol
+                  edilir.
+                </Text>
+              </View>
               <Text>{capability.policy.notice}</Text>
               <Text>
                 Azami saklama: {capability.policy.retentionHours} saat.
@@ -567,6 +585,7 @@ export function VisualJourney({
                     return;
                   }
                   const asset = result.assets[0];
+                  checkConsultationFrame(asset.width, asset.height);
                   setUploadMessage("Fotoğraf hazırlanıyor…");
                   const form = new FormData();
                   if (Platform.OS === "web") {
