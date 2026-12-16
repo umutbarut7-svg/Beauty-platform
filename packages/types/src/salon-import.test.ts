@@ -105,3 +105,37 @@ it("previews precise model names, separate unit pricing and legacy rows together
     expect(() => parse("Hizmetler", bad)).toThrow();
   }
 });
+it("groups expert links without hiding existing rows or relaxing unrelated limits", async () => {
+  const rows = Array.from({ length: 100 }, (_, i) => "Test\tCare " + i);
+  expect(parse("Uzmanlık", rows.join("\n"))).toHaveLength(100);
+  expect(() => parse("Uzmanlık", [...rows, "Other\tCut"].join("\n"))).toThrow();
+  expect(() =>
+    parse("Uzmanlık", [...rows.slice(0, 62), rows[0]].join("\n")),
+  ).toThrow(/Tekrarlanan/);
+  expect(() =>
+    parse(
+      "Hizmetler",
+      rows
+        .slice(0, 51)
+        .map((x) => x + "\t30\t100\tEVET")
+        .join("\n"),
+    ),
+  ).toThrow(/50/);
+  const request = vi
+    .fn()
+    .mockResolvedValue({
+      businessId: "b",
+      digest: "a".repeat(64),
+      add: [true, false, false],
+    });
+  const plan = await preview(
+    { request },
+    "b",
+    "Uzmanlık",
+    "Test\tCut\nOther\tCut\ntest\tCare",
+  );
+  expect(plan.groups).toEqual([
+    { title: "Test · 1 yeni · 1 mevcut", items: ["+ Cut", "Mevcut · Care"] },
+    { title: "Other · 0 yeni · 1 mevcut", items: ["Mevcut · Cut"] },
+  ]);
+});

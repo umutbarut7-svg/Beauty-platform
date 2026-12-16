@@ -688,11 +688,13 @@ function SetupImport({
   run: (action: () => Promise<void>) => Promise<void>;
   reload: () => Promise<void>;
 }) {
+  const [expanded, expand] = useState<number>();
   const [sheet, choose] = useState<setup.Sheet>("Hizmetler");
   const [input, edit] = useState("");
   const [notice, notify] = useState("");
   const [plan, set] = useState<Awaited<ReturnType<typeof setup.preview>>>();
   const reset = (value: string) => {
+    expand(undefined);
     edit(value);
     set(undefined);
     notify("");
@@ -722,13 +724,7 @@ function SetupImport({
     await reload();
   }
   const title = plan ? "Aktarımı onayla" : "Önizle";
-  const hint =
-    setup.instructions +
-    (sheet === "Hizmetler"
-      ? " Eksik hizmet kategorileri eklenir."
-      : sheet === "Vardiyalar"
-        ? " Vardiyalar kişi kişi kaydedilir."
-        : "");
+  const hint = setup.guidance(sheet);
 
   const [shown, toggle] = useState(false);
   const styles = useStyles();
@@ -783,9 +779,25 @@ function SetupImport({
             value={input}
             onChangeText={reset}
           />
-          {plan?.labels.map((x, i) => (
-            <Text key={i}>{x}</Text>
-          ))}
+          {plan?.groups
+            ? plan.groups.map((group, i) => (
+                <View key={i} style={styles.container}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: expanded === i }}
+                    style={styles.button}
+                    onPress={() => expand(expanded === i ? undefined : i)}
+                  >
+                    <Text style={styles.white}>
+                      {group.title}
+                      {expanded === i ? " −" : " +"}
+                    </Text>
+                  </Pressable>
+                  {expanded === i &&
+                    group.items.map((item, j) => <Text key={j}>{item}</Text>)}
+                </View>
+              ))
+            : plan?.labels.map((x, i) => <Text key={i}>{x}</Text>)}
           {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
           {input.trim() !== "" && plan?.count !== 0 && (
             <Pressable

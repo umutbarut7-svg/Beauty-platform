@@ -906,13 +906,7 @@ function SetupImport({
     await reload();
   }
   const title = plan ? "Aktarımı onayla" : "Önizle";
-  const hint =
-    setup.instructions +
-    (sheet === "Hizmetler"
-      ? " Eksik hizmet kategorileri eklenir."
-      : sheet === "Vardiyalar"
-        ? " Vardiyalar kişi kişi kaydedilir."
-        : "");
+  const hint = setup.guidance(sheet);
 
   return (
     <details>
@@ -945,13 +939,24 @@ function SetupImport({
           onChange={(e) => reset(e.target.value)}
         />
       </label>
-      {plan && (
-        <ol>
-          {plan.labels.map((x, i) => (
-            <li key={i}>{x}</li>
-          ))}
-        </ol>
-      )}
+      {plan?.groups
+        ? plan.groups.map((group, i) => (
+            <details key={i}>
+              <summary>{group.title}</summary>
+              <ol>
+                {group.items.map((item, j) => (
+                  <li key={j}>{item}</li>
+                ))}
+              </ol>
+            </details>
+          ))
+        : plan && (
+            <ol>
+              {plan.labels.map((x, i) => (
+                <li key={i}>{x}</li>
+              ))}
+            </ol>
+          )}
       {notice && <p role="status">{notice}</p>}
       <button
         type="button"

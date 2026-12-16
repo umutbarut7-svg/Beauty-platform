@@ -164,6 +164,7 @@ export class SalonImportController {
               })
             : [];
         const actions: (() => Promise<void>)[] = [];
+        const links: Prisma.StaffProfileServiceCreateManyInput[] = [];
         const refs: string[][] = [];
         const add: boolean[] = [];
         for (const row of rows) {
@@ -342,14 +343,10 @@ export class SalonImportController {
               refs.push([person.id, service.id]);
               add.push(!existing);
               if (!existing)
-                actions.push(async () => {
-                  await tx.staffProfileService.create({
-                    data: {
-                      businessId,
-                      staffId: person.id,
-                      serviceId: service.id,
-                    },
-                  });
+                links.push({
+                  businessId,
+                  staffId: person.id,
+                  serviceId: service.id,
                 });
             }
           } catch (error) {
@@ -363,8 +360,16 @@ export class SalonImportController {
         }
         const digest = hash([businessId, u.id, sheet, input, refs, add]);
         if (!approved) return { businessId, digest, add };
-        if (digest !== approved || !actions.length)
+        const count = actions.length + links.length;
+        if (digest !== approved || !count)
           throw new ConflictException("Refresh setup preview");
+        if (links.length) {
+          const saved = await tx.staffProfileService.createMany({
+            data: links,
+          });
+          if (saved.count !== links.length)
+            throw new ConflictException("Refresh setup preview");
+        }
         for (const write of actions) await write();
         await tx.auditLog.create({
           data: {
@@ -375,10 +380,10 @@ export class SalonImportController {
             resourceType: "Business",
             resourceId: businessId,
             result: "SUCCEEDED",
-            metadata: { sheet, count: actions.length },
+            metadata: { sheet, count },
           },
         });
-        return { businessId, digest, count: actions.length };
+        return { businessId, digest, count };
       },
       { isolationLevel: "ReadCommitted", timeout: 15000 },
     );

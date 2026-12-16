@@ -20,7 +20,29 @@ export const formats = {
 export type Sheet = keyof typeof formats;
 export const sheets = Object.keys(formats) as Sheet[];
 export const instructions =
-  "Başlıksız 1–50 satırı tablodan kopyalayın. Seçimler EVET veya HAYIR. Her uzman için haftanın tüm vardiyalarını birlikte girin (Pazartesi, 09:00, 18:00). Mevcut kayıtlar değiştirilmez. Personel eklemek hesap yetkisi vermez. Komisyon yüzdesini işaretsiz girin. İlk oran onay anından itibaren geçerlidir.";
+  "Başlıksız, uzmanlık için en çok 100, diğer sayfalar için 50 satır girin. Mevcut kayıtlar değiştirilmez.";
+const limit = (sheet: Sheet) => (sheet === "Uzmanlık" ? 100 : 50);
+export function guidance(sheet: Sheet) {
+  const hint = {
+    Hizmetler:
+      "Eksik kategoriler eklenir. Rezervasyon için EVET veya HAYIR yazın.",
+    Uzmanlık:
+      "Her satıra bir uzman ve bir hizmet yazın. Modelli hizmetlerde önizlemedeki tam adı kullanın.",
+    Personel:
+      "Rezervasyon kabulü için EVET veya HAYIR yazın. Personel eklemek hesap yetkisi vermez.",
+    Vardiyalar:
+      "Her uzman için haftanın tüm vardiyalarını birlikte girin (Pazartesi, 09:00, 18:00). Vardiyalar kişi kişi kaydedilir.",
+    Komisyonlar:
+      "Komisyon yüzdesini işaretsiz girin. İlk oran onay anından itibaren geçerlidir.",
+  };
+  return (
+    "Başlık olmadan en fazla " +
+    limit(sheet) +
+    " satır yapıştırın. " +
+    hint[sheet] +
+    " Mevcut kayıtlar değiştirilmez."
+  );
+}
 export const key = (value: string) =>
   value.trim().normalize("NFC").replace(/ +/g, " ").toLocaleLowerCase("tr");
 const dayNames = [
@@ -57,11 +79,15 @@ export function parse(sheet: Sheet, input: string) {
   const lines = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
   if (
     !sheets.includes(sheet) ||
-    lines.length > 50 ||
+    lines.length > limit(sheet) ||
     !input.trim() ||
     input.length > 30000
   )
-    throw new Error("Bir sayfadan 1–50 satır girin.");
+    throw new Error(
+      "Bir sayfadan 1–" +
+        limit(sheet) +
+        " satır girin (en fazla 30.000 karakter).",
+    );
   const seen = new Set<string>();
   const shifts = new Map<string, schedule.Hour[]>();
   const flat = new Set<string>();
@@ -189,6 +215,7 @@ type Preview = {
   businessId: string;
   sheet: Sheet;
   input: string;
+  groups?: { title: string; items: string[] }[];
   labels: string[];
   count: number;
   digest?: string;
@@ -222,10 +249,39 @@ export async function preview(
       result.add.some((v) => typeof v !== "boolean")
     )
       throw new Error("Önizleme doğrulanamadı.");
+    const groups = new Map<
+      string,
+      { name: string; added: number; items: string[] }
+    >();
+    if (sheet === "Uzmanlık") {
+      rows.forEach(({ a, b }, i) => {
+        const id = key(a);
+        const group = groups.get(id) ?? {
+          name: a,
+          added: 0,
+          items: [] as string[],
+        };
+        if (result.add[i]) group.added++;
+        group.items.push((result.add[i] ? "+ " : "Mevcut · ") + b);
+        groups.set(id, group);
+      });
+    }
     return {
       businessId,
       sheet,
       input,
+      groups: groups.size
+        ? Array.from(groups.values(), (g) => ({
+            title:
+              g.name +
+              " · " +
+              g.added +
+              " yeni · " +
+              (g.items.length - g.added) +
+              " mevcut",
+            items: g.items,
+          }))
+        : undefined,
       digest: result.digest,
       labels: rows.map(
         (r, i) => (result.add[i] ? "+ " : "Mevcut · ") + r.label,

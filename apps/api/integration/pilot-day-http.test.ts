@@ -543,6 +543,42 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         },
       ],
     });
+    // Three experts, 21 services each, two links already live.
+    const extraServices = Array.from({ length: 19 }, (_, i) => "Care " + i);
+    {
+      const catalog = await salonImport.preview(
+        client,
+        businessId,
+        "Hizmetler",
+        extraServices.map((x) => "Care\t" + x + "\t30\t100\tEVET").join("\n"),
+      );
+      await salonImport.apply(client, businessId, catalog);
+      const team = await salonImport.preview(
+        client,
+        businessId,
+        "Personel",
+        "Test\tOne\tCI One\tCI salon\tHAYIR\nTest\tTwo\tCI Two\tCI salon\tHAYIR",
+      );
+      await salonImport.apply(client, businessId, team);
+      const input = ["CI Staff", "CI One", "CI Two"]
+        .flatMap((person) =>
+          ["Care", name, ...extraServices].map((x) => person + "\t" + x),
+        )
+        .join("\n");
+      const preview = () =>
+        salonImport.preview(client, businessId, "Uzmanlık", input);
+      const plan = await preview();
+      expect(plan.count).toBe(61);
+      expect(plan.groups?.map((g) => g.items.length)).toEqual([21, 21, 21]);
+      await salonImport.apply(client, businessId, plan);
+      await expect(
+        salonImport.apply(client, businessId, plan),
+      ).rejects.toMatchObject({ status: 409 });
+      expect((await preview()).count).toBe(0);
+      expect(
+        await db.staffProfileService.count({ where: { businessId } }),
+      ).toBe(63);
+    }
   } finally {
     await app?.close();
     vi.unstubAllEnvs();
