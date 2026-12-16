@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
-import { readDailyClose, type DailyReport } from "./daily-close";
+import {
+  readDailyClose,
+  dailyTenderBreakdown,
+  type DailyReport,
+} from "./daily-close";
+import { StudioIcon } from "./StudioIcon";
 import { SignedTenderComparison } from "./SignedTenderComparison";
 type Props = {
   api: MvpApiClient;
@@ -30,39 +35,50 @@ function Panel({ api, businessId, busy, run }: Props) {
   const [day, setDay] = useState("");
   const [report, setReport] = useState<DailyReport | null>(null);
   const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [details, setDetails] = useState(false);
   const epoch = useRef(0),
     locked = useRef(false);
+  const load = useCallback(
+    async (requestedDay?: string) => {
+      if (locked.current) return;
+      locked.current = true;
+      const current = ++epoch.current;
+      setReading(true);
+      setReport(null);
+      setFailed(false);
+      try {
+        const result = await readDailyClose(api, businessId, requestedDay);
+        if (current === epoch.current) setReport(result);
+      } catch (error) {
+        if (current === epoch.current) {
+          setFailed(true);
+          throw error;
+        }
+      } finally {
+        if (current === epoch.current) {
+          locked.current = false;
+          setReading(false);
+        }
+      }
+    },
+    [api, businessId],
+  );
   useEffect(() => {
+    let active = true;
     setReport(null);
     setFailed(false);
     setDay("");
+    setDetails(false);
+    void Promise.resolve().then(() => {
+      if (active) void load().catch(() => {});
+    });
     return () => {
+      active = false;
       epoch.current++;
       locked.current = false;
     };
-  }, [api]);
-  async function load() {
-    if (locked.current) return;
-    locked.current = true;
-    const current = ++epoch.current;
-    setReport(null);
-    setFailed(false);
-    try {
-      const result = await readDailyClose(
-        api,
-        businessId,
-        day.trim() || undefined,
-      );
-      if (current === epoch.current) setReport(result);
-    } catch (error) {
-      if (current === epoch.current) {
-        setFailed(true);
-        throw error;
-      }
-    } finally {
-      if (current === epoch.current) locked.current = false;
-    }
-  }
+  }, [load]);
   const reportDay = report?.day ?? day.trim();
   return (
     <View style={{ gap: 10 }}>
@@ -82,9 +98,10 @@ function Panel({ api, businessId, busy, run }: Props) {
             setDay(v);
             setReport(null);
             setFailed(false);
+            setDetails(false);
           }
         }}
-        editable={!busy}
+        editable={!busy && !reading}
         maxLength={10}
         style={{
           color: palette.text,
@@ -97,10 +114,16 @@ function Panel({ api, businessId, busy, run }: Props) {
       <Pressable
         style={{ minHeight: 48, justifyContent: "center" }}
         accessibilityRole="button"
-        disabled={busy}
-        onPress={() => void run(load)}
+        disabled={busy || reading}
+        onPress={() => void run(() => load(day.trim() || undefined))}
       >
-        <Text style={{ color: palette.lavender }}>Gün sonu raporunu yükle</Text>
+        <Text style={{ color: palette.lavender }}>
+          {reading
+            ? "Günlük tahsilatlar yükleniyor…"
+            : report
+              ? "Gün sonu raporunu yenile"
+              : "Gün sonu raporunu yükle"}
+        </Text>
       </Pressable>
       {failed && <Text accessibilityRole="alert">Rapor doğrulanamadı.</Text>}
       {report && (
@@ -108,120 +131,213 @@ function Panel({ api, businessId, busy, run }: Props) {
           <Text>
             {report.day} · {report.timezone}
           </Text>
+          {!report.totals.length && <Text>Bu gün finans kaydı yok.</Text>}
           {report.totals.map((row) => (
-            <View key={row.currency} style={{ gap: 6 }}>
-              <Text style={{ fontWeight: "600" }}>{row.currency}</Text>
-              <Text>Tahsilat: {money(row.collectedMinor, row.currency)}</Text>
-              <Text>İade: {money(row.refundedMinor, row.currency)}</Text>
-              <Text>Komisyon: {money(row.commissionMinor, row.currency)}</Text>
-              <Text>
-                Platform ücreti: {money(row.platformFeeMinor, row.currency)}
-              </Text>
-              <Text>
-                Kayıtlı indirim: {money(row.discountMinor, row.currency)}
-              </Text>
-              <Text>
-                Net kayıtlı gelir: {money(row.netMinor, row.currency)}
-              </Text>
-              {row.operatingExpenseMinor !== null && (
-                <Text>
-                  Net işletme gideri{" "}
-                  {money(row.operatingExpenseMinor, row.currency)}
-                </Text>
-              )}
-              {row.tenders.map((t) => (
-                <Text key={t.method ?? "unknown"}>
-                  {t.method ? names[t.method] : "Yöntemi bilinmeyen"} · Tahsilat{" "}
-                  {money(t.collectedMinor, row.currency)} · İade{" "}
-                  {money(t.refundedMinor, row.currency)}
-                </Text>
-              ))}
-              {row.personnel && (
-                <>
-                  <Text>
-                    Gün içi personel hakedişi:{" "}
-                    {money(row.personnel.accruedMinor, row.currency)}
-                  </Text>
-                  <Text>
-                    Gün içi personel ödemesi:{" "}
-                    {money(row.personnel.paidMinor, row.currency)}
-                  </Text>
-                  <Text>
-                    Gün sonu ödenmemiş hakediş:{" "}
-                    {money(row.personnel.unpaidMinor, row.currency)}
-                  </Text>
-                  <Text>
-                    Brüt ürün adisyon değeri (tahsilat değil):{" "}
-                    {money(row.personnel.productMinor, row.currency)}
-                  </Text>
-                </>
-              )}
-              {row.staff.map((s) => (
-                <View key={s.actorId ?? "unknown"} style={{ gap: 3 }}>
-                  <Text>
-                    {s.name ?? "İşlemi yapan kişi adı bilinmiyor"} ·{" "}
-                    {s.ticketCount} adisyon
-                  </Text>
-                  <Text>
-                    Tahsilat {money(s.collectedMinor, row.currency)} · İade{" "}
-                    {money(s.refundedMinor, row.currency)}
-                  </Text>
-                  <Text>
-                    Kasa giriş {money(s.cashInMinor, row.currency)} · Çıkış{" "}
-                    {money(s.cashOutMinor, row.currency)}
+            <View key={row.currency} style={{ gap: 8 }}>
+              <View
+                style={{
+                  padding: 14,
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                  borderRadius: 16,
+                  backgroundColor: palette.raised,
+                  gap: 5,
+                }}
+              >
+                <View
+                  style={{ flexDirection: "row", gap: 8, alignItems: "center" }}
+                >
+                  <StudioIcon name="insights" size={24} />
+                  <Text style={{ color: palette.muted }}>
+                    Günlük tahsilat · {row.currency}
                   </Text>
                 </View>
+                <Text style={{ fontSize: 27, fontWeight: "700" }}>
+                  {money(row.collectedMinor, row.currency)}
+                </Text>
+                <Text style={{ color: palette.muted }}>
+                  İade · {money(row.refundedMinor, row.currency)}
+                </Text>
+              </View>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
+                {dailyTenderBreakdown(row).map((t) => (
+                  <View
+                    key={t.method ?? "unknown"}
+                    style={{
+                      flexGrow: 1,
+                      flexBasis: 95,
+                      minWidth: 90,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                      borderRadius: 12,
+                      padding: 10,
+                      gap: 5,
+                      backgroundColor: palette.surface,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, color: palette.lavender }}>
+                      {t.method ? names[t.method] : "Yöntemi bilinmeyen"}
+                    </Text>
+                    <Text style={{ fontSize: 16, fontWeight: "700" }}>
+                      {money(t.collectedMinor, row.currency)}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: palette.muted }}>
+                      İade {money(t.refundedMinor, row.currency)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: details }}
+            onPress={() => setDetails((v) => !v)}
+            style={{
+              minHeight: 48,
+              justifyContent: "center",
+              padding: 10,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: palette.border,
+            }}
+          >
+            <Text style={{ color: palette.lavender }}>
+              {details
+                ? "Gün sonu ayrıntılarını gizle"
+                : "Gün sonu ayrıntılarını aç"}
+            </Text>
+          </Pressable>
+          {details && (
+            <>
+              {report.totals.map((row) => (
+                <View key={row.currency} style={{ gap: 6 }}>
+                  <Text style={{ fontWeight: "600" }}>{row.currency}</Text>
+                  <Text>
+                    Tahsilat: {money(row.collectedMinor, row.currency)}
+                  </Text>
+                  <Text>İade: {money(row.refundedMinor, row.currency)}</Text>
+                  <Text>
+                    Komisyon: {money(row.commissionMinor, row.currency)}
+                  </Text>
+                  <Text>
+                    Platform ücreti: {money(row.platformFeeMinor, row.currency)}
+                  </Text>
+                  <Text>
+                    Kayıtlı indirim: {money(row.discountMinor, row.currency)}
+                  </Text>
+                  <Text>
+                    Net kayıtlı gelir: {money(row.netMinor, row.currency)}
+                  </Text>
+                  {row.operatingExpenseMinor !== null && (
+                    <Text>
+                      Net işletme gideri{" "}
+                      {money(row.operatingExpenseMinor, row.currency)}
+                    </Text>
+                  )}
+                  {row.personnel && (
+                    <>
+                      <Text>
+                        Gün içi personel hakedişi:{" "}
+                        {money(row.personnel.accruedMinor, row.currency)}
+                      </Text>
+                      <Text>
+                        Gün içi personel ödemesi:{" "}
+                        {money(row.personnel.paidMinor, row.currency)}
+                      </Text>
+                      <Text>
+                        Gün sonu ödenmemiş hakediş:{" "}
+                        {money(row.personnel.unpaidMinor, row.currency)}
+                      </Text>
+                      <Text>
+                        Brüt ürün adisyon değeri (tahsilat değil):{" "}
+                        {money(row.personnel.productMinor, row.currency)}
+                      </Text>
+                    </>
+                  )}
+                  {row.staff.map((s) => (
+                    <View key={s.actorId ?? "unknown"} style={{ gap: 3 }}>
+                      <Text>
+                        {s.name ?? "İşlemi yapan kişi adı bilinmiyor"} ·{" "}
+                        {s.ticketCount} adisyon
+                      </Text>
+                      <Text>
+                        Tahsilat {money(s.collectedMinor, row.currency)} · İade{" "}
+                        {money(s.refundedMinor, row.currency)}
+                      </Text>
+                      <Text>
+                        Kasa giriş {money(s.cashInMinor, row.currency)} · Çıkış{" "}
+                        {money(s.cashOutMinor, row.currency)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               ))}
-            </View>
-          ))}
-          <Text style={{ fontWeight: "600" }}>Kasa vardiyaları</Text>
-          {!report.shifts.length && (
-            <Text>Bu güne ait kasa vardiyası yok.</Text>
-          )}
-          {report.shifts.map((s) => (
-            <View key={s.id} style={{ gap: 3 }}>
-              <Text>
-                {s.carriedIn ? "Önceki günden devreden · " : ""}
-                {s.closed ? "Kapalı" : "Gün sonunda açık"} ·{" "}
-                {new Date(s.openedAt).toLocaleString("tr-TR", {
-                  timeZone: report.timezone,
-                })}
-              </Text>
-              <Text>
-                Açılış: {money(s.openingMinor, s.currency)} ·{" "}
-                {s.openedByName ?? "Adı bilinmiyor"}
-              </Text>
-              {s.closed && (
-                <>
-                  <Text>
-                    Beklenen: {money(s.expectedClosingMinor!, s.currency)} ·
-                    Sayılan: {money(s.countedClosingMinor!, s.currency)}
-                  </Text>
-                  <Text>
-                    Kasa farkı: {money(s.closingVarianceMinor!, s.currency)} ·{" "}
-                    {s.closedByName ?? "Adı bilinmiyor"}
-                  </Text>
-                </>
+              <Text style={{ fontWeight: "600" }}>Kasa vardiyaları</Text>
+              {!report.shifts.length && (
+                <Text>Bu güne ait kasa vardiyası yok.</Text>
               )}
-            </View>
-          ))}
+              {report.shifts.map((s) => (
+                <View key={s.id} style={{ gap: 3 }}>
+                  <Text>
+                    {s.carriedIn ? "Önceki günden devreden · " : ""}
+                    {s.closed ? "Kapalı" : "Gün sonunda açık"} ·{" "}
+                    {new Date(s.openedAt).toLocaleString("tr-TR", {
+                      timeZone: report.timezone,
+                    })}
+                  </Text>
+                  <Text>
+                    Açılış: {money(s.openingMinor, s.currency)} ·{" "}
+                    {s.openedByName ?? "Adı bilinmiyor"}
+                  </Text>
+                  {s.closed && (
+                    <>
+                      <Text>
+                        Beklenen: {money(s.expectedClosingMinor!, s.currency)} ·
+                        Sayılan: {money(s.countedClosingMinor!, s.currency)}
+                      </Text>
+                      <Text>
+                        Kasa farkı: {money(s.closingVarianceMinor!, s.currency)}{" "}
+                        · {s.closedByName ?? "Adı bilinmiyor"}
+                      </Text>
+                    </>
+                  )}
+                </View>
+              ))}
+            </>
+          )}
         </>
       )}
-      {/^\d{4}-\d{2}-\d{2}$/.test(reportDay) ? (
-        <SignedTenderComparison
-          key={reportDay}
-          api={api}
-          businessId={businessId}
-          day={reportDay}
-          busy={busy}
-          run={run}
-        />
-      ) : (
-        <Text>
-          İmzalı ekstrelere bakmak için bir iş günü seç veya bugünün raporunu
-          yükle.
-        </Text>
+      {!report && /^\d{4}-\d{2}-\d{2}$/.test(reportDay) && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: details }}
+          onPress={() => setDetails((v) => !v)}
+          style={{ minHeight: 48, justifyContent: "center" }}
+        >
+          <Text style={{ color: palette.lavender }}>
+            {details
+              ? "Ekstre karşılaştırmasını gizle"
+              : "Ekstre karşılaştırmasını aç"}
+          </Text>
+        </Pressable>
       )}
+      {details &&
+        (/^\d{4}-\d{2}-\d{2}$/.test(reportDay) ? (
+          <SignedTenderComparison
+            key={reportDay}
+            api={api}
+            businessId={businessId}
+            day={reportDay}
+            busy={busy}
+            run={run}
+          />
+        ) : (
+          <Text>
+            İmzalı ekstrelere bakmak için bir iş günü seç veya bugünün raporunu
+            yükle.
+          </Text>
+        ))}
       <Text>
         Bu rapor banka/POS ekstresi ile eşleştirilmiş mutabakat veya işletme
         kârı değildir. Açık günün tutarları değişebilir.

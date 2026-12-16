@@ -24,6 +24,7 @@ import {
   googlePlaces,
   ApiError,
   type businessInventory,
+  financialReconciliation,
   MvpApiClient,
   USER_ROLES,
   type DiscoverySearchResponse,
@@ -395,12 +396,8 @@ export default function App() {
   const [creatingBusiness, setCreatingBusiness] = useState(false);
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
-  const [revenue, setRevenue] = useState<{
-    status: string;
-    currency?: string;
-    grossRevenueMinor?: string;
-    netRevenueMinor?: string;
-  } | null>(null);
+  const [revenue, setRevenue] =
+    useState<financialReconciliation.RevenueSummary | null>(null);
   const keys = useRef(new Map<string, string>());
   // Holds uncertain writes across screen changes within this signed-in session.
   const pendingCollections = useRef(new Map<string, CollectionCommand>());
@@ -546,8 +543,9 @@ export default function App() {
         } else if (screen === "insights" && mode === "business" && business) {
           setRevenue(null);
           if (!business.canReadFinance) return;
-          const value = await api.request<typeof revenue>(
-            `/businesses/${business.id}/financial/summary`,
+          const value = await financialReconciliation.readRevenueSummary(
+            api,
+            business.id,
           );
           if (current) setRevenue(value);
         }
@@ -3076,32 +3074,71 @@ export default function App() {
                     />
                     <NavigationPane visible={insightSection === "cash"}>
                       <View style={styles.card}>
-                        <Text style={styles.heading}>Gelir özeti</Text>
-                        {revenue?.status === "AVAILABLE" ? (
+                        <DailyClose
+                          authScopeKey={user.id}
+                          api={api}
+                          businessId={business.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      </View>
+                      <View style={styles.card}>
+                        <Text style={styles.heading}>
+                          Son 30 günlük gelir özeti
+                        </Text>
+                        {revenue ? (
                           <>
-                            <Text style={styles.small}>Kayıtlı brüt gelir</Text>
-                            <Text style={styles.amount}>
-                              {formatMinorUnits(
-                                revenue.grossRevenueMinor,
-                                revenue.currency,
-                              )}
-                            </Text>
                             <Text style={styles.small}>
-                              Net gelir ·{" "}
-                              {formatMinorUnits(
-                                revenue.netRevenueMinor,
-                                revenue.currency,
-                              )}
+                              {revenue.start} –{" "}
+                              {new Date(
+                                Date.parse(revenue.endExclusive) - 86400000,
+                              )
+                                .toISOString()
+                                .slice(0, 10)}{" "}
+                              · {revenue.timezone}
                             </Text>
+                            {!revenue.fullHistoryPossible && (
+                              <Text style={styles.small}>
+                                İşletme geçmişi 30 günü kapsamıyor.
+                              </Text>
+                            )}
+                            {!revenue.totals.length && (
+                              <Text style={styles.body}>
+                                Henüz kayıtlı tahsilat yok.
+                              </Text>
+                            )}
+                            {revenue.totals.map((row) => (
+                              <View key={row.currency} style={{ gap: 5 }}>
+                                <Text style={styles.small}>
+                                  Kayıtlı brüt gelir · {row.currency}
+                                </Text>
+                                <Text style={styles.amount}>
+                                  {formatMinorUnits(
+                                    row.grossRevenueMinor,
+                                    row.currency,
+                                  )}
+                                </Text>
+                                <Text style={styles.small}>
+                                  Net gelir ·{" "}
+                                  {formatMinorUnits(
+                                    row.netRevenueMinor,
+                                    row.currency,
+                                  )}
+                                </Text>
+                                <Text style={styles.small}>
+                                  İade ·{" "}
+                                  {formatMinorUnits(
+                                    row.refundsMinor,
+                                    row.currency,
+                                  )}
+                                </Text>
+                              </View>
+                            ))}
                           </>
                         ) : (
                           !loading && (
                             <Text style={styles.body}>
-                              {revenue?.status === "INSUFFICIENT_DATA"
-                                ? "Henüz kayıtlı tahsilat yok."
-                                : revenue
-                                  ? "Farklı para birimleri ayrı değerlendirilmelidir."
-                                  : "Gelir özeti yüklenemedi. Yeniden deneyebilirsin."}
+                              Gelir özeti yüklenemedi. Yeniden deneyebilirsin.
                             </Text>
                           )
                         )}
@@ -3124,15 +3161,6 @@ export default function App() {
                           />
                         </View>
                       )}
-                      <View style={styles.card}>
-                        <DailyClose
-                          authScopeKey={user.id}
-                          api={api}
-                          businessId={business.id}
-                          busy={busy}
-                          run={run}
-                        />
-                      </View>
                     </NavigationPane>
                     <NavigationPane visible={insightSection === "accounting"}>
                       <View style={styles.card}>

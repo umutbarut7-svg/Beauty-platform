@@ -189,6 +189,20 @@ export function parseDailyClose(
   return { day: r.day, timezone: r.timezone, totals, shifts };
 }
 export type DailyReport = ReturnType<typeof parseDailyClose>;
+// Presentation order for the validated ledger; never derive or merge currencies.
+export function dailyTenderBreakdown(row: DailyReport["totals"][number]) {
+  return TENDERS.flatMap((method) => {
+    const tender = row.tenders.find((item) => item.method === method);
+    if (!tender) return [];
+    if (
+      method === null &&
+      BigInt(tender.collectedMinor) === 0n &&
+      BigInt(tender.refundedMinor) === 0n
+    )
+      return [];
+    return [tender];
+  });
+}
 export async function readDailyClose(
   api: Pick<MvpApiClient, "request">,
   businessId: string,

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseDailyClose, readDailyClose, validDay } from "./daily-close";
+import {
+  parseDailyClose,
+  readDailyClose,
+  validDay,
+  dailyTenderBreakdown,
+} from "./daily-close";
 const tender = (method: string | null, collectedMinor = "0") => ({
   method,
   collectedMinor,
@@ -45,6 +50,36 @@ describe("daily closing report", () => {
       "9007199254740992",
     );
     expect(parseDailyClose(base, "a").totals[0]?.tenders[3]?.method).toBeNull();
+  });
+  it("orders tender cards, retains zero known methods and shows unclassified amounts without rounding", () => {
+    const [parsed] = parseDailyClose(base, "a").totals;
+    expect(
+      dailyTenderBreakdown({
+        ...parsed!,
+        tenders: [...parsed!.tenders].reverse(),
+      }).map((x) => x.method),
+    ).toEqual(["CASH", "POS", "BANK_TRANSFER"]);
+    const [unknown] = parseDailyClose(
+      {
+        ...base,
+        totals: [
+          {
+            ...total,
+            tenders: [
+              tender(null, total.collectedMinor),
+              tender("POS"),
+              tender("BANK_TRANSFER"),
+              tender("CASH"),
+            ],
+          },
+        ],
+      },
+      "a",
+    ).totals;
+    expect(dailyTenderBreakdown(unknown!).at(-1)).toMatchObject({
+      method: null,
+      collectedMinor: "9007199254740993",
+    });
   });
   it("keeps signed operating expense adjustments separate from ledger net", () => {
     expect(
