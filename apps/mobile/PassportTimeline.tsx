@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useReducer, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import {
   historicalBookingTarget,
@@ -11,6 +11,7 @@ import {
 import { AppText as Text, createThemedStyles, outcomeLabels } from "./ui";
 import { StudioIcon } from "./StudioIcon";
 import { PassportPhotos } from "./PassportPhotos";
+import { initialPassportView, passportView } from "./passport-view";
 
 export function PassportTimeline({
   api,
@@ -23,111 +24,170 @@ export function PassportTimeline({
   rebook?: (target: OrzellShareTarget | null) => ReactNode;
   more?: boolean;
 }) {
-  const [photoId, setPhotoId] = useState<string>();
-  const [productsOpen, setProductsOpen] = useState(false);
-  const closePhotos = useCallback(() => setPhotoId(undefined), []);
+  const [{ section, expandedId, photoId }, dispatch] = useReducer(
+    passportView,
+    initialPassportView,
+  );
+  const closePhotos = useCallback(
+    () => dispatch({ type: "closePhoto", id: photoId }),
+    [photoId],
+  );
   const styles = useStyles();
   if (!items.length) return null;
   const products = passportUsedProducts(items);
   return (
     <View style={styles.stack}>
-      {products.length > 0 && (
-        <View style={styles.overview}>
+      <View
+        accessibilityRole="tablist"
+        accessibilityLabel="Güzellik pasaportu"
+        style={styles.tabs}
+      >
+        {(
+          [
+            ["history", "Bakım geçmişi", "bookings"],
+            ["photos", "Değişim", "passport"],
+            ["products", "Ürünler", "inventory"],
+          ] as const
+        ).map(([key, label, icon]) => (
           <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: productsOpen }}
-            onPress={() => setProductsOpen(!productsOpen)}
-            style={styles.overviewAction}
+            key={key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: section === key }}
+            onPress={() => dispatch({ type: "section", section: key })}
+            style={[styles.tab, section === key && styles.activeTab]}
           >
-            <StudioIcon name="inventory" size={24} />
-            <View style={styles.overviewInfo}>
-              <Text style={styles.heading}>Kullanılan ürünler</Text>
-              <Text style={styles.meta}>
-                {products.length} farklı ürün adı
-                {more ? " · yüklenen kayıtlar" : ""}
-              </Text>
-            </View>
-            <Text style={styles.photoLabel}>{productsOpen ? "−" : "+"}</Text>
+            <StudioIcon name={icon} size={19} />
+            <Text style={section === key ? styles.photoLabel : styles.meta}>
+              {label}
+            </Text>
           </Pressable>
-          {productsOpen &&
-            products.map((name) => (
-              <Text key={name} style={styles.summary}>
-                {name}
-              </Text>
-            ))}
+        ))}
+      </View>
+      <Text accessibilityRole="header" style={styles.heading}>
+        {section === "history"
+          ? "Bakım geçmişim"
+          : section === "photos"
+            ? "Değişim yolculuğum"
+            : "Kullanılan ürünler"}
+      </Text>
+      {section === "products" && (
+        <View style={styles.overview}>
+          <Text style={styles.meta}>
+            {products.length
+              ? `${products.length} farklı ürün adı${more ? " · yüklenen kayıtlar" : ""}`
+              : "Yüklenen bakım kayıtlarında ürün bilgisi yok."}
+          </Text>
+          {products.map((name) => (
+            <View key={name} style={styles.productRow}>
+              <StudioIcon name="inventory" size={18} />
+              <Text style={[styles.summary, { flex: 1 }]}>{name}</Text>
+            </View>
+          ))}
         </View>
       )}
-      <Text accessibilityRole="header" style={styles.heading}>
-        Bakım geçmişim
-      </Text>
-      {items.map((item) => {
-        const visit = passportVisitDate(item);
-        const satisfaction = item.satisfaction?.outcome;
-        return (
-          <View key={item.id} style={styles.entry}>
-            <View
-              style={styles.date}
-              accessible
-              accessibilityLabel={[visit.day, visit.month, visit.year].join(
-                " ",
-              )}
-            >
-              <Text style={styles.day}>{visit.day}</Text>
-              <Text style={styles.meta}>{visit.month}</Text>
-              <Text style={styles.meta}>{visit.year}</Text>
-            </View>
-            <View style={styles.card}>
-              <Text accessibilityRole="header" style={styles.heading}>
-                {item.appointment?.service.name ?? "Bakım sonucu"}
-              </Text>
-              {item.appointment && (
-                <Text style={styles.meta}>
-                  {item.appointment.business.name}
-                </Text>
-              )}
-              <Text style={styles.summary}>{item.summary}</Text>
-              {item.appointment?.products?.length ? (
-                <View style={styles.products}>
-                  <Text style={styles.meta}>Kullanılan ürünler</Text>
-                  <Text style={styles.summary}>
-                    {item.appointment.products.join(" · ")}
-                  </Text>
-                </View>
-              ) : null}
-              {satisfaction && (
-                <Text style={styles.meta}>
-                  Memnuniyet · {outcomeLabels[satisfaction] ?? "Bildirildi"}
-                </Text>
-              )}
-              {photoId === item.id ? (
-                <PassportPhotos
-                  key={item.id}
-                  api={api}
-                  resultId={item.id}
-                  onClose={closePhotos}
-                />
-              ) : (
+      {section === "photos" && (
+        <Text style={styles.meta}>
+          Özel önce/sonra fotoğraflarını yalnızca seçtiğin bakım kaydında aç.
+        </Text>
+      )}
+      {section !== "products" &&
+        items.map((item) => {
+          const visit = passportVisitDate(item);
+          const satisfaction = item.satisfaction?.outcome;
+          const expanded = section === "history" && expandedId === item.id;
+          const photoOpen =
+            photoId === item.id && (section === "photos" || expanded);
+          return (
+            <View key={item.id} style={styles.entry}>
+              <View
+                style={styles.date}
+                accessible
+                accessibilityLabel={[visit.day, visit.month, visit.year].join(
+                  " ",
+                )}
+              >
+                <Text style={styles.day}>{visit.day}</Text>
+                <Text style={styles.meta}>{visit.month}</Text>
+                <Text style={styles.meta}>{visit.year}</Text>
+              </View>
+              <View style={styles.card}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityState={{ expanded: false }}
-                  accessibilityLabel={photoActionLabel(item)}
-                  onPress={() => setPhotoId(item.id)}
-                  style={styles.photos}
+                  accessibilityState={{
+                    expanded: section === "photos" ? photoOpen : expanded,
+                  }}
+                  accessibilityLabel={
+                    section === "photos"
+                      ? photoActionLabel(item)
+                      : (item.appointment?.service.name ?? "Bakım sonucu") +
+                        " ayrıntıları"
+                  }
+                  onPress={() => dispatch({ type: "record", id: item.id })}
+                  style={styles.recordHeader}
                 >
-                  <StudioIcon name="passport" size={18} />
+                  <View style={styles.overviewInfo}>
+                    <Text style={styles.heading}>
+                      {item.appointment?.service.name ?? "Bakım sonucu"}
+                    </Text>
+                    {!!item.appointment && (
+                      <Text style={styles.meta}>
+                        {item.appointment.business.name}
+                      </Text>
+                    )}
+                    {section === "history" && !expanded && (
+                      <Text numberOfLines={2} style={styles.meta}>
+                        {item.summary}
+                      </Text>
+                    )}
+                  </View>
                   <Text style={styles.photoLabel}>
-                    Önce / sonra fotoğrafları
+                    {(section === "photos" ? photoOpen : expanded) ? "−" : "›"}
                   </Text>
-                  <Text style={styles.photoLabel}>›</Text>
                 </Pressable>
-              )}
-              {rebook?.(
-                historicalBookingTarget(item.businessId, item.appointment),
-              )}
+                {expanded && <Text style={styles.summary}>{item.summary}</Text>}
+                {expanded && item.appointment?.products?.length ? (
+                  <View style={styles.products}>
+                    <Text style={styles.meta}>Kullanılan ürünler</Text>
+                    <Text style={styles.summary}>
+                      {item.appointment.products.join(" · ")}
+                    </Text>
+                  </View>
+                ) : null}
+                {expanded && satisfaction && (
+                  <Text style={styles.meta}>
+                    Memnuniyet · {outcomeLabels[satisfaction] ?? "Bildirildi"}
+                  </Text>
+                )}
+                {photoOpen ? (
+                  <PassportPhotos
+                    key={item.id}
+                    api={api}
+                    resultId={item.id}
+                    onClose={closePhotos}
+                  />
+                ) : expanded ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: false }}
+                    accessibilityLabel={photoActionLabel(item)}
+                    onPress={() => dispatch({ type: "openPhoto", id: item.id })}
+                    style={styles.photos}
+                  >
+                    <StudioIcon name="passport" size={18} />
+                    <Text style={styles.photoLabel}>
+                      Önce / sonra fotoğrafları
+                    </Text>
+                    <Text style={styles.photoLabel}>›</Text>
+                  </Pressable>
+                ) : null}
+                {expanded &&
+                  rebook?.(
+                    historicalBookingTarget(item.businessId, item.appointment),
+                  )}
+              </View>
             </View>
-          </View>
-        );
-      })}
+          );
+        })}
     </View>
   );
 }
@@ -148,11 +208,37 @@ const useStyles = createThemedStyles((palette) =>
       borderColor: palette.border,
       backgroundColor: palette.surface,
     },
-    overviewAction: {
-      minHeight: 48,
+    tabs: { flexDirection: "row", gap: 6 },
+    tab: {
+      flex: 1,
+      minHeight: 60,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.surface,
       alignItems: "center",
-      gap: 10,
+      justifyContent: "center",
+      gap: 5,
+      padding: 5,
+    },
+    activeTab: {
+      backgroundColor: palette.raised,
+      borderColor: palette.lavender,
+    },
+    recordHeader: {
+      minHeight: 48,
       flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    productRow: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      borderTopWidth: 1,
+      borderColor: palette.border,
+      paddingTop: 6,
     },
     overviewInfo: { flex: 1, minWidth: 0 },
     entry: { flexDirection: "row", alignItems: "flex-start", gap: 10 },

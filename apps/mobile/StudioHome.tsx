@@ -6,6 +6,9 @@ import {
   readPublishedBooking,
   readWorkspaceDay,
   storefront,
+  passportVisitDate,
+  passportUsedProducts,
+  type PassportEntry,
   type WorkspaceScope,
   type WorkspaceDay,
   type MvpApiClient,
@@ -638,13 +641,20 @@ export function BusinessHome({
   );
 }
 export function PassportIntro({
-  count,
+  items,
   more,
+  ready,
 }: {
-  count: number;
+  items: readonly PassportEntry[];
   more: boolean;
+  ready: boolean;
 }) {
   const s = useStudio();
+  const count = items.length;
+  const products = passportUsedProducts(items);
+  const latest = items
+    .map(passportVisitDate)
+    .sort((a, b) => Date.parse(b.instant) - Date.parse(a.instant))[0];
   return (
     <View style={s.hero}>
       <Glow />
@@ -654,12 +664,34 @@ export function PassportIntro({
       </View>
       <Text style={s.white}>Güzellik Pasaportun</Text>
       <Text style={s.whiteSmall}>
-        {count
-          ? count +
-            (more ? "+" : "") +
-            " bakım kaydı · Sonuçlar ve değerlendirmeler"
-          : "Hizmetlerin ve bakım sonuçların bir arada."}
+        Hizmetlerin ve bakım sonuçların bir arada.
       </Text>
+      {ready && (
+        <View style={[s.row, { alignItems: "flex-start", marginTop: 5 }]}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={s.whiteSmall}>Bakım kaydı</Text>
+            <Text style={s.white}>
+              {count}
+              {more ? "+" : ""}
+            </Text>
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={s.whiteSmall}>Ürün adı</Text>
+            <Text style={s.white}>{products.length}</Text>
+          </View>
+          {!!latest && (
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={s.whiteSmall}>Son kayıt</Text>
+              <Text style={[s.whiteSmall, { fontWeight: "700", fontSize: 17 }]}>
+                {latest.day} {latest.month}
+              </Text>
+            </View>
+          )}
+        </View>
+      )}
+      {ready && more && (
+        <Text style={s.whiteSmall}>Yüklenen kayıtların özeti</Text>
+      )}
     </View>
   );
 }

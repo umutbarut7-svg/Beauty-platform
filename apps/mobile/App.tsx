@@ -2823,8 +2823,9 @@ export default function App() {
             {mode === "customer" && screen === "passport" && (
               <>
                 <PassportIntro
-                  count={passport.length}
+                  items={passport}
                   more={!!passportCursor}
+                  ready={passportReady}
                 />
                 {passportReady && !loading && !passport.length && (
                   <View style={styles.empty}>
@@ -2842,7 +2843,7 @@ export default function App() {
                   </View>
                 )}
                 <PassportTimeline
-                  key={user.id}
+                  key={JSON.stringify([user.id, passportReady])}
                   api={api}
                   items={passport}
                   more={!!passportCursor}
