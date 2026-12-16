@@ -96,6 +96,11 @@ export default function HomePage() {
     [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<WorkspaceMode>("simple");
   const [saleEntry, setSaleEntry] = useState<SaleAppointmentEntry>();
+  const [crmEntry, setCrmEntry] = useState<{
+    businessId: string;
+    customerId: string;
+    revision: number;
+  }>();
   const [restock, setRestock] = useState<{
     businessId: string;
     query: string;
@@ -115,6 +120,7 @@ export default function HomePage() {
 
   function selectBusiness(business: Business | null) {
     setSaleEntry(undefined);
+    setCrmEntry(undefined);
     setRestock(undefined);
     setWorkspace(workspaceFor(business));
   }
@@ -513,6 +519,19 @@ export default function HomePage() {
                 >
                   <BusinessAppointments
                     onRestock={openRestock}
+                    onOpenCustomer={(appointment) => {
+                      if (
+                        appointment.businessId !== selected.id ||
+                        !appointment.businessCustomerId
+                      )
+                        return;
+                      setCrmEntry((prior) => ({
+                        businessId: selected.id,
+                        customerId: appointment.businessCustomerId!,
+                        revision: (prior?.revision ?? 0) + 1,
+                      }));
+                      visitArea("customers");
+                    }}
                     onOpenSale={(appointment) => {
                       if (
                         appointment.businessId !== selected.id ||
@@ -551,6 +570,11 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessCrm
+                    entry={
+                      crmEntry?.businessId === selected.id
+                        ? crmEntry
+                        : undefined
+                    }
                     api={api}
                     businessId={selected.id}
                     timezone={selected.timezone}

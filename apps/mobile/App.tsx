@@ -2,6 +2,7 @@ import { ActionButton } from "./ActionButton";
 import { PassportTimeline } from "./PassportTimeline";
 import { ExpertPortfolio } from "./ExpertPortfolio";
 import { ExpertDay } from "./ExpertDay";
+import type { ManagerBookingStore } from "./manager-booking";
 import { DiscoveryMap } from "./DiscoveryMap";
 import { StudioDock } from "./StudioDock";
 import { CustomerHome, BusinessHome, PassportIntro } from "./StudioHome";
@@ -192,6 +193,7 @@ type MobileBooking = MvpBooking & {
   locationId?: string | null;
   customerName?: string | null;
   staffName?: string | null;
+  businessCustomerId?: string | null;
 };
 
 function StaffStars({
@@ -356,6 +358,10 @@ export default function App() {
     businessId: string;
     day: string;
   } | null>(null);
+  const [crmEntry, setCrmEntry] = useState<{
+    businessId: string;
+    customerId: string;
+  } | null>(null);
   const [visitTarget, setVisitTarget] = useState<AppointmentStatus | null>(
     null,
   );
@@ -420,6 +426,7 @@ export default function App() {
   const pendingTickets = useRef(new Map<string, TicketDraft>());
   const pendingNotes = useRef(new Map<string, NoteCreate>());
   const pendingCustomers = useRef(new Map<string, CustomerCreate>());
+  const pendingManagerBookings = useRef<ManagerBookingStore>(new Map());
   const pendingProductImports = useRef(
     new Map<string, businessInventory.ConfirmedProductImport>(),
   );
@@ -456,6 +463,7 @@ export default function App() {
     setBookings([]);
     setBookingCursor(null);
     setAgendaDate(null);
+    setCrmEntry(null);
     setVisitTarget(null);
     setVisitReason("");
     setVisitHistory(null);
@@ -602,6 +610,7 @@ export default function App() {
   function navigate(next: Screen) {
     if (busy) return;
     setNotice("");
+    setCrmEntry(null);
     setSelected(null);
     setResult(null);
     setResultRead("idle");
@@ -2961,8 +2970,14 @@ export default function App() {
             {mode === "business" && screen === "customers" && business && (
               <>
                 {button(
-                  "İşletmeme dön",
-                  async () => setScreen("workspace"),
+                  crmEntry?.businessId === business.id
+                    ? "Takvime dön"
+                    : "İşletmeme dön",
+                  async () => {
+                    const returning = crmEntry?.businessId === business.id;
+                    setCrmEntry(null);
+                    setScreen(returning ? "bookings" : "workspace");
+                  },
                   true,
                 )}
                 <Text style={styles.title}>{business.name}</Text>
@@ -2972,6 +2987,11 @@ export default function App() {
                     api={api}
                     businessId={business.id}
                     authScopeKey={user.id}
+                    initialCustomerId={
+                      crmEntry?.businessId === business.id
+                        ? crmEntry.customerId
+                        : undefined
+                    }
                     pendingNotes={pendingNotes.current}
                     pendingCustomers={pendingCustomers.current}
                     button={button}
@@ -3491,6 +3511,11 @@ export default function App() {
                       businessId={business.id}
                       timezone={business.timezone}
                       canManageSchedule={business.canManageSchedule === true}
+                      canManageAppointments={
+                        business.canManageAppointments === true
+                      }
+                      authScopeKey={user.id}
+                      pendingBookings={pendingManagerBookings.current}
                       day={
                         agendaDate?.businessId === business.id
                           ? agendaDate.day
@@ -3585,6 +3610,29 @@ export default function App() {
                         <Text style={styles.price}>
                           {formatPrice(selected.price, selected.currency)}
                         </Text>
+                        {business.canManageAppointments &&
+                          selected.businessId === business.id &&
+                          selected.businessCustomerId && (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Müşteri kartını aç"
+                              disabled={busy}
+                              style={[styles.button, styles.secondaryButton]}
+                              onPress={() => {
+                                const id = selected.businessCustomerId;
+                                if (!id) return;
+                                navigate("customers");
+                                setCrmEntry({
+                                  businessId: business.id,
+                                  customerId: id,
+                                });
+                              }}
+                            >
+                              <Text style={styles.secondaryText}>
+                                Müşteri kartını aç ›
+                              </Text>
+                            </Pressable>
+                          )}
                       </>
                     )}
                     {showAppointmentMessaging &&

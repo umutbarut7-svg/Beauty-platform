@@ -1,6 +1,6 @@
 "use client";
 import { useFirstRead, Glyph } from "./DailyBoard";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   businessCustomers as crm,
   type MvpApiClient,
@@ -9,6 +9,7 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   timezone: string;
+  entry?: { customerId: string; revision: number };
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -91,6 +92,7 @@ export function BusinessCrm({
   api,
   businessId,
   timezone,
+  entry,
   busy: parentBusy,
   run,
 }: Props) {
@@ -204,6 +206,20 @@ export function BusinessCrm({
   }
   const initial = useFirstRead(() => load(""));
   const busy = parentBusy || initial === "reading";
+  const openedEntry = useRef<number | null>(null);
+  // Preserve a potentially uncertain CRM write when switching from an agenda
+  // visit. Open the scoped profile only after initial read/pending resolution.
+  useEffect(() => {
+    if (
+      !entry ||
+      busy ||
+      pendingCreate ||
+      openedEntry.current === entry.revision
+    )
+      return;
+    openedEntry.current = entry.revision;
+    void run(() => open(entry.customerId));
+  }, [entry, busy, pendingCreate, run]);
   return (
     <section aria-label="Müşteri yönetimi">
       {initial === "failed" && !page && (

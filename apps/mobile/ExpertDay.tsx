@@ -14,6 +14,8 @@ import {
 } from "./ui";
 
 import { StudioIcon } from "./StudioIcon";
+import { ManagerBooking } from "./ManagerBooking";
+import type { ManagerBookingStore } from "./manager-booking";
 type Page = Awaited<ReturnType<typeof appointments.readAppointmentDay>>;
 export function ExpertDay({
   api,
@@ -25,12 +27,18 @@ export function ExpertDay({
   day,
   onDayChange,
   canManageSchedule,
+  canManageAppointments,
+  authScopeKey,
+  pendingBookings,
 }: {
   api: MvpApiClient;
   businessId: string;
   timezone: string;
   busy: boolean;
   canManageSchedule: boolean;
+  canManageAppointments: boolean;
+  authScopeKey: string;
+  pendingBookings: ManagerBookingStore;
   day: string;
   onDayChange: (day: string) => void;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -153,6 +161,7 @@ export function ExpertDay({
       : null;
   const pxPerMinute = 1.8;
   function openVisit(item: appointments.DayAppointment) {
+    onDayChange(day);
     void run(() =>
       open({
         ...item,
@@ -293,6 +302,24 @@ export function ExpertDay({
           );
         })}
       </ScrollView>
+      {canManageAppointments && (
+        <ManagerBooking
+          api={api}
+          authScopeKey={authScopeKey}
+          businessId={businessId}
+          timezone={timezone}
+          agendaDay={day}
+          store={pendingBookings}
+          busy={locked}
+          run={run}
+          onCreated={(createdDay) => {
+            setFilter("all");
+            setFocus(null);
+            if (createdDay === day) refresh((n) => n + 1);
+            else chooseDay(createdDay);
+          }}
+        />
+      )}
       {reading && (
         <Text accessibilityLiveRegion="polite">Ajanda yükleniyor…</Text>
       )}

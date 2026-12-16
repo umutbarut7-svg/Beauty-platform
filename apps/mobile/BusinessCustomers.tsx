@@ -746,6 +746,7 @@ export function BusinessCustomers({
   authScopeKey,
   pendingNotes,
   pendingCustomers,
+  initialCustomerId,
   button,
   input,
 }: {
@@ -754,6 +755,7 @@ export function BusinessCustomers({
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
   pendingCustomers: Map<string, CustomerCreate>;
+  initialCustomerId?: string;
   button: ActionButton;
   input: (
     label: string,
@@ -819,21 +821,27 @@ export function BusinessCustomers({
   const [loadingList, setLoadingList] = useState(true);
   useEffect(() => {
     const version = ++requestVersion.current;
-    listBusinessCustomers(api, businessId, "", 1)
-      .then((value) => {
-        if (version === requestVersion.current) setResult(value);
-      })
-      .catch(() => {
-        if (version === requestVersion.current)
-          setMessage("Müşteri listesi yüklenemedi. Yeniden deneyin.");
-      })
-      .finally(() => {
-        if (version === requestVersion.current) setLoadingList(false);
-      });
+    void (async () => {
+      const [list, direct] = await Promise.allSettled([
+        listBusinessCustomers(api, businessId, "", 1),
+        initialCustomerId
+          ? readBusinessCustomer(api, businessId, initialCustomerId)
+          : Promise.resolve(null),
+      ]);
+      if (version !== requestVersion.current) return;
+      if (list.status === "fulfilled") setResult(list.value);
+      if (direct.status === "fulfilled" && direct.value)
+        setDetail(direct.value);
+      if (direct.status === "rejected")
+        setMessage("Müşteri kartı alınamadı veya görüntüleme yetkiniz yok.");
+      else if (list.status === "rejected")
+        setMessage("Müşteri listesi yüklenemedi. Yeniden deneyin.");
+      setLoadingList(false);
+    })();
     return () => {
       requestVersion.current += 1;
     };
-  }, [api, businessId]);
+  }, [api, businessId, initialCustomerId]);
 
   async function load(query: string, page = 1) {
     const version = ++requestVersion.current;

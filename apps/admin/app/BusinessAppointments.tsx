@@ -23,6 +23,7 @@ type Props = {
   canCollect: boolean;
   onRestock: (query: string, unit: InventoryUnit) => void;
   onOpenSale: (appointment: appointments.DayAppointment) => void;
+  onOpenCustomer: (appointment: appointments.DayAppointment) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -50,6 +51,7 @@ export function BusinessAppointments({
   canCollect,
   onRestock,
   onOpenSale,
+  onOpenCustomer,
   busy: parentBusy,
   run,
 }: Props) {
@@ -452,6 +454,15 @@ export function BusinessAppointments({
                     </button>
                     {expanded === item.id && (
                       <div className="oz-agenda-details">
+                        {canManageOperations && item.businessCustomerId && (
+                          <button
+                            type="button"
+                            disabled={busy || !!draft || !!moving}
+                            onClick={() => onOpenCustomer(item)}
+                          >
+                            Müşteri kartını aç
+                          </button>
+                        )}
                         <p>
                           {item.locationName ?? "Konum belirtilmedi"} · Randevu
                           bedeli: {item.price} {item.currency}
