@@ -1,3 +1,4 @@
+import { customerImportReview } from "./customer-import-review";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -935,6 +936,9 @@ function SetupImport({
     if (!plan) {
       try {
         const next = await setup.preview(api, businessId, sheet, input);
+        if (sheet === "Müşteriler") {
+          next.labels = customerImportReview(input, next.labels);
+        }
         set(next);
         notify(
           next.count
@@ -945,6 +949,15 @@ function SetupImport({
         notify(error instanceof Error ? error.message : "Önizleme alınamadı.");
         throw error;
       }
+      return;
+    }
+    if (
+      plan.input !== input ||
+      plan.sheet !== sheet ||
+      plan.businessId !== businessId
+    ) {
+      reset(input);
+      notify("Satırlar değişti. Yeniden önizleyin.");
       return;
     }
     set(undefined);
@@ -975,7 +988,18 @@ function SetupImport({
     setPendingReceipt(undefined);
     edit("");
     notify(plan.count + " satır aktarıldı.");
-    await reload();
+    await refreshAfterImport(plan.count);
+  }
+  async function refreshAfterImport(count: number) {
+    try {
+      await reload();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      notify(
+        count +
+          " satır aktarıldı. Liste yenilenemedi. Aktarımı tekrarlamadan kayıtları kontrol edin.",
+      );
+    }
   }
   async function verifyReceipt() {
     if (!pendingReceipt) return;
@@ -1000,7 +1024,7 @@ function SetupImport({
     }
     edit("");
     notify(pendingReceipt.count + " satırın aktarımı doğrulandı.");
-    await reload();
+    await refreshAfterImport(pendingReceipt.count);
   }
   const title = plan ? "Aktarımı onayla" : "Önizle";
   const hint = setup.guidance(sheet);
@@ -1078,15 +1102,34 @@ function SetupImport({
             {sheet === "Hizmetler" && (
               <Text style={styles.modelHint}>{setup.modelHint}</Text>
             )}
-            <TextInput
-              multiline
-              accessibilityLabel={sheet + " aktarım satırları"}
-              style={[styles.input, { minHeight: 100 }]}
-              editable={!busy}
-              autoCorrect={false}
-              value={input}
-              onChangeText={reset}
-            />
+            {sheet === "Müşteriler" && plan ? (
+              <View style={{ gap: 6 }}>
+                <Text style={{ color: p.muted }}>
+                  İletişim bilgileri gizlendi. Satırları düzenlersen yeniden
+                  önizlemen gerekir.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                  onPress={() => reset(input)}
+                >
+                  <Text style={{ color: p.lavender, fontWeight: "600" }}>
+                    Satırları göster ve düzenle
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <TextInput
+                multiline
+                accessibilityLabel={sheet + " aktarım satırları"}
+                style={[styles.input, { minHeight: 100 }]}
+                editable={!busy}
+                autoCorrect={false}
+                value={input}
+                onChangeText={reset}
+              />
+            )}
             {plan?.groups
               ? plan.groups.map((group, i) => (
                   <View key={i} style={styles.container}>
