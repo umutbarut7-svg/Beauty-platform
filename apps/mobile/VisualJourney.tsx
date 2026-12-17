@@ -17,6 +17,7 @@ import {
 } from "./visual-matching-view";
 import {
   areaCapability,
+  areaReadinessMessage,
   closedAreaReadiness,
   readAreaReadiness,
   visibleVisualReport,
@@ -84,6 +85,7 @@ export function VisualReadiness({
   const [snapshot, setSnapshot] = useState<ReadinessSnapshot | null>(null);
   const revision = useRef(0);
   const styles = useStyles();
+  const palette = useOrzellPalette();
   useEffect(
     () => () => {
       revision.current++;
@@ -108,11 +110,35 @@ export function VisualReadiness({
     <>
       <Pressable
         accessibilityRole="button"
-        disabled={busy}
+        disabled={busy || snapshot?.checking === true}
+        accessibilityState={{
+          disabled: busy || snapshot?.checking === true,
+          busy: snapshot?.checking === true,
+        }}
         onPress={() => void run(refresh)}
-        style={styles.button}
+        style={
+          snapshot && !snapshot.checking
+            ? {
+                padding: 12,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: palette.border,
+                backgroundColor: palette.surface,
+              }
+            : styles.button
+        }
       >
-        <Text style={styles.white}>
+        <Text
+          style={
+            snapshot && !snapshot.checking
+              ? {
+                  color: palette.lavender,
+                  textAlign: "center",
+                  fontWeight: "600",
+                }
+              : styles.white
+          }
+        >
           {snapshot?.checking
             ? "Analiz durumları kontrol ediliyor…"
             : snapshot
@@ -120,6 +146,32 @@ export function VisualReadiness({
               : "Saç, cilt ve tırnak durumunu kontrol et"}
         </Text>
       </Pressable>
+      {snapshot && !snapshot.checking && (
+        <View
+          style={styles.reportCard}
+          accessibilityLabel="Saç, cilt ve tırnak durumları"
+        >
+          {(["HAIR", "SKIN", "NAIL"] as const).map((area) => (
+            <View
+              key={area}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                marginVertical: 5,
+              }}
+            >
+              <View style={{ width: 58 }}>
+                <Text style={{ fontWeight: "700", color: palette.text }}>
+                  {areaDetails[area].label}
+                </Text>
+              </View>
+              <Text style={[styles.reportMeta, { flex: 1 }]}>
+                {areaReadinessMessage(snapshot.areas[area])}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
       {children(snapshot)}
     </>
   );
@@ -683,7 +735,7 @@ export function VisualJourney({
       {!currentReport && (
         <>
           {children}
-          {!capability && (
+          {!capability && readiness === undefined && (
             <Text style={styles.reportMeta}>
               Fotoğraf seçmeden önce analiz durumunu kontrol edin.
             </Text>
@@ -821,7 +873,12 @@ export function VisualJourney({
               </View>
             ))}
           {capability && !capability.available && (
-            <Text>Canlı analiz ve fotoğraf yükleme kapalı.</Text>
+            <Text style={styles.reportMeta}>
+              Fotoğraf yükleme kapalı.
+              {readiness === undefined
+                ? " " + areaReadinessMessage(capability)
+                : ""}
+            </Text>
           )}
           {capability?.available && capability.policy && (
             <>

@@ -5,6 +5,43 @@ import type {
   MvpApiClient,
 } from "@beauty-platform/types";
 
+// Only stable, public admission categories may reach the customer UI. Never
+// display an arbitrary provider error, model configuration, or secret.
+const readinessReasons = {
+  REVIEWED_PHOTO_POLICY_REQUIRED: "Fotoğraf izin politikası onayı bekleniyor.",
+  PRIVATE_STORAGE_REQUIRED: "Özel fotoğraf depolaması hazırlanıyor.",
+  VISION_PROVIDER_REQUIRED: "Görsel analiz sağlayıcısı hazırlanıyor.",
+  AI_COST_ADMISSION_REQUIRED: "Analiz kullanım ve bütçe onayı bekleniyor.",
+  RUNTIME_PROBE_REQUIRED: "Teknik çalışma kabulü bekleniyor.",
+  AREA_READINESS_REQUIRED: "Alan durumu doğrulanamadı.",
+} as const;
+function safeReadinessReason(reason: unknown, area: VisualArea): string {
+  if (reason === area + "_PROVIDER_ACCEPTANCE_REQUIRED" && area !== "HAIR")
+    return reason;
+  return typeof reason === "string" &&
+    Object.prototype.hasOwnProperty.call(readinessReasons, reason)
+    ? reason
+    : "AREA_READINESS_REQUIRED";
+}
+export function areaReadinessMessage(capability: PhotoCapability) {
+  if (capability.available && capability.policy)
+    return "Fotoğraf izni alınabilir.";
+  if (
+    capability.area &&
+    capability.reason === capability.area + "_PROVIDER_ACCEPTANCE_REQUIRED" &&
+    capability.area !== "HAIR"
+  )
+    return "Bu alanın sağlayıcı kabulü bekleniyor.";
+  return (
+    readinessReasons[
+      safeReadinessReason(
+        capability.reason,
+        capability.area ?? "HAIR",
+      ) as keyof typeof readinessReasons
+    ] ?? readinessReasons.AREA_READINESS_REQUIRED
+  );
+}
+
 // A readiness response is useful only for the explicitly requested area.
 export function areaCapability(raw: unknown, expected: VisualArea) {
   const row = raw as PhotoCapability | null;
@@ -25,7 +62,10 @@ export function areaCapability(raw: unknown, expected: VisualArea) {
     area: expected,
     available: false,
     policy: null,
-    reason: "AREA_READINESS_REQUIRED",
+    reason:
+      row?.area === expected && row.available === false && row.policy === null
+        ? safeReadinessReason(row.reason, expected)
+        : "AREA_READINESS_REQUIRED",
   };
 }
 
