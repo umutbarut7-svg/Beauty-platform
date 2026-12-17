@@ -160,3 +160,17 @@ export class MaterialCorrectionPreviewDto {
   @Type(() => MaterialCorrectionLineDto)
   items!: MaterialCorrectionLineDto[];
 }
+
+export class MaterialCorrectionProductDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
+  @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
+}
+export class ConfirmMaterialCorrectionDto extends MaterialCorrectionPreviewDto {
+  @IsString() @MinLength(1) @MaxLength(200) reason!: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => MaterialCorrectionProductDto)
+  expectedProducts!: MaterialCorrectionProductDto[];
+}

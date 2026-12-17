@@ -76,6 +76,7 @@ export async function readServiceContribution(
                WHEN scale."minorUnit" BETWEEN 0 AND 6 AND materials.entries > 0
                  AND materials.entries = jsonb_array_length(receipt.response->'items')
                  AND materials.entries = materials.assigned
+                 AND materials.entries = materials.valid
                  AND materials.selected = materials.costed
                THEN materials.cost * power(10::numeric, scale."minorUnit")
              END AS raw_material,
@@ -151,11 +152,23 @@ export async function readServiceContribution(
         SELECT count(*) AS entries,
                count(*) FILTER (WHERE detail.sid = ANY(a.ids)) AS assigned,
                count(*) FILTER (WHERE detail.sid = item.id) AS selected,
-               count(*) FILTER (WHERE detail.sid = item.id AND m."costCurrency" = a.currency AND m."unitCost" IS NOT NULL) AS costed,
-               coalesce(sum(m.quantity * m."unitCost") FILTER (WHERE detail.sid = item.id), 0) AS cost,
+               count(*) FILTER (WHERE effective.quantity BETWEEN 0 AND 999999999999.999) AS valid,
+               count(*) FILTER (WHERE detail.sid = item.id AND (effective.quantity = 0 OR
+                 (m."costCurrency" = a.currency AND m."unitCost" IS NOT NULL))) AS costed,
+               coalesce(sum(effective.quantity * m."unitCost") FILTER (WHERE detail.sid = item.id), 0) AS cost,
                jsonb_agg(jsonb_build_object('productId', m."productId", 'productName', detail.name,
-                 'unit', detail.unit, 'quantity', m.quantity)) FILTER (WHERE detail.sid = item.id) AS usage
+                 'unit', detail.unit, 'quantity', effective.quantity)) FILTER (WHERE detail.sid = item.id AND effective.quantity > 0) AS usage
         FROM "InventoryMovement" m
+        CROSS JOIN LATERAL (
+          SELECT m.quantity + coalesce(sum(CASE WHEN delta.direction = 'OUT' THEN delta.quantity ELSE -delta.quantity END), 0) AS quantity
+          FROM "InventoryMovement" delta
+          JOIN "AppointmentMaterialCorrection" revision
+            ON revision."businessId" = delta."businessId" AND revision."appointmentId" = delta."appointmentId"
+            AND revision."operationId" = delta."correctionOperationId"
+          WHERE delta."businessId" = m."businessId" AND delta."appointmentId" = m."appointmentId"
+            AND delta."productId" = m."productId" AND delta."originalMovementId" = m.id
+            AND revision."createdAt" < ${until} AND delta."createdAt" < ${until}
+        ) effective
         LEFT JOIN LATERAL (
           SELECT coalesce(i->>'serviceId', CASE WHEN cardinality(a.ids) = 1 THEN a."serviceId" END) AS sid,
                  i->>'productName' AS name, i->>'unit' AS unit
@@ -163,6 +176,7 @@ export async function readServiceContribution(
           WHERE i->>'movementId' = m.id AND i->>'productId' = m."productId"
         ) detail ON true
         WHERE m."businessId" = a."businessId" AND m."appointmentId" = a.id AND m.direction = 'OUT'
+          AND m."originalMovementId" IS NULL AND m."correctionOperationId" IS NULL
           AND m."createdAt" < ${until}
       ) materials
       CROSS JOIN LATERAL (

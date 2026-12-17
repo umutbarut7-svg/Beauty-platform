@@ -1550,11 +1550,12 @@ model Appointment {
   notifications         Notification[]
   conversation          Conversation?
 
-  materialMovements InventoryMovement[]
-  campaignBooking   GrowthCampaignBooking?
-  beautyJobResult   BeautyJobResult?
-  ticket            AppointmentTicket?
-  staffEarning      StaffEarning?
+  materialMovements   InventoryMovement[]
+  materialCorrections AppointmentMaterialCorrection[]
+  campaignBooking     GrowthCampaignBooking?
+  beautyJobResult     BeautyJobResult?
+  ticket              AppointmentTicket?
+  staffEarning        StaffEarning?
 
   @@unique([businessId, id])
   @@index([businessId, startsAt, status])
@@ -4469,16 +4470,18 @@ model CatalogProduct {
 }
 
 model InventoryOperation {
-  id          String             @id @default(cuid())
-  businessId  String
-  actorId     String
-  keyHash     String
-  requestHash String
-  type        String
-  response    Json
-  createdAt   DateTime           @default(now())
-  business    Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  movement    InventoryMovement?
+  id                      String                          @id @default(cuid())
+  businessId              String
+  actorId                 String
+  keyHash                 String
+  requestHash             String
+  type                    String
+  response                Json
+  createdAt               DateTime                        @default(now())
+  business                Business                        @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  movement                InventoryMovement?
+  materialCorrection      AppointmentMaterialCorrection?  @relation("MaterialCorrectionReceipt")
+  nextMaterialCorrections AppointmentMaterialCorrection[] @relation("MaterialCorrectionPrevious")
 
   @@unique([businessId, keyHash])
   @@unique([businessId, id])
@@ -4512,26 +4515,54 @@ model ServiceMaterialRecipeItem {
   @@index([businessId, productId])
 }
 
+// Append-only revision for an existing captured appointment consumption.
+model AppointmentMaterialCorrection {
+  businessId          String
+  appointmentId       String
+  revision            Int
+  operationId         String
+  previousOperationId String
+  createdAt           DateTime            @default(now())
+  appointment         Appointment         @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
+  operation           InventoryOperation  @relation("MaterialCorrectionReceipt", fields: [businessId, operationId], references: [businessId, id], onDelete: Restrict)
+  previousOperation   InventoryOperation  @relation("MaterialCorrectionPrevious", fields: [businessId, previousOperationId], references: [businessId, id], onDelete: Restrict)
+  movements           InventoryMovement[]
+
+  @@id([businessId, appointmentId, revision])
+  @@unique([businessId, operationId])
+  @@unique([businessId, appointmentId, operationId])
+  @@unique([businessId, appointmentId, previousOperationId])
+}
+
 model InventoryMovement {
-  id            String             @id @default(cuid())
-  businessId    String
-  productId     String
-  operationId   String             @unique
-  direction     InventoryDirection
-  quantity      Decimal            @db.Decimal(15, 3)
-  quantityAfter Decimal            @db.Decimal(15, 3)
-  appointmentId String?
-  unitCost      Decimal?           @db.Decimal(16, 6)
-  costCurrency  String?            @db.Char(3)
-  reason        String
-  createdAt     DateTime           @default(now())
-  business      Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  product       CatalogProduct     @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
-  operation     InventoryOperation @relation(fields: [businessId, operationId], references: [businessId, id], onDelete: Restrict)
+  id                    String             @id @default(cuid())
+  businessId            String
+  productId             String
+  operationId           String             @unique
+  direction             InventoryDirection
+  quantity              Decimal            @db.Decimal(15, 3)
+  quantityAfter         Decimal            @db.Decimal(15, 3)
+  appointmentId         String?
+  correctionOperationId String?
+  originalMovementId    String?
+  unitCost              Decimal?           @db.Decimal(16, 6)
+  costCurrency          String?            @db.Char(3)
+  reason                String
+  createdAt             DateTime           @default(now())
+  business              Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  product               CatalogProduct     @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+  operation             InventoryOperation @relation(fields: [businessId, operationId], references: [businessId, id], onDelete: Restrict)
 
   appointment Appointment? @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
 
+  correction          AppointmentMaterialCorrection? @relation(fields: [businessId, appointmentId, correctionOperationId], references: [businessId, appointmentId, operationId], onDelete: Restrict)
+  originalMovement    InventoryMovement?             @relation("MaterialCorrectionOrigin", fields: [businessId, appointmentId, productId, originalMovementId], references: [businessId, appointmentId, productId, id], onDelete: Restrict)
+  correctionMovements InventoryMovement[]            @relation("MaterialCorrectionOrigin")
+
+  @@unique([businessId, appointmentId, productId, id])
+  @@unique([businessId, correctionOperationId, originalMovementId])
   @@unique([businessId, operationId])
+  @@index([businessId, originalMovementId])
   @@index([businessId, productId, createdAt])
   @@index([businessId, createdAt, id])
   @@index([businessId, appointmentId])

@@ -1,5 +1,10 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { planMaterialCorrection } from "./material-correction.js";
+import {
+  planMaterialCorrection,
+  correctionMovementOrder,
+  effectiveMaterialReceipt,
+  materialRecord,
+} from "./material-correction.js";
 import { capturedFormulas } from "./formula-history.js";
 import { productThumbnail } from "./product-thumbnail.js";
 import {
@@ -23,6 +28,7 @@ import type {
   ImportProductsDto,
   MaterialRecipeDto,
   MaterialCorrectionPreviewDto,
+  ConfirmMaterialCorrectionDto,
   ProductCostDto,
   PurchaseDeliveryDto,
   StockMovementDto,
@@ -1228,53 +1234,280 @@ export class InventoryService {
     operator = false,
   ) {
     this.enabled();
-    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
-      const appointment = await this.consumptionAccess(
-        tx,
-        user,
-        businessId,
-        appointmentId,
-        false,
-        operator,
-      );
-      const additional = appointment.additionalServiceIds.length
-        ? await tx.service.findMany({
-            where: { businessId, id: { in: appointment.additionalServiceIds } },
-            select: { id: true, name: true },
-          })
-        : [];
-      const services = [
-        {
-          serviceId: appointment.serviceId,
-          serviceName: appointment.service.name,
-        },
-        ...additional.map(({ id, name }) => ({
-          serviceId: id,
-          serviceName: name,
-        })),
-      ];
-      const receipt = await tx.inventoryOperation.findUnique({
-        where: {
-          businessId_keyHash: {
-            businessId,
-            keyHash: digest(this.consumptionKey(appointmentId)),
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        const appointment = await this.consumptionAccess(
+          tx,
+          user,
+          businessId,
+          appointmentId,
+          false,
+          operator,
+        );
+        const additional = appointment.additionalServiceIds.length
+          ? await tx.service.findMany({
+              where: {
+                businessId,
+                id: { in: appointment.additionalServiceIds },
+              },
+              select: { id: true, name: true },
+            })
+          : [];
+        const services = [
+          {
+            serviceId: appointment.serviceId,
+            serviceName: appointment.service.name,
           },
+          ...additional.map(({ id, name }) => ({
+            serviceId: id,
+            serviceName: name,
+          })),
+        ];
+
+        const state = await this.materialReceipt(tx, businessId, appointmentId);
+        return { services, consumption: state?.effective ?? null };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  private revisionReceipt(
+    original: Prisma.JsonValue | undefined,
+    latest:
+      | {
+          operationId: string;
+          previousOperationId: string;
+          revision: number;
+          createdAt: Date;
+          operation: { type: string; response: Prisma.JsonValue };
+        }
+      | undefined
+      | null,
+    includeZero = false,
+  ) {
+    if (!latest) return original;
+    const response = materialRecord(latest.operation.response);
+    if (
+      !response ||
+      latest.operation.type !== "MOVEMENT" ||
+      response.operationId !== latest.operationId ||
+      response.previousOperationId !== latest.previousOperationId ||
+      response.revision !== latest.revision ||
+      response.createdAt !== latest.createdAt.toISOString()
+    )
+      throw new ConflictException(
+        "Material correction revision is inconsistent",
+      );
+    return effectiveMaterialReceipt(original, response, includeZero);
+  }
+
+  private async materialReceipt(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    appointmentId: string,
+    includeZero = false,
+  ) {
+    const receipt = await tx.inventoryOperation.findUnique({
+      where: {
+        businessId_keyHash: {
+          businessId,
+          keyHash: digest(this.consumptionKey(appointmentId)),
         },
-      });
+      },
+      select: { id: true, type: true, response: true },
+    });
+    const original = materialRecord(receipt?.response);
+    if (
+      !receipt ||
+      receipt.type !== "MOVEMENT" ||
+      !original ||
+      original.kind !== "APPOINTMENT_CONSUMPTION" ||
+      original.appointmentId !== appointmentId ||
+      original.operationId !== receipt.id
+    )
+      return null;
+    const latest = await tx.appointmentMaterialCorrection.findFirst({
+      where: { businessId, appointmentId },
+      orderBy: { revision: "desc" },
+      include: { operation: { select: { type: true, response: true } } },
+    });
+    const effective = materialRecord(
+      this.revisionReceipt(original, latest, includeZero),
+    );
+    if (!effective)
+      throw new ConflictException("Material receipt is inconsistent");
+    return {
+      original,
+      originalId: receipt.id,
+      latest,
+      effective,
+      operationId: latest?.operationId ?? receipt.id,
+    };
+  }
+
+  private async correctionState(
+    tx: Prisma.TransactionClient,
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    dto: MaterialCorrectionPreviewDto,
+  ) {
+    const appointment = await this.consumptionAccess(
+      tx,
+      user,
+      businessId,
+      appointmentId,
+      true,
+    );
+    if (appointment.status !== "COMPLETED")
+      throw new ConflictException(
+        "Only completed visits have a material correction",
+      );
+    const state = await this.materialReceipt(
+      tx,
+      businessId,
+      appointmentId,
+      true,
+    );
+    const invalid = () =>
+      new ConflictException(
+        "Captured material receipt changed or is inconsistent",
+      );
+    if (
+      !state ||
+      state.operationId !== dto.expectedOperationId ||
+      !Array.isArray(state.effective.items) ||
+      !state.effective.items.length ||
+      state.effective.items.length > 50
+    )
+      throw invalid();
+    const raw = state.effective.items.map((input) => {
+      const line = materialRecord(input);
+      if (
+        !line ||
+        typeof line.movementId !== "string" ||
+        typeof line.productId !== "string" ||
+        typeof line.quantity !== "string" ||
+        !QUANTITY.test(line.quantity) ||
+        typeof line.quantityAfter !== "string" ||
+        !QUANTITY.test(line.quantityAfter) ||
+        typeof line.serviceId !== "string" ||
+        ![appointment.serviceId, ...appointment.additionalServiceIds].includes(
+          line.serviceId,
+        ) ||
+        typeof line.serviceName !== "string" ||
+        typeof line.productName !== "string" ||
+        typeof line.sku !== "string" ||
+        !(line.unit === "UNIT" || line.unit === "G" || line.unit === "ML")
+      )
+        throw invalid();
+      const originalQuantity = line.originalQuantity ?? line.quantity;
+      if (
+        typeof originalQuantity !== "string" ||
+        !QUANTITY.test(originalQuantity) ||
+        !new Prisma.Decimal(originalQuantity).gt(0)
+      )
+        throw invalid();
+      const unit: "UNIT" | "G" | "ML" = line.unit;
       return {
-        services,
-        consumption:
-          receipt?.type === "MOVEMENT" &&
-          receipt.response &&
-          typeof receipt.response === "object" &&
-          !Array.isArray(receipt.response) &&
-          receipt.response.kind === "APPOINTMENT_CONSUMPTION" &&
-          receipt.response.appointmentId === appointmentId
-            ? receipt.response
-            : null,
+        movementId: line.movementId,
+        productId: line.productId,
+        serviceId: line.serviceId,
+        serviceName: line.serviceName,
+        productName: line.productName,
+        quantity: line.quantity,
+        quantityAfter: line.quantityAfter,
+        originalQuantity,
+        unit,
+        sku: line.sku,
+        brand: line.brand,
+        colorCode: line.colorCode,
+        packageNetQuantity: line.packageNetQuantity,
       };
     });
+    const movements = await tx.inventoryMovement.findMany({
+      where: { businessId, appointmentId, originalMovementId: null },
+      select: {
+        id: true,
+        productId: true,
+        direction: true,
+        quantity: true,
+        unitCost: true,
+        costCurrency: true,
+        product: {
+          select: {
+            id: true,
+            unit: true,
+            sku: true,
+            brand: true,
+            colorCode: true,
+            packageNetQuantity: true,
+            stockQuantity: true,
+            revision: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+    if (movements.length !== raw.length) throw invalid();
+    const byId = new Map(movements.map((movement) => [movement.id, movement]));
+    // Verify independently against the append-only signed ledger before any
+    // new correction. No mutable latest receipt can invent effective usage.
+    const net = new Map(movements.map((m) => [m.id, m.quantity]));
+    const groups = await tx.inventoryMovement.groupBy({
+      by: ["originalMovementId", "direction"],
+      where: { businessId, appointmentId, originalMovementId: { not: null } },
+      _sum: { quantity: true },
+    });
+    if (!!state.latest !== groups.length > 0) throw invalid();
+    for (const group of groups) {
+      const current =
+        group.originalMovementId && net.get(group.originalMovementId);
+      if (!current || !group._sum.quantity) throw invalid();
+      net.set(
+        group.originalMovementId!,
+        group.direction === "IN"
+          ? current.minus(group._sum.quantity)
+          : current.plus(group._sum.quantity),
+      );
+    }
+    const balances = new Map<
+      string,
+      { id: string; stockQuantity: string; revision: number }
+    >();
+    for (const line of raw) {
+      const move = byId.get(line.movementId);
+      if (
+        !move ||
+        move.direction !== "OUT" ||
+        move.productId !== line.productId ||
+        !move.quantity.eq(line.originalQuantity) ||
+        !net.get(line.movementId)?.eq(line.quantity)
+      )
+        throw invalid();
+      const product = move.product;
+      if (
+        !product.isActive ||
+        product.unit !== line.unit ||
+        product.sku !== line.sku ||
+        (product.brand || undefined) !== line.brand ||
+        (product.colorCode || undefined) !== line.colorCode ||
+        (product.packageNetQuantity?.toString() ?? undefined) !==
+          line.packageNetQuantity
+      )
+        throw new ConflictException(
+          "Captured material variant is no longer available; review the original receipt",
+        );
+      balances.set(product.id, {
+        id: product.id,
+        stockQuantity: product.stockQuantity.toString(),
+        revision: product.revision,
+      });
+    }
+    const plan = planMaterialCorrection(raw, dto.items, [...balances.values()]);
+    return { state, raw, byId, plan };
   }
+
   async correctionPreview(
     user: AuthenticatedUser,
     businessId: string,
@@ -1284,148 +1517,301 @@ export class InventoryService {
     this.enabled();
     return this.db.$transaction(
       async (tx: Prisma.TransactionClient) => {
-        const appointment = await this.consumptionAccess(
+        const { state, plan } = await this.correctionState(
           tx,
           user,
           businessId,
           appointmentId,
-          true,
+          dto,
         );
-        if (appointment.status !== "COMPLETED")
-          throw new ConflictException(
-            "Only completed visits have a material correction preview",
-          );
-        const receipt = await tx.inventoryOperation.findUnique({
-          where: {
-            businessId_keyHash: {
-              businessId,
-              keyHash: digest(this.consumptionKey(appointmentId)),
-            },
-          },
-          select: { id: true, type: true, response: true },
-        });
-        const invalid = () =>
-          new ConflictException(
-            "Captured material receipt changed or is inconsistent",
-          );
-        if (
-          !receipt ||
-          receipt.id !== dto.expectedOperationId ||
-          receipt.type !== "MOVEMENT"
-        )
-          throw invalid();
-        const response = receipt.response;
-        if (
-          !response ||
-          typeof response !== "object" ||
-          Array.isArray(response) ||
-          response.kind !== "APPOINTMENT_CONSUMPTION" ||
-          response.appointmentId !== appointmentId ||
-          response.operationId !== receipt.id ||
-          !Array.isArray(response.items) ||
-          response.items.length === 0 ||
-          response.items.length > 50
-        )
-          throw invalid();
-        const raw = response.items.map((line) => {
-          if (
-            !line ||
-            typeof line !== "object" ||
-            Array.isArray(line) ||
-            typeof line.movementId !== "string" ||
-            typeof line.productId !== "string" ||
-            typeof line.quantity !== "string" ||
-            !QUANTITY.test(line.quantity) ||
-            typeof line.serviceId !== "string" ||
-            ![
-              appointment.serviceId,
-              ...appointment.additionalServiceIds,
-            ].includes(line.serviceId) ||
-            typeof line.sku !== "string" ||
-            !(line.unit === "UNIT" || line.unit === "G" || line.unit === "ML")
-          )
-            throw invalid();
-          const unit: "UNIT" | "G" | "ML" = line.unit;
-          return {
-            movementId: line.movementId,
-            productId: line.productId,
-            serviceId: line.serviceId,
-            quantity: line.quantity,
-            unit,
-            sku: line.sku,
-            brand: line.brand,
-            colorCode: line.colorCode,
-            packageNetQuantity: line.packageNetQuantity,
-          };
-        });
-        const movements = await tx.inventoryMovement.findMany({
-          where: { businessId, appointmentId },
-          select: {
-            id: true,
-            productId: true,
-            direction: true,
-            quantity: true,
-            product: {
-              select: {
-                id: true,
-                unit: true,
-                sku: true,
-                brand: true,
-                colorCode: true,
-                packageNetQuantity: true,
-                stockQuantity: true,
-                revision: true,
-                isActive: true,
-              },
-            },
-          },
-        });
-        if (movements.length !== raw.length) throw invalid();
-        const byId = new Map(
-          movements.map((movement) => [movement.id, movement]),
-        );
-        const balances = new Map<
-          string,
-          { id: string; stockQuantity: string; revision: number }
-        >();
-        for (const line of raw) {
-          const move = byId.get(line.movementId);
-          if (
-            !move ||
-            move.direction !== "OUT" ||
-            move.productId !== line.productId ||
-            !move.quantity.eq(line.quantity)
-          )
-            throw invalid();
-          const product = move.product;
-          if (
-            !product.isActive ||
-            product.unit !== line.unit ||
-            product.sku !== line.sku ||
-            (product.brand || undefined) !== line.brand ||
-            (product.colorCode || undefined) !== line.colorCode ||
-            (product.packageNetQuantity?.toString() ?? undefined) !==
-              line.packageNetQuantity
-          )
-            throw new ConflictException(
-              "Captured material variant is no longer available; review the original receipt",
-            );
-          balances.set(product.id, {
-            id: product.id,
-            stockQuantity: product.stockQuantity.toString(),
-            revision: product.revision,
-          });
-        }
         return {
           businessId,
           appointmentId,
-          expectedOperationId: receipt.id,
-          ...planMaterialCorrection(raw, dto.items, [...balances.values()]),
+          expectedOperationId: state.operationId,
+          ...plan,
         };
       },
       { isolationLevel: "RepeatableRead" },
     );
   }
+
+  async confirmCorrection(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    dto: ConfirmMaterialCorrectionDto,
+  ) {
+    this.enabled();
+    const payload = {
+      expectedOperationId: dto.expectedOperationId,
+      reason: dto.reason.trim(),
+      items: dto.items
+        .map((line) => ({
+          movementId: line.movementId,
+          quantity: new Prisma.Decimal(line.quantity).toString(),
+        }))
+        .sort((a, b) => a.movementId.localeCompare(b.movementId, "en")),
+      expectedProducts: dto.expectedProducts
+        .map((row) => ({
+          productId: row.productId,
+          expectedRevision: row.expectedRevision,
+        }))
+        .sort((a, b) => a.productId.localeCompare(b.productId, "en")),
+    };
+    if (
+      !payload.reason ||
+      new Set(payload.expectedProducts.map((row) => row.productId)).size !==
+        payload.expectedProducts.length
+    )
+      throw new BadRequestException(
+        "Correction reason and unique stock revisions required",
+      );
+    // One successor per predecessor. An exact retry returns its original
+    // response; a different request or stale predecessor is a conflict.
+    return this.operation(
+      user,
+      businessId,
+      `appointment-material-correction\0${appointmentId}\0${payload.expectedOperationId}`,
+      "MOVEMENT",
+      payload,
+      async (tx, operationId) => {
+        const { state, raw, byId, plan } = await this.correctionState(
+          tx,
+          user,
+          businessId,
+          appointmentId,
+          payload,
+        );
+        const steps = correctionMovementOrder(plan);
+        if (!steps || !plan.available)
+          throw new ConflictException(
+            "Correction would exceed available stock bounds",
+          );
+        if (
+          plan.products.length !== payload.expectedProducts.length ||
+          plan.products.some(
+            (product, i) =>
+              product.productId !== payload.expectedProducts[i]?.productId ||
+              product.expectedRevision !==
+                payload.expectedProducts[i]?.expectedRevision ||
+              product.expectedRevision >= 2147483647,
+          )
+        )
+          throw new ConflictException(
+            "Stock changed; reload the correction preview",
+          );
+        const revision = (state.latest?.revision ?? 0) + 1;
+        if (revision > 2147483647)
+          throw new ConflictException("Material correction revision limit");
+        const createdAt = new Date();
+        await tx.appointmentMaterialCorrection.create({
+          data: {
+            businessId,
+            appointmentId,
+            operationId,
+            previousOperationId: state.operationId,
+            revision,
+            createdAt,
+          },
+        });
+        // CAS in stable product order. All stock writes, child movements and the
+        // new receipt commit together; no financial ledger or StaffEarning write.
+        for (const product of plan.products) {
+          const changed = await tx.catalogProduct.updateMany({
+            where: {
+              businessId,
+              id: product.productId,
+              revision: product.expectedRevision,
+              isActive: true,
+              stockQuantity: new Prisma.Decimal(product.stockBefore),
+            },
+            data: {
+              stockQuantity: new Prisma.Decimal(product.stockAfter),
+              revision: { increment: 1 },
+            },
+          });
+          if (changed.count !== 1)
+            throw new ConflictException(
+              "Stock changed; reload the correction preview",
+            );
+        }
+        const lines: Prisma.InputJsonValue[] = [];
+        const items = new Map(
+          raw.map((line) => [
+            line.movementId,
+            {
+              movementId: line.movementId,
+              quantity: line.quantity,
+              quantityAfter: line.quantityAfter,
+            },
+          ]),
+        );
+        for (const step of steps) {
+          const original = byId.get(step.movementId)!;
+          const label = raw.find(
+            (line) => line.movementId === step.movementId,
+          )!;
+          const child = await tx.inventoryOperation.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              type: "MOVEMENT",
+              keyHash: digest(
+                `appointment-material-correction-line\0${operationId}\0${step.movementId}`,
+              ),
+              requestHash: digest(JSON.stringify([operationId, step])),
+              response: {},
+            },
+          });
+          // Both increases and decreases use the ORIGINAL application cost,
+          // including null/unknown cost. Never substitute today's catalogue cost.
+          const movement = await tx.inventoryMovement.create({
+            data: {
+              businessId,
+              appointmentId,
+              productId: step.productId,
+              operationId: child.id,
+              originalMovementId: original.id,
+              correctionOperationId: operationId,
+              direction: step.direction,
+              quantity: new Prisma.Decimal(step.difference),
+              quantityAfter: new Prisma.Decimal(step.stockAfter),
+              unitCost: original.unitCost,
+              costCurrency: original.costCurrency,
+              reason: payload.reason,
+              createdAt,
+            },
+          });
+          const snapshot = { ...step, correctionMovementId: movement.id };
+          lines.push(snapshot);
+          items.set(step.movementId, {
+            movementId: step.movementId,
+            quantity: step.after,
+            quantityAfter: step.stockAfter,
+          });
+          await tx.inventoryOperation.update({
+            where: { id: child.id },
+            data: {
+              response: {
+                kind: "APPOINTMENT_MATERIAL_CORRECTION",
+                appointmentId,
+                correctionOperationId: operationId,
+                originalMovementId: step.movementId,
+                movementId: movement.id,
+                serviceId: label.serviceId,
+                serviceName: label.serviceName,
+                productId: label.productId,
+                productName: label.productName,
+                sku: label.sku,
+                unit: label.unit,
+                ...(typeof label.brand === "string"
+                  ? { brand: label.brand }
+                  : {}),
+                ...(typeof label.colorCode === "string"
+                  ? { colorCode: label.colorCode }
+                  : {}),
+                before: step.before,
+                after: step.after,
+                difference: step.difference,
+                direction: step.direction,
+              },
+            },
+          });
+        }
+        return {
+          kind: "APPOINTMENT_CONSUMPTION_CORRECTION",
+          businessId,
+          appointmentId,
+          operationId,
+          originalOperationId: state.originalId,
+          previousOperationId: state.operationId,
+          revision,
+          createdAt: createdAt.toISOString(),
+          reason: payload.reason,
+          items: [...items.values()],
+          lines,
+          products: plan.products,
+        };
+      },
+      async (tx) => {
+        await this.consumptionAccess(tx, user, businessId, appointmentId, true);
+      },
+    );
+  }
+
+  async correctionHistory(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    before?: string,
+  ) {
+    this.enabled();
+    if (
+      before !== undefined &&
+      (typeof before !== "string" ||
+        !/^[1-9]\d{0,9}$/.test(before) ||
+        Number(before) > 2147483647)
+    )
+      throw new BadRequestException("Invalid correction history cursor");
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        await this.consumptionAccess(
+          tx,
+          user,
+          businessId,
+          appointmentId,
+          false,
+        );
+        const state = await this.materialReceipt(
+          tx,
+          businessId,
+          appointmentId,
+          true,
+        );
+        if (!state) throw new NotFoundException("Material receipt not found");
+        const rows = await tx.appointmentMaterialCorrection.findMany({
+          where: {
+            businessId,
+            appointmentId,
+            ...(before ? { revision: { lt: Number(before) } } : {}),
+          },
+          orderBy: { revision: "desc" },
+          take: 11,
+          include: {
+            operation: {
+              select: { actorId: true, response: true, type: true },
+            },
+          },
+        });
+        const history = rows.slice(0, 10).map((row) => {
+          // Reconcile the revision metadata even on older historical pages.
+          this.revisionReceipt(state.original, row, true);
+          const response = materialRecord(row.operation.response)!;
+          return {
+            revision: row.revision,
+            operationId: row.operationId,
+            previousOperationId: row.previousOperationId,
+            createdAt: row.createdAt,
+            actorId: row.operation.actorId,
+            reason: response.reason,
+            lines: response.lines,
+          };
+        });
+        return {
+          businessId,
+          appointmentId,
+          originalOperationId: state.originalId,
+          expectedOperationId: state.operationId,
+          revision: state.latest?.revision ?? 0,
+          items: state.effective.items,
+          history,
+          nextBefore: rows.length > 10 ? String(rows[9]!.revision) : null,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
   async consume(
     user: AuthenticatedUser,
     businessId: string,
@@ -1627,36 +2013,39 @@ export class InventoryService {
     after?: string,
   ) {
     this.enabled();
-    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
-      // A customer-readable CRM role alone never opens inventory data.
-      await this.permissions.assertBusinessAccess(
-        user,
-        businessId,
-        "customer:read",
-        tx,
-      );
-      await this.permissions.assertBusinessAccess(
-        user,
-        businessId,
-        "inventory:read",
-        tx,
-      );
-      const customer = await tx.businessCustomer.findFirst({
-        where: {
-          id: customerId,
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        // A customer-readable CRM role alone never opens inventory data.
+        await this.permissions.assertBusinessAccess(
+          user,
           businessId,
-          archivedAt: null,
-          mergedIntoId: null,
-        },
-        select: { id: true },
-      });
-      if (!customer) throw new NotFoundException("Customer not found");
-      return {
-        businessId,
-        customerId,
-        ...(await this.formulaVisits(tx, businessId, customerId, after)),
-      };
-    });
+          "customer:read",
+          tx,
+        );
+        await this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "inventory:read",
+          tx,
+        );
+        const customer = await tx.businessCustomer.findFirst({
+          where: {
+            id: customerId,
+            businessId,
+            archivedAt: null,
+            mergedIntoId: null,
+          },
+          select: { id: true },
+        });
+        if (!customer) throw new NotFoundException("Customer not found");
+        return {
+          businessId,
+          customerId,
+          ...(await this.formulaVisits(tx, businessId, customerId, after)),
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
   }
   private async formulaVisits(
     tx: Prisma.TransactionClient,
@@ -1691,7 +2080,16 @@ export class InventoryService {
             }
           : {}),
       },
-      select: { id: true, startsAt: true, status: true },
+      select: {
+        id: true,
+        startsAt: true,
+        status: true,
+        materialCorrections: {
+          take: 1,
+          orderBy: { revision: "desc" },
+          include: { operation: { select: { type: true, response: true } } },
+        },
+      },
       orderBy: [{ startsAt: "desc" }, { id: "desc" }],
       take: 21,
     });
@@ -1714,7 +2112,14 @@ export class InventoryService {
       ]),
     );
     const items = page.flatMap((visit) => {
-      const formula = capturedFormulas(byVisit.get(visit.id), visit.id);
+      const formula = capturedFormulas(
+        this.revisionReceipt(
+          byVisit.get(visit.id),
+          visit.materialCorrections[0],
+          true,
+        ),
+        visit.id,
+      );
       return formula
         ? [{ ...formula, startsAt: visit.startsAt, status: visit.status }]
         : [];
@@ -1729,47 +2134,56 @@ export class InventoryService {
     after?: string,
   ) {
     this.enabled();
-    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
-      const target = await this.consumptionAccess(
-        tx,
-        user,
-        businessId,
-        appointmentId,
-        true,
-        operator,
-      );
-      if (target.status !== "COMPLETED")
-        throw new ConflictException("Visit is not completed");
-      if (!target.businessCustomerId)
-        return { businessId, appointmentId, items: [], nextCursor: null };
-      const page = await this.formulaVisits(
-        tx,
-        businessId,
-        target.businessCustomerId,
-        after,
-        target.startsAt,
-      );
-      const services = new Set([
-        target.serviceId,
-        ...target.additionalServiceIds,
-      ]);
-      // A desk operator can only see matching earlier services for this
-      // particular adisyon, never arbitrary customers or their full history.
-      return {
-        businessId,
-        appointmentId,
-        items: page.items
-          .filter((visit) => visit.status === "COMPLETED")
-          .map((visit) => ({
-            ...visit,
-            services: visit.services.filter((group) =>
-              services.has(group.serviceId),
-            ),
-          }))
-          .filter((visit) => visit.services.length > 0),
-        nextCursor: page.nextCursor,
-      };
-    });
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        const target = await this.consumptionAccess(
+          tx,
+          user,
+          businessId,
+          appointmentId,
+          true,
+          operator,
+        );
+        if (target.status !== "COMPLETED")
+          throw new ConflictException("Visit is not completed");
+        if (!target.businessCustomerId)
+          return { businessId, appointmentId, items: [], nextCursor: null };
+        const page = await this.formulaVisits(
+          tx,
+          businessId,
+          target.businessCustomerId,
+          after,
+          target.startsAt,
+        );
+        const services = new Set([
+          target.serviceId,
+          ...target.additionalServiceIds,
+        ]);
+        // A desk operator can only see matching earlier services for this
+        // particular adisyon, never arbitrary customers or their full history.
+        return {
+          businessId,
+          appointmentId,
+          items: page.items
+            .filter((visit) => visit.status === "COMPLETED")
+            .map((visit) => ({
+              ...visit,
+              services: visit.services
+                .filter((group) => services.has(group.serviceId))
+                .map((group) => ({
+                  ...group,
+                  items: group.items.filter(
+                    (line) => Number(line.quantity) > 0,
+                  ),
+                }))
+                .filter((group) => group.items.some((line) => line.colorCode)),
+            }))
+            .filter((visit) => visit.services.length > 0),
+          nextCursor: page.nextCursor,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
   }
   async formulaDraft(
     user: AuthenticatedUser,
@@ -1780,104 +2194,106 @@ export class InventoryService {
     operator = false,
   ) {
     this.enabled();
-    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
-      const target = await this.consumptionAccess(
-        tx,
-        user,
-        businessId,
-        appointmentId,
-        true,
-        operator,
-      );
-      if (
-        target.status !== "COMPLETED" ||
-        !target.businessCustomerId ||
-        ![target.serviceId, ...target.additionalServiceIds].includes(serviceId)
-      )
-        throw new ConflictException("Formula does not match this visit");
-      const prior = await tx.inventoryOperation.findUnique({
-        where: {
-          businessId_keyHash: {
-            businessId,
-            keyHash: digest(this.consumptionKey(appointmentId)),
-          },
-        },
-        select: { id: true },
-      });
-      if (prior) throw new ConflictException("Materials already recorded");
-      const source = await tx.appointment.findFirst({
-        where: {
-          id: sourceId,
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        const target = await this.consumptionAccess(
+          tx,
+          user,
           businessId,
-          businessCustomerId: target.businessCustomerId,
-          status: "COMPLETED",
-          ticket: { isNot: null },
-          startsAt: { lt: target.startsAt },
-        },
-        select: { id: true },
-      });
-      if (!source) throw new NotFoundException("Formula visit not found");
-      const receipt = await tx.inventoryOperation.findUnique({
-        where: {
-          businessId_keyHash: {
-            businessId,
-            keyHash: digest(this.consumptionKey(source.id)),
-          },
-        },
-        select: { response: true, type: true },
-      });
-      const formula =
-        receipt?.type === "MOVEMENT"
-          ? capturedFormulas(receipt.response, source.id)
-          : null;
-      const group = formula?.services.find(
-        (row) => row.serviceId === serviceId,
-      );
-      if (!group) throw new NotFoundException("Formula not found");
-      const products = await tx.catalogProduct.findMany({
-        where: {
-          businessId,
-          isActive: true,
-          id: { in: group.items.map((line) => line.productId) },
-        },
-        select: {
-          businessId: true,
-          id: true,
-          name: true,
-          sku: true,
-          brand: true,
-          colorCode: true,
-          packageNetQuantity: true,
-          unit: true,
-          isActive: true,
-          stockQuantity: true,
-          ...(!operator ? { lowStockThreshold: true } : {}),
-        },
-      });
-      const items = group.items.map((line) => {
-        const product = products.find((p) => p.id === line.productId);
+          appointmentId,
+          true,
+          operator,
+        );
         if (
-          !product ||
-          product.sku !== line.sku ||
-          product.unit !== line.unit ||
-          (product.brand || undefined) !== line.brand ||
-          (product.colorCode || undefined) !== line.colorCode
+          target.status !== "COMPLETED" ||
+          !target.businessCustomerId ||
+          ![target.serviceId, ...target.additionalServiceIds].includes(
+            serviceId,
+          )
         )
-          throw new ConflictException(
-            "A formula variant has changed or is unavailable; select products manually",
-          );
-        return { product, quantity: line.quantity };
-      });
-      // Read-only: the new confirmed material operation will check current stock
-      // and take its own current cost snapshot. Never reuse the old cost.
-      return {
-        businessId,
-        appointmentId,
-        sourceAppointmentId: sourceId,
-        serviceId,
-        items,
-      };
-    });
+          throw new ConflictException("Formula does not match this visit");
+        const prior = await tx.inventoryOperation.findUnique({
+          where: {
+            businessId_keyHash: {
+              businessId,
+              keyHash: digest(this.consumptionKey(appointmentId)),
+            },
+          },
+          select: { id: true },
+        });
+        if (prior) throw new ConflictException("Materials already recorded");
+        const source = await tx.appointment.findFirst({
+          where: {
+            id: sourceId,
+            businessId,
+            businessCustomerId: target.businessCustomerId,
+            status: "COMPLETED",
+            ticket: { isNot: null },
+            startsAt: { lt: target.startsAt },
+          },
+          select: { id: true },
+        });
+        if (!source) throw new NotFoundException("Formula visit not found");
+        const receipt = await this.materialReceipt(
+          tx,
+          businessId,
+          source.id,
+          true,
+        );
+        const formula = capturedFormulas(receipt?.effective, source.id);
+        const group = formula?.services.find(
+          (row) => row.serviceId === serviceId,
+        );
+        const positive =
+          group?.items.filter((line) => Number(line.quantity) > 0) ?? [];
+        if (!positive.some((line) => line.colorCode))
+          throw new NotFoundException("Formula not found");
+        const products = await tx.catalogProduct.findMany({
+          where: {
+            businessId,
+            isActive: true,
+            id: { in: positive.map((line) => line.productId) },
+          },
+          select: {
+            businessId: true,
+            id: true,
+            name: true,
+            sku: true,
+            brand: true,
+            colorCode: true,
+            packageNetQuantity: true,
+            unit: true,
+            isActive: true,
+            stockQuantity: true,
+            ...(!operator ? { lowStockThreshold: true } : {}),
+          },
+        });
+        const items = positive.map((line) => {
+          const product = products.find((p) => p.id === line.productId);
+          if (
+            !product ||
+            product.sku !== line.sku ||
+            product.unit !== line.unit ||
+            (product.brand || undefined) !== line.brand ||
+            (product.colorCode || undefined) !== line.colorCode
+          )
+            throw new ConflictException(
+              "A formula variant has changed or is unavailable; select products manually",
+            );
+          return { product, quantity: line.quantity };
+        });
+        // Read-only: the new confirmed material operation will check current stock
+        // and take its own current cost snapshot. Never reuse the old cost.
+        return {
+          businessId,
+          appointmentId,
+          sourceAppointmentId: sourceId,
+          serviceId,
+          items,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
   }
   async recentMovements(user: AuthenticatedUser, businessId: string) {
     this.enabled();
@@ -1922,7 +2338,8 @@ export class InventoryService {
               snapshot &&
               typeof snapshot === "object" &&
               !Array.isArray(snapshot) &&
-              snapshot.kind === "APPOINTMENT_MATERIAL" &&
+              (snapshot.kind === "APPOINTMENT_MATERIAL" ||
+                snapshot.kind === "APPOINTMENT_MATERIAL_CORRECTION") &&
               snapshot.productId === product.id &&
               typeof snapshot.productName === "string" &&
               typeof snapshot.sku === "string" &&
@@ -2057,7 +2474,8 @@ export class InventoryService {
           ? { purchaseQuoteId: snapshot.purchaseQuoteId }
           : {}),
         ...(operation.type === "MOVEMENT" &&
-        snapshot?.kind === "APPOINTMENT_MATERIAL" &&
+        (snapshot?.kind === "APPOINTMENT_MATERIAL" ||
+          snapshot?.kind === "APPOINTMENT_MATERIAL_CORRECTION") &&
         snapshot &&
         typeof snapshot.appointmentId === "string" &&
         typeof snapshot.serviceName === "string"

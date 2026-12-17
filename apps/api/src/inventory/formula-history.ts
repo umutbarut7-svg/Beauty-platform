@@ -17,6 +17,7 @@ type CapturedLine = {
   colorCode?: string;
   unit: "G" | "ML" | "UNIT";
   quantity: string;
+  originalQuantity?: string;
 };
 /** Read only the immutable actual-use receipt. Never infer a shade from a SKU,
  * or relabel a historical formula from today's editable product catalog. */
@@ -30,6 +31,16 @@ export function capturedFormulas(value: unknown, appointmentId: string) {
     !Number.isFinite(Date.parse(row.createdAt)) ||
     !Array.isArray(row.items) ||
     row.items.length > 50
+  )
+    return null;
+  const corrected = row.correctionRevision !== undefined;
+  if (
+    corrected &&
+    (typeof row.correctionRevision !== "number" ||
+      !Number.isSafeInteger(row.correctionRevision) ||
+      row.correctionRevision < 1 ||
+      !text(row.correctedAt, 40) ||
+      !Number.isFinite(Date.parse(row.correctedAt)))
   )
     return null;
   const groups = new Map<
@@ -51,7 +62,13 @@ export function capturedFormulas(value: unknown, appointmentId: string) {
       !(line.unit === "G" || line.unit === "ML" || line.unit === "UNIT") ||
       typeof line.quantity !== "string" ||
       !QUANTITY.test(line.quantity) ||
-      Number(line.quantity) <= 0 ||
+      (!corrected && Number(line.quantity) <= 0) ||
+      (corrected &&
+        (typeof line.originalQuantity !== "string" ||
+          !QUANTITY.test(line.originalQuantity) ||
+          Number(line.originalQuantity) <= 0 ||
+          (line.unit === "UNIT" &&
+            !Number.isInteger(Number(line.originalQuantity))))) ||
       (line.unit === "UNIT" && !Number.isInteger(Number(line.quantity))) ||
       (line.colorCode !== undefined &&
         (!text(line.colorCode, 40) || !COLOR_CODE.test(line.colorCode))) ||
@@ -75,6 +92,9 @@ export function capturedFormulas(value: unknown, appointmentId: string) {
       ...(line.colorCode ? { colorCode: line.colorCode as string } : {}),
       unit: line.unit,
       quantity: line.quantity,
+      ...(corrected
+        ? { originalQuantity: line.originalQuantity as string }
+        : {}),
     });
     groups.set(line.serviceId, group);
   }
@@ -85,6 +105,12 @@ export function capturedFormulas(value: unknown, appointmentId: string) {
   return {
     appointmentId,
     recordedAt: row.createdAt,
+    ...(corrected
+      ? {
+          correctionRevision: row.correctionRevision as number,
+          correctedAt: row.correctedAt as string,
+        }
+      : {}),
     ...(text(row.staffName, 120) ? { staffName: row.staffName } : {}),
     services,
   };

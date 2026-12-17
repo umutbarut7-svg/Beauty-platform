@@ -58,6 +58,14 @@ function parseFormulaPage(row: Record<string, unknown>, after?: string) {
       visit.services.length > 4
     )
       throw new Error("Formül ziyareti doğrulanamadı.");
+    const corrected = visit.correctionRevision !== undefined;
+    if (
+      corrected &&
+      (typeof visit.correctionRevision !== "number" ||
+        !Number.isSafeInteger(visit.correctionRevision) ||
+        visit.correctionRevision < 1)
+    )
+      throw new Error("Formül düzeltmesi doğrulanamadı.");
     const services = visit.services.map((input: unknown) => {
       const group = object(input);
       if (
@@ -73,7 +81,11 @@ function parseFormulaPage(row: Record<string, unknown>, after?: string) {
           !resourceId(line.productId) ||
           !(line.unit === "G" || line.unit === "ML" || line.unit === "UNIT") ||
           typeof line.quantity !== "string" ||
-          !validMaterialQuantity(line.quantity, line.unit) ||
+          (!validMaterialQuantity(line.quantity, line.unit) &&
+            !(corrected && line.quantity === "0")) ||
+          (corrected &&
+            (typeof line.originalQuantity !== "string" ||
+              !validMaterialQuantity(line.originalQuantity, line.unit))) ||
           (line.colorCode !== undefined && !validColorCode(line.colorCode))
         )
           throw new Error("Formül ürünü doğrulanamadı.");
@@ -87,6 +99,9 @@ function parseFormulaPage(row: Record<string, unknown>, after?: string) {
             : {}),
           unit: line.unit as InventoryUnit,
           quantity: line.quantity,
+          ...(corrected
+            ? { originalQuantity: line.originalQuantity as string }
+            : {}),
         };
       });
       if (
@@ -110,6 +125,12 @@ function parseFormulaPage(row: Record<string, unknown>, after?: string) {
       appointmentId: visit.appointmentId,
       startsAt: time(visit.startsAt),
       recordedAt: time(visit.recordedAt),
+      ...(corrected
+        ? {
+            correctionRevision: visit.correctionRevision as number,
+            correctedAt: time(visit.correctedAt),
+          }
+        : {}),
       status: text(visit.status, 40),
       ...(visit.staffName === undefined
         ? {}

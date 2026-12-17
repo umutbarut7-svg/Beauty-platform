@@ -83,3 +83,35 @@ it("does not infer shades from SKU, accept mismatched visits or merge duplicate 
     ),
   ).toBeNull();
 });
+it("keeps corrected zero-usage shade in history with the original quantity", () => {
+  const corrected = {
+    ...receipt,
+    correctionRevision: 1,
+    correctedAt: receipt.createdAt,
+    items: receipt.items.map((item, i) => ({
+      ...item,
+      originalQuantity: item.quantity,
+      quantity: i === 0 ? "0" : item.quantity,
+    })),
+  };
+  expect(capturedFormulas(corrected, "source")).toMatchObject({
+    correctionRevision: 1,
+    services: [
+      {
+        items: [
+          {
+            productId: "a",
+            colorCode: "T-01",
+            quantity: "0",
+            originalQuantity: "12.5",
+          },
+          expect.anything(),
+          expect.anything(),
+        ],
+      },
+    ],
+  });
+  expect(
+    capturedFormulas({ ...corrected, correctionRevision: undefined }, "source"),
+  ).toBeNull();
+});

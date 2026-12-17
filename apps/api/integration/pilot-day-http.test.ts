@@ -1130,6 +1130,325 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         },
       ],
     });
+    // Confirm the correction only after the original sale, commission, refund
+    // and shift are posted. No correction may reopen or rewrite those ledgers.
+    const confirmationPath = materials + "/corrections";
+    const originalReceipt = await db.inventoryOperation.findUniqueOrThrow({
+      where: { id: recorded.operationId },
+    });
+    const originalMovement = await db.inventoryMovement.findUniqueOrThrow({
+      where: { id: recorded.items[0]!.movementId },
+    });
+    const earningBefore = await db.staffEarning.findMany({
+      where: { businessId, appointmentId },
+    });
+    const financialBefore = await db.financialLedgerEntry.findMany({
+      where: { businessId, sourceId: appointmentId },
+      orderBy: { id: "asc" },
+    });
+    const beforeCorrection = await contribution();
+    const productBefore = await db.catalogProduct.findUniqueOrThrow({
+      where: { id: local.id },
+    });
+    // Catalogue price changes must not change the original captured unit cost.
+    await db.catalogProduct.update({
+      where: { id: local.id },
+      data: { unitCost: "9.99", revision: { increment: 1 } },
+    });
+    const commandInput = {
+      ...correctionInput,
+      items: [{ movementId: originalMovement.id, quantity: "40" }],
+    };
+    const preview = await client.request<{
+      products: { productId: string; expectedRevision: number }[];
+    }>(correctionPath, "POST", commandInput);
+    const commandCorrection = {
+      ...commandInput,
+      reason: "Synthetic weighing correction",
+      expectedProducts: preview.products.map(
+        ({ productId, expectedRevision }) => ({ productId, expectedRevision }),
+      ),
+    };
+    await expect(
+      visitor.request(confirmationPath, "POST", commandCorrection),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      vendor.request(confirmationPath, "POST", commandCorrection),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      client.request(confirmationPath, "POST", {
+        ...commandCorrection,
+        expectedProducts: [
+          { productId: local.id, expectedRevision: productBefore.revision },
+        ],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await stock()).toBe("215");
+    expect(
+      await db.appointmentMaterialCorrection.count({
+        where: { businessId, appointmentId },
+      }),
+    ).toBe(0);
+    const pair = await Promise.all([
+      client.request<{ operationId: string }>(
+        confirmationPath,
+        "POST",
+        commandCorrection,
+      ),
+      client.request<{ operationId: string }>(
+        confirmationPath,
+        "POST",
+        commandCorrection,
+      ),
+    ]);
+    expect(pair[0]).toEqual(pair[1]);
+    expect(pair[0]).toMatchObject({
+      revision: 1,
+      originalOperationId: recorded.operationId,
+      lines: [{ direction: "IN", difference: "5", before: "45", after: "40" }],
+    });
+    expect(JSON.stringify(pair[0])).not.toMatch(/unitCost|costCurrency/);
+    expect(await stock()).toBe("220");
+    expect(
+      await db.inventoryOperation.findUniqueOrThrow({
+        where: { id: recorded.operationId },
+      }),
+    ).toEqual(originalReceipt);
+    expect(
+      await db.inventoryMovement.findUniqueOrThrow({
+        where: { id: originalMovement.id },
+      }),
+    ).toEqual(originalMovement);
+    const delta = await db.inventoryMovement.findMany({
+      where: {
+        businessId,
+        appointmentId,
+        originalMovementId: originalMovement.id,
+      },
+    });
+    expect(delta).toHaveLength(1);
+    expect(delta[0]).toMatchObject({
+      direction: "IN",
+      unitCost: originalMovement.unitCost,
+      costCurrency: originalMovement.costCurrency,
+      correctionOperationId: pair[0]!.operationId,
+    });
+    expect(delta[0]!.quantity.toString()).toBe("5");
+    expect(
+      await db.staffEarning.findMany({ where: { businessId, appointmentId } }),
+    ).toEqual(earningBefore);
+    expect(
+      await db.financialLedgerEntry.findMany({
+        where: { businessId, sourceId: appointmentId },
+        orderBy: { id: "asc" },
+      }),
+    ).toEqual(financialBefore);
+    expect(await contribution()).toMatchObject({
+      collected: beforeCorrection?.collected,
+      commission: "2000",
+      materials: "800",
+      usage: [{ productId: local.id, quantity: "40", unit: "g" }],
+    });
+    if (beforeCorrection?.contribution != null)
+      expect((await contribution())?.contribution).toBe(
+        String(BigInt(beforeCorrection.contribution) + 100n),
+      );
+    expect(await client.request(materials)).toMatchObject({
+      consumption: {
+        correctionRevision: 1,
+        operationId: pair[0]!.operationId,
+        items: [{ quantity: "40", originalQuantity: "45", colorCode: "T-01" }],
+      },
+    });
+    expect(
+      await readCustomerFormulas(client, businessId, profileId),
+    ).toMatchObject({
+      items: [
+        {
+          appointmentId,
+          correctionRevision: 1,
+          services: [
+            {
+              items: [
+                { quantity: "40", originalQuantity: "45", colorCode: "T-01" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(await client.request(confirmationPath)).toMatchObject({
+      revision: 1,
+      history: [
+        {
+          operationId: pair[0]!.operationId,
+          actorId: buyer.owner.id,
+          reason: commandCorrection.reason,
+        },
+      ],
+    });
+    await expect(
+      client.request(confirmationPath, "POST", {
+        ...commandCorrection,
+        reason: "Different request",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    // Competing successors cannot both revise the same confirmed version.
+    const nextInput = {
+      expectedOperationId: pair[0]!.operationId,
+      items: [{ movementId: originalMovement.id, quantity: "0" }],
+    };
+    const nextPreview = await client.request<{
+      products: { productId: string; expectedRevision: number }[];
+    }>(correctionPath, "POST", nextInput);
+    const nextCommand = {
+      ...nextInput,
+      reason: "Synthetic recount",
+      expectedProducts: nextPreview.products.map(
+        ({ productId, expectedRevision }) => ({ productId, expectedRevision }),
+      ),
+    };
+    const competing = await Promise.allSettled([
+      client.request(confirmationPath, "POST", nextCommand),
+      client.request(confirmationPath, "POST", {
+        ...nextCommand,
+        items: [{ movementId: originalMovement.id, quantity: "42" }],
+      }),
+    ]);
+    expect(
+      competing.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(
+      competing.filter((result) => result.status === "rejected"),
+    ).toMatchObject([{ reason: { status: 409 } }]);
+    expect(
+      await db.appointmentMaterialCorrection.count({
+        where: { businessId, appointmentId },
+      }),
+    ).toBe(2);
+    expect(
+      await db.inventoryMovement.count({
+        where: { businessId, appointmentId },
+      }),
+    ).toBe(3);
+    expect(
+      await db.staffEarning.findMany({ where: { businessId, appointmentId } }),
+    ).toEqual(earningBefore);
+    // Mixed products must either both change or leave the entire ledger and
+    // both stock revisions untouched. The test uses only disposable fixtures.
+    const mixedProducts = await Promise.all(
+      ["A", "B"].map((letter) =>
+        db.catalogProduct.create({
+          data: {
+            businessId,
+            sku: "CORRECTION-" + letter,
+            name: "Synthetic " + letter,
+            unit: "G",
+            stockQuantity: "20",
+            price: "10",
+            currency: "TRY",
+          },
+        }),
+      ),
+    );
+    const mixedVisit = await db.appointment.create({
+      data: {
+        businessId,
+        businessCustomerId: profileId,
+        serviceId: model.id,
+        staffId,
+        status: "COMPLETED",
+        startsAt: new Date(sourceVisit.endsAt.getTime() + 3600000),
+        endsAt: new Date(sourceVisit.endsAt.getTime() + 7200000),
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    const mixedPath = base + "/appointments/" + mixedVisit.id + "/materials";
+    const mixedReceipt = await recordAppointmentMaterials(
+      client,
+      businessId,
+      mixedVisit.id,
+      {
+        reason: "Synthetic initial materials",
+        items: mixedProducts.map((product) => ({
+          productId: product.id,
+          serviceId: model.id,
+          quantity: "5",
+        })),
+      },
+    );
+    const mixedInput = {
+      expectedOperationId: mixedReceipt.operationId,
+      items: mixedReceipt.items.map((line) => ({
+        movementId: line.movementId,
+        quantity: "3",
+      })),
+    };
+    const mixedPreview = await client.request<{
+      products: { productId: string; expectedRevision: number }[];
+    }>(mixedPath + "/correction-preview", "POST", mixedInput);
+    const mixedCommand = {
+      ...mixedInput,
+      reason: "Synthetic multi-product correction",
+      expectedProducts: mixedPreview.products.map(
+        ({ productId, expectedRevision }) => ({ productId, expectedRevision }),
+      ),
+    };
+    const mixedStock = () =>
+      db.catalogProduct.findMany({
+        where: {
+          id: { in: mixedProducts.map((product) => product.id) },
+          businessId,
+        },
+        select: { id: true, stockQuantity: true, revision: true },
+        orderBy: { id: "asc" },
+      });
+    const mixedBefore = await mixedStock();
+    const operationCount = await db.inventoryOperation.count({
+      where: { businessId },
+    });
+    await expect(
+      client.request(mixedPath + "/corrections", "POST", {
+        ...mixedCommand,
+        expectedProducts: mixedCommand.expectedProducts.map((product, i) =>
+          i === 1
+            ? { ...product, expectedRevision: product.expectedRevision - 1 }
+            : product,
+        ),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await mixedStock()).toEqual(mixedBefore);
+    expect(await db.inventoryOperation.count({ where: { businessId } })).toBe(
+      operationCount,
+    );
+    expect(
+      await db.inventoryMovement.count({
+        where: { businessId, appointmentId: mixedVisit.id },
+      }),
+    ).toBe(2);
+    expect(
+      await db.appointmentMaterialCorrection.count({
+        where: { businessId, appointmentId: mixedVisit.id },
+      }),
+    ).toBe(0);
+    expect(
+      await client.request(mixedPath + "/corrections", "POST", mixedCommand),
+    ).toMatchObject({
+      revision: 1,
+      lines: [
+        { direction: "IN", difference: "2" },
+        { direction: "IN", difference: "2" },
+      ],
+    });
+    expect(
+      (await mixedStock()).map((product) => product.stockQuantity.toString()),
+    ).toEqual(["17", "17"]);
+    expect(
+      await db.inventoryMovement.count({
+        where: { businessId, appointmentId: mixedVisit.id },
+      }),
+    ).toBe(4);
     // Three experts, 21 services each, two links already live.
     const extraServices = Array.from({ length: 19 }, (_, i) => "Care " + i);
     {

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { planMaterialCorrection } from "./material-correction.js";
+import {
+  planMaterialCorrection,
+  correctionMovementOrder,
+  effectiveMaterialReceipt,
+} from "./material-correction.js";
 
 const lines = [
   {
@@ -108,4 +112,85 @@ describe("material difference preview", () => {
     expect(() => run([{ movementId: "m3", quantity: "200.1" }])).toThrow();
     expect(() => run([{ movementId: "m1", quantity: "0.0001" }])).toThrow();
   });
+});
+
+it("orders offsetting returns and usage without an intermediate negative quantity", () => {
+  const plan = planMaterialCorrection(
+    lines,
+    [
+      { movementId: "m1", quantity: "50.125" },
+      { movementId: "m2", quantity: "0" },
+    ],
+    [{ id: "p1", stockQuantity: "0", revision: 3 }],
+  );
+  expect(correctionMovementOrder(plan)).toMatchObject([
+    { movementId: "m2", direction: "IN", stockAfter: "10.375" },
+    { movementId: "m1", direction: "OUT", stockAfter: "5.375" },
+  ]);
+  const restored = planMaterialCorrection(
+    [{ ...lines[0]!, quantity: "0" }],
+    [{ movementId: "m1", quantity: "3" }],
+    balance,
+  );
+  expect(restored.lines[0]).toMatchObject({
+    before: "0",
+    after: "3",
+    direction: "OUT",
+  });
+});
+
+it("retains the original formula and identity while projecting corrected quantities", () => {
+  const original = {
+    kind: "APPOINTMENT_CONSUMPTION",
+    appointmentId: "visit",
+    operationId: "receipt",
+    items: [
+      {
+        ...lines[0]!,
+        productName: "Captured",
+        colorCode: "T-01",
+        quantityAfter: "170",
+      },
+    ],
+  };
+  const correction = {
+    kind: "APPOINTMENT_CONSUMPTION_CORRECTION",
+    appointmentId: "visit",
+    originalOperationId: "receipt",
+    operationId: "correction",
+    revision: 1,
+    createdAt: "2026-12-17T12:00:00.000Z",
+    items: [
+      {
+        movementId: "m1",
+        quantity: "0",
+        quantityAfter: "215.125",
+        colorCode: "FAKE",
+      },
+    ],
+  };
+  expect(effectiveMaterialReceipt(original, correction)).toMatchObject({
+    originalOperationId: "receipt",
+    operationId: "correction",
+    correctionRevision: 1,
+    noMaterials: true,
+    items: [],
+  });
+  expect(effectiveMaterialReceipt(original, correction, true)).toMatchObject({
+    items: [
+      {
+        productName: "Captured",
+        colorCode: "T-01",
+        originalQuantity: "45.125",
+        quantity: "0",
+      },
+    ],
+  });
+  expect(original.items[0]!.quantity).toBe("45.125");
+  expect(() =>
+    effectiveMaterialReceipt(original, {
+      ...correction,
+      originalOperationId: "other",
+    }),
+  ).toThrow();
 });
