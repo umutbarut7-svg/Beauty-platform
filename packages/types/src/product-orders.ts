@@ -194,6 +194,8 @@ function endpoint(id: string) {
 }
 function checked(row: Order, businessId?: string) {
   if (
+    typeof row.id !== "string" ||
+    typeof row.businessId !== "string" ||
     !idPattern.test(row.id) ||
     !idPattern.test(row.businessId) ||
     (businessId && row.businessId !== businessId) ||
@@ -210,6 +212,22 @@ function checked(row: Order, businessId?: string) {
     )
   )
     throw new Error("Invalid order");
+  const hasTicket =
+    typeof row.ticketId === "string" && idPattern.test(row.ticketId);
+  const returned = row.products.some((line) => line.returnedQuantity > 0);
+  const fullyReturned = row.products.every(
+    (line) => line.returnedQuantity === line.quantity,
+  );
+  const fulfilled = ["DELIVERED", "PARTIALLY_RETURNED", "RETURNED"].includes(
+    row.status,
+  );
+  if (
+    (fulfilled ? !hasTicket : row.ticketId !== null) ||
+    (returned
+      ? row.status !== (fullyReturned ? "RETURNED" : "PARTIALLY_RETURNED")
+      : row.status === "RETURNED" || row.status === "PARTIALLY_RETURNED")
+  )
+    throw new Error("Inconsistent order receipt");
   const lines = productSelection(
     row.products.map((l) => ({ ...l, currency: row.currency })),
   ).requestedProducts!;
@@ -659,15 +677,37 @@ export function cards(
     const actions: Action[] = [];
     if (o.status === "PENDING" && (!staff || props.writable)) {
       const transition = async (action: "cancel" | "deliver") => {
-        const updated = checked(
-          await api.request<Order>(
-            endpoint(o.businessId) + "/" + o.id + "/" + action,
-            "POST",
-          ),
-          o.businessId,
-        );
-        if (updated.id !== o.id) throw new Error("Invalid order");
-        show(updated, labels[updated.status]);
+        try {
+          const updated = checked(
+            await api.request<Order>(
+              endpoint(o.businessId) + "/" + o.id + "/" + action,
+              "POST",
+            ),
+            o.businessId,
+          );
+          // A response with the same total can still be a different basket.
+          // Never open a ticket or replace the pending row on a mismatched receipt.
+          if (
+            updated.id !== o.id ||
+            (action === "cancel"
+              ? updated.status !== "CANCELLED"
+              : !["DELIVERED", "PARTIALLY_RETURNED", "RETURNED"].includes(
+                  updated.status,
+                )) ||
+            !matchesCart(
+              updated,
+              o.products.map((line) => ({ ...line, currency: o.currency })),
+            )
+          )
+            throw new Error("Order transition not confirmed");
+          show(updated, labels[updated.status]);
+        } catch (error) {
+          change({
+            message:
+              "İşlem sonucu doğrulanamadı. Siparişleri yenileyerek güncel durumu kontrol et.",
+          });
+          throw error;
+        }
       };
       if (staff)
         actions.push(

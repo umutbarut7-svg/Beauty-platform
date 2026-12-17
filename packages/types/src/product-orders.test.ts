@@ -281,3 +281,91 @@ it("loads the storefront with one read and rejects ambiguous catalog pages", asy
     "/mvp/v1/catalog/salon/products?q=sa%C3%A7+bak%C4%B1m&after=last",
   ]);
 });
+
+it.each([
+  { ticketId: "unexpected" },
+  { status: "DELIVERED" },
+  { status: "PARTIALLY_RETURNED", ticketId: "ticket" },
+  {
+    status: "RETURNED",
+    ticketId: "ticket",
+    products: [{ ...order.products[0]!, returnedQuantity: 1 }],
+  },
+  {
+    status: "CANCELLED",
+    products: [{ ...order.products[0]!, returnedQuantity: 1 }],
+  },
+])("rejects inconsistent delivery and return evidence %j", async (patch) => {
+  const h = harness("staff");
+  h.request.mockResolvedValueOnce({
+    items: [{ ...order, ...patch }],
+    nextCursor: null,
+  });
+  await expect(h.click("Siparişleri göster")).rejects.toThrow();
+  expect(h.labels()).not.toContain("Tahsilat ve iade");
+});
+it.each([
+  { ...order, status: "CANCELLED" },
+  {
+    ...order,
+    status: "DELIVERED",
+    ticketId: "ticket",
+    products: [{ ...order.products[0]!, productId: "another" }],
+  },
+  {
+    ...order,
+    status: "DELIVERED",
+    ticketId: "ticket",
+    products: [{ ...order.products[0]!, price: "25", quantity: 1 }],
+  },
+])(
+  "preserves the pending order if the delivery action or products differ %j",
+  async (wrong) => {
+    const h = harness("staff");
+    h.request
+      .mockResolvedValueOnce({ items: [order], nextCursor: null })
+      .mockResolvedValueOnce(wrong);
+    await h.click("Siparişleri göster");
+    await h.click("Teslim et");
+    await expect(h.click("Teslimi onayla ve stoktan düş")).rejects.toThrow();
+    expect(h.state().orders?.items[0]?.status).toBe("PENDING");
+    expect(h.labels()).not.toContain("Tahsilat ve iade");
+  },
+);
+it("accepts a return that completed before delivery acknowledgement reached the device", async () => {
+  const h = harness("staff");
+  h.request
+    .mockResolvedValueOnce({ items: [order], nextCursor: null })
+    .mockResolvedValueOnce({
+      ...order,
+      status: "PARTIALLY_RETURNED",
+      ticketId: "ticket",
+      products: [{ ...order.products[0]!, returnedQuantity: 1 }],
+    });
+  await h.click("Siparişleri göster");
+  await h.click("Teslim et");
+  await h.click("Teslimi onayla ve stoktan düş");
+  expect(h.state().orders?.items[0]?.status).toBe("PARTIALLY_RETURNED");
+  await h.click("Tahsilat ve iade");
+  expect(h.openTicket).toHaveBeenCalledWith("ticket");
+});
+it("clears cancellation confirmation on a lost response and reconciles by reading history", async () => {
+  const h = harness("history");
+  h.request
+    .mockResolvedValueOnce({ items: [order], nextCursor: null })
+    .mockRejectedValueOnce(new Error("lost"))
+    .mockResolvedValueOnce({
+      items: [{ ...order, status: "CANCELLED" }],
+      nextCursor: null,
+    });
+  await h.click("Siparişleri göster");
+  await h.click("Siparişi iptal et");
+  await expect(h.click("İptali onayla")).rejects.toThrow();
+  expect(h.state().confirm).toBeUndefined();
+  expect(h.state().message).toContain("Siparişleri yenileyerek");
+  await h.click("Siparişleri yenile");
+  expect(h.state().orders?.items[0]?.status).toBe("CANCELLED");
+  expect(
+    h.request.mock.calls.filter((call) => call[1] === "POST"),
+  ).toHaveLength(1);
+});
