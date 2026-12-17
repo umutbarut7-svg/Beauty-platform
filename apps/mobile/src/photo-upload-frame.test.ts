@@ -4,7 +4,7 @@ import { prepareWebPhoto } from "../photo-upload";
 const jpeg = () =>
   new Blob([Uint8Array.from([255, 216, 255, 224])], { type: "image/jpeg" });
 
-function browserFrame(width: number, height: number) {
+function browserFrame(width: number, height: number, tone = 100) {
   class DecodedImage {
     naturalWidth = width;
     naturalHeight = height;
@@ -14,7 +14,14 @@ function browserFrame(width: number, height: number) {
       if (value) queueMicrotask(() => this.onload?.());
     }
   }
-  const context = { fillStyle: "", fillRect: vi.fn(), drawImage: vi.fn() };
+  const context = {
+    fillStyle: "",
+    fillRect: vi.fn(),
+    drawImage: vi.fn(),
+    getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({
+      data: new Uint8ClampedArray(w * h * 4).fill(tone),
+    })),
+  };
   const canvas = {
     width: 0,
     height: 0,
@@ -62,4 +69,27 @@ describe("decoded web consultation frame", () => {
     expect(canvas.toBlob).toHaveBeenCalledTimes(1);
     expect(revoke).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each([
+  [0, "siyah"],
+  [255, "beyaz"],
+] as const)(
+  "rejects a clipped consultation before encoding (%i)",
+  async (tone, reason) => {
+    const { canvas, revoke } = browserFrame(320, 320, tone);
+    await expect(
+      prepareWebPhoto(
+        { uri: "blob:test", file: jpeg() },
+        { requireConsultationFrame: true },
+      ),
+    ).rejects.toThrow(reason);
+    expect(canvas.toBlob).not.toHaveBeenCalled();
+    expect(revoke).toHaveBeenCalledOnce();
+  },
+);
+it("leaves ordinary gallery uploads untouched", async () => {
+  const { canvas } = browserFrame(320, 320, 255);
+  await prepareWebPhoto({ uri: "blob:test", file: jpeg() });
+  expect(canvas.getContext().getImageData).not.toHaveBeenCalled();
 });

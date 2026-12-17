@@ -52,6 +52,32 @@ export function checkConsultationFrame(width: number, height: number) {
     );
 }
 
+// Limit rejection to nearly fully clipped frames. Background colour and
+// complexion alone must not be treated as a suitability score.
+function checkExposure(
+  context: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+) {
+  const { data } = context.getImageData(0, 0, width, height);
+  let black = 0,
+    white = 0;
+  const count = width * height;
+  for (let i = 0; i < data.length; i += 4) {
+    const red = data[i]!,
+      green = data[i + 1]!,
+      blue = data[i + 2]!;
+    if (red <= 5 && green <= 5 && blue <= 5) black++;
+    if (red >= 250 && green >= 250 && blue >= 250) white++;
+  }
+  if (black >= count * 0.99 || white >= count * 0.99)
+    throw new PhotoPreparationError(
+      black > white
+        ? "Kare neredeyse tamamen siyah. Işığı artırıp yeniden çekin."
+        : "Kare neredeyse tamamen beyaz. Parlamayı azaltıp yeniden çekin.",
+    );
+}
+
 export type PhotoPreparationOptions = { requireConsultationFrame?: boolean };
 
 export async function prepareWebPhoto(
@@ -111,6 +137,8 @@ export async function prepareWebPhoto(
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, size.width, size.height);
     context.drawImage(image, 0, 0, size.width, size.height);
+    if (options.requireConsultationFrame)
+      checkExposure(context, size.width, size.height);
     // Re-encoding drops the original EXIF/GPS and applies browser image orientation.
     for (const quality of [0.85, 0.7, 0.55]) {
       const jpeg = await new Promise<Blob | null>((resolve) =>
