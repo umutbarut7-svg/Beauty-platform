@@ -1,7 +1,7 @@
 import { StudioIcon } from "./StudioIcon";
 import { ProductPicture } from "./ProductPicture";
 import { formatPrice } from "./ui";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useEffectEvent } from "react";
 import { randomUUID } from "expo-crypto";
 import { View, Pressable } from "react-native";
 import { productOrders, b2bPicture } from "@beauty-platform/types";
@@ -17,6 +17,45 @@ export function ProductOrders(props: productOrders.Props) {
     if (reviewed?.length)
       set((old) => productOrders.syncReviewedProducts(old, reviewed));
   }, [reviewed]);
+  // StorefrontSections mounts the shop only after the customer selects
+  // Products. Switching back and forth keeps both carts and the loaded page.
+  const opened = useRef(false);
+  const mounted = useRef(false);
+  const openCatalog = useEffectEvent(() => {
+    if (
+      opened.current ||
+      props.busy ||
+      props.mode !== "shop" ||
+      !props.catalogView ||
+      props.catalogView.query.trim() ||
+      state.goods
+    )
+      return;
+    const { api, businessId, catalogView } = props;
+    void props.run(async () => {
+      opened.current = true;
+      const page = await productOrders.readCatalog(api, businessId);
+      if (!mounted.current) return;
+      catalogView.onProducts?.(page.items);
+      set((old) => ({
+        ...old,
+        goods: page,
+        goodsQuery: "",
+        review: productOrders.reviewProducts(
+          old.cart,
+          old.review ?? [],
+          page.items,
+        ),
+      }));
+    });
+  });
+  useEffect(() => {
+    mounted.current = true;
+    openCatalog();
+    return () => {
+      mounted.current = false;
+    };
+  }, [props.busy]);
   return (
     <View style={{ gap: 12 }}>
       {state.message ? (

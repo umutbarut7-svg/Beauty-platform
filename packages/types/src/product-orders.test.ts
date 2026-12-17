@@ -255,3 +255,28 @@ it.each([
     expect(h.state().pending).toBeUndefined();
   },
 );
+
+it("loads the storefront with one read and rejects ambiguous catalog pages", async () => {
+  const { readCatalog } = await import("./product-orders.js");
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ items: [item], nextCursor: null });
+  expect((await readCatalog({ request }, "salon")).items).toEqual([item]);
+  expect(request.mock.calls).toEqual([["/mvp/v1/catalog/salon/products"]]);
+  await expect(readCatalog({ request }, "../other")).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(1);
+  for (const page of [
+    { items: [item, item], nextCursor: null },
+    { items: [item], nextCursor: "another" },
+    { items: [{ ...item, price: "NaN" }], nextCursor: null },
+    { items: [{ ...item, availability: "UNKNOWN" }], nextCursor: null },
+  ]) {
+    request.mockResolvedValueOnce(page);
+    await expect(
+      readCatalog({ request }, "salon", "saç bakım", "last"),
+    ).rejects.toThrow();
+  }
+  expect(request.mock.calls[1]).toEqual([
+    "/mvp/v1/catalog/salon/products?q=sa%C3%A7+bak%C4%B1m&after=last",
+  ]);
+});

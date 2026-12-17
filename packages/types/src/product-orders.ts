@@ -254,6 +254,55 @@ function append<T extends { id: string }>(
 const query = (cursor?: string | null) =>
   cursor ? "?after=" + encodeURIComponent(cursor) : "";
 
+// One read path for the first tab opening, manual refresh and pagination.
+export async function readCatalog(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  term = "",
+  after?: string | null,
+) {
+  if (
+    !idPattern.test(businessId) ||
+    (after != null && !idPattern.test(after)) ||
+    (term && (term.trim() !== term || term.length < 2 || term.length > 80))
+  )
+    throw new Error("Ürün arama bilgileri geçersiz.");
+  const params = new URLSearchParams();
+  if (term) params.set("q", term);
+  if (after) params.set("after", after);
+  const encoded = params.toString();
+  const page = await api.request<ProductPage<PublicProduct>>(
+    "/mvp/v1/catalog/" +
+      businessId +
+      "/products" +
+      (encoded ? "?" + encoded : ""),
+  );
+  if (
+    !Array.isArray(page?.items) ||
+    page.items.length > 50 ||
+    page.items.some(
+      (row) =>
+        !row ||
+        typeof row.id !== "string" ||
+        !idPattern.test(row.id) ||
+        row.id === after ||
+        typeof row.name !== "string" ||
+        !row.name.trim() ||
+        typeof row.price !== "string" ||
+        !/^\d{1,10}(?:\.\d{1,2})?$/.test(row.price) ||
+        typeof row.currency !== "string" ||
+        !/^[A-Z]{3}$/.test(row.currency) ||
+        !["G", "ML", "UNIT"].includes(row.unit) ||
+        !["IN_STOCK", "OUT_OF_STOCK"].includes(row.availability),
+    ) ||
+    new Set(page.items.map((p) => p.id)).size !== page.items.length ||
+    (page.nextCursor !== null &&
+      (!page.items.length || page.nextCursor !== page.items.at(-1)?.id))
+  )
+    throw new Error("Ürün listesi doğrulanamadı.");
+  return page;
+}
+
 // The two renderers share confirmation, recovery and paging rules.
 export function cards(
   props: Props,
@@ -330,16 +379,11 @@ export function cards(
       p.availability === "IN_STOCK";
     const catalog = async (more = false) => {
       if (!validQuery || (more && !currentGoods?.nextCursor)) return;
-      const params = new URLSearchParams();
-      if (term) params.set("q", term);
-      if (more && currentGoods?.nextCursor)
-        params.set("after", currentGoods.nextCursor);
-      const encoded = params.toString();
-      const page = await api.request<ProductPage<PublicProduct>>(
-        "/mvp/v1/catalog/" +
-          businessId +
-          "/products" +
-          (encoded ? "?" + encoded : ""),
+      const page = await readCatalog(
+        api,
+        businessId,
+        term,
+        more ? currentGoods?.nextCursor : null,
       );
       const next = append(more ? currentGoods : undefined, page);
       catalogView?.onProducts?.(page.items);
