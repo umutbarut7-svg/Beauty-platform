@@ -1,3 +1,4 @@
+import { inventoryAccess } from "./inventory-access";
 import { ProductPictureEditor } from "./ProductPicture";
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { randomUUID } from "expo-crypto";
@@ -85,6 +86,7 @@ function StockGauge({ item }: { item: businessInventory.ScopedProduct }) {
   );
 }
 export function ProductInventory({
+  accessScope,
   api,
   businessId,
   timezone,
@@ -95,6 +97,7 @@ export function ProductInventory({
   busy: parentBusy,
   run,
 }: {
+  accessScope: Parameters<typeof inventoryAccess>[0];
   api: MvpApiClient;
   businessId: string;
   timezone?: string;
@@ -107,6 +110,7 @@ export function ProductInventory({
 }) {
   const styles = useStyles();
   const palette = useOrzellPalette();
+  const access = inventoryAccess(accessScope);
   const [recent, setRecent] = useState<
     businessInventory.RecentStockMovement[] | null
   >(null);
@@ -338,6 +342,10 @@ export function ProductInventory({
     command: businessInventory.ConfirmedProductImport,
   ) {
     setRecent(null);
+    if (!access.canImport(command.products)) {
+      setMessage("Bu açılış için stok ve maliyet yetkilerini kontrol et.");
+      return;
+    }
     pendingImportStore.set(scope, command);
     setPendingImport(command);
     setMessage("Toplu kayıt sonucu henüz doğrulanmadı.");
@@ -362,6 +370,7 @@ export function ProductInventory({
     setPendingImport(null);
     setPaste("");
     setPreview([]);
+    setSupplyValue(undefined);
     setMessage(count + " ürün kaydedildi.");
     try {
       await load();
@@ -410,7 +419,8 @@ export function ProductInventory({
           {movementNotice}
         </Text>
       )}
-      {pendingMovement &&
+      {access.manage &&
+        pendingMovement &&
         button("Bekleyen stok hareketini doğrula", () =>
           submitMovement(pendingMovement),
         )}
@@ -419,8 +429,12 @@ export function ProductInventory({
           <Text style={styles.body}>
             Bekleyen toplu kayıt: {pendingImport.products.length} ürün
           </Text>
-          {button("Bekleyen toplu kaydı doğrula", () =>
-            submitImport(pendingImport),
+          {access.canImport(pendingImport.products) ? (
+            button("Bekleyen toplu kaydı doğrula", () =>
+              submitImport(pendingImport),
+            )
+          ) : (
+            <Text>Kaydı doğrulamak için işlem yetkisi gerekiyor.</Text>
           )}
         </>
       )}
@@ -552,14 +566,19 @@ export function ProductInventory({
                   >
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`${product.name} ürününü yönet`}
+                      accessibilityLabel={
+                        product.name +
+                        (access.manage
+                          ? " ürününü yönet"
+                          : " stok geçmişini gör")
+                      }
                       accessibilityState={{ disabled: busy }}
                       accessibilityHint={`${stockStatusLabels[level.status]}. Mevcut stok ${product.stockQuantity.replace(".", ",")} ${unitLabel[product.unit]}`}
                       disabled={busy}
                       style={styles.listMain}
                       onPress={() => {
                         setSelected(product);
-                        setTab("movement");
+                        setTab(access.manage ? "movement" : "history");
                         setDirection("IN");
                         setCost(null);
                         if (!pendingMovement) setMovementNotice("");
@@ -734,25 +753,32 @@ export function ProductInventory({
                 ["history", "Geçmiş"],
                 ["details", "Ürün bilgileri"],
               ] as const
-            ).map(([key, label]) => (
-              <Pressable
-                key={key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: tab === key, disabled: busy }}
-                disabled={busy}
-                style={[styles.tab, tab === key && styles.selected]}
-                onPress={() =>
-                  void run(async () => {
-                    setTab(key);
-                    if (key === "history" && !history) await loadMovements();
-                  })
-                }
-              >
-                <Text style={styles.tabText}>{label}</Text>
-              </Pressable>
-            ))}
+            )
+              .filter(
+                ([key]) =>
+                  access.manage ||
+                  key === "history" ||
+                  (key === "details" && access.readCost),
+              )
+              .map(([key, label]) => (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: tab === key, disabled: busy }}
+                  disabled={busy}
+                  style={[styles.tab, tab === key && styles.selected]}
+                  onPress={() =>
+                    void run(async () => {
+                      setTab(key);
+                      if (key === "history" && !history) await loadMovements();
+                    })
+                  }
+                >
+                  <Text style={styles.tabText}>{label}</Text>
+                </Pressable>
+              ))}
           </View>
-          {tab === "movement" && (
+          {access.manage && tab === "movement" && (
             <View style={styles.card}>
               <View style={styles.row}>
                 {button(
@@ -943,164 +969,183 @@ export function ProductInventory({
           )}
           {tab === "details" && (
             <View style={styles.card}>
-              {button("Birim maliyetini aç", async () => {
-                setCost(null);
-                const product = await businessInventory.readProductCost(
-                  api,
-                  businessId,
-                  selected.id,
-                );
-                setCost({
-                  product,
-                  amount: product.unitCost ?? "",
-                  currency: product.costCurrency ?? product.currency,
-                });
-              })}
-              {cost?.product.id === selected.id && (
-                <>
-                  {field(
-                    "Birim alış maliyeti · " + unitLabel[cost.product.unit],
-                    cost.amount,
-                    (amount) => setCost({ ...cost, amount }),
-                  )}
-                  {field("Maliyet para birimi", cost.currency, (currency) =>
-                    setCost({
-                      ...cost,
-                      currency: currency.toUpperCase().slice(0, 3),
-                    }),
-                  )}
-                  {button("Birim maliyetini kaydet", async () => {
-                    const product = await businessInventory.saveProductCost(
-                      api,
-                      businessId,
-                      cost.product,
-                      cost.amount.trim().replace(",", "."),
-                      cost.currency,
-                    );
-                    setCost({
-                      product,
-                      amount: product.unitCost ?? "",
-                      currency: product.costCurrency ?? product.currency,
-                    });
-                    setSelected({ ...selected, revision: product.revision });
-                    setProducts((items) =>
-                      items.map((item) =>
-                        item.id === product.id
-                          ? { ...item, revision: product.revision }
-                          : item,
-                      ),
-                    );
-                    setMessage("İleriye dönük birim maliyeti kaydedildi.");
-                  })}
-                </>
-              )}
-              {field("Ürün adı", editName, setEditName)}
-              {field("Marka", editBrand, setEditBrand)}
-              {field(
-                "Renk kodu (isteğe bağlı)",
-                editColorCode,
-                setEditColorCode,
-              )}
-              {selected.unit !== "UNIT" &&
-                field(
-                  `Ambalaj net miktarı (${unitLabel[selected.unit]})`,
-                  editPackageNet,
-                  setEditPackageNet,
-                )}
-              {field("Ürün fiyatı", editPrice, setEditPrice)}
-              {field("Düşük stok eşiği", editThreshold, setEditThreshold)}
-              <ProductPictureEditor
-                key={selected.id + ":" + selected.revision}
-                value={selected.publicThumbnail}
-                busy={busy}
-                run={run}
-                save={async (publicThumbnail) => {
-                  await api.request(`${base}/${selected.id}`, "PATCH", {
-                    expectedRevision: selected.revision,
-                    publicThumbnail,
-                  });
-                  await refreshProduct(selected.id);
-                  setMessage("Vitrin fotoğrafı güncellendi.");
-                }}
-              />
-              {button("Ürün bilgilerini kaydet", async () => {
-                const price = editPrice.trim().replace(",", "."),
-                  threshold = editThreshold.trim().replace(",", "."),
-                  net = editPackageNet.trim().replace(",", ".");
-                if (
-                  !editName.trim() ||
-                  editBrand.trim().length > 120 ||
-                  (selected.unit !== "UNIT" &&
-                    !!net &&
-                    (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(net) ||
-                      Number(net) <= 0)) ||
-                  !/^(?:[A-Za-z0-9][A-Za-z0-9. /+_-]{0,39})?$/.test(
-                    editColorCode.trim(),
-                  ) ||
-                  !/^\d{1,10}(?:\.\d{1,2})?$/.test(price) ||
-                  !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(threshold)
-                ) {
-                  setMessage("Ürün adı, fiyat ve stok eşiğini kontrol et.");
-                  return;
-                }
-                await api.request(`${base}/${selected.id}`, "PATCH", {
-                  expectedRevision: selected.revision,
-                  name: editName.trim(),
-                  brand: editBrand.trim(),
-                  colorCode: editColorCode.trim(),
-                  ...(selected.unit !== "UNIT"
-                    ? { packageNetQuantity: net }
-                    : {}),
-                  price,
-                  lowStockThreshold: threshold,
-                });
-                setMessage("Ürün bilgileri kaydedildi.");
-                await refreshProduct(selected.id);
-              })}
-              {button(
-                selected.isPublic
-                  ? "Ürünü müşterilerden gizle"
-                  : "Ürünü müşteri kataloğunda göster",
-                async () => {
-                  await api.request(`${base}/${selected.id}`, "PATCH", {
-                    expectedRevision: selected.revision,
-                    isPublic: !selected.isPublic,
-                  });
-                  await refreshProduct(selected.id);
-                  setMessage("Ürünün katalog görünürlüğü kaydedildi.");
-                },
-              )}
-              {button(
-                selected.isActive ? "Ürünü pasife al" : "Ürünü aktifleştir",
-                async () => {
-                  await api.request(`${base}/${selected.id}`, "PATCH", {
-                    expectedRevision: selected.revision,
-                    isActive: !selected.isActive,
-                  });
-                  await refreshProduct(selected.id);
-                  setMessage("Ürün durumu kaydedildi.");
-                },
-              )}
-              {button(
-                selected.b2bAvailable
-                  ? "Ürünü B2B kataloğundan kaldır"
-                  : "Ürünü B2B kataloğuna ekle",
-                async () => {
-                  await api.request(`${base}/${selected.id}`, "PATCH", {
-                    expectedRevision: selected.revision,
-                    b2bAvailable: !selected.b2bAvailable,
-                  });
-                  await refreshProduct(selected.id);
-                  setMessage(
-                    "B2B ürün görünürlüğü kaydedildi. Tedarikçi profilin açık olduğunda diğer işletmeler görebilir.",
+              {access.readCost &&
+                button("Birim maliyetini aç", async () => {
+                  setCost(null);
+                  const product = await businessInventory.readProductCost(
+                    api,
+                    businessId,
+                    selected.id,
                   );
-                },
+                  setCost({
+                    product,
+                    amount: product.unitCost ?? "",
+                    currency: product.costCurrency ?? product.currency,
+                  });
+                })}
+              {access.readCost &&
+                cost?.product.id === selected.id &&
+                !access.writeCost && (
+                  <Text style={styles.body}>
+                    Birim maliyet ·{" "}
+                    {cost.product.unitCost === null
+                      ? "Belirtilmedi"
+                      : cost.product.unitCost.replace(".", ",") +
+                        " " +
+                        cost.currency}
+                  </Text>
+                )}
+              {access.readCost &&
+                access.writeCost &&
+                cost?.product.id === selected.id && (
+                  <>
+                    {field(
+                      "Birim alış maliyeti · " + unitLabel[cost.product.unit],
+                      cost.amount,
+                      (amount) => setCost({ ...cost, amount }),
+                    )}
+                    {field("Maliyet para birimi", cost.currency, (currency) =>
+                      setCost({
+                        ...cost,
+                        currency: currency.toUpperCase().slice(0, 3),
+                      }),
+                    )}
+                    {button("Birim maliyetini kaydet", async () => {
+                      const product = await businessInventory.saveProductCost(
+                        api,
+                        businessId,
+                        cost.product,
+                        cost.amount.trim().replace(",", "."),
+                        cost.currency,
+                      );
+                      setCost({
+                        product,
+                        amount: product.unitCost ?? "",
+                        currency: product.costCurrency ?? product.currency,
+                      });
+                      setSelected({ ...selected, revision: product.revision });
+                      setProducts((items) =>
+                        items.map((item) =>
+                          item.id === product.id
+                            ? { ...item, revision: product.revision }
+                            : item,
+                        ),
+                      );
+                      setMessage("İleriye dönük birim maliyeti kaydedildi.");
+                    })}
+                  </>
+                )}
+              {access.manage && (
+                <>
+                  {field("Ürün adı", editName, setEditName)}
+                  {field("Marka", editBrand, setEditBrand)}
+                  {field(
+                    "Renk kodu (isteğe bağlı)",
+                    editColorCode,
+                    setEditColorCode,
+                  )}
+                  {selected.unit !== "UNIT" &&
+                    field(
+                      `Ambalaj net miktarı (${unitLabel[selected.unit]})`,
+                      editPackageNet,
+                      setEditPackageNet,
+                    )}
+                  {field("Ürün fiyatı", editPrice, setEditPrice)}
+                  {field("Düşük stok eşiği", editThreshold, setEditThreshold)}
+                  <ProductPictureEditor
+                    key={selected.id + ":" + selected.revision}
+                    value={selected.publicThumbnail}
+                    busy={busy}
+                    run={run}
+                    save={async (publicThumbnail) => {
+                      await api.request(`${base}/${selected.id}`, "PATCH", {
+                        expectedRevision: selected.revision,
+                        publicThumbnail,
+                      });
+                      await refreshProduct(selected.id);
+                      setMessage("Vitrin fotoğrafı güncellendi.");
+                    }}
+                  />
+                  {button("Ürün bilgilerini kaydet", async () => {
+                    const price = editPrice.trim().replace(",", "."),
+                      threshold = editThreshold.trim().replace(",", "."),
+                      net = editPackageNet.trim().replace(",", ".");
+                    if (
+                      !editName.trim() ||
+                      editBrand.trim().length > 120 ||
+                      (selected.unit !== "UNIT" &&
+                        !!net &&
+                        (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(net) ||
+                          Number(net) <= 0)) ||
+                      !/^(?:[A-Za-z0-9][A-Za-z0-9. /+_-]{0,39})?$/.test(
+                        editColorCode.trim(),
+                      ) ||
+                      !/^\d{1,10}(?:\.\d{1,2})?$/.test(price) ||
+                      !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(threshold)
+                    ) {
+                      setMessage("Ürün adı, fiyat ve stok eşiğini kontrol et.");
+                      return;
+                    }
+                    await api.request(`${base}/${selected.id}`, "PATCH", {
+                      expectedRevision: selected.revision,
+                      name: editName.trim(),
+                      brand: editBrand.trim(),
+                      colorCode: editColorCode.trim(),
+                      ...(selected.unit !== "UNIT"
+                        ? { packageNetQuantity: net }
+                        : {}),
+                      price,
+                      lowStockThreshold: threshold,
+                    });
+                    setMessage("Ürün bilgileri kaydedildi.");
+                    await refreshProduct(selected.id);
+                  })}
+                  {button(
+                    selected.isPublic
+                      ? "Ürünü müşterilerden gizle"
+                      : "Ürünü müşteri kataloğunda göster",
+                    async () => {
+                      await api.request(`${base}/${selected.id}`, "PATCH", {
+                        expectedRevision: selected.revision,
+                        isPublic: !selected.isPublic,
+                      });
+                      await refreshProduct(selected.id);
+                      setMessage("Ürünün katalog görünürlüğü kaydedildi.");
+                    },
+                  )}
+                  {button(
+                    selected.isActive ? "Ürünü pasife al" : "Ürünü aktifleştir",
+                    async () => {
+                      await api.request(`${base}/${selected.id}`, "PATCH", {
+                        expectedRevision: selected.revision,
+                        isActive: !selected.isActive,
+                      });
+                      await refreshProduct(selected.id);
+                      setMessage("Ürün durumu kaydedildi.");
+                    },
+                  )}
+                  {button(
+                    selected.b2bAvailable
+                      ? "Ürünü B2B kataloğundan kaldır"
+                      : "Ürünü B2B kataloğuna ekle",
+                    async () => {
+                      await api.request(`${base}/${selected.id}`, "PATCH", {
+                        expectedRevision: selected.revision,
+                        b2bAvailable: !selected.b2bAvailable,
+                      });
+                      await refreshProduct(selected.id);
+                      setMessage(
+                        "B2B ürün görünürlüğü kaydedildi. Tedarikçi profilin açık olduğunda diğer işletmeler görebilir.",
+                      );
+                    },
+                  )}
+                </>
               )}
             </View>
           )}
         </>
       )}
-      {loaded && !selected && !pendingImport && (
+      {access.manage && loaded && !selected && !pendingImport && (
         <View style={styles.card}>
           <Pressable
             accessibilityRole="button"
@@ -1117,16 +1162,17 @@ export function ProductInventory({
           </Pressable>
           {importOpen && (
             <>
-              {button(
-                supplies
-                  ? "Standart ürün listesine geç"
-                  : "Adet ve gramla sarf açılışı",
-                async () => {
-                  setSupplies(!supplies);
-                  setPreview([]);
-                  setMessage("");
-                },
-              )}
+              {access.writeCost &&
+                button(
+                  supplies
+                    ? "Standart ürün listesine geç"
+                    : "Adet ve gramla sarf açılışı",
+                  async () => {
+                    setSupplies(!supplies);
+                    setPreview([]);
+                    setMessage("");
+                  },
+                )}
               {supplies ? (
                 <Text style={styles.body}>
                   Her satıra ürün kodu, ad, tam paket veya adet sayısı, bir
@@ -1141,9 +1187,10 @@ export function ProductInventory({
                 <Text style={styles.body}>
                   Başlıksız en fazla 50 satır yapıştır. Sütun sırası ürün kodu,
                   ad, marka, fiyat, para birimi, birim (UNIT / ML / G) ve eşik.
-                  Sonuna açılış miktarı ve birim maliyet ekleyebilirsin. Maliyet
-                  için finans yetkisi gerekir. Boş stok sıfır, boş maliyet
-                  bilinmiyor kabul edilir.
+                  {access.writeCost
+                    ? " Sonuna açılış miktarı ve birim maliyet ekleyebilirsin. Boş maliyet bilinmiyor kabul edilir."
+                    : " Sonuna açılış miktarını ekleyebilirsin. Maliyet sütununu boş bırak."}{" "}
+                  Boş stok sıfır kabul edilir.
                 </Text>
               )}
               <TextInput
@@ -1167,7 +1214,14 @@ export function ProductInventory({
                       businessInventory.previewSupplyOpening(paste);
                     setPreview(products);
                     setSupplyValue({ purchase, converted, looseGrams });
-                  } else setPreview(parseProductRows(paste));
+                  } else {
+                    const products = parseProductRows(paste);
+                    if (!access.canImport(products))
+                      throw new Error(
+                        "Maliyet eklemek için finans yönetimi yetkisi gerekiyor.",
+                      );
+                    setPreview(products);
+                  }
                   setMessage("");
                 } catch (error) {
                   setPreview([]);
@@ -1214,20 +1268,21 @@ export function ProductInventory({
                       {p.sku} · {p.name} ·{" "}
                       {supplies
                         ? p.packageNetQuantity
-                          ? p.packageNetQuantity + " g / paket"
+                          ? p.packageNetQuantity.replace(".", ",") +
+                            " g / paket"
                           : "Adet"
                         : formatPrice(p.price, p.currency)}
-                      {"\n"}Açılış {p.openingQuantity ?? "0"}{" "}
+                      {"\n"}Açılış {p.openingQuantity?.replace(".", ",") ?? "0"}{" "}
                       {unitLabel[p.unit]}
                       {supplies && supplyValue?.looseGrams[p.sku]
                         ? " (açık ambalajlardan " +
-                          supplyValue.looseGrams[p.sku] +
+                          supplyValue.looseGrams[p.sku]?.replace(".", ",") +
                           " g dahil)"
                         : ""}{" "}
                       · Birim maliyet{" "}
                       {p.unitCost === undefined
                         ? "belirtilmedi"
-                        : p.unitCost + " " + p.currency}
+                        : p.unitCost.replace(".", ",") + " " + p.currency}
                     </Text>
                   ))}
                   <Text style={styles.body}>

@@ -3970,7 +3970,14 @@ export default function App() {
                         setRestock({ businessId: business.id, query, unit });
                         setScreen("b2b");
                       }}
-                      key={JSON.stringify([user.id, business.id])}
+                      accessScope={business}
+                      key={JSON.stringify([
+                        user.id,
+                        business.id,
+                        business.canManageInventory,
+                        business.canReadFinance,
+                        business.canWriteFinance,
+                      ])}
                       api={api}
                       businessId={business.id}
                       authScopeKey={user.id}
