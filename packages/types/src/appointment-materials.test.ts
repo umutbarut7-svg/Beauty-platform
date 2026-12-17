@@ -2,6 +2,9 @@ import { expect, it, vi } from "vitest";
 import {
   readAppointmentMaterials,
   recordAppointmentMaterials,
+  readMaterialProducts,
+  validMaterialDraft,
+  type MaterialProduct,
 } from "./appointment-materials.js";
 
 const payload = {
@@ -99,4 +102,78 @@ it("matches the same stock item independently across services and rejects a shif
       })),
     }),
   ).rejects.toThrow();
+});
+
+const product: MaterialProduct = {
+  businessId: "business-a",
+  id: "product-a",
+  name: "Test tint",
+  sku: "TINT-01",
+  brand: "Test",
+  unit: "G",
+  stockQuantity: "25.125",
+  isActive: true,
+};
+it("loads only appointment-scoped material choices and strips financial fields", async () => {
+  const api = {
+    request: vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [
+          { ...product, price: "99", unitCost: "1", lowStockThreshold: "2" },
+        ],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce({
+        items: [{ ...product, businessId: "foreign" }],
+        nextCursor: null,
+      }),
+  };
+  expect(
+    await readMaterialProducts(
+      api,
+      "business-a",
+      "appointment-a",
+      undefined,
+      "TINT-01",
+      true,
+    ),
+  ).toEqual({ items: [product], nextCursor: null });
+  expect(api.request).toHaveBeenCalledWith(
+    "/businesses/business-a/appointments/appointment-a/materials/operator/products?q=TINT-01",
+  );
+  await expect(
+    readMaterialProducts(
+      api,
+      "business-a",
+      "appointment-a",
+      undefined,
+      undefined,
+      true,
+    ),
+  ).rejects.toThrow();
+});
+it("validates revised decimal amounts across distinct services without duplicating or overdrawing stock", () => {
+  const line = (serviceId: string, quantity: string, p = product) => ({
+    serviceId,
+    quantity,
+    product: p,
+  });
+  expect(validMaterialDraft([line("s-a", "5,125"), line("s-b", "20")])).toBe(
+    true,
+  );
+  expect(validMaterialDraft([line("s-a", "5,126"), line("s-b", "20")])).toBe(
+    false,
+  );
+  expect(validMaterialDraft([line("s-a", ""), line("s-b", "20")])).toBe(false);
+  expect(validMaterialDraft([line("s-a", "5"), line("s-a", "10")])).toBe(false);
+  expect(
+    validMaterialDraft([line("s-a", "1.5", { ...product, unit: "UNIT" })]),
+  ).toBe(false);
+  expect(
+    validMaterialDraft([
+      line("s-a", "0.125"),
+      line("s-b", "1", { ...product, stockQuantity: "3" }),
+    ]),
+  ).toBe(false);
 });

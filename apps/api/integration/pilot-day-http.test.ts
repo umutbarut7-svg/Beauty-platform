@@ -389,10 +389,19 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       );
       expect(next.status).toBe(status);
     }
-    await recordAppointmentMaterials(client, businessId, appointmentId, {
+    const materials = base + "/appointments/" + appointmentId + "/materials";
+    const operatorMaterials = materials + "/operator";
+    const materialPayload = {
       reason: "Day treatment",
       items: [{ serviceId: model.id, productId: local.id, quantity: "45" }],
+    };
+    await expect(visitor.request(operatorMaterials)).rejects.toMatchObject({
+      status: 403,
     });
+    await expect(
+      visitor.request(operatorMaterials, "POST", materialPayload),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await stock()).toBe("215");
     const sale = financial + "/appointments/" + appointmentId;
     const desk = "/ticket-desk/" + businessId;
     const issuePath = desk + "/appointments/" + appointmentId;
@@ -439,6 +448,71 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       "professional",
       "startsAt",
     ]);
+    await expect(visitor.request(materials)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(visitor.request(base + "/products")).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      visitor.request(operatorMaterials.replace(appointmentId, cancelled.id)),
+    ).rejects.toMatchObject({ status: 404 });
+    const choices = await visitor.request<{ items: Record<string, unknown>[] }>(
+      operatorMaterials + "/products?q=Day+mask",
+    );
+    const permitted = choices.items.find((row) => row.id === local.id);
+    expect(permitted).toMatchObject({
+      id: local.id,
+      businessId,
+      unit: "G",
+      stockQuantity: "215",
+    });
+    expect(Object.keys(permitted!).sort()).toEqual(
+      [
+        "brand",
+        "businessId",
+        "id",
+        "isActive",
+        "name",
+        "sku",
+        "stockQuantity",
+        "unit",
+      ].sort(),
+    );
+    expect(await visitor.request(operatorMaterials)).toMatchObject({
+      consumption: null,
+    });
+    await expect(
+      visitor.request(operatorMaterials, "POST", {
+        ...materialPayload,
+        items: [{ serviceId: model.id, productId: local.id, quantity: "216" }],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await stock()).toBe("215");
+    const recorded = await recordAppointmentMaterials(
+      visitor,
+      businessId,
+      appointmentId,
+      materialPayload,
+      true,
+    );
+    expect(recorded.items[0]).toMatchObject({
+      productId: local.id,
+      quantity: "45",
+    });
+    expect(
+      await recordAppointmentMaterials(
+        visitor,
+        businessId,
+        appointmentId,
+        materialPayload,
+        true,
+      ),
+    ).toEqual(recorded);
+    expect(await stock()).toBe("170");
+    expect(await client.request(materials)).toMatchObject({
+      consumption: { operationId: recorded.operationId },
+    });
     await expect(
       visitor.request(issuePath, "POST", {
         expectedCurrency: "TRY",
@@ -487,7 +561,13 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         },
       }),
     ).toBe(1);
+    await expect(visitor.request(operatorMaterials)).rejects.toMatchObject({
+      status: 404,
+    });
     await client.request(desk + "/operators/" + customer.id, "DELETE");
+    await expect(
+      visitor.request(operatorMaterials, "POST", materialPayload),
+    ).rejects.toMatchObject({ status: 403 });
     await expect(issueOperatorTicket()).rejects.toMatchObject({ status: 403 });
     expect(await client.request(sale + "/ticket", "POST", {})).toMatchObject({
       ticket: {

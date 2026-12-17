@@ -1,8 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
-  businessInventory,
+  readMaterialProducts,
+  validMaterialQuantity,
+  validMaterialDraft,
+  type MaterialProduct,
   readAppointmentMaterials,
   readMaterialContext,
   materialTotal,
@@ -15,7 +18,7 @@ import {
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { unitLabel } from "./ProductInventory";
 
-type CatalogProduct = businessInventory.ScopedProduct;
+type CatalogProduct = MaterialProduct;
 type DraftLine = {
   serviceId?: string;
   product: CatalogProduct;
@@ -23,6 +26,8 @@ type DraftLine = {
 };
 export function AppointmentMaterials({
   onRestock,
+  operator = false,
+  onDraftChange,
   api,
   businessId,
   appointmentId,
@@ -33,6 +38,8 @@ export function AppointmentMaterials({
   businessId: string;
   appointmentId: string;
   onRestock?: (query: string, unit: InventoryUnit) => void;
+  operator?: boolean;
+  onDraftChange?: (blocked: boolean) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -48,6 +55,8 @@ export function AppointmentMaterials({
     services.find((x) => x.serviceId === id)?.serviceName;
   const [receipt, setReceipt] = useState<AppointmentConsumption | null>(null);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [query, setQuery] = useState("");
+  const appliedQuery = useRef("");
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<CatalogProduct | null>(null);
   const [quantity, setQuantity] = useState("");
@@ -63,6 +72,12 @@ export function AppointmentMaterials({
     null,
   );
   const [message, setMessage] = useState("");
+  const draftBlocked =
+    !receipt && (lines.length > 0 || pending !== null || selected !== null);
+  useEffect(() => {
+    onDraftChange?.(draftBlocked);
+    return () => onDraftChange?.(false);
+  }, [draftBlocked, onDraftChange]);
   const button = (label: string, action: () => Promise<void>) => (
     <Pressable
       accessibilityRole="button"
@@ -77,7 +92,7 @@ export function AppointmentMaterials({
   async function read() {
     setLoaded(false);
     const { consumption: result, services: options } =
-      await readMaterialContext(api, businessId, appointmentId);
+      await readMaterialContext(api, businessId, appointmentId, operator);
     setServices(options);
     setReceipt(result);
     setLoaded(true);
@@ -94,10 +109,26 @@ export function AppointmentMaterials({
   }
   async function loadProducts(more = false) {
     if (more && !cursor) return;
-    const result = await businessInventory.readProducts(
+    const search = more ? appliedQuery.current : query.trim();
+    const result = await readMaterialProducts(
       api,
       businessId,
+      appointmentId,
       more ? (cursor ?? undefined) : undefined,
+      search,
+      operator,
+    );
+    appliedQuery.current = search;
+    // A fresh page supersedes the balance of every draft line it contains.
+    setLines((old) =>
+      old.map((line) => {
+        const updated = result.items.find(
+          (product) => product.id === line.product.id,
+        );
+        return updated && updated.unit === line.product.unit
+          ? { ...line, product: updated }
+          : line;
+      }),
     );
     setProducts((old) =>
       more
@@ -124,6 +155,7 @@ export function AppointmentMaterials({
         businessId,
         appointmentId,
         payload,
+        operator,
       );
       setReceipt(result);
       setPending(null);
@@ -147,6 +179,7 @@ export function AppointmentMaterials({
           api,
           businessId,
           appointmentId,
+          operator,
         );
         setReceipt(result);
         setPending(null);
@@ -164,6 +197,7 @@ export function AppointmentMaterials({
           api,
           businessId,
           appointmentId,
+          operator,
         );
         if (saved) {
           setReceipt(saved);
@@ -227,6 +261,7 @@ export function AppointmentMaterials({
               const product = products.find((x) => x.id === item.productId);
               if (
                 !product ||
+                product.lowStockThreshold === undefined ||
                 Number(item.quantityAfter) > Number(product.lowStockThreshold)
               )
                 return null;
@@ -320,30 +355,47 @@ export function AppointmentMaterials({
                   ))}
                 </>
               )}
-              {products
-                .filter((product) => product.isActive)
-                .map((product) => (
-                  <Pressable
-                    key={product.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${product.name} sarf olarak seç`}
-                    aria-pressed={selected?.id === product.id}
-                    disabled={busy}
-                    style={[
-                      styles.card,
-                      selected?.id === product.id && styles.selected,
-                    ]}
-                    onPress={() => {
-                      setSelected(product);
-                      setQuantity("");
-                    }}
-                  >
-                    <Text style={styles.body}>
-                      {product.name} · {product.sku} · Stok:{" "}
-                      {product.stockQuantity} {unitLabel[product.unit]}
-                    </Text>
-                  </Pressable>
-                ))}
+              <TextInput
+                accessibilityLabel="Sarf ürünü, marka veya renk kodu ara"
+                placeholder="Ürün, marka veya stok kodu"
+                placeholderTextColor={palette.muted}
+                style={styles.input}
+                value={query}
+                maxLength={80}
+                editable={!busy}
+                onChangeText={setQuery}
+                onSubmitEditing={() => void run(() => loadProducts())}
+              />
+              {button("Sarf ürünlerini ara", () => loadProducts())}
+              {!products.length && (
+                <Text style={styles.body}>
+                  Bu aramada aktif ürün bulunamadı.
+                </Text>
+              )}
+              {products.map((product) => (
+                <Pressable
+                  key={product.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${product.name} sarf olarak seç`}
+                  aria-pressed={selected?.id === product.id}
+                  disabled={busy}
+                  style={[
+                    styles.card,
+                    selected?.id === product.id && styles.selected,
+                  ]}
+                  onPress={() => {
+                    setSelected(product);
+                    setQuantity("");
+                  }}
+                >
+                  <Text style={styles.body}>
+                    {product.name} ·{" "}
+                    {product.brand ? product.brand + " · " : ""}
+                    {product.sku} · Stok: {product.stockQuantity}{" "}
+                    {unitLabel[product.unit]}
+                  </Text>
+                </Pressable>
+              ))}
               {!!cursor &&
                 button("Diğer sarf ürünlerini yükle", () => loadProducts(true))}
               {selected && (
@@ -358,13 +410,17 @@ export function AppointmentMaterials({
                     maxLength={16}
                     onChangeText={setQuantity}
                   />
+                  {button("Ürün seçimini iptal et", async () => {
+                    setSelected(null);
+                    setQuantity("");
+                  })}
                   {button("Sarf listesine ekle", async () => {
-                    const amount = quantity.trim().replace(",", ".");
+                    const amount = validMaterialQuantity(
+                      quantity,
+                      selected.unit,
+                    );
                     if (
-                      !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(amount) ||
-                      Number(amount) <= 0 ||
-                      (selected.unit === "UNIT" &&
-                        !Number.isInteger(Number(amount))) ||
+                      !amount ||
                       !total(selected.id, amount) ||
                       Number(total(selected.id, amount)) >
                         Number(selected.stockQuantity)
@@ -415,16 +471,35 @@ export function AppointmentMaterials({
                 >
                   <Text style={styles.body}>
                     {line.serviceId ? label(line.serviceId) + " · " : ""}
-                    {line.product.name} · {line.quantity}{" "}
-                    {unitLabel[line.product.unit]}
-                    {" · "}
-                    {businessInventory.stockPreview(
-                      businessId,
-                      line.product,
-                      { direction: "OUT", quantity: total(line.product.id) },
-                      unitLabel[line.product.unit],
-                    )}
+                    {line.product.name} · {line.product.sku} ·{" "}
+                    {review
+                      ? line.quantity + " " + unitLabel[line.product.unit]
+                      : unitLabel[line.product.unit]}
+                    {" · Toplam sarf: "}
+                    {total(line.product.id) || "—"}
+                    {" / "}
+                    {line.product.stockQuantity} {unitLabel[line.product.unit]}
                   </Text>
+                  {!review && (
+                    <TextInput
+                      accessibilityLabel={`${line.product.name} ${line.serviceId ? (label(line.serviceId) ?? "") : ""} gerçek sarf miktarı`}
+                      value={line.quantity}
+                      onChangeText={(value) => {
+                        setLines((old) =>
+                          old.map((item) =>
+                            item === line ? { ...item, quantity: value } : item,
+                          ),
+                        );
+                        setMessage("");
+                      }}
+                      placeholderTextColor={palette.muted}
+                      placeholder={unitLabel[line.product.unit]}
+                      keyboardType="decimal-pad"
+                      editable={!busy}
+                      maxLength={16}
+                      style={styles.input}
+                    />
+                  )}
                   {!review &&
                     button(
                       `${line.product.name} sarf listesinden çıkar`,
@@ -445,6 +520,12 @@ export function AppointmentMaterials({
               />
               {!review ? (
                 button("Sarf listesini önizle", async () => {
+                  if (!validMaterialDraft(lines)) {
+                    setMessage(
+                      "Her ürün için geçerli miktarı ve hizmetler arasındaki toplam stok sınırını kontrol et.",
+                    );
+                    return;
+                  }
                   if (!reason.trim()) {
                     setMessage("Kısa bir sarf açıklaması gir.");
                     return;
@@ -458,18 +539,26 @@ export function AppointmentMaterials({
                     Bu liste randevuya kalıcı olarak bağlanacak ve tüm miktarlar
                     birlikte stoktan düşecek.
                   </Text>
-                  {button("Sarfı onayla ve stoktan düş", () =>
-                    submit({
+                  {button("Sarfı onayla ve stoktan düş", async () => {
+                    if (!validMaterialDraft(lines)) {
+                      setReview(false);
+                      setMessage("Güncel stok ve miktarları kontrol et.");
+                      return;
+                    }
+                    await submit({
                       reason: reason.trim(),
                       items: lines.map((line) => ({
                         ...(line.serviceId
                           ? { serviceId: line.serviceId }
                           : {}),
                         productId: line.product.id,
-                        quantity: line.quantity,
+                        quantity: validMaterialQuantity(
+                          line.quantity,
+                          line.product.unit,
+                        )!,
                       })),
-                    }),
-                  )}
+                    });
+                  })}
                   {button("Sarf listesini düzenle", async () =>
                     setReview(false),
                   )}

@@ -3,6 +3,7 @@ import { productThumbnail } from "./product-thumbnail.js";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -772,15 +773,28 @@ export class InventoryService {
     businessId: string,
     appointmentId: string,
     write: boolean,
+    operator = false,
   ) {
-    await this.permissions.assertBusinessAccess(
-      user,
-      businessId,
-      write ? "inventory:manage" : "inventory:read",
-      tx,
-    );
+    if (operator) {
+      const grant = await tx.ticketOperator.findFirst({
+        where: { businessId, userId: user.id, business: { status: "ACTIVE" } },
+        select: { businessId: true },
+      });
+      if (!grant) throw new ForbiddenException("Ticket entry access denied");
+    } else {
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        write ? "inventory:manage" : "inventory:read",
+        tx,
+      );
+    }
     const appointment = await tx.appointment.findFirst({
-      where: { id: appointmentId, businessId },
+      where: {
+        id: appointmentId,
+        businessId,
+        ...(operator ? { status: "COMPLETED", ticket: null } : {}),
+      },
       select: {
         id: true,
         status: true,
@@ -792,10 +806,72 @@ export class InventoryService {
     if (!appointment) throw new NotFoundException("Appointment not found");
     return appointment;
   }
+  // Only the material-entry fields are exposed. An explicit desk grant never
+  // yields inventory management, sales prices, unit costs or customer data.
+  async materialProducts(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    after?: string,
+    query?: string,
+    operator = false,
+  ) {
+    this.enabled();
+    const q = query?.trim();
+    if (query !== undefined && (!q || q.length > 80))
+      throw new BadRequestException("Invalid materials search");
+    const escaped = q?.replace(/[\\%_]/g, (character) => "\\" + character);
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      await this.consumptionAccess(
+        tx,
+        user,
+        businessId,
+        appointmentId,
+        false,
+        operator,
+      );
+      const rows = await tx.catalogProduct.findMany({
+        where: {
+          businessId,
+          isActive: true,
+          ...(after ? { id: { gt: after } } : {}),
+          ...(escaped
+            ? {
+                OR: [
+                  { name: { contains: escaped, mode: "insensitive" as const } },
+                  {
+                    brand: { contains: escaped, mode: "insensitive" as const },
+                  },
+                  { sku: { contains: escaped, mode: "insensitive" as const } },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          businessId: true,
+          id: true,
+          name: true,
+          sku: true,
+          brand: true,
+          unit: true,
+          stockQuantity: true,
+          isActive: true,
+          ...(!operator ? { lowStockThreshold: true } : {}),
+        },
+        orderBy: { id: "asc" },
+        take: 51,
+      });
+      return {
+        items: rows.slice(0, 50),
+        nextCursor: rows.length > 50 ? rows[49]!.id : null,
+      };
+    });
+  }
   async consumption(
     user: AuthenticatedUser,
     businessId: string,
     appointmentId: string,
+    operator = false,
   ) {
     this.enabled();
     return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -805,6 +881,7 @@ export class InventoryService {
         businessId,
         appointmentId,
         false,
+        operator,
       );
       const additional = appointment.additionalServiceIds.length
         ? await tx.service.findMany({
@@ -849,8 +926,10 @@ export class InventoryService {
     businessId: string,
     appointmentId: string,
     dto: AppointmentConsumptionDto,
+    operator = false,
   ) {
-    await this.access(user, businessId, true);
+    this.enabled();
+    if (!operator) await this.access(user, businessId, true);
     const payload = {
       kind: "APPOINTMENT_CONSUMPTION",
       appointmentId,
@@ -895,6 +974,7 @@ export class InventoryService {
           businessId,
           appointmentId,
           true,
+          operator,
         );
         if (appointment.status !== "COMPLETED")
           throw new ConflictException(
@@ -1016,7 +1096,14 @@ export class InventoryService {
         };
       },
       async (tx) => {
-        await this.consumptionAccess(tx, user, businessId, appointmentId, true);
+        await this.consumptionAccess(
+          tx,
+          user,
+          businessId,
+          appointmentId,
+          true,
+          operator,
+        );
       },
     );
   }

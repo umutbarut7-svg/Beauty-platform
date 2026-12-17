@@ -18,6 +18,7 @@ import {
   ContributionPageDto,
   ImportProductsDto,
   ProductPageDto,
+  MaterialProductPageDto,
   PublicProductPageDto,
   ProductCostDto,
   StockMovementDto,
@@ -135,6 +136,58 @@ export class AppointmentMaterialsController {
     @Param("appointmentId", ResourceIdPipe) appointmentId: string,
   ) {
     return this.inventory.consumption(user, businessId, appointmentId);
+  }
+  @Get("products")
+  @Header("Cache-Control", "private, no-store")
+  products(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Query() page: MaterialProductPageDto,
+  ) {
+    return this.inventory.materialProducts(
+      user,
+      businessId,
+      appointmentId,
+      page.after,
+      page.q,
+    );
+  }
+  @Get("operator")
+  @Header("Cache-Control", "private, no-store")
+  operatorContext(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+  ) {
+    return this.inventory.consumption(user, businessId, appointmentId, true);
+  }
+  @Get("operator/products")
+  @Header("Cache-Control", "private, no-store")
+  operatorProducts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Query() page: MaterialProductPageDto,
+  ) {
+    return this.inventory.materialProducts(
+      user,
+      businessId,
+      appointmentId,
+      page.after,
+      page.q,
+      true,
+    );
+  }
+  @Post("operator")
+  @Header("Cache-Control", "private, no-store")
+  operatorConsume(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: AppointmentConsumptionDto,
+  ) {
+    return this.inventory.consume(user, businessId, appointmentId, dto, true);
   }
   @Post()
   @Header("Cache-Control", "private, no-store")

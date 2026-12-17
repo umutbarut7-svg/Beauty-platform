@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { ticketDesk, type MvpApiClient } from "@beauty-platform/types";
+import { AppointmentMaterials } from "./AppointmentMaterials";
 import { ActionButton } from "./ActionButton";
 import { AppText as Text, useOrzellPalette } from "./ui";
 
@@ -21,6 +22,7 @@ export function TicketDesk({
   const [page, setPage] = useState<ticketDesk.Page>();
   const [pending, confirm] = useState<ticketDesk.Appointment>();
   const [message, setMessage] = useState("");
+  const [draftBlocked, setDraftBlocked] = useState(false);
 
   async function open(next: ticketDesk.Salon) {
     setSalon(next);
@@ -83,8 +85,22 @@ export function TicketDesk({
               </Text>
               {pending?.id === row.id ? (
                 <>
+                  <AppointmentMaterials
+                    key={salon.id + ":" + row.id}
+                    api={api}
+                    businessId={salon.id}
+                    appointmentId={row.id}
+                    operator
+                    onDraftChange={setDraftBlocked}
+                    busy={busy}
+                    run={run}
+                  />
+                  <Text style={{ color: palette.muted }}>
+                    Ürün kullandıysan adisyonu kaydetmeden önce sarf listesini
+                    onayla.
+                  </Text>
                   <ActionButton
-                    disabled={busy}
+                    disabled={busy || draftBlocked}
                     title="Adisyonu kaydet"
                     onPress={() => void run(issue)}
                   />

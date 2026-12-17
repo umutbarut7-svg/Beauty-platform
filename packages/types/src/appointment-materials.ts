@@ -3,6 +3,7 @@ import type { MvpApiClient } from "./mvp-client.js";
 import type {
   AppointmentConsumption,
   AppointmentConsumptionInput,
+  InventoryUnit,
 } from "./mvp-inventory.js";
 
 type Api = Pick<MvpApiClient, "request">;
@@ -16,10 +17,91 @@ function quantity(value: unknown, allowZero = false) {
     throw new Error("Geçersiz sarf miktarı.");
   return value;
 }
-function endpoint(businessId: string, appointmentId: string) {
+function endpoint(businessId: string, appointmentId: string, operator = false) {
   if (!resourceId(businessId) || !resourceId(appointmentId))
     throw new Error("Sarf randevusu doğrulanamadı.");
-  return `/businesses/${businessId}/appointments/${appointmentId}/materials`;
+  return `/businesses/${businessId}/appointments/${appointmentId}/materials${operator ? "/operator" : ""}`;
+}
+export type MaterialProduct = {
+  id: string;
+  businessId: string;
+  name: string;
+  sku: string;
+  brand: string | null;
+  unit: InventoryUnit;
+  stockQuantity: string;
+  isActive: true;
+  lowStockThreshold?: string;
+};
+export async function readMaterialProducts(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+  after?: string,
+  query?: string,
+  operator = false,
+) {
+  if (after !== undefined && !resourceId(after))
+    throw new Error("Geçersiz sarf ürün sayfası.");
+  const q = query?.trim() ?? "";
+  if (q.length > 80) throw new Error("Sarf araması çok uzun.");
+  const params = new URLSearchParams();
+  if (after) params.set("after", after);
+  if (q) params.set("q", q);
+  const row = object(
+    await api.request<unknown>(
+      endpoint(businessId, appointmentId, operator) +
+        "/products" +
+        (params.toString() ? "?" + params.toString() : ""),
+    ),
+  );
+  if (
+    !Array.isArray(row.items) ||
+    row.items.length > 50 ||
+    !(row.nextCursor === null || resourceId(row.nextCursor))
+  )
+    throw new Error("Sarf ürün sayfası doğrulanamadı.");
+  const items: MaterialProduct[] = row.items.map((input: unknown) => {
+    const p = object(input);
+    if (
+      !resourceId(p.id) ||
+      p.businessId !== businessId ||
+      p.isActive !== true ||
+      typeof p.name !== "string" ||
+      !p.name ||
+      p.name.length > 120 ||
+      typeof p.sku !== "string" ||
+      !p.sku ||
+      p.sku.length > 64 ||
+      !(
+        p.brand === null ||
+        (typeof p.brand === "string" && p.brand.length <= 120)
+      ) ||
+      !(p.unit === "UNIT" || p.unit === "ML" || p.unit === "G")
+    )
+      throw new Error("Sarf ürünü doğrulanamadı.");
+    return {
+      id: p.id,
+      businessId,
+      name: p.name,
+      sku: p.sku,
+      brand: p.brand,
+      unit: p.unit,
+      stockQuantity: quantity(p.stockQuantity, true),
+      isActive: true,
+      ...(!operator && p.lowStockThreshold !== undefined
+        ? { lowStockThreshold: quantity(p.lowStockThreshold, true) }
+        : {}),
+    };
+  });
+  if (
+    items.some((p) => p.id === after) ||
+    new Set(items.map((p) => p.id)).size !== items.length ||
+    (row.nextCursor !== null &&
+      (items.length !== 50 || items.at(-1)?.id !== row.nextCursor))
+  )
+    throw new Error("Sarf ürün sayfası yinelendi.");
+  return { items, nextCursor: row.nextCursor };
 }
 function service(value: unknown) {
   const row = object(value);
@@ -44,6 +126,54 @@ export function materialTotal(values: string[]) {
     if (!Number.isSafeInteger(total)) return "";
   }
   return (total / 1000).toString();
+}
+export function validMaterialQuantity(value: string, unit: InventoryUnit) {
+  const normalized = value.trim().replace(",", ".");
+  if (
+    !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(normalized) ||
+    Number(normalized) <= 0 ||
+    (unit === "UNIT" && !Number.isInteger(Number(normalized)))
+  )
+    return null;
+  return normalized;
+}
+export function validMaterialDraft(
+  lines: { product: MaterialProduct; quantity: string; serviceId?: string }[],
+) {
+  if (!lines.length || lines.length > 50) return false;
+  const seen = new Set<string>();
+  const byProduct = new Map<
+    string,
+    { product: MaterialProduct; values: string[] }
+  >();
+  for (const line of lines) {
+    const amount = validMaterialQuantity(line.quantity, line.product.unit);
+    const key = lineKey({
+      productId: line.product.id,
+      serviceId: line.serviceId,
+    });
+    if (!amount || seen.has(key)) return false;
+    seen.add(key);
+    const existing = byProduct.get(line.product.id);
+    if (existing) {
+      if (
+        existing.product.unit !== line.product.unit ||
+        existing.product.stockQuantity !== line.product.stockQuantity ||
+        existing.product.businessId !== line.product.businessId
+      )
+        return false;
+      existing.values.push(amount);
+    } else
+      byProduct.set(line.product.id, {
+        product: line.product,
+        values: [amount],
+      });
+  }
+  for (const { product, values } of byProduct.values()) {
+    const total = materialTotal(values);
+    if (!total || Number(total) > Number(product.stockQuantity)) return false;
+  }
+  return true;
 }
 function parseReceipt(
   value: unknown,
@@ -104,9 +234,10 @@ export async function readMaterialContext(
   api: Api,
   businessId: string,
   appointmentId: string,
+  operator = false,
 ) {
   const row = object(
-    await api.request<unknown>(endpoint(businessId, appointmentId)),
+    await api.request<unknown>(endpoint(businessId, appointmentId, operator)),
   );
   const options: unknown = row.services ?? [];
   if (!Array.isArray(options) || options.length > 4)
@@ -126,8 +257,9 @@ export async function readAppointmentMaterials(
   api: Api,
   businessId: string,
   appointmentId: string,
+  operator = false,
 ) {
-  return (await readMaterialContext(api, businessId, appointmentId))
+  return (await readMaterialContext(api, businessId, appointmentId, operator))
     .consumption;
 }
 export async function recordAppointmentMaterials(
@@ -135,10 +267,11 @@ export async function recordAppointmentMaterials(
   businessId: string,
   appointmentId: string,
   payload: AppointmentConsumptionInput,
+  operator = false,
 ) {
   const receipt = parseReceipt(
     await api.request<unknown>(
-      endpoint(businessId, appointmentId),
+      endpoint(businessId, appointmentId, operator),
       "POST",
       payload,
     ),

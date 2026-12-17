@@ -293,3 +293,72 @@ it("guarded manual movement replays its receipt and rejects a stale new operatio
   ).rejects.toThrow("different input");
   expect(createMovement).toHaveBeenCalledTimes(1);
 });
+
+it("permits ticket-only material reads just for a currently granted completed unissued visit", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  const findGrant = vi
+    .fn()
+    .mockResolvedValueOnce(null)
+    .mockResolvedValue({ businessId: "business" });
+  const findAppointment = vi
+    .fn()
+    .mockResolvedValueOnce(null)
+    .mockResolvedValue({ id: "visit", status: "COMPLETED" });
+  const findMany = vi.fn().mockResolvedValue([]);
+  const tx = {
+    ticketOperator: { findFirst: findGrant },
+    appointment: { findFirst: findAppointment },
+    catalogProduct: { findMany },
+  };
+  const access = { assertBusinessAccess: vi.fn() };
+  const service = new InventoryService(
+    {
+      $transaction: (action: (db: typeof tx) => unknown) => action(tx),
+    } as never,
+    access as never,
+  );
+  const read = () =>
+    service.materialProducts(
+      user,
+      "business",
+      "visit",
+      undefined,
+      "50%_",
+      true,
+    );
+  await expect(read()).rejects.toMatchObject({ status: 403 });
+  expect(findAppointment).not.toHaveBeenCalled();
+  await expect(read()).rejects.toMatchObject({ status: 404 });
+  expect(findMany).not.toHaveBeenCalled();
+  await expect(read()).resolves.toEqual({ items: [], nextCursor: null });
+  expect(findAppointment).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: {
+        id: "visit",
+        businessId: "business",
+        status: "COMPLETED",
+        ticket: null,
+      },
+    }),
+  );
+  expect(findMany).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        businessId: "business",
+        isActive: true,
+      }),
+      select: {
+        id: true,
+        businessId: true,
+        name: true,
+        sku: true,
+        brand: true,
+        unit: true,
+        isActive: true,
+        stockQuantity: true,
+      },
+      take: 51,
+    }),
+  );
+  expect(access.assertBusinessAccess).not.toHaveBeenCalled();
+});
