@@ -7,6 +7,7 @@ export interface CatalogProduct {
   name: string;
   brand: string | null;
   colorCode?: string | null;
+  packageNetQuantity?: string | null;
   description: string | null;
   price: string;
   currency: string;
@@ -39,12 +40,21 @@ export interface ProductImportRow {
   name: string;
   brand?: string;
   colorCode?: string;
+  packageNetQuantity?: string;
   price: string;
   currency: string;
   unit: InventoryUnit;
   lowStockThreshold: string;
 }
+export interface StockPackaging {
+  netQuantity: string;
+  wholePackages: string;
+  looseQuantity: string;
+}
 export interface StockMovement {
+  packaging?: StockPackaging;
+  quantityBefore?: string;
+  actorId?: string;
   appointmentId?: string;
   serviceName?: string;
   purchaseQuoteId?: string;
@@ -64,6 +74,7 @@ export interface AppointmentMaterialLine {
   sku: string;
   brand?: string;
   colorCode?: string;
+  packageNetQuantity?: string;
   unit: InventoryUnit;
   quantity: string;
   quantityAfter: string;

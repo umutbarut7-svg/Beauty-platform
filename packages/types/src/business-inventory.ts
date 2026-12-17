@@ -2,6 +2,7 @@ import type { MvpApiClient } from "./mvp-client.js";
 import type {
   CatalogProduct,
   StockMovement,
+  StockPackaging,
   ProductImportRow,
 } from "./mvp-inventory.js";
 import { object, resourceId, currencyCode } from "./finance/financial-cash.js";
@@ -72,6 +73,14 @@ export function parseProduct(
     ...(p.colorCode !== undefined
       ? { colorCode: optional(p.colorCode, 40) }
       : {}),
+    ...(p.packageNetQuantity !== undefined
+      ? {
+          packageNetQuantity:
+            p.packageNetQuantity === null
+              ? null
+              : decimal(p.packageNetQuantity),
+        }
+      : {}),
     description: optional(p.description, 2000),
     price: decimal(p.price),
     currency: currencyCode(p.currency),
@@ -105,6 +114,22 @@ export async function readProducts(
     (v) => parseProduct(v, businessId),
   );
 }
+function parsePackaging(input: unknown): StockPackaging {
+  const row = object(input);
+  if (
+    typeof row.wholePackages !== "string" ||
+    !/^(?:0|[1-9]\d{0,11})$/.test(row.wholePackages)
+  )
+    throw new Error("Invalid packaging receipt");
+  const netQuantity = decimal(row.netQuantity);
+  if (Number(netQuantity) <= 0)
+    throw new Error("Invalid packaging net quantity");
+  return {
+    netQuantity,
+    wholePackages: row.wholePackages,
+    looseQuantity: decimal(row.looseQuantity),
+  };
+}
 export function parseMovement(
   input: unknown,
   businessId: string,
@@ -125,6 +150,13 @@ export function parseMovement(
     direction: r.direction,
     quantity: decimal(r.quantity),
     quantityAfter: decimal(r.quantityAfter),
+    ...(r.quantityBefore !== undefined
+      ? { quantityBefore: decimal(r.quantityBefore) }
+      : {}),
+    ...(resourceId(r.actorId) ? { actorId: r.actorId } : {}),
+    ...(r.packaging === undefined
+      ? {}
+      : { packaging: parsePackaging(r.packaging) }),
     reason: text(r.reason, 200),
     createdAt: r.createdAt,
     ...(resourceId(r.purchaseQuoteId)
@@ -218,6 +250,7 @@ export type StockDraft = {
   direction: "IN" | "OUT";
   quantity: string;
   reason: string;
+  packaging?: StockPackaging;
 };
 export type ConfirmedStockMovement = {
   businessId: string;
@@ -229,6 +262,7 @@ export type ConfirmedStockMovement = {
   quantity: string;
   reason: string;
   expectedAfter: string;
+  packaging?: StockPackaging;
 };
 const scale = (v: string) => {
   const [whole, frac = ""] = v.split(".");
@@ -238,6 +272,39 @@ const unscale = (v: bigint) =>
   (v / 1000n).toString() + "." + (v % 1000n).toString().padStart(3, "0");
 /** Exact level and shortage for both mobile and desktop, including fractional
  * stock and large quantities that cannot be compared safely as Number. */
+/** Convert explicitly counted sealed packages and measured loose product
+ * in the product's consumption unit. This is a quantity calculation, never an
+ * estimate of actual unopened containers or a financial cost. */
+export function packageQuantity(
+  product: Pick<CatalogProduct, "unit" | "packageNetQuantity">,
+  wholePackages: string,
+  looseQuantity: string,
+) {
+  if (
+    (product.unit !== "G" && product.unit !== "ML") ||
+    !product.packageNetQuantity
+  )
+    throw new Error("Packaging net quantity missing");
+  const whole = wholePackages.trim() || "0",
+    loose = looseQuantity.trim().replace(",", ".") || "0";
+  if (
+    !/^(?:0|[1-9]\d{0,11})$/.test(whole) ||
+    !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(loose)
+  )
+    throw new Error("Invalid measured packaging quantity");
+  const net = scale(decimal(product.packageNetQuantity));
+  const total = net * BigInt(whole) + scale(loose);
+  if (net <= 0n || total <= 0n || total > 999999999999999n)
+    throw new Error("Packaging quantity out of bounds");
+  return {
+    quantity: unscale(total),
+    packaging: {
+      netQuantity: unscale(net),
+      wholePackages: whole,
+      looseQuantity: unscale(scale(loose)),
+    },
+  };
+}
 export function stockLevel(
   product: Pick<
     ScopedProduct,
@@ -346,6 +413,19 @@ export function prepareStockMovement(
 ): ConfirmedStockMovement {
   const { quantity, after } = calculateStock(businessId, product, draft);
   const reason = draft.reason.trim();
+  if (draft.packaging) {
+    const converted = packageQuantity(
+      product,
+      draft.packaging.wholePackages,
+      draft.packaging.looseQuantity,
+    );
+    if (
+      scale(converted.quantity) !== scale(quantity) ||
+      scale(converted.packaging.netQuantity) !==
+        scale(decimal(draft.packaging.netQuantity))
+    )
+      throw new Error("Packaging conversion mismatch");
+  }
   if (!reason || reason.length > 200) throw new Error("Invalid stock movement");
   return {
     businessId,
@@ -357,6 +437,7 @@ export function prepareStockMovement(
     quantity,
     reason,
     expectedAfter: unscale(after),
+    ...(draft.packaging ? { packaging: draft.packaging } : {}),
   };
 }
 export async function postStockMovement(
@@ -383,7 +464,14 @@ export async function postStockMovement(
     await api.request<unknown>(
       base(businessId) + "/" + productId + "/movements",
       "POST",
-      { expectedRevision, idempotencyKey, direction, quantity, reason },
+      {
+        expectedRevision,
+        idempotencyKey,
+        direction,
+        quantity,
+        reason,
+        ...(command.packaging ? { packaging: command.packaging } : {}),
+      },
     ),
   );
   if (
@@ -398,6 +486,17 @@ export async function postStockMovement(
     scale(decimal(r.quantityAfter)) !== scale(command.expectedAfter)
   )
     throw new Error("Stock movement receipt mismatch");
+  if (command.packaging) {
+    const recorded = object(r.packaging);
+    if (
+      scale(decimal(recorded.netQuantity)) !==
+        scale(command.packaging.netQuantity) ||
+      recorded.wholePackages !== command.packaging.wholePackages ||
+      scale(decimal(recorded.looseQuantity)) !==
+        scale(command.packaging.looseQuantity)
+    )
+      throw new Error("Packaging receipt mismatch");
+  }
   return { id: r.movementId, quantityAfter: decimal(r.quantityAfter) };
 }
 

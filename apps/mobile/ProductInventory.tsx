@@ -128,6 +128,22 @@ export function ProductInventory({
     "movement",
   );
   const [quantity, setQuantity] = useState("");
+  const [packageMode, setPackageMode] = useState(false);
+  const [wholePackages, setWholePackages] = useState("");
+  const [looseQuantity, setLooseQuantity] = useState("");
+  const converted = (() => {
+    if (!packageMode || !selected) return null;
+    try {
+      return businessInventory.packageQuantity(
+        selected,
+        wholePackages,
+        looseQuantity,
+      );
+    } catch {
+      return null;
+    }
+  })();
+  const movementQuantity = packageMode ? (converted?.quantity ?? "") : quantity;
   const [reason, setReason] = useState("");
   const [direction, setDirection] = useState<"IN" | "OUT">("IN");
   const [history, setHistory] = useState<ProductPage<StockMovement> | null>(
@@ -147,6 +163,7 @@ export function ProductInventory({
   const [editName, setEditName] = useState("");
   const [editBrand, setEditBrand] = useState("");
   const [editColorCode, setEditColorCode] = useState("");
+  const [editPackageNet, setEditPackageNet] = useState("");
   const [editPrice, setEditPrice] = useState("");
   const [editThreshold, setEditThreshold] = useState("");
   const base = `/businesses/${businessId}/products`;
@@ -201,6 +218,7 @@ export function ProductInventory({
         setEditName(current.name);
         setEditBrand(current.brand ?? "");
         setEditColorCode(current.colorCode ?? "");
+        setEditPackageNet(current.packageNetQuantity ?? "");
         setEditPrice(current.price);
         setEditThreshold(current.lowStockThreshold);
       }
@@ -227,6 +245,7 @@ export function ProductInventory({
       setEditName(current.name);
       setEditBrand(current.brand ?? "");
       setEditColorCode(current.colorCode ?? "");
+      setEditPackageNet(current.packageNetQuantity ?? "");
       setEditPrice(current.price);
       setEditThreshold(current.lowStockThreshold);
     }
@@ -266,6 +285,9 @@ export function ProductInventory({
       pendingStore.delete(scope);
       setPendingMovement(null);
       setQuantity("");
+      setPackageMode(false);
+      setWholePackages("");
+      setLooseQuantity("");
       setReason("");
       setMovementNotice(
         "Stok hareketi kaydedildi. İşlem sonrası stok: " +
@@ -442,9 +464,13 @@ export function ProductInventory({
                         setEditName(product.name);
                         setEditBrand(product.brand ?? "");
                         setEditColorCode(product.colorCode ?? "");
+                        setEditPackageNet(product.packageNetQuantity ?? "");
                         setEditPrice(product.price);
                         setEditThreshold(product.lowStockThreshold);
                         setQuantity("");
+                        setPackageMode(false);
+                        setWholePackages("");
+                        setLooseQuantity("");
                         setReason("");
                         setHistory(null);
                         setMessage("");
@@ -578,6 +604,13 @@ export function ProductInventory({
             </View>
           </View>
           <StockGauge item={selected} />
+          {!!selected.packageNetQuantity && (
+            <Text style={styles.body}>
+              Ambalaj neti: {selected.packageNetQuantity}{" "}
+              {unitLabel[selected.unit]}. Stok gerçek toplam{" "}
+              {unitLabel[selected.unit]} olarak tutulur.
+            </Text>
+          )}
           {businessInventory.stockLevel(selected).restock && (
             <View style={styles.card}>
               <Text style={styles.heading}>
@@ -629,19 +662,52 @@ export function ProductInventory({
                   async () => setDirection("OUT"),
                 )}
               </View>
-              {field(
-                `Miktar (${unitLabel[selected.unit]})`,
-                quantity,
-                setQuantity,
+              {!!selected.packageNetQuantity &&
+                !pendingMovement &&
+                button(
+                  packageMode
+                    ? "Doğrudan miktar gir"
+                    : "Ambalaj sayısından hesapla",
+                  async () => {
+                    setPackageMode(!packageMode);
+                    setQuantity("");
+                    setWholePackages("");
+                    setLooseQuantity("");
+                  },
+                )}
+              {packageMode ? (
+                <>
+                  <Text style={styles.body}>
+                    Bir ambalaj: {selected.packageNetQuantity}{" "}
+                    {unitLabel[selected.unit]}
+                  </Text>
+                  {field("Tam ambalaj sayısı", wholePackages, setWholePackages)}
+                  {field(
+                    `Açık ambalajlarda ölçülen toplam (${unitLabel[selected.unit]})`,
+                    looseQuantity,
+                    setLooseQuantity,
+                  )}
+                  <Text style={styles.body}>
+                    {converted
+                      ? `Gerçek toplam: ${converted.quantity} ${unitLabel[selected.unit]}`
+                      : "Tam ambalaj sayısını ve varsa ölçülen açık miktarı gir."}
+                  </Text>
+                </>
+              ) : (
+                field(
+                  `Miktar (${unitLabel[selected.unit]})`,
+                  quantity,
+                  setQuantity,
+                )
               )}
-              {!pendingMovement && !!quantity.trim() && (
+              {!pendingMovement && !!movementQuantity.trim() && (
                 <View style={styles.card}>
                   <Text style={styles.body}>İşlem sonrası stok · Önizleme</Text>
                   <Text accessibilityLiveRegion="polite" style={styles.heading}>
                     {businessInventory.stockPreview(
                       businessId,
                       selected,
-                      { direction, quantity },
+                      { direction, quantity: movementQuantity },
                       unitLabel[selected.unit],
                     )}
                   </Text>
@@ -655,7 +721,14 @@ export function ProductInventory({
                     command = businessInventory.prepareStockMovement(
                       businessId,
                       selected,
-                      { direction, quantity, reason },
+                      {
+                        direction,
+                        quantity: movementQuantity,
+                        reason,
+                        ...(converted
+                          ? { packaging: converted.packaging }
+                          : {}),
+                      },
                     );
                   } catch {
                     setMovementNotice(
@@ -730,6 +803,25 @@ export function ProductInventory({
                         timeZone: timezone,
                       })}
                     </Text>
+                    {!!item.actorId && (
+                      <Text style={styles.body}>
+                        İşlem hesabı: {item.actorId}
+                      </Text>
+                    )}
+                    {!!item.packaging && (
+                      <Text style={styles.body}>
+                        {item.packaging.wholePackages} ambalaj ×{" "}
+                        {item.packaging.netQuantity} + ölçülen{" "}
+                        {item.packaging.looseQuantity}{" "}
+                        {unitLabel[selected.unit]}
+                      </Text>
+                    )}
+                    {!!item.quantityBefore && (
+                      <Text style={styles.body}>
+                        İşlem öncesi: {item.quantityBefore}{" "}
+                        {unitLabel[selected.unit]}
+                      </Text>
+                    )}
                     <Text style={styles.body}>
                       İşlem sonrası: {item.quantityAfter.replace(".", ",")}{" "}
                       {unitLabel[selected.unit]}
@@ -807,14 +899,25 @@ export function ProductInventory({
                 editColorCode,
                 setEditColorCode,
               )}
+              {selected.unit !== "UNIT" &&
+                field(
+                  `Ambalaj net miktarı (${unitLabel[selected.unit]})`,
+                  editPackageNet,
+                  setEditPackageNet,
+                )}
               {field("Ürün fiyatı", editPrice, setEditPrice)}
               {field("Düşük stok eşiği", editThreshold, setEditThreshold)}
               {button("Ürün bilgilerini kaydet", async () => {
                 const price = editPrice.trim().replace(",", "."),
-                  threshold = editThreshold.trim().replace(",", ".");
+                  threshold = editThreshold.trim().replace(",", "."),
+                  net = editPackageNet.trim().replace(",", ".");
                 if (
                   !editName.trim() ||
                   editBrand.trim().length > 120 ||
+                  (selected.unit !== "UNIT" &&
+                    !!net &&
+                    (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(net) ||
+                      Number(net) <= 0)) ||
                   !/^(?:[A-Za-z0-9][A-Za-z0-9. /+_-]{0,39})?$/.test(
                     editColorCode.trim(),
                   ) ||
@@ -829,6 +932,9 @@ export function ProductInventory({
                   name: editName.trim(),
                   brand: editBrand.trim(),
                   colorCode: editColorCode.trim(),
+                  ...(selected.unit !== "UNIT"
+                    ? { packageNetQuantity: net }
+                    : {}),
                   price,
                   lowStockThreshold: threshold,
                 });

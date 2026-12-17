@@ -29,6 +29,7 @@ export type MaterialProduct = {
   sku: string;
   brand: string | null;
   colorCode?: string;
+  packageNetQuantity?: string;
   unit: InventoryUnit;
   stockQuantity: string;
   isActive: true;
@@ -105,6 +106,9 @@ export function parseMaterialProduct(
     sku: p.sku,
     brand: p.brand,
     ...(typeof p.colorCode === "string" ? { colorCode: p.colorCode } : {}),
+    ...(p.packageNetQuantity == null
+      ? {}
+      : { packageNetQuantity: quantity(p.packageNetQuantity) }),
     unit: p.unit,
     stockQuantity: quantity(p.stockQuantity, true),
     isActive: true,
@@ -237,6 +241,9 @@ function parseReceipt(
         ...(typeof line.colorCode === "string"
           ? { colorCode: line.colorCode }
           : {}),
+        ...(line.packageNetQuantity === undefined
+          ? {}
+          : { packageNetQuantity: quantity(line.packageNetQuantity) }),
         unit: line.unit,
         quantity: quantity(line.quantity),
         quantityAfter: quantity(line.quantityAfter, true),

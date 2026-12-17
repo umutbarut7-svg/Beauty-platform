@@ -138,7 +138,10 @@ it("paginates stock movements and scopes the cursor to the selected product", as
   const rows = Array.from({ length: 51 }, (_, i) => ({
     id: `movement-${51 - i}`,
     createdAt,
-    operation: { type: "MOVEMENT", response: null },
+    direction: "IN",
+    quantity: new Prisma.Decimal("1"),
+    quantityAfter: new Prisma.Decimal("3"),
+    operation: { type: "MOVEMENT", response: null, actorId: "owner" },
   }));
   const findFirst = vi
     .fn()
@@ -168,7 +171,17 @@ it("paginates stock movements and scopes the cursor to the selected product", as
     first.nextCursor!,
   );
   expect(next).toEqual({
-    items: [{ id: "movement-1", createdAt }],
+    items: [
+      {
+        id: "movement-1",
+        createdAt,
+        direction: "IN",
+        quantity: new Prisma.Decimal("1"),
+        quantityAfter: new Prisma.Decimal("3"),
+        quantityBefore: "2",
+        actorId: "owner",
+      },
+    ],
     nextCursor: null,
   });
   expect(findMany).toHaveBeenLastCalledWith(
@@ -354,6 +367,7 @@ it("permits ticket-only material reads just for a currently granted completed un
         sku: true,
         brand: true,
         colorCode: true,
+        packageNetQuantity: true,
         unit: true,
         isActive: true,
         stockQuantity: true,

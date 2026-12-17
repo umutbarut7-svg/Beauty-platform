@@ -487,6 +487,7 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         "id",
         "isActive",
         "name",
+        "packageNetQuantity",
         "sku",
         "stockQuantity",
         "unit",
@@ -1000,6 +1001,65 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     await expect(
       salonImport.apply(client, businessId, contacts),
     ).rejects.toMatchObject({ status: 409 });
+    // Confirmed net package quantity and measured partial contents. No real
+    // costs, no inferred per-variant count and no fractional sealed packages.
+    const pack = await client.request<{ ids: string[] }>(
+      base + "/products/import",
+      "POST",
+      {
+        idempotencyKey: randomUUID(),
+        products: [
+          {
+            sku: "PACK-TEST",
+            name: "Synthetic tube",
+            price: "1",
+            currency: "TRY",
+            unit: "G",
+            lowStockThreshold: "1",
+            packageNetQuantity: "25",
+          },
+        ],
+      },
+    );
+    const packId = pack.ids[0]!;
+    const path = base + "/products/" + packId + "/movements";
+    const command = {
+      expectedRevision: 0,
+      idempotencyKey: randomUUID(),
+      direction: "IN",
+      quantity: "55.125",
+      reason: "Measured synthetic packages",
+      packaging: {
+        netQuantity: "25",
+        wholePackages: "2",
+        looseQuantity: "5.125",
+      },
+    };
+    await expect(
+      client.request(path, "POST", { ...command, quantity: "55.124" }),
+    ).rejects.toMatchObject({ status: 409 });
+    const movement = await client.request(path, "POST", command);
+    expect(movement).toMatchObject({
+      quantityAfter: "55.125",
+      packaging: command.packaging,
+    });
+    expect(await client.request(path, "POST", command)).toEqual(movement);
+    expect(await client.request(path + "/page")).toMatchObject({
+      items: [
+        {
+          direction: "IN",
+          quantityBefore: "0",
+          quantityAfter: "55.125",
+          actorId: buyer.owner.id,
+          packaging: command.packaging,
+        },
+      ],
+    });
+    expect(
+      await db.inventoryMovement.count({
+        where: { businessId, productId: packId },
+      }),
+    ).toBe(1);
   } finally {
     await app?.close();
     vi.unstubAllEnvs();

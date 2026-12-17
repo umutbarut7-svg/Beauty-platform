@@ -16,7 +16,7 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
-import { COLOR_CODE } from "./inventory-quantities.js";
+import { COLOR_CODE, QUANTITY } from "./inventory-quantities.js";
 import type {
   AppointmentConsumptionDto,
   ImportProductsDto,
@@ -397,6 +397,9 @@ export class InventoryService {
       ...(p.colorCode !== undefined
         ? { colorCode: this.colorCode(p.colorCode) }
         : {}),
+      ...(p.packageNetQuantity !== undefined
+        ? { packageNetQuantity: this.packageNet(p.packageNetQuantity, p.unit) }
+        : {}),
       description: p.description?.trim(),
       price: new Prisma.Decimal(p.price).toFixed(2),
       lowStockThreshold: this.quantity(p.lowStockThreshold, p.unit).toString(),
@@ -527,7 +530,7 @@ export class InventoryService {
       where: { id: productId, businessId },
     });
     if (!product) throw new NotFoundException("Product not found");
-    const { expectedRevision, colorCode, ...data } = dto;
+    const { expectedRevision, colorCode, packageNetQuantity, ...data } = dto;
     if (data.b2bThumbnail !== undefined)
       data.b2bThumbnail = await productThumbnail(data.b2bThumbnail);
     if (data.name !== undefined && !data.name.trim())
@@ -542,12 +545,35 @@ export class InventoryService {
         ...(colorCode !== undefined
           ? { colorCode: this.colorCode(colorCode) }
           : {}),
+        ...(packageNetQuantity !== undefined
+          ? {
+              packageNetQuantity: this.packageNet(
+                packageNetQuantity,
+                product.unit,
+              ),
+            }
+          : {}),
         revision: { increment: 1 },
       },
     });
     if (changed.count !== 1)
       throw new ConflictException("Product changed; reload before saving");
     return { id: productId };
+  }
+  private packageNet(value: string, unit: string) {
+    if (value === "") return null;
+    if (
+      typeof value !== "string" ||
+      !QUANTITY.test(value) ||
+      (unit !== "G" && unit !== "ML")
+    )
+      throw new BadRequestException(
+        "Packaging requires a confirmed gram or milliliter quantity",
+      );
+    const net = this.quantity(value, unit);
+    if (!net.gt(0))
+      throw new BadRequestException("Positive packaging quantity required");
+    return net.toString();
   }
   async move(
     user: AuthenticatedUser,
@@ -563,8 +589,26 @@ export class InventoryService {
         dto.expectedRevision > 2147483646)
     )
       throw new BadRequestException("Invalid stock revision");
+    if (
+      dto.packaging &&
+      (dto.expectedRevision === undefined ||
+        !QUANTITY.test(dto.packaging.netQuantity) ||
+        !/^(?:0|[1-9]\d{0,11})$/.test(dto.packaging.wholePackages) ||
+        !QUANTITY.test(dto.packaging.looseQuantity))
+    )
+      throw new BadRequestException("Invalid packaging conversion");
+    const packaging = dto.packaging
+      ? {
+          netQuantity: new Prisma.Decimal(dto.packaging.netQuantity).toString(),
+          wholePackages: dto.packaging.wholePackages,
+          looseQuantity: new Prisma.Decimal(
+            dto.packaging.looseQuantity,
+          ).toString(),
+        }
+      : undefined;
     const payload = {
       productId,
+      ...(packaging ? { packaging } : {}),
       direction: dto.direction,
       quantity: new Prisma.Decimal(dto.quantity).toString(),
       reason: dto.reason.trim(),
@@ -595,6 +639,20 @@ export class InventoryService {
         const quantity = this.quantity(payload.quantity, product.unit);
         if (!quantity.gt(0))
           throw new BadRequestException("Movement quantity must be positive");
+        if (packaging) {
+          if (
+            !product.packageNetQuantity ||
+            !product.packageNetQuantity.eq(packaging.netQuantity) ||
+            (product.unit !== "G" && product.unit !== "ML") ||
+            !product.packageNetQuantity
+              .times(packaging.wholePackages)
+              .plus(packaging.looseQuantity)
+              .eq(quantity)
+          )
+            throw new ConflictException(
+              "Packaging conversion changed or does not equal actual quantity",
+            );
+        }
         const after =
           payload.direction === "IN"
             ? product.stockQuantity.plus(quantity)
@@ -627,6 +685,7 @@ export class InventoryService {
           productId,
           quantityAfter: after.toString(),
           unit: product.unit,
+          ...(packaging ? { packaging } : {}),
           ...(dto.expectedRevision === undefined
             ? {}
             : {
@@ -876,6 +935,7 @@ export class InventoryService {
           sku: true,
           brand: true,
           colorCode: true,
+          packageNetQuantity: true,
           unit: true,
           stockQuantity: true,
           isActive: true,
@@ -1090,6 +1150,9 @@ export class InventoryService {
             sku: product.sku,
             ...(product.brand ? { brand: product.brand } : {}),
             ...(product.colorCode ? { colorCode: product.colorCode } : {}),
+            ...(product.packageNetQuantity
+              ? { packageNetQuantity: product.packageNetQuantity.toString() }
+              : {}),
             unit: product.unit,
             quantity: quantity.toString(),
             quantityAfter: after.toString(),
@@ -1362,6 +1425,7 @@ export class InventoryService {
           sku: true,
           brand: true,
           colorCode: true,
+          packageNetQuantity: true,
           unit: true,
           isActive: true,
           stockQuantity: true,
@@ -1457,7 +1521,7 @@ export class InventoryService {
         quantityAfter: true,
         reason: true,
         createdAt: true,
-        operation: { select: { type: true, response: true } },
+        operation: { select: { type: true, response: true, actorId: true } },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take,
@@ -1467,8 +1531,28 @@ export class InventoryService {
         string,
         Prisma.JsonValue
       > | null;
+      const conversion = snapshot?.packaging;
+      const packageSnapshot =
+        conversion &&
+        typeof conversion === "object" &&
+        !Array.isArray(conversion) &&
+        typeof conversion.netQuantity === "string" &&
+        typeof conversion.wholePackages === "string" &&
+        typeof conversion.looseQuantity === "string"
+          ? {
+              netQuantity: conversion.netQuantity,
+              wholePackages: conversion.wholePackages,
+              looseQuantity: conversion.looseQuantity,
+            }
+          : undefined;
       return {
         ...movement,
+        actorId: operation.actorId,
+        quantityBefore: (movement.direction === "IN"
+          ? movement.quantityAfter.minus(movement.quantity)
+          : movement.quantityAfter.plus(movement.quantity)
+        ).toString(),
+        ...(packageSnapshot ? { packaging: packageSnapshot } : {}),
         ...(snapshot?.kind === "B2B_PURCHASE_RECEIPT" &&
         typeof snapshot.purchaseQuoteId === "string"
           ? { purchaseQuoteId: snapshot.purchaseQuoteId }

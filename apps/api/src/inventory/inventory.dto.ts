@@ -47,6 +47,10 @@ export class ProductInput {
   @IsString() @MinLength(1) @MaxLength(120) name!: string;
   @IsOptional() @IsString() @MaxLength(120) brand?: string;
   @IsOptional() @IsString() @Matches(COLOR_CODE) colorCode?: string;
+  @IsOptional()
+  @IsString()
+  @Matches(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$|^$/)
+  packageNetQuantity?: string;
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
   @IsString() @Matches(MONEY) price!: string;
   @IsISO4217CurrencyCode() currency!: string;
@@ -70,6 +74,10 @@ export class UpdateProductDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
   @IsOptional() @IsString() @MaxLength(120) brand?: string;
   @IsOptional() @IsString() @Matches(COLOR_CODE) colorCode?: string;
+  @IsOptional()
+  @IsString()
+  @Matches(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$|^$/)
+  packageNetQuantity?: string;
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
   @IsOptional() @IsString() @Matches(MONEY) price?: string;
   @IsOptional() @IsISO4217CurrencyCode() currency?: string;
@@ -77,7 +85,16 @@ export class UpdateProductDto {
   @IsOptional() @IsBoolean() isPublic?: boolean;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
+export class StockPackagingDto {
+  @IsString() @Matches(QUANTITY) netQuantity!: string;
+  @IsString() @Matches(/^(?:0|[1-9]\d{0,11})$/) wholePackages!: string;
+  @IsString() @Matches(QUANTITY) looseQuantity!: string;
+}
 export class StockMovementDto {
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StockPackagingDto)
+  packaging?: StockPackagingDto;
   @IsOptional() @IsInt() @Min(0) @Max(2147483646) expectedRevision?: number;
   @IsString() @Matches(/^[A-Za-z0-9._:-]{8,128}$/) idempotencyKey!: string;
   @IsIn(["IN", "OUT"]) direction!: "IN" | "OUT";

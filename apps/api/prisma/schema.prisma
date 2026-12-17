@@ -4443,6 +4443,7 @@ model CatalogProduct {
   sku               String
   name              String
   colorCode         String?             @db.VarChar(40)
+  packageNetQuantity Decimal?           @db.Decimal(15, 3)
   brand             String?
   description       String?
   price             Decimal             @db.Decimal(12, 2)
