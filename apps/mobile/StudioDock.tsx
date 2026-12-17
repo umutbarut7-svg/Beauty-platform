@@ -101,7 +101,7 @@ export function StudioDock({
     ? [
         ["discover", "Randevu al"],
         ["passport", "Bakımım"],
-        ["consultation", "Danışmanlık"],
+        ["consultation", "Görsel AI"],
       ]
     : shortcuts(access);
   function go(route: Route, section?: InsightSection) {
@@ -115,13 +115,21 @@ export function StudioDock({
   }
   return (
     <View style={s.dock}>
-      {expanded && <StudioTiles items={actions} busy={busy} open={go} />}
+      {expanded && (
+        <View accessibilityLabel="Hızlı işlem menüsü" style={s.quickMenu}>
+          <Text style={s.quickTitle}>Hızlı işlemler</Text>
+          <StudioTiles items={actions} busy={busy} open={go} />
+        </View>
+      )}
       <View style={s.bar}>
         {tabs.map(([route, label]) => {
           const quick = route === "quick",
             active = quick ? expanded : route === (home ? "home" : screen);
           const disabled =
-            busy || (!personal && !access.selected && route === "customers");
+            busy ||
+            (!personal &&
+              !access.selected &&
+              (route === "customers" || route === "bookings"));
           return (
             <Pressable
               key={route}
@@ -132,7 +140,7 @@ export function StudioDock({
               }
               disabled={disabled}
               onPress={() => go(route)}
-              style={s.tab}
+              style={[s.tab, active && !quick && s.tabActive]}
             >
               {quick ? (
                 <View style={s.orb}>
@@ -163,7 +171,22 @@ const styles = createThemedStyles((p) =>
       borderTopWidth: 1,
       borderColor: p.border,
       paddingHorizontal: 6,
-      paddingVertical: 6,
+      paddingVertical: 4,
+    },
+    quickMenu: {
+      paddingHorizontal: 5,
+      paddingTop: 7,
+      borderRadius: 16,
+      backgroundColor: p.surface,
+      borderWidth: 1,
+      borderColor: p.border,
+      marginBottom: 4,
+    },
+    quickTitle: {
+      color: p.text,
+      fontSize: 12,
+      fontWeight: "600",
+      paddingHorizontal: 6,
     },
     bar: { flexDirection: "row", alignItems: "center" },
     tab: {
@@ -171,8 +194,10 @@ const styles = createThemedStyles((p) =>
       minHeight: 54,
       alignItems: "center",
       justifyContent: "center",
-      gap: 4,
+      gap: 3,
+      borderRadius: 12,
     },
+    tabActive: { backgroundColor: p.raised },
     orb: {
       width: 44,
       height: 44,
@@ -201,8 +226,8 @@ const styles = createThemedStyles((p) =>
       alignItems: "center",
       justifyContent: "center",
       gap: 5,
-      minHeight: 62,
-      paddingVertical: 8,
+      minHeight: 54,
+      paddingVertical: 5,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: p.border,

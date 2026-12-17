@@ -5,6 +5,7 @@ import { Pressable, ScrollView, TextInput, View } from "react-native";
 import type { MvpCatalog } from "@beauty-platform/types";
 import { AppText as Text, formatPrice, useOrzellPalette } from "./ui";
 import { StudioIcon } from "./StudioIcon";
+import { groupPhoto } from "./service-photo-view";
 import { menuServices, serviceFamilies } from "./service-menu-filter";
 
 type Item = MvpCatalog["services"][number];
@@ -38,14 +39,15 @@ function Group({
   const title = [first.serviceGroup, first.subgroup]
     .filter(Boolean)
     .join(" · ");
+  const groupImage = groupPhoto(rows);
   const muted = { fontSize: 13, color: p.muted };
   const card = {
     backgroundColor: p.field,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: p.border,
-    padding: 11,
-    gap: 8,
+    padding: 9,
+    gap: 6,
     minHeight: 48,
   };
   const accent = { backgroundColor: p.raised, borderColor: p.lavender };
@@ -81,47 +83,72 @@ function Group({
           busy && { opacity: 0.6 },
         ]}
       >
-        <ServicePhoto url={row.catalogPhotoUrl} name={row.name} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {!grouped && <StudioIcon name="service" size={18} />}
-          <Text style={{ flex: 1, fontWeight: "600" }}>
-            {grouped &&
-            row.modelName &&
-            row.name.startsWith(first.serviceGroup + " · ")
-              ? row.modelName
-              : row.name}
-          </Text>
+        {grouped && <ServicePhoto url={row.catalogPhotoUrl} name={row.name} />}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
+          {!grouped && (
+            <ServicePhoto
+              thumbnail
+              url={row.catalogPhotoUrl}
+              name={row.name}
+              fallback={
+                <View
+                  style={{
+                    width: 42,
+                    height: 42,
+                    marginRight: 8,
+                    justifyContent: "center",
+                    alignItems: "center",
+                    backgroundColor: p.raised,
+                    borderRadius: 10,
+                  }}
+                >
+                  <StudioIcon name="service" size={20} />
+                </View>
+              }
+            />
+          )}
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text style={{ fontWeight: "600" }}>
+              {grouped &&
+              row.modelName &&
+              row.name.startsWith(first.serviceGroup + " · ")
+                ? row.modelName
+                : row.name}
+            </Text>
+            {!!row.description?.trim() && (
+              <Text numberOfLines={2} style={muted}>
+                {row.description.trim()}
+              </Text>
+            )}
+            {searching && grouped && !!row.series && (
+              <Text style={muted}>{row.series}</Text>
+            )}
+            {!!detail && <Text style={muted}>{detail}</Text>}
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "baseline",
+                gap: 5,
+              }}
+            >
+              {!!duration && (
+                <Text style={[muted, { marginRight: 7 }]}>{duration}</Text>
+              )}
+              <Text
+                style={{
+                  color: p.lavender,
+                  fontWeight: "600",
+                  fontSize: 14,
+                  flexShrink: 1,
+                }}
+              >
+                {price}
+              </Text>
+            </View>
+          </View>
           <Text style={{ color: p.lavender, fontSize: 17 }}>
             {chosen ? "✓" : "+"}
-          </Text>
-        </View>
-        {!!row.description?.trim() && (
-          <Text numberOfLines={2} style={muted}>
-            {row.description.trim()}
-          </Text>
-        )}
-        {searching && grouped && !!row.series && (
-          <Text style={muted}>{row.series}</Text>
-        )}
-        {!!detail && <Text style={muted}>{detail}</Text>}
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            gap: 5,
-          }}
-        >
-          {!!duration && <Text style={muted}>{duration}</Text>}
-          <Text
-            style={{
-              fontSize: 14,
-              fontWeight: "600",
-              color: p.lavender,
-              flexShrink: 1,
-            }}
-          >
-            {price}
           </Text>
         </View>
       </Pressable>
@@ -149,7 +176,26 @@ function Group({
             open && accent,
           ]}
         >
-          <StudioIcon name="service" size={19} />
+          <ServicePhoto
+            thumbnail
+            name={groupImage?.name ?? title}
+            url={groupImage?.url}
+            fallback={
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  marginRight: 8,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  backgroundColor: p.raised,
+                  borderRadius: 10,
+                }}
+              >
+                <StudioIcon name="service" size={20} />
+              </View>
+            }
+          />
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={{ fontWeight: "600" }}>{title}</Text>
             <Text style={muted}>
@@ -163,6 +209,7 @@ function Group({
                     .filter(Boolean)
                     .join(" · ")
                 : rows.length + " seçenek"}
+              {!active && groupImage ? " · örnek: " + groupImage.name : ""}
             </Text>
           </View>
           <Text style={{ color: p.lavender, fontSize: 19 }}>
