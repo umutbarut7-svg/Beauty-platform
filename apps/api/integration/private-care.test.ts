@@ -9,7 +9,7 @@ if (
   url !== process.env.DATABASE_URL
 )
   throw Error("Requires disposable CI database");
-it("isolates care plans, serializes competing writes, removes each consent and purges on soft deletion", async () => {
+const verifyCareIsolation = async () => {
   const db = new PrismaClient({ datasourceUrl: url });
   const make = () =>
     db.user.create({
@@ -49,6 +49,9 @@ it("isolates care plans, serializes competing writes, removes each consent and p
       api.save(a, change),
     ]);
     expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((x) => x.status === "rejected")).toMatchObject({
+      reason: { status: 409 },
+    });
     const revision = (await api.read(a))[0]!.revision;
     await expect(
       api.progress(a, {
@@ -97,4 +100,12 @@ it("isolates care plans, serializes competing writes, removes each consent and p
     await db.user.deleteMany({ where: { id: { in: [a.id, b.id] } } });
     await db.$disconnect();
   }
-});
+};
+
+// Bound the complete multi-step scenario on shared runners. Individual
+// transaction, lock and HTTP deadlines remain unchanged.
+it(
+  "isolates care plans, serializes competing writes, removes each consent and purges on soft deletion",
+  verifyCareIsolation,
+  15_000,
+);

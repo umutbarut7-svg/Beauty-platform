@@ -28,7 +28,7 @@ if (
 const db = new PrismaClient({ datasourceUrl: databaseUrl });
 afterAll(() => db.$disconnect());
 
-it("links internal B2B purchases, atomic deliveries and frozen service costs across tenant boundaries", async () => {
+const verifyProcurement = async () => {
   const key = randomUUID();
   const password = randomUUID();
   const passwordHash = await hash(password, 12);
@@ -880,4 +880,12 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
     await app?.close();
     vi.unstubAllEnvs();
   }
-});
+};
+
+// Bound the complete multi-step scenario on shared runners. Individual
+// transaction, lock and HTTP deadlines remain unchanged.
+it(
+  "links internal B2B purchases, atomic deliveries and frozen service costs across tenant boundaries",
+  verifyProcurement,
+  15_000,
+);
