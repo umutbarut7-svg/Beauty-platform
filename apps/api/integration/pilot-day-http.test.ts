@@ -963,6 +963,48 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       contribution: "7100",
       usage: [{ productId: local.id, quantity: "45", unit: "g" }],
     });
+    // New rolling periods use the same exact ledger amounts and immutable
+    // as-of time; a cursor must not be replayed for another period.
+    for (const days of [1, 7] as const) {
+      const report = await businessInventory.readServiceContribution(
+        client,
+        businessId,
+        undefined,
+        days,
+      );
+      expect(report.days).toBe(days);
+      expect(Date.parse(report.until) - Date.parse(report.since)).toBe(
+        days * 86400000,
+      );
+      expect(
+        report.items.find((row) => row.serviceId === model.id),
+      ).toMatchObject({
+        contribution: "7100",
+        materials: "900",
+        commission: "2000",
+      });
+    }
+    const contributionPath = `/businesses/${businessId}/products/service-contribution`;
+    for (const unauthorized of [visitor, vendor]) {
+      await expect(
+        unauthorized.request(contributionPath + "?days=1"),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+    const cutoff = Date.now() - 1;
+    const weeklyCursor = [businessId, cutoff, model.id, "TRY", 7].join(".");
+    await expect(
+      client.request(contributionPath + "?days=1&after=" + weeklyCursor),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      client.request(contributionPath + "?days=2"),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(
+      await client.request(contributionPath + "?days=7&after=" + weeklyCursor),
+    ).toMatchObject({
+      businessId,
+      days: 7,
+      until: new Date(cutoff).toISOString(),
+    });
     // The intervening variant edits advanced the catalogue revision.
     // The preview must preserve the physical delta and use the current revision.
     const latestProduct = await db.catalogProduct.findUniqueOrThrow({

@@ -686,23 +686,36 @@ export async function saveProductCost(
   return saved;
 }
 
+export type ContributionDays = 1 | 7 | 30;
+export const contributionPeriods = [
+  { days: 1, label: "Son 24 saat" },
+  { days: 7, label: "Son 7 gün" },
+  { days: 30, label: "Son 30 gün" },
+] as const;
+
 export async function readServiceContribution(
   api: Api,
   businessId: string,
   after?: string,
+  days: ContributionDays = 30,
 ) {
+  if (days !== 1 && days !== 7 && days !== 30)
+    throw new Error("Hizmet dönemi geçersiz.");
+  const query = [
+    ...(days === 30 ? [] : ["days=" + days]),
+    ...(after ? ["after=" + encodeURIComponent(after)] : []),
+  ].join("&");
   const r = object(
     await api.request(
-      base(businessId) +
-        "/service-contribution" +
-        (after ? "?after=" + encodeURIComponent(after) : ""),
+      base(businessId) + "/service-contribution" + (query ? "?" + query : ""),
     ),
   );
   if (
     r.businessId !== businessId ||
     typeof r.since !== "string" ||
     typeof r.until !== "string" ||
-    Date.parse(r.until) - Date.parse(r.since) !== 30 * 86_400_000 ||
+    Date.parse(r.until) - Date.parse(r.since) !== days * 86_400_000 ||
+    (r.days !== days && !(days === 30 && r.days === undefined)) ||
     typeof r.hasMore !== "boolean" ||
     !Array.isArray(r.items) ||
     r.items.length > 100
@@ -807,11 +820,17 @@ export async function readServiceContribution(
       contribution,
     };
   });
-  const [scope, stamp, service, currency] = after?.split(".") ?? [];
+  const parts = after?.split(".") ?? [];
+  const [scope, stamp, service, currency, cursorDays] = parts;
   const time = Date.parse(r.until);
   if (
     after &&
-    (scope !== businessId || String(time) !== stamp || !service || !currency)
+    (scope !== businessId ||
+      String(time) !== stamp ||
+      !service ||
+      !currency ||
+      parts.length !== (days === 30 ? 4 : 5) ||
+      cursorDays !== (days === 30 ? undefined : String(days)))
   )
     throw new Error("Hizmet dönemi değişti.");
   let previous = service ?? "",
@@ -826,7 +845,9 @@ export async function readServiceContribution(
     code = row.currency;
   }
   const nextCursor = r.hasMore
-    ? [businessId, time, previous, code].join(".")
+    ? [businessId, time, previous, code, ...(days === 30 ? [] : [days])].join(
+        ".",
+      )
     : null;
   if (
     (r.hasMore && items.length !== 100) ||
@@ -835,6 +856,7 @@ export async function readServiceContribution(
     throw new Error("Hizmet sayfası doğrulanamadı.");
   return {
     items,
+    days,
     since: r.since,
     until: r.until,
     hasMore: r.hasMore,
@@ -853,6 +875,7 @@ export async function moreServiceContribution(
     api,
     businessId,
     report.nextCursor,
+    report.days,
   );
   if (next.until !== report.until || next.since !== report.since)
     throw new Error("Hizmet dönemi değişti.");

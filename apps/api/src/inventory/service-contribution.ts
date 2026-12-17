@@ -43,6 +43,7 @@ export async function readServiceContribution(
   until: Date,
   afterService = "",
   afterCurrency = "",
+  days: 1 | 7 | 30 = 30,
 ) {
   const rows = await db.$queryRaw<ContributionRow[]>`
     WITH visits AS MATERIALIZED (
@@ -257,9 +258,16 @@ export async function readServiceContribution(
   return {
     nextCursor:
       rows.length > 100 && last
-        ? [businessId, until.getTime(), last.serviceId, last.currency].join(".")
+        ? [
+            businessId,
+            until.getTime(),
+            last.serviceId,
+            last.currency,
+            ...(days === 30 ? [] : [days]),
+          ].join(".")
         : null,
     businessId,
+    days,
     since,
     until,
     items: rows.slice(0, 100),

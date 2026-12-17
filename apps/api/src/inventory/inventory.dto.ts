@@ -23,8 +23,11 @@ const MONEY = /^\d{1,10}(?:\.\d{1,2})?$/;
 export class ContributionPageDto {
   @IsOptional()
   @IsString()
-  @Matches(/^[A-Za-z0-9_-]{1,64}\.\d{13}\.[A-Za-z0-9_-]{1,64}\.[A-Z]{3}$/)
+  @Matches(
+    /^[A-Za-z0-9_-]{1,64}\.\d{13}\.[A-Za-z0-9_-]{1,64}\.[A-Z]{3}(?:\.(?:1|7))?$/,
+  )
   after?: string;
+  @IsOptional() @IsIn(["1", "7", "30"]) days?: "1" | "7" | "30";
 }
 export class ProductPageDto {
   @IsOptional() @IsIn(["true"]) lowStock?: "true";

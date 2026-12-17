@@ -1,12 +1,12 @@
 import { ActionButton } from "./ActionButton";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import {
   businessInventory,
   formatMinorUnits,
   type MvpApiClient,
 } from "@beauty-platform/types";
-import { AppText as Text } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function ServiceContribution({
   api,
@@ -22,25 +22,63 @@ export function ServiceContribution({
   const [report, setReport] = useState<Awaited<
     ReturnType<typeof businessInventory.readServiceContribution>
   > | null>(null);
+  const palette = useOrzellPalette();
   return (
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header">Hizmet katkısı</Text>
       <Text>
-        Son 30 günde tamamlanan hizmetlerin tahsilatı, iadesi, sarf maliyeti ve
-        personel komisyonu. Genel giderler katkıya dahil değildir.
+        Tamamlanan hizmetler · tahsilat, iade, sarf ve prim. Genel giderler
+        hariç.
       </Text>
-      <ActionButton
-        title="Hizmet katkısını yükle"
-        disabled={busy}
-        onPress={() =>
-          void run(async () => {
-            setReport(null);
-            setReport(
-              await businessInventory.readServiceContribution(api, businessId),
-            );
-          })
-        }
-      />
+      <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
+        {businessInventory.contributionPeriods.map(({ days, label }) => (
+          <Pressable
+            key={days}
+            accessibilityRole="button"
+            accessibilityLabel={label + " hizmet katkısı"}
+            accessibilityState={{
+              selected: report?.days === days,
+              disabled: busy,
+            }}
+            disabled={busy}
+            onPress={() =>
+              void run(async () => {
+                setReport(null);
+                setReport(
+                  await businessInventory.readServiceContribution(
+                    api,
+                    businessId,
+                    undefined,
+                    days,
+                  ),
+                );
+              })
+            }
+            style={{
+              flexGrow: 1,
+              justifyContent: "center",
+              minHeight: 44,
+              paddingHorizontal: 8,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor:
+                report?.days === days ? palette.lavender : palette.border,
+              backgroundColor:
+                report?.days === days ? palette.raised : palette.surface,
+              opacity: busy ? 0.55 : 1,
+            }}
+          >
+            <Text
+              style={{
+                textAlign: "center",
+                fontWeight: report?.days === days ? "700" : "500",
+              }}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
       {report && !report.items.length && (
         <Text>Bu dönemde tamamlanmış hizmet bulunamadı.</Text>
       )}

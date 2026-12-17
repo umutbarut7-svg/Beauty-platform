@@ -107,6 +107,7 @@ export class InventoryService {
     user: AuthenticatedUser,
     businessId: string,
     after?: string,
+    days: "1" | "7" | "30" = "30",
   ) {
     this.enabled();
     await this.permissions.assertBusinessAccess(
@@ -114,12 +115,17 @@ export class InventoryService {
       businessId,
       "financial:read",
     );
+    if (days !== "1" && days !== "7" && days !== "30")
+      throw new BadRequestException("Invalid contribution period");
     const now = Date.now();
-    const [scope, stamp, service, currency] = after?.split(".") ?? [];
+    const parts = after?.split(".") ?? [];
+    const [scope, stamp, service, currency, cursorDays] = parts;
     const end = after ? Number(stamp) : now;
     if (
       after &&
       (scope !== businessId ||
+        parts.length !== (days === "30" ? 4 : 5) ||
+        cursorDays !== (days === "30" ? undefined : days) ||
         !service ||
         !currency ||
         !Number.isSafeInteger(end) ||
@@ -130,10 +136,11 @@ export class InventoryService {
     return readServiceContribution(
       this.db,
       businessId,
-      new Date(end - 30 * 86400000),
+      new Date(end - Number(days) * 86400000),
       new Date(end),
       service,
       currency,
+      Number(days) as 1 | 7 | 30,
     );
   }
 

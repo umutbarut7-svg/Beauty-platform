@@ -72,7 +72,12 @@ export class InventoryController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() query: ContributionPageDto,
   ) {
-    return this.inventory.serviceContribution(user, businessId, query.after);
+    return this.inventory.serviceContribution(
+      user,
+      businessId,
+      query.after,
+      query.days,
+    );
   }
   @Get("service-material-recipes/:serviceId")
   @Header("Cache-Control", "private, no-store")

@@ -313,15 +313,34 @@ export function BusinessFinance({
           Hizmet katkısı
         </h3>
         <p>
-          Son 30 günde tamamlanan hizmetlerin tahsilatı, iadesi, sarf maliyeti
-          ve personel komisyonu. Genel giderler katkıya dahil değildir.
+          Tamamlanan hizmetler · tahsilat, iade, sarf ve prim. Genel giderler
+          hariç.
         </p>
-        {btn("Hizmet katkısını yükle", async () => {
-          setContribution(null);
-          setContribution(
-            await businessInventory.readServiceContribution(api, businessId),
-          );
-        })}
+        <div role="group" aria-label="Hizmet katkısı dönemi">
+          {businessInventory.contributionPeriods.map(({ days, label }) => (
+            <button
+              key={days}
+              type="button"
+              aria-pressed={contribution?.days === days}
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  setContribution(null);
+                  setContribution(
+                    await businessInventory.readServiceContribution(
+                      api,
+                      businessId,
+                      undefined,
+                      days,
+                    ),
+                  );
+                })
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         {contribution && !contribution.items.length && (
           <p>Bu dönemde tamamlanmış hizmet bulunamadı.</p>
         )}
