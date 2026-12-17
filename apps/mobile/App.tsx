@@ -1,3 +1,5 @@
+import { ProductPicture } from "./ProductPicture";
+import { ServicePhoto } from "./ServicePhoto";
 import { PublishedCover } from "./PublishedCover";
 import { PublishedGoals } from "./PublishedGoals";
 import { ConsultationLayout } from "./ConsultationLayout";
@@ -357,9 +359,9 @@ export default function App() {
   const [searched, setSearched] = useState(false);
   const [catalog, setCatalog] = useState<MvpCatalog | null>(null);
   const [extraIds, setExtraIds] = useState<string[]>([]);
-  const [products, setProducts] = useState<bookingBasket.RequestedProduct[]>(
-    [],
-  );
+  const [products, setProducts] = useState<
+    (bookingBasket.RequestedProduct & { publicThumbnail?: string | null })[]
+  >([]);
   const [adding, setAdding] = useState(false);
   const [serviceCounts, setServiceCounts] = useState<Record<string, string>>(
     {},
@@ -2101,6 +2103,8 @@ export default function App() {
                                               ...products,
                                               {
                                                 productId: item.id,
+                                                publicThumbnail:
+                                                  item.publicThumbnail,
                                                 quantity: 1,
                                                 name: item.name,
                                                 price: item.price,
@@ -2169,13 +2173,102 @@ export default function App() {
                                 >
                                   Randevu sepeti
                                 </Text>
-                                {serviceBasket.map((s) => (
-                                  <View key={s.id}>
-                                    <Text style={styles.body}>
-                                      {basketServiceLabel(s)} ·{" "}
-                                      {s.durationMinutes} dk ·{" "}
-                                      {formatPrice(s.price, s.currency)}
+                                {staffId && (
+                                  <View
+                                    style={{
+                                      flexDirection: "row",
+                                      gap: 8,
+                                      alignItems: "center",
+                                      marginVertical: 8,
+                                    }}
+                                  >
+                                    <StudioIcon name="account" size={17} />
+                                    <Text
+                                      style={{
+                                        color: palette.lavender,
+                                        fontWeight: "600",
+                                      }}
+                                    >
+                                      {
+                                        basketStaff.find(
+                                          (person) => person.id === staffId,
+                                        )?.displayName
+                                      }
                                     </Text>
+                                  </View>
+                                )}
+                                {serviceBasket.map((s, index) => (
+                                  <View key={s.id}>
+                                    <View
+                                      style={{
+                                        flexDirection: "row",
+                                        alignItems: "center",
+                                        paddingVertical: 7,
+                                        borderTopWidth: 1,
+                                        borderColor: palette.border,
+                                      }}
+                                    >
+                                      <ServicePhoto
+                                        thumbnail
+                                        name={s.name}
+                                        url={s.catalogPhotoUrl}
+                                        fallback={
+                                          <View style={{ width: 36 }}>
+                                            <StudioIcon
+                                              name="service"
+                                              size={20}
+                                            />
+                                          </View>
+                                        }
+                                      />
+                                      <View style={{ flex: 1, gap: 4 }}>
+                                        <Text style={{ fontWeight: "600" }}>
+                                          {basketServiceLabel(s)}
+                                        </Text>
+                                        <Text style={styles.small}>
+                                          {s.durationMinutes} dk ·{" "}
+                                          {catalogLines[index]?.price
+                                            ? formatPrice(
+                                                catalogLines[index]!.price,
+                                                s.currency,
+                                              )
+                                            : "Adedi kontrol et"}
+                                        </Text>
+                                      </View>
+                                      {s.id !== serviceId && (
+                                        <Pressable
+                                          disabled={busy}
+                                          accessibilityRole="button"
+                                          accessibilityLabel={
+                                            basketServiceLabel(s) +
+                                            " hizmetini çıkar"
+                                          }
+                                          style={{
+                                            width: 44,
+                                            height: 44,
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                          }}
+                                          onPress={() => {
+                                            setServiceCounts((old) => ({
+                                              ...old,
+                                              ["id:" + s.id]: "1",
+                                            }));
+                                            setAvailabilityNotice("");
+                                            setExtraIds(
+                                              extraIds.filter(
+                                                (id) => id !== s.id,
+                                              ),
+                                            );
+                                            setSlots([]);
+                                            setPendingSlot(null);
+                                            setEmptyQuote("");
+                                          }}
+                                        >
+                                          <StudioIcon name="close" size={16} />
+                                        </Pressable>
+                                      )}
+                                    </View>
                                     {bookingBasket.perUnit(s.measure) && (
                                       <ServiceUnits
                                         service={s}
@@ -2193,61 +2286,114 @@ export default function App() {
                                         }}
                                       />
                                     )}
-                                    {s.id !== serviceId &&
-                                      button(
-                                        basketServiceLabel(s) +
-                                          " hizmetini çıkar",
-                                        async () => {
-                                          setServiceCounts((old) => ({
-                                            ...old,
-                                            ["id:" + s.id]: "1",
-                                          }));
-                                          setAvailabilityNotice("");
-                                          setExtraIds(
-                                            extraIds.filter(
-                                              (id) => id !== s.id,
-                                            ),
-                                          );
-                                          setSlots([]);
-                                          setPendingSlot(null);
-                                        },
-                                        true,
-                                      )}
                                   </View>
                                 ))}
                                 {products.map((p) => (
-                                  <View key={p.productId}>
-                                    <Text style={styles.body}>
-                                      {p.name} · {p.quantity} ×{" "}
-                                      {formatPrice(p.price, p.currency)} ·{" "}
-                                      {formatPrice(
-                                        bookingBasket.total([p], p.currency),
-                                        p.currency,
-                                      )}
-                                    </Text>
-                                    {button(
-                                      p.name + " − 1",
-                                      async () => {
-                                        setProducts(
-                                          products.flatMap((x) =>
-                                            x !== p
-                                              ? [x]
-                                              : p.quantity === 1
-                                                ? []
-                                                : [
-                                                    {
-                                                      ...p,
-                                                      quantity: p.quantity - 1,
-                                                    },
-                                                  ],
-                                          ),
-                                        );
-                                        setPendingSlot(null);
-                                      },
-                                      true,
-                                    )}
+                                  <View
+                                    key={p.productId}
+                                    style={{
+                                      borderTopWidth: 1,
+                                      borderColor: palette.border,
+                                      flexDirection: "row",
+                                      gap: 6,
+                                      alignItems: "center",
+                                      paddingVertical: 8,
+                                    }}
+                                  >
+                                    <ProductPicture
+                                      value={p.publicThumbnail}
+                                      size={40}
+                                    />
+                                    <View style={{ flex: 1 }}>
+                                      <Text style={{ fontWeight: "600" }}>
+                                        {p.name}
+                                      </Text>
+                                      <Text style={styles.small}>
+                                        {formatPrice(
+                                          bookingBasket.total([p], p.currency),
+                                          p.currency,
+                                        )}
+                                      </Text>
+                                    </View>
+                                    {([-1, 1] as const).map((delta) => (
+                                      <View
+                                        key={delta}
+                                        style={{
+                                          flexDirection: "row",
+                                          alignItems: "center",
+                                        }}
+                                      >
+                                        {delta === 1 && (
+                                          <Text>{p.quantity}</Text>
+                                        )}
+                                        <Pressable
+                                          accessibilityRole="button"
+                                          accessibilityLabel={
+                                            p.name +
+                                            (delta === 1 ? " + 1" : " − 1")
+                                          }
+                                          disabled={
+                                            busy ||
+                                            (delta === 1 && p.quantity === 99)
+                                          }
+                                          style={{
+                                            width: 44,
+                                            height: 44,
+                                            justifyContent: "center",
+                                            alignItems: "center",
+                                          }}
+                                          onPress={() => {
+                                            setProducts((old) =>
+                                              old
+                                                .map((x) =>
+                                                  x.productId === p.productId
+                                                    ? {
+                                                        ...x,
+                                                        quantity: Math.min(
+                                                          99,
+                                                          x.quantity + delta,
+                                                        ),
+                                                      }
+                                                    : x,
+                                                )
+                                                .filter((x) => x.quantity > 0),
+                                            );
+                                            setPendingSlot(null);
+                                          }}
+                                        >
+                                          <Text
+                                            style={{
+                                              fontSize: 22,
+                                              color: palette.lavender,
+                                            }}
+                                          >
+                                            {delta === 1 ? "+" : "−"}
+                                          </Text>
+                                        </Pressable>
+                                      </View>
+                                    ))}
                                   </View>
                                 ))}
+                                {products.length > 0 && !invalidUnits && (
+                                  <Text style={styles.small}>
+                                    Hizmetler{" "}
+                                    {formatPrice(
+                                      bookingBasket.total(
+                                        catalogLines,
+                                        selectedService.currency,
+                                      ),
+                                      selectedService.currency,
+                                    )}{" "}
+                                    · Ürünler{" "}
+                                    {formatPrice(
+                                      bookingBasket.total(
+                                        products,
+                                        selectedService.currency,
+                                      ),
+                                      selectedService.currency,
+                                    )}
+                                  </Text>
+                                )}
                                 <View
                                   style={{
                                     flexDirection: "row",
@@ -2735,12 +2881,11 @@ export default function App() {
                                       pendingSlot.quote.currency,
                                     ) +
                                     ". "}
-                                Onayladığında randevu talebin işletmeye
-                                iletilir. Bu adımda ödeme alınmaz.
+                                Şimdi ödeme alınmaz.
                               </Text>
                               {products.length > 0 && (
                                 <Text style={styles.price}>
-                                  Ürünlerle birlikte tahmini toplam ·{" "}
+                                  Tahmini toplam ·{" "}
                                   {formatPrice(
                                     bookingBasket.total(
                                       [
@@ -2804,7 +2949,9 @@ export default function App() {
                                   setPendingSlot(null);
                                   setSlots([]);
                                   setAvailabilityNotice(
-                                    "Saat, fiyat veya süre değişti. Güncel seçenekleri yeniden açıp onayla.",
+                                    products.length
+                                      ? "Saat, fiyat veya stok değişmiş olabilir. Ürünleri yenileyip sepeti ve saati tekrar onayla."
+                                      : "Saat, fiyat veya süre değişti. Güncel seçenekleri yeniden açıp onayla.",
                                   );
                                   return;
                                 }
