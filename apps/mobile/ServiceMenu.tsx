@@ -43,7 +43,8 @@ function Group({
   const title = [first.serviceGroup, first.subgroup]
     .filter(Boolean)
     .join(" · ");
-  const groupImage = groupPhoto(rows);
+  const groupImage = groupPhoto(options);
+  const headerImage = active ? groupPhoto(rows, active) : groupImage;
   const muted = { fontSize: 13, color: p.muted };
   const card = {
     backgroundColor: p.field,
@@ -226,8 +227,8 @@ function Group({
         >
           <ServicePhoto
             thumbnail
-            name={groupImage?.name ?? title}
-            url={groupImage?.url}
+            name={headerImage?.name ?? title}
+            url={headerImage?.url}
             fallback={
               <View
                 style={{

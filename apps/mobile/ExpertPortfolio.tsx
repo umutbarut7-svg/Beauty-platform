@@ -8,12 +8,16 @@ export function ExpertPortfolio({
   links,
   name,
   initiallyOpen = false,
+  onChoose,
+  busy = false,
   portraitUrl,
   refresh,
 }: {
   links?: string[];
   name: string;
   initiallyOpen?: boolean;
+  onChoose?: () => void;
+  busy?: boolean;
   portraitUrl?: string;
   refresh?: () => Promise<string[] | undefined>;
 }) {
@@ -90,6 +94,31 @@ export function ExpertPortfolio({
           {open ? "−" : "+"}
         </Text>
       </Pressable>
+      {onChoose && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={name + " ile rezervasyona devam et"}
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={onChoose}
+          style={{
+            minHeight: 44,
+            borderRadius: 12,
+            backgroundColor: colors.raised,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: busy ? 0.55 : 1,
+          }}
+        >
+          <StudioIcon name="bookings" size={16} />
+          <Text
+            style={{ marginLeft: 7, fontWeight: "600", color: colors.lavender }}
+          >
+            Uzmanı seç ›
+          </Text>
+        </Pressable>
+      )}
       {open && checking && (
         <Text style={{ color: colors.muted }}>
           Yayın izni kontrol ediliyor…
@@ -175,7 +204,7 @@ export function ExpertPortfolio({
                   />
                 ))}
               <Text style={{ color: colors.lavender }}>
-                {kind === "Fotoğraf" ? "Fotoğrafı aç" : kind} ↗
+                {kind === "Fotoğraf" ? "Fotoğrafı aç" : kind} ›
               </Text>
             </Pressable>
           ))}

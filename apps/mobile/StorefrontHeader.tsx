@@ -98,6 +98,13 @@ export function StorefrontHeader({
       if (id === portfolioEpoch.current) setPortfolioError(true);
     }
   }
+  function selectExpert(id: string) {
+    if (busy || !onChooseExpert) return;
+    portfolioEpoch.current++;
+    setPanel(null);
+    setPublished(undefined);
+    onChooseExpert(id);
+  }
   const action = {
     flexGrow: 1,
     flexBasis: 68,
@@ -276,6 +283,12 @@ export function StorefrontHeader({
               name={person.displayName}
               links={person.portfolioLinks}
               portraitUrl={person.publicAvatarUrl}
+              busy={busy}
+              onChoose={
+                onChooseExpert && person.services.length > 0
+                  ? () => selectExpert(person.id)
+                  : undefined
+              }
               initiallyOpen
             />
           ))}
@@ -322,7 +335,7 @@ export function StorefrontHeader({
                     person.displayName + " ile rezervasyona devam et"
                   }
                   disabled={busy}
-                  onPress={() => onChooseExpert(person.id)}
+                  onPress={() => selectExpert(person.id)}
                   style={{ minHeight: 44, justifyContent: "center" }}
                 >
                   <Text style={{ color: p.lavender, fontWeight: "600" }}>
