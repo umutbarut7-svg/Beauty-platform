@@ -5,11 +5,14 @@ import {
   photoDimensions,
   photoEncoding,
   checkConsultationFrame,
+  checkFrameMetrics,
+  type FrameMetrics,
   type PhotoPreparationOptions,
 } from "./photo-upload";
 
 export type NativePhotoAsset = {
   uri: string;
+  frameMetrics?: FrameMetrics;
   width: number;
   height: number;
 };
@@ -99,6 +102,8 @@ export async function prepareNativePhoto(
       // a too-small actual consultation frame and remove its temporary JPEG.
       if (options.requireConsultationFrame)
         checkConsultationFrame(output.width, output.height);
+      if (options.requireConsultationFrame && output.frameMetrics)
+        checkFrameMetrics(output.frameMetrics);
       const outputSize = photoDimensions(output.width, output.height);
       const file = await io.inspect(output.uri);
       if (

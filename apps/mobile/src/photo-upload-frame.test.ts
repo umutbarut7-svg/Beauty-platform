@@ -4,7 +4,7 @@ import { prepareWebPhoto } from "../photo-upload";
 const jpeg = () =>
   new Blob([Uint8Array.from([255, 216, 255, 224])], { type: "image/jpeg" });
 
-function browserFrame(width: number, height: number, tone = 100) {
+function browserFrame(width: number, height: number, tone?: number) {
   class DecodedImage {
     naturalWidth = width;
     naturalHeight = height;
@@ -19,7 +19,12 @@ function browserFrame(width: number, height: number, tone = 100) {
     fillRect: vi.fn(),
     drawImage: vi.fn(),
     getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({
-      data: new Uint8ClampedArray(w * h * 4).fill(tone),
+      data:
+        tone === undefined
+          ? Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+              Math.floor(i / 4) % 2 ? 160 : 90,
+            )
+          : new Uint8ClampedArray(w * h * 4).fill(tone),
     })),
   };
   const canvas = {
@@ -74,6 +79,7 @@ describe("decoded web consultation frame", () => {
 it.each([
   [0, "siyah"],
   [255, "beyaz"],
+  [121, "ayrıntı"],
 ] as const)(
   "rejects a clipped consultation before encoding (%i)",
   async (tone, reason) => {

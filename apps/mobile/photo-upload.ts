@@ -52,32 +52,76 @@ export function checkConsultationFrame(width: number, height: number) {
     );
 }
 
-// Limit rejection to nearly fully clipped frames. Background colour and
-// complexion alone must not be treated as a suitability score.
+export type FrameMetrics = {
+  count: number;
+  dark: number;
+  light: number;
+  edges: number;
+};
+// This detects extreme clipping and almost featureless frames only.
+// It neither identifies the subject nor assigns a beauty or health score.
+export function checkFrameMetrics(metrics: FrameMetrics) {
+  const { count, dark, light, edges } = metrics;
+  if (
+    ![count, dark, light, edges].every(
+      (n) => Number.isSafeInteger(n) && n >= 0 && n <= count,
+    ) ||
+    count === 0 ||
+    dark + light > count
+  )
+    throw new PhotoPreparationError(
+      "Görüntü kontrol edilemedi. Yeni bir fotoğraf seçin.",
+    );
+  if (dark >= count * 0.99 || light >= count * 0.99)
+    throw new PhotoPreparationError(
+      dark > light
+        ? "Kare neredeyse tamamen siyah. Işığı artırıp yeniden çekin."
+        : "Kare neredeyse tamamen beyaz. Parlamayı azaltıp yeniden çekin.",
+    );
+  if (edges < count * 0.0005)
+    throw new PhotoPreparationError(
+      "Yeterli ayrıntı görünmüyor. Kamerayı sabitleyip seçilen alana odaklanın.",
+    );
+}
 function checkExposure(
   context: CanvasRenderingContext2D,
   width: number,
   height: number,
 ) {
   const { data } = context.getImageData(0, 0, width, height);
-  let black = 0,
-    white = 0;
-  const count = width * height;
+  const gray = (i: number) =>
+    (77 * data[i]! + 150 * data[i + 1]! + 29 * data[i + 2]!) >> 8;
+  let edges = 0;
+  const row = 4 * width;
+  for (let y = 1; y < height - 1; y += 3)
+    for (let x = 1; x < width - 1; x += 3) {
+      const i = 4 * (y * width + x);
+      if (
+        Math.abs(
+          gray(i) * 4 -
+            gray(i - 4) -
+            gray(i + 4) -
+            gray(i - row) -
+            gray(i + row),
+        ) >= 12
+      )
+        edges++;
+    }
+  let dark = 0,
+    light = 0;
   for (let i = 0; i < data.length; i += 4) {
-    const red = data[i]!,
-      green = data[i + 1]!,
-      blue = data[i + 2]!;
-    if (red <= 5 && green <= 5 && blue <= 5) black++;
-    if (red >= 250 && green >= 250 && blue >= 250) white++;
+    if (data[i]! <= 5 && data[i + 1]! <= 5 && data[i + 2]! <= 5) dark++;
+    if (data[i]! >= 250 && data[i + 1]! >= 250 && data[i + 2]! >= 250) light++;
   }
-  if (black >= count * 0.99 || white >= count * 0.99)
-    throw new PhotoPreparationError(
-      black > white
-        ? "Kare neredeyse tamamen siyah. Işığı artırıp yeniden çekin."
-        : "Kare neredeyse tamamen beyaz. Parlamayı azaltıp yeniden çekin.",
-    );
+  const count = width * height;
+  const samples = Math.ceil((width - 2) / 3) * Math.ceil((height - 2) / 3);
+  checkFrameMetrics({
+    count,
+    dark,
+    light,
+    edges: Math.floor((edges * count) / samples),
+  });
 }
-
 export type PhotoPreparationOptions = { requireConsultationFrame?: boolean };
 
 export async function prepareWebPhoto(

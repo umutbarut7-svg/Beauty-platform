@@ -212,3 +212,26 @@ describe("native photo preparation", () => {
     );
   });
 });
+
+it.each([
+  [10000, 0, 0, "siyah"],
+  [0, 10000, 0, "beyaz"],
+  [0, 0, 1, "ayrıntı"],
+  [0, 0, 10001, "kontrol"],
+] as const)(
+  "rejects unusable native consultation output and cleans its temporary file (%i, %i, %i)",
+  async (dark, light, edges, message) => {
+    const io = fixture();
+    const encode = io.encode;
+    io.encode = async (...args) => ({
+      ...(await encode(...args)),
+      frameMetrics: { count: 10000, dark, light, edges },
+    });
+    await expect(
+      prepareNativePhoto(asset, io, { requireConsultationFrame: true }),
+    ).rejects.toThrow(message);
+    expect(io.remove).toHaveBeenCalledExactlyOnceWith(
+      "file:///cache/prepared-1.jpg",
+    );
+  },
+);
