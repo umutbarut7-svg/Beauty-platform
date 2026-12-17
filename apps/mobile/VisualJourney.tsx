@@ -7,6 +7,8 @@ import {
 import { activeConsultations, activePhotoConsents } from "./visual-history";
 import { withUploadConsent } from "./visual-upload-consent";
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
+import { withCurrentPlan } from "./report-action";
+import { reportServiceTerm } from "./care-catalog";
 import { ReportPhoto } from "./ReportPhoto";
 import type { ReactNode } from "react";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
@@ -602,6 +604,29 @@ export function VisualJourney({
   }
   const verifiedReport = visibleVisualReport(session, Date.now(), area);
   const currentReport = reportOpen ? verifiedReport : null;
+  const serviceArea =
+    area === "HAIR" ? "hair" : area === "SKIN" ? "skin" : "nail";
+  const discoveryTerm =
+    currentReport?.status === "PLAN"
+      ? reportServiceTerm(serviceArea, currentReport.searchQuery)
+      : undefined;
+  async function fromCurrentPlan(action: () => void) {
+    if (!session || currentReport?.status !== "PLAN" || busy || withdrawing)
+      return;
+    const epoch = generation.current,
+      visibility = reportVisibility.current;
+    await withCurrentPlan(
+      api,
+      session,
+      area,
+      () =>
+        epoch === generation.current &&
+        visibility === reportVisibility.current &&
+        (!AppState.currentState || AppState.currentState === "active"),
+      denyReport,
+      action,
+    );
+  }
   const focusCurrent = useEffectEvent(focusReport);
   const closeDenied = useEffectEvent(denyReport);
   const closeDraft = useEffectEvent(onReportClosed);
@@ -1207,36 +1232,7 @@ export function VisualJourney({
                           disabled={busy || withdrawing}
                           style={{ minHeight: 44, justifyContent: "center" }}
                           onPress={() =>
-                            void run(async () => {
-                              const epoch = generation.current,
-                                visibility = reportVisibility.current;
-                              try {
-                                const fresh =
-                                  await api.request<MvpVisualSession>(
-                                    "/mvp/v1/visual/sessions/" +
-                                      encodeURIComponent(session.id) +
-                                      query,
-                                  );
-                                if (
-                                  epoch !== generation.current ||
-                                  visibility !== reportVisibility.current
-                                )
-                                  return;
-                                if (
-                                  fresh.id !== session.id ||
-                                  fresh.attempts !== session.attempts ||
-                                  fresh.status !== "PLAN" ||
-                                  visibleVisualReport(fresh, Date.now(), area)
-                                    ?.steps[i] !== line
-                                ) {
-                                  denyReport();
-                                  return;
-                                }
-                                onPlan(line);
-                              } catch {
-                                if (epoch === generation.current) denyReport();
-                              }
-                            })
+                            void run(() => fromCurrentPlan(() => onPlan(line)))
                           }
                         >
                           <Text
@@ -1253,12 +1249,17 @@ export function VisualJourney({
                   </View>
                 ))}
               </View>
-              {area === "HAIR" && (
+              {discoveryTerm && (
                 <Pressable
                   accessibilityRole="button"
-                  disabled={busy}
+                  accessibilityLabel={
+                    discoveryTerm + " için hizmet ve uzman keşfet"
+                  }
+                  disabled={busy || withdrawing}
                   onPress={() =>
-                    onExplore(currentReport.searchQuery.trim().slice(0, 120))
+                    void run(() =>
+                      fromCurrentPlan(() => onExplore(discoveryTerm)),
+                    )
                   }
                   style={[styles.button, { backgroundColor: palette.raised }]}
                 >
@@ -1266,17 +1267,14 @@ export function VisualJourney({
                     Hizmet ve uzman keşfet ›
                   </Text>
                   <Text style={styles.reportMeta}>
-                    {currentReport.searchQuery} · Aramadan önce
-                    düzenleyebilirsin.
+                    {discoveryTerm} · Aramadan önce düzenleyebilirsin.
                   </Text>
                 </Pressable>
               )}
               <PlanDiscovery
                 key={session.id + ":" + session.attempts + ":" + area}
                 api={api}
-                area={
-                  area === "HAIR" ? "hair" : area === "SKIN" ? "skin" : "nail"
-                }
+                area={serviceArea}
                 goal={intent}
                 busy={busy || withdrawing}
                 browse={browse}

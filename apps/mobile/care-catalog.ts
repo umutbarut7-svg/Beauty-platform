@@ -37,6 +37,14 @@ const terms: Record<Area, string[]> = {
   skin: ["cilt bakımı", "yüz bakımı", "nem bakımı"],
   nail: ["manikür", "pedikür", "nail art", "kalıcı oje", "tırnak bakımı"],
 };
+// Never copy free-form provider output into discovery. Only a canonical,
+// non-clinical label from the selected area may prefill the editable field.
+export function reportServiceTerm(area: Area, query: string) {
+  const candidate = query.trim().normalize("NFC").toLocaleLowerCase("tr-TR");
+  return terms[area].find(
+    (label) => label.toLocaleLowerCase("tr-TR") === candidate,
+  );
+}
 function isExactGoal(area: Area, goal: string) {
   const requested = normalize(goal);
   return terms[area].some((term) => normalize(term) === requested);
