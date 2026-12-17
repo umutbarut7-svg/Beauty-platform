@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   cashRecovery as r,
   financialCash as c,
@@ -54,6 +54,7 @@ export function BusinessCashDesk({
       command: r.RecoveryCommand;
     } | null>(null),
     [notice, setNotice] = useState("");
+  const writing = useRef(false);
   const btn = (label: string, fn: () => Promise<void>) => (
     <button type="button" disabled={busy} onClick={() => void run(fn)}>
       {label}
@@ -133,6 +134,8 @@ export function BusinessCashDesk({
     }
   }
   async function act(fn: () => Promise<unknown>, success: string) {
+    if (writing.current) return;
+    writing.current = true;
     setJournal(null);
     setDraft(null);
     setHistory(null);
@@ -140,9 +143,22 @@ export function BusinessCashDesk({
     setNotice(
       "Sonuç belirsizse yeni işlem oluşturmayın; aynı fiziksel para hareketini tekrarlamayın. Sunucu kaydını yenileyin.",
     );
-    await fn();
-    await load();
-    setNotice(success);
+    try {
+      await fn();
+      try {
+        await load();
+        setNotice(success);
+      } catch {
+        setJournal(null);
+        setData(null);
+        setNotice(
+          success +
+            " Güncel kasa okunamadı. İşlemi tekrarlamadan kasayı yenileyin.",
+        );
+      }
+    } finally {
+      writing.current = false;
+    }
   }
   async function historyPage() {
     const shift = data?.current ?? data?.lastClosed;

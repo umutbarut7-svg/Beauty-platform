@@ -67,9 +67,8 @@ export function parseRecovery(
     r.actorId !== actorId ||
     !resourceId(r.id) ||
     !resourceId(r.requestId) ||
-    !["PREPARED", "DISPATCHED", "COMPLETED", "CANCELLED"].includes(
-      String(r.status),
-    ) ||
+    typeof r.status !== "string" ||
+    !["PREPARED", "DISPATCHED", "COMPLETED", "CANCELLED"].includes(r.status) ||
     typeof r.createdAt !== "string" ||
     !Number.isFinite(Date.parse(r.createdAt))
   )
@@ -98,7 +97,8 @@ export async function readCashRecovery(
   );
   if (
     completed.some((v) => v.status !== "COMPLETED") ||
-    new Set(completed.map((v) => v.id)).size !== completed.length
+    new Set(completed.map((v) => v.id)).size !== completed.length ||
+    new Set(completed.map((v) => v.requestId)).size !== completed.length
   )
     throw new Error("Invalid completed history");
   const pending =
@@ -108,7 +108,9 @@ export async function readCashRecovery(
   if (
     pending &&
     ((pending.status !== "PREPARED" && pending.status !== "DISPATCHED") ||
-      completed.some((v) => v.id === pending.id))
+      completed.some(
+        (v) => v.id === pending.id || v.requestId === pending.requestId,
+      ))
   )
     throw new Error("Invalid pending status");
   if (
@@ -149,7 +151,13 @@ export async function executeRecovery(
   actorId: string,
   operation: Recovery,
 ) {
-  if (!resourceId(operation.id)) throw new Error("Invalid recovery ID");
+  if (
+    !resourceId(operation.id) ||
+    !resourceId(operation.requestId) ||
+    (operation.status !== "PREPARED" && operation.status !== "DISPATCHED")
+  )
+    throw new Error("Invalid pending recovery");
+  const command = parseRecoveryCommand(operation.command);
   const row = parseRecovery(
     await api.request<unknown>(
       path(businessId, actorId) + "/" + operation.id + "/execute",
@@ -161,7 +169,7 @@ export async function executeRecovery(
   if (
     row.id !== operation.id ||
     row.requestId !== operation.requestId ||
-    JSON.stringify(row.command) !== JSON.stringify(operation.command) ||
+    JSON.stringify(row.command) !== JSON.stringify(command) ||
     row.status !== "COMPLETED"
   )
     throw new Error("Recovery completion mismatch");

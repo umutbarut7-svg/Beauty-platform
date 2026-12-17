@@ -222,13 +222,22 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       if (current !== epoch.current) return;
       setRecovery(null);
       setData(null);
-      await reload(current);
-      if (current === epoch.current)
+      const verified =
+        action === "cancel"
+          ? "Gönderilmemiş işlem iptal edildi."
+          : "Kasa işlemi doğrulandı.";
+      try {
+        await reload(current);
+        if (current === epoch.current) setMessage(verified);
+      } catch {
+        if (current !== epoch.current) return;
+        setData(null);
+        setChecked(false);
         setMessage(
-          action === "cancel"
-            ? "Gönderilmemiş işlem iptal edildi."
-            : "Kasa işlemi doğrulandı.",
+          verified +
+            " Güncel kasa okunamadı. İşlemi tekrarlamadan kasayı yenileyin.",
         );
+      }
     } catch (error) {
       if (current === epoch.current) {
         setDraft(null);
