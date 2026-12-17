@@ -119,6 +119,7 @@ export function ProductInventory({
     currency: string;
   } | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState<ProductImportRow[]>([]);
   const [selected, setSelected] =
@@ -320,7 +321,24 @@ export function ProductInventory({
   }
   return (
     <View style={styles.panel}>
-      <Text style={styles.title}>Stok takibi</Text>
+      <View style={styles.listHeader}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Stok takibi
+        </Text>
+        {loaded && !selected && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stokları yenile"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => void run(async () => load(false, lowOnly))}
+            style={styles.listRefresh}
+          >
+            <StudioIcon name="inventory" size={17} />
+            <Text style={styles.restockText}>Yenile</Text>
+          </Pressable>
+        )}
+      </View>
       {!!message && (
         <Text accessibilityRole="alert" style={styles.body}>
           {message}
@@ -355,18 +373,34 @@ export function ProductInventory({
       )}
       {!selected && (
         <>
-          {button(
-            lowOnly
-              ? "Tüm ürünler"
-              : loaded
-                ? "Stokları yenile"
-                : "Stokları getir",
-            async () => {
-              await load(false, false);
-              setMessage("Ürün kayıtları yüklendi.");
-            },
+          {!loaded && button("Stokları getir", () => load(false, false))}
+          {loaded && (
+            <View style={styles.listFilters}>
+              {([false, true] as const).map((filter) => (
+                <Pressable
+                  key={String(filter)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    filter ? "Eksilen stokları göster" : "Tüm ürünler"
+                  }
+                  accessibilityState={{
+                    selected: lowOnly === filter,
+                    disabled: busy || lowOnly === filter,
+                  }}
+                  disabled={busy || lowOnly === filter}
+                  onPress={() => void run(async () => load(false, filter))}
+                  style={[
+                    styles.listFilter,
+                    lowOnly === filter && styles.selected,
+                  ]}
+                >
+                  <Text style={styles.tabText}>
+                    {filter ? "Kritik stok" : "Tüm ürünler"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           )}
-          {button("Eksilen stokları göster", () => load(false, true))}
           {loaded && (
             <>
               {!products.length && (
@@ -381,7 +415,10 @@ export function ProductInventory({
                 return (
                   <View
                     key={product.id}
-                    style={[styles.card, level.restock && styles.selected]}
+                    style={[
+                      styles.listCard,
+                      level.restock && styles.listCritical,
+                    ]}
                   >
                     <Pressable
                       accessibilityRole="button"
@@ -389,7 +426,7 @@ export function ProductInventory({
                       accessibilityState={{ disabled: busy }}
                       accessibilityHint={`${stockStatusLabels[level.status]}. Mevcut stok ${product.stockQuantity.replace(".", ",")} ${unitLabel[product.unit]}`}
                       disabled={busy}
-                      style={styles.productMain}
+                      style={styles.listMain}
                       onPress={() => {
                         setSelected(product);
                         setTab("movement");
@@ -420,39 +457,51 @@ export function ProductInventory({
                         </View>
                         <Text style={styles.price}>›</Text>
                       </View>
-                      <View style={styles.metrics}>
-                        <View style={styles.metric}>
-                          <Text style={styles.body}>Mevcut stok</Text>
-                          <Text style={styles.heading}>
+                      <View style={styles.listMetrics}>
+                        <View style={styles.listMetric}>
+                          <Text style={styles.listMeta}>Mevcut stok</Text>
+                          <Text style={styles.listValue}>
                             {product.stockQuantity.replace(".", ",")}{" "}
                             {unitLabel[product.unit]}
                           </Text>
                         </View>
-                        <View style={styles.metric}>
-                          <Text style={styles.body}>Uyarı eşiği</Text>
-                          <Text style={styles.heading}>
+                        <View style={styles.listMetric}>
+                          <Text style={styles.listMeta}>Uyarı eşiği</Text>
+                          <Text style={styles.listValue}>
                             {product.lowStockThreshold.replace(".", ",")}{" "}
                             {unitLabel[product.unit]}
                           </Text>
                         </View>
                       </View>
                       <StockGauge item={product} />
-                      <Text style={styles.body}>
+                      <Text style={styles.listMeta}>
                         {stockStatusLabels[level.status]} ·{" "}
                         {product.isPublic ? "Müşteriye açık" : "İşletmeye özel"}
                       </Text>
                     </Pressable>
                     {level.restock && (
-                      <View style={styles.restock}>
-                        <Text style={styles.restockText}>
+                      <View style={styles.listRestock}>
+                        <Text style={[styles.restockText, { flex: 1 }]}>
                           {level.shortage !== "0"
-                            ? `Eşiğe ulaşmak için ${level.shortage.replace(".", ",")} ${unitLabel[product.unit]} eksik`
+                            ? `Eşiğe ${level.shortage.replace(".", ",")} ${unitLabel[product.unit]} eksik`
                             : "Uyarı eşiğinde veya stok tükendi"}
                         </Text>
-                        {button(
-                          `${product.name} için tedarikçi bul`,
-                          async () => onRestock(product.name, product.unit),
-                        )}
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${product.name} için tedarikçi bul`}
+                          accessibilityState={{ disabled: busy }}
+                          disabled={busy}
+                          onPress={() =>
+                            void run(async () =>
+                              onRestock(product.name, product.unit),
+                            )
+                          }
+                          style={styles.listRestockAction}
+                        >
+                          <Text style={styles.restockText}>
+                            Tedarikçi bul ›
+                          </Text>
+                        </Pressable>
                       </View>
                     )}
                   </View>
@@ -808,72 +857,90 @@ export function ProductInventory({
         </>
       )}
       {loaded && !selected && !pendingImport && (
-        <>
-          <Text style={styles.heading}>Toplu ürün ekle</Text>
-          <Text style={styles.body}>
-            Başlıksız en fazla 50 satır yapıştır. Sütun sırası ürün kodu, ad,
-            marka, fiyat, para birimi, birim (UNIT / ML / G) ve eşik. Sonuna
-            açılış miktarı ve birim maliyet ekleyebilirsin. Maliyet için finans
-            yetkisi gerekir. Boş stok sıfır, boş maliyet bilinmiyor kabul
-            edilir.
-          </Text>
-          <TextInput
-            accessibilityLabel="Toplu ürün satırları"
-            multiline
-            style={[styles.input, styles.paste]}
-            editable={!busy}
-            value={paste}
-            onChangeText={(value) => {
-              setPaste(value);
-              setPreview([]);
-            }}
-            maxLength={50000}
-            placeholderTextColor={palette.muted}
-            placeholder="Tablodan kopyalanan satırları yapıştır"
-          />
-          {button("Ürün listesini önizle", async () => {
-            try {
-              setPreview(parseProductRows(paste));
-              setMessage("");
-            } catch (error) {
-              setPreview([]);
-              setMessage(
-                error instanceof Error ? error.message : "Listeyi kontrol et.",
-              );
+        <View style={styles.card}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              importOpen ? "Toplu ürün eklemeyi kapat" : "Toplu ürün ekle"
             }
-          })}
-          {!!preview.length && (
-            <View style={styles.card}>
-              <Text style={styles.heading}>
-                {preview.length} ürün eklenmeye hazır
-              </Text>
-              {preview.map((p) => (
-                <Text key={p.sku} style={styles.body}>
-                  {p.sku} · {p.name} · {formatPrice(p.price, p.currency)}
-                  {"\n"}Açılış {p.openingQuantity ?? "0"} {unitLabel[p.unit]} ·
-                  Birim maliyet{" "}
-                  {p.unitCost === undefined
-                    ? "belirtilmedi"
-                    : p.unitCost + " " + p.currency}
-                </Text>
-              ))}
+            accessibilityState={{ expanded: importOpen, disabled: busy }}
+            disabled={busy}
+            style={styles.listHeader}
+            onPress={() => setImportOpen((open) => !open)}
+          >
+            <Text style={styles.heading}>Toplu ürün ekle</Text>
+            <Text style={styles.restockText}>{importOpen ? "−" : "›"}</Text>
+          </Pressable>
+          {importOpen && (
+            <>
               <Text style={styles.body}>
-                Yeni ürünler işletmeye özel kaydedilir. Müşteri görünürlüğünü
-                ürün kartından açabilirsin.
+                Başlıksız en fazla 50 satır yapıştır. Sütun sırası ürün kodu,
+                ad, marka, fiyat, para birimi, birim (UNIT / ML / G) ve eşik.
+                Sonuna açılış miktarı ve birim maliyet ekleyebilirsin. Maliyet
+                için finans yetkisi gerekir. Boş stok sıfır, boş maliyet
+                bilinmiyor kabul edilir.
               </Text>
-              {button("Önizlenen ürünleri onayla ve kaydet", async () => {
-                const command =
-                  pendingImportStore.get(scope) ??
-                  businessInventory.prepareProductImport(
-                    businessId,
-                    randomUUID(),
-                    paste,
+              <TextInput
+                accessibilityLabel="Toplu ürün satırları"
+                multiline
+                style={[styles.input, styles.paste]}
+                editable={!busy}
+                value={paste}
+                onChangeText={(value) => {
+                  setPaste(value);
+                  setPreview([]);
+                }}
+                maxLength={50000}
+                placeholderTextColor={palette.muted}
+                placeholder="Tablodan kopyalanan satırları yapıştır"
+              />
+              {button("Ürün listesini önizle", async () => {
+                try {
+                  setPreview(parseProductRows(paste));
+                  setMessage("");
+                } catch (error) {
+                  setPreview([]);
+                  setMessage(
+                    error instanceof Error
+                      ? error.message
+                      : "Listeyi kontrol et.",
                   );
-                await submitImport(command);
+                }
               })}
-            </View>
+              {!!preview.length && (
+                <View style={styles.card}>
+                  <Text style={styles.heading}>
+                    {preview.length} ürün eklenmeye hazır
+                  </Text>
+                  {preview.map((p) => (
+                    <Text key={p.sku} style={styles.body}>
+                      {p.sku} · {p.name} · {formatPrice(p.price, p.currency)}
+                      {"\n"}Açılış {p.openingQuantity ?? "0"}{" "}
+                      {unitLabel[p.unit]} · Birim maliyet{" "}
+                      {p.unitCost === undefined
+                        ? "belirtilmedi"
+                        : p.unitCost + " " + p.currency}
+                    </Text>
+                  ))}
+                  <Text style={styles.body}>
+                    Yeni ürünler işletmeye özel kaydedilir. Müşteri
+                    görünürlüğünü ürün kartından açabilirsin.
+                  </Text>
+                  {button("Önizlenen ürünleri onayla ve kaydet", async () => {
+                    const command =
+                      pendingImportStore.get(scope) ??
+                      businessInventory.prepareProductImport(
+                        businessId,
+                        randomUUID(),
+                        paste,
+                      );
+                    await submitImport(command);
+                  })}
+                </View>
+              )}
+            </>
           )}
-        </>
+        </View>
       )}
     </View>
   );
@@ -912,12 +979,61 @@ const useStyles = createThemedStyles((palette) =>
       justifyContent: "center",
     },
     productIdentity: { flex: 1, minWidth: 0 },
-    productMain: { gap: 10, minHeight: 48 },
-    restock: {
-      padding: 10,
+    listHeader: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 6,
+    },
+    listRefresh: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      minHeight: 44,
+      paddingHorizontal: 7,
+    },
+    listFilters: { flexDirection: "row", gap: 6 },
+    listFilter: {
+      flex: 1,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.field,
+      borderColor: palette.border,
+      borderWidth: 1,
       borderRadius: 12,
+      paddingHorizontal: 8,
+    },
+    listCard: {
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.field,
+      borderRadius: 16,
+      padding: 10,
+      marginTop: 6,
+      gap: 3,
+    },
+    listCritical: { borderColor: palette.lavender },
+    listMain: { gap: 4, minHeight: 48 },
+    listMetrics: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingTop: 6,
+      borderTopColor: palette.border,
+      borderTopWidth: 1,
+    },
+    listMetric: { flex: 1, minWidth: 0 },
+    listMeta: { color: palette.muted, fontSize: 12, lineHeight: 17 },
+    listValue: { color: palette.text, fontSize: 16, fontWeight: "700" },
+    listRestock: { flexDirection: "row", alignItems: "center", gap: 6 },
+    listRestockAction: {
+      minHeight: 44,
+      justifyContent: "center",
+      borderRadius: 11,
       backgroundColor: palette.raised,
-      gap: 8,
+      paddingHorizontal: 10,
     },
     restockText: { color: palette.lavender, fontSize: 13, lineHeight: 20 },
     historyLabel: { color: palette.muted, width: "100%", fontSize: 13 },

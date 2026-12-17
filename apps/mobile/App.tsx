@@ -3456,16 +3456,32 @@ export default function App() {
             )}
             {mode === "business" && screen === "inventory" && business && (
               <>
-                {button(
-                  "İşletmeme dön",
-                  async () => setScreen("workspace"),
-                  true,
-                )}
-                {button(
-                  "Tedarikçiler ve teklifler",
-                  async () => setScreen("b2b"),
-                  true,
-                )}
+                <View style={styles.row}>
+                  <View style={styles.grow}>
+                    {button(
+                      "İşletmeme dön",
+                      async () => setScreen("workspace"),
+                      true,
+                    )}
+                  </View>
+                  <View style={styles.grow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Tedarikçiler ve teklifler"
+                      disabled={busy}
+                      style={[
+                        styles.button,
+                        styles.secondaryButton,
+                        busy && styles.disabled,
+                      ]}
+                      onPress={() => void run(async () => setScreen("b2b"))}
+                    >
+                      <Text style={[styles.buttonText, styles.secondaryText]}>
+                        Tedarik ve teklif
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
                 <Text style={styles.title}>{business.name}</Text>
                 <InventoryWorkspace
                   key={JSON.stringify([user.id, business.id])}
