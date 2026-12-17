@@ -2366,6 +2366,126 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     ).rejects.toMatchObject({ status: 409 });
     expect(await hoursCount()).toBe(2);
     expect(await auditCount()).toBe(2);
+    // Synthetic mixed-unit formula. Similar names must not merge different colours.
+    {
+      const visit = await db.appointment.create({
+        data: {
+          businessId,
+          businessCustomerId: profileId,
+          serviceId: model.id,
+          staffId,
+          status: "COMPLETED",
+          startsAt: new Date(mixedVisit.endsAt.getTime() + 3600000),
+          endsAt: new Date(mixedVisit.endsAt.getTime() + 7200000),
+          price: "1000",
+          currency: "TRY",
+        },
+      });
+      const path = base + "/appointments/" + visit.id + "/materials";
+      const quantities = ["200", "185", "60", "25"];
+      const products = await Promise.all(
+        quantities.map((_, i) =>
+          db.catalogProduct.create({
+            data: {
+              businessId,
+              sku: "MIX-" + i,
+              name: i < 2 ? "Supply " + i : "Test tint",
+              brand: "Synthetic " + i,
+              colorCode: i < 2 ? null : "T-0" + i,
+              unit: i === 0 ? "UNIT" : "G",
+              stockQuantity: "300",
+              price: "10",
+              currency: "TRY",
+              unitCost: String(i + 1),
+              costCurrency: "TRY",
+            },
+          }),
+        ),
+      );
+      const payload = {
+        reason: "Synthetic mixed formula",
+        items: products.map((p, i) => ({
+          productId: p.id,
+          serviceId: model.id,
+          quantity: quantities[i]!,
+        })),
+      };
+      const estimate = await previewAppointmentMaterials(
+        client,
+        businessId,
+        visit.id,
+        payload,
+      );
+      expect(estimate.costPreview).toMatchObject({
+        status: "AVAILABLE",
+        totalMinor: "85000",
+      });
+      const receipt = await recordAppointmentMaterials(
+        client,
+        businessId,
+        visit.id,
+        { ...payload, expectedProducts: estimate.expectedProducts },
+      );
+      const tint = receipt.items.find(
+        (line) => line.productId === products[3]!.id,
+      )!;
+      expect(tint).toMatchObject({
+        brand: "Synthetic 3",
+        colorCode: "T-03",
+        quantity: "25",
+      });
+      const change = {
+        expectedOperationId: receipt.operationId,
+        items: [{ movementId: tint.movementId, quantity: "20" }],
+      };
+      const check = await client.request<{
+        products: { productId: string; expectedRevision: number }[];
+      }>(path + "/correction-preview", "POST", change);
+      expect(check).toMatchObject({
+        costPreview: { status: "AVAILABLE", deltaMinor: "-2000" },
+      });
+      const correct = () =>
+        client.request(path + "/corrections", "POST", {
+          ...change,
+          reason: "Synthetic weight adjustment",
+          expectedProducts: check.products.map(
+            ({ productId, expectedRevision }) => ({
+              productId,
+              expectedRevision,
+            }),
+          ),
+        });
+      const corrected = await correct();
+      expect(await correct()).toEqual(corrected);
+      expect(await client.request(path)).toMatchObject({
+        consumption: {
+          correctionRevision: 1,
+          items: expect.arrayContaining([
+            expect.objectContaining({ colorCode: "T-02", quantity: "60" }),
+            expect.objectContaining({
+              colorCode: "T-03",
+              quantity: "20",
+              originalQuantity: "25",
+            }),
+          ]),
+        },
+      });
+      const stocks = await db.catalogProduct.findMany({
+        where: { businessId, id: { in: products.map((p) => p.id) } },
+        orderBy: { sku: "asc" },
+      });
+      expect(stocks.map((p) => p.stockQuantity.toString())).toEqual([
+        "100",
+        "115",
+        "240",
+        "280",
+      ]);
+      expect(
+        await db.inventoryMovement.count({
+          where: { businessId, appointmentId: visit.id },
+        }),
+      ).toBe(5);
+    }
   } finally {
     await app?.close();
     vi.unstubAllEnvs();

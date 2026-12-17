@@ -1,3 +1,4 @@
+import { materialLabel } from "./material-label";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
@@ -607,8 +608,11 @@ export function AppointmentMaterials({
                 <Pressable
                   key={product.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`${product.name} sarf olarak seç`}
-                  aria-pressed={selected?.id === product.id}
+                  accessibilityLabel={`${materialLabel(product)} · stok ${product.stockQuantity} ${unitLabel[product.unit]} · sarf olarak seç`}
+                  accessibilityState={{
+                    selected: selected?.id === product.id,
+                    disabled: busy,
+                  }}
                   disabled={busy}
                   style={[
                     styles.card,
@@ -620,10 +624,7 @@ export function AppointmentMaterials({
                   }}
                 >
                   <Text style={styles.body}>
-                    {product.name} ·{" "}
-                    {product.brand ? product.brand + " · " : ""}
-                    {product.colorCode ? product.colorCode + " · " : ""}
-                    {product.sku} · Stok: {product.stockQuantity}{" "}
+                    {materialLabel(product)} · Stok: {product.stockQuantity}{" "}
                     {unitLabel[product.unit]}
                   </Text>
                 </Pressable>
@@ -633,7 +634,7 @@ export function AppointmentMaterials({
               {selected && (
                 <>
                   <TextInput
-                    accessibilityLabel="Kullanılan sarf miktarı"
+                    accessibilityLabel={`${materialLabel(selected)} kullanılan sarf miktarı, ${unitLabel[selected.unit]}`}
                     placeholder={`Kullanılan miktar (${unitLabel[selected.unit]})`}
                     placeholderTextColor={palette.muted}
                     style={styles.input}
@@ -703,11 +704,7 @@ export function AppointmentMaterials({
                 >
                   <Text style={styles.body}>
                     {line.serviceId ? label(line.serviceId) + " · " : ""}
-                    {line.product.name} ·{" "}
-                    {line.product.colorCode
-                      ? line.product.colorCode + " · "
-                      : ""}
-                    {line.product.sku} ·{" "}
+                    {materialLabel(line.product)} ·{" "}
                     {review
                       ? line.quantity + " " + unitLabel[line.product.unit]
                       : unitLabel[line.product.unit]}
@@ -721,7 +718,7 @@ export function AppointmentMaterials({
                   </Text>
                   {!review && (
                     <TextInput
-                      accessibilityLabel={`${line.product.name} ${line.serviceId ? (label(line.serviceId) ?? "") : ""} gerçek sarf miktarı`}
+                      accessibilityLabel={`${materialLabel(line.product)} ${line.serviceId ? (label(line.serviceId) ?? "") : ""} gerçek sarf miktarı, ${unitLabel[line.product.unit]}`}
                       value={line.quantity}
                       onChangeText={(value) => {
                         setLines((old) =>
@@ -741,7 +738,7 @@ export function AppointmentMaterials({
                   )}
                   {!review &&
                     button(
-                      `${line.product.name} sarf listesinden çıkar`,
+                      `${materialLabel(line.product)} ${line.serviceId ? label(line.serviceId) : ""} sarf listesinden çıkar`,
                       async () =>
                         setLines((old) => old.filter((item) => item !== line)),
                     )}
@@ -820,11 +817,11 @@ export function AppointmentMaterials({
                       <Text style={styles.heading}>Onay sonrası stok</Text>
                       {preview.products.map((product) => (
                         <Text key={product.productId} style={styles.body}>
-                          {
+                          {materialLabel(
                             lines.find(
                               (line) => line.product.id === product.productId,
-                            )?.product.name
-                          }{" "}
+                            )?.product,
+                          )}{" "}
                           · {product.stockBefore} → {product.stockAfter}{" "}
                           {unitLabel[product.unit]}
                         </Text>
@@ -842,12 +839,12 @@ export function AppointmentMaterials({
                                   key={product.productId}
                                   style={styles.body}
                                 >
-                                  {
+                                  {materialLabel(
                                     lines.find(
                                       (line) =>
                                         line.product.id === product.productId,
-                                    )?.product.name
-                                  }{" "}
+                                    )?.product,
+                                  )}{" "}
                                   ·{" "}
                                   {formatMinorUnits(
                                     product.costMinor,

@@ -1,3 +1,4 @@
+import { materialLabel } from "./material-label";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
@@ -191,10 +192,7 @@ export function MaterialCorrectionPanel({
                 );
                 return (
                   <View key={line.movementId} style={styles.row}>
-                    <Text style={styles.heading}>
-                      {item?.productName}
-                      {item?.colorCode ? " · " + item.colorCode : ""}
-                    </Text>
+                    <Text style={styles.heading}>{materialLabel(item)}</Text>
                     <Text style={styles.body}>{item?.serviceName}</Text>
                     <View style={styles.summaryLine}>
                       <Text style={styles.heading}>
@@ -243,8 +241,7 @@ export function MaterialCorrectionPanel({
                         return (
                           <View key={product.productId} style={styles.row}>
                             <Text style={styles.body}>
-                              {item?.productName}
-                              {item?.colorCode ? " · " + item.colorCode : ""}
+                              {materialLabel(item)}
                             </Text>
                             <Text style={styles.heading}>
                               {money(product.beforeMinor)} →{" "}
@@ -298,10 +295,7 @@ export function MaterialCorrectionPanel({
                 <>
                   {state.items.map((line) => (
                     <View key={line.movementId} style={styles.row}>
-                      <Text style={styles.heading}>
-                        {line.productName}
-                        {line.colorCode ? " · " + line.colorCode : ""}
-                      </Text>
+                      <Text style={styles.heading}>{materialLabel(line)}</Text>
                       <View style={styles.summaryLine}>
                         <Text style={[styles.body, styles.service]}>
                           {line.serviceName}
@@ -311,8 +305,9 @@ export function MaterialCorrectionPanel({
                             accessibilityLabel={
                               line.serviceName +
                               " " +
-                              line.productName +
-                              " yeni miktar"
+                              materialLabel(line) +
+                              " yeni miktar, " +
+                              unit[line.unit]
                             }
                             style={[styles.input, styles.quantity]}
                             keyboardType="decimal-pad"
@@ -387,8 +382,7 @@ export function MaterialCorrectionPanel({
                         return (
                           <View key={line.movementId}>
                             <Text style={styles.heading}>
-                              {item?.productName}
-                              {item?.colorCode ? " · " + item.colorCode : ""}
+                              {materialLabel(item)}
                             </Text>
                             <View style={styles.summaryLine}>
                               <Text style={styles.body}>
@@ -445,8 +439,14 @@ const useStyles = createThemedStyles((palette) =>
       padding: 10,
       gap: 4,
     },
-    inputRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-    quantity: { flexGrow: 0, minWidth: 76, textAlign: "right" },
+    inputRow: {
+      flexDirection: "row",
+      maxWidth: "100%",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: 6,
+    },
+    quantity: { flexGrow: 0, flexShrink: 1, minWidth: 76, textAlign: "right" },
     input: {
       flexGrow: 1,
       color: palette.text,
