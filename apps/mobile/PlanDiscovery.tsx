@@ -3,7 +3,7 @@ import { Pressable, TextInput, View } from "react-native";
 import type { MvpApiClient, discoveryCategories } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { StudioIcon } from "./StudioIcon";
-import { planCategories } from "./care-catalog";
+import { planDiscoveryChoices } from "./care-catalog";
 import type { Area } from "./care-plan";
 
 export type BrowsePlan = (
@@ -28,7 +28,9 @@ export function PlanDiscovery({
   const [open, show] = useState(false);
   const [loading, wait] = useState(false);
   const [editing, edit] = useState(false);
-  const [options, display] = useState<ReturnType<typeof planCategories>>();
+  const [choices, display] =
+    useState<ReturnType<typeof planDiscoveryChoices>>();
+  const [expanded, expand] = useState(false);
   const [failed, fail] = useState(false);
   const lock = useRef(false);
   async function lookup() {
@@ -38,12 +40,13 @@ export function PlanDiscovery({
     wait(true);
     fail(false);
     display(undefined);
+    expand(false);
     try {
       // Only the public catalogue is requested. The goal stays on this device.
       const catalog = await api.request<unknown>("/categories/discovery");
-      const matches = planCategories(catalog, area, term);
+      const matches = planDiscoveryChoices(catalog, area, term);
       display(matches);
-      edit(matches.length === 0);
+      edit(!matches.exact.length && !matches.manual.length);
     } catch {
       fail(true);
     } finally {
@@ -52,6 +55,9 @@ export function PlanDiscovery({
     }
   }
   const disabled = loading || busy;
+  const manual = !!choices && !choices.exact.length;
+  const options = choices?.exact.length ? choices.exact : choices?.manual;
+  const visibleOptions = manual && !expanded ? options?.slice(0, 6) : options;
   const action = (title: string, onPress: () => void) => (
     <Pressable
       disabled={disabled}
@@ -139,10 +145,12 @@ export function PlanDiscovery({
           )}
           {!!options?.length && (
             <Text style={{ fontSize: 13, fontWeight: "600" }}>
-              Yazdığın hizmet adı katalogda bulundu.
+              {manual
+                ? "Doğrudan eşleşme yok. Bu alandaki hizmetlerden kendin seç."
+                : "Yazdığın hizmet adı katalogda bulundu."}
             </Text>
           )}
-          {options?.map((item) => (
+          {visibleOptions?.map((item) => (
             <Pressable
               key={item.id}
               disabled={disabled}
@@ -165,6 +173,10 @@ export function PlanDiscovery({
               <Text style={{ color: p.lavender }}>›</Text>
             </Pressable>
           ))}
+          {manual &&
+            !expanded &&
+            (options?.length ?? 0) > 6 &&
+            action("Daha fazla hizmet", () => expand(true))}
           {!loading &&
             !editing &&
             !failed &&
@@ -186,6 +198,7 @@ export function PlanDiscovery({
                 onChangeText={(v) => {
                   set(v);
                   display(undefined);
+                  expand(false);
                   fail(false);
                 }}
               />

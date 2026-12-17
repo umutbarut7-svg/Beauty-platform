@@ -16,7 +16,13 @@ const terms: Record<Area, string[]> = {
   hair: [
     "saç kesimi",
     "saç bakımı",
+    "saç boyama",
+    "komple boya",
     "dip boya",
+    "dip açma boyama",
+    "cila",
+    "babylight",
+    "transparan boya",
     "balyaj",
     "ombre",
     "sombre",
@@ -31,15 +37,32 @@ const terms: Record<Area, string[]> = {
   skin: ["cilt bakımı", "yüz bakımı", "nem bakımı"],
   nail: ["manikür", "pedikür", "nail art", "kalıcı oje", "tırnak bakımı"],
 };
-export function planCategories(raw: unknown, area: Area, goal: string) {
+function isExactGoal(area: Area, goal: string) {
   const requested = normalize(goal);
-  if (!terms[area].some((term) => normalize(term) === requested)) return [];
-  // The same published parent and globally unique IDs apply to both personal
-  // plans and the broad category directory. An unclassified service or broad
-  // subcategory cannot establish suitability for an area.
-  return publishedOptions(raw, area === "nail" ? "nails" : area).filter(
+  return terms[area].some((term) => normalize(term) === requested);
+}
+function areaOptions(raw: unknown, area: Area) {
+  // Published parent and globally unique IDs are required for every area.
+  return publishedOptions(raw, area === "nail" ? "nails" : area);
+}
+function exactOptions(options: ReturnType<typeof areaOptions>, goal: string) {
+  const requested = normalize(goal);
+  return options.filter(
     (item) => normalize(item.label.split(" · ")[0] ?? "") === requested,
   );
+}
+export function planCategories(raw: unknown, area: Area, goal: string) {
+  if (!isExactGoal(area, goal)) return [];
+  return exactOptions(areaOptions(raw, area), goal);
+}
+
+// Manual browsing is not an analysis or inference. Only show the selected
+// area's existing safe catalogue choices, and distinguish them from an exact
+// user-entered service name. Never forward the goal or the photo.
+export function planDiscoveryChoices(raw: unknown, area: Area, goal: string) {
+  const options = areaOptions(raw, area);
+  const exact = isExactGoal(area, goal) ? exactOptions(options, goal) : [];
+  return { exact, manual: exact.length ? [] : options };
 }
 
 // User-selected catalogue goals. No photos, personal notes or profile attributes.

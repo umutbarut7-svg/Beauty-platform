@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { planCategories } from "./care-catalog";
+import { planCategories, planDiscoveryChoices } from "./care-catalog";
 const group = {
   name: "Güzellik",
   id: "g",
@@ -92,4 +92,43 @@ it("rejects unclassified services, duplicate identifiers across groups, and broa
   expect(
     planCategories([group, duplicateParent], "skin", "Cilt bakımı"),
   ).toEqual([]);
+});
+
+it("offers separately labelled manual choices only within the selected published area", () => {
+  expect(planDiscoveryChoices([group], "hair", "balyaj")).toEqual({
+    exact: [
+      { id: "1", field: "serviceTypeId", label: "Balyaj · Kadın Kuaförü" },
+    ],
+    manual: [],
+  });
+  expect(planDiscoveryChoices([group], "skin", "akne")).toEqual({
+    exact: [],
+    manual: [
+      { id: "2", field: "serviceTypeId", label: "Cilt bakımı · Cilt Bakımı" },
+    ],
+  });
+  expect(
+    planDiscoveryChoices([group], "hair", "balyaj istemiyorum").exact,
+  ).toEqual([]);
+  expect(planDiscoveryChoices([group], "nail", "manikür")).toEqual({
+    exact: [],
+    manual: [],
+  });
+  expect(() => planDiscoveryChoices(null, "hair", "balyaj")).toThrow();
+});
+it("allows exact explicit hair-colour goals only when correctly classified", () => {
+  const catalog = [
+    {
+      ...group,
+      serviceTypes: [
+        ...group.serviceTypes,
+        { id: "4", name: "Babylight", subcategoryId: "h" },
+        { id: "5", name: "Cila", subcategoryId: "other" },
+      ],
+    },
+  ];
+  expect(planCategories(catalog, "hair", "babylight").map((x) => x.id)).toEqual(
+    ["4"],
+  );
+  expect(planCategories(catalog, "hair", "cila")).toEqual([]);
 });
