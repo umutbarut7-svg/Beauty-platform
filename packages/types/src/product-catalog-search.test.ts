@@ -137,3 +137,46 @@ it("synchronizes hidden cards without accepting new prices or losing a pending o
   expect(depleted.cart).toEqual(state.cart);
   expect(depleted.goods?.items).toEqual([]);
 });
+
+it("keeps both quantities distinct and only blocks the cart with a stale price or limit", () => {
+  const line = {
+    productId: product.id,
+    name: product.name,
+    currency: "TRY",
+    quantity: 2,
+    price: "125.5",
+  };
+  const render = (price: string, quantity: number, cartPrice: string) => {
+    const state: State = {
+      goods: { items: [product], nextCursor: null },
+      goodsQuery: "",
+      cart: [{ ...line, price: cartPrice }],
+    };
+    const props: Props = {
+      mode: "shop",
+      businessId: "salon",
+      api: { request: vi.fn() } as never,
+      busy: false,
+      run: (fn) => fn(),
+      catalogView: {
+        query: "",
+        appointmentCurrency: "TRY",
+        appointmentProducts: [{ ...line, price, quantity }],
+        addToAppointment: vi.fn(),
+      },
+    };
+    return cards(props, state, vi.fn(), () => "unused").find(
+      (row) => row.product,
+    )!;
+  };
+  const both = render("125.5", 3, "125.5");
+  expect(both.basketSummary).toBe("Ürün sepetinde 2 adet · Randevuda 3 adet");
+  expect(both.actions).toHaveLength(2);
+  expect(render("125.49", 3, "125.50").actions.map((a) => a.label)).toEqual([
+    "Bir adet daha ekle",
+  ]);
+  expect(render("125.50", 3, "125.49").actions.map((a) => a.label)).toEqual([
+    "Randevuya ekle · " + product.name,
+  ]);
+  expect(render("125.50", 99, "125.49").actions).toEqual([]);
+});

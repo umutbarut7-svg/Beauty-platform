@@ -159,6 +159,19 @@ export function ProductOrders(props: productOrders.Props) {
               {line}
             </Text>
           ))}
+          {card.basketSummary && (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{
+                color: palette.lavender,
+                fontSize: 14,
+                lineHeight: 20,
+                fontWeight: "600",
+              }}
+            >
+              {card.basketSummary}
+            </Text>
+          )}
           <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
             {card.actions.map((a) => (
               <Pressable
@@ -169,7 +182,11 @@ export function ProductOrders(props: productOrders.Props) {
                     ? "Randevuya ekle"
                     : a.label
                 }
-                accessibilityLabel={a.label}
+                accessibilityLabel={
+                  card.product && !a.label.startsWith("Randevuya ekle · ")
+                    ? card.title + " · " + a.label
+                    : a.label
+                }
                 onPress={a.click}
                 style={{
                   flexGrow: 1,

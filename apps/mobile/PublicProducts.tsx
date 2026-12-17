@@ -2,6 +2,7 @@ import { ProductOrders } from "./ProductOrders";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import type {
+  bookingBasket,
   MvpApiClient,
   PublicProduct,
   productOrders,
@@ -14,6 +15,7 @@ export function PublicProducts({
   add,
   currency,
   reviewed,
+  appointmentProducts,
   onProducts,
   busy,
   run,
@@ -22,6 +24,7 @@ export function PublicProducts({
   businessId: string;
   add?: (item: PublicProduct) => void;
   currency?: string;
+  appointmentProducts?: readonly bookingBasket.RequestedProduct[];
   reviewed?: productOrders.Review[];
   onProducts?: (items: productOrders.Review[]) => void;
   busy: boolean;
@@ -66,6 +69,7 @@ export function PublicProducts({
           query,
           reviewed,
           onProducts,
+          appointmentProducts,
           appointmentCurrency: currency,
           addToAppointment: add,
         }}

@@ -41,6 +41,7 @@ export type Props = {
         query: string;
         reviewed?: Review[];
         onProducts?: (items: Review[]) => void;
+        appointmentProducts?: readonly RequestedProduct[];
         appointmentCurrency?: string;
         addToAppointment?: (item: PublicProduct) => void;
       };
@@ -179,6 +180,7 @@ export function syncReviewedProducts(state: State, updates: Review[]): State {
 type Action = { label: string; click: () => void };
 type Card = {
   product?: PublicProduct;
+  basketSummary?: string;
   key: string;
   title: string;
   lines: string[];
@@ -446,13 +448,29 @@ export function cards(
       const canOrder =
         orderable(p) &&
         !pending &&
-        item.price === p.price &&
+        !productChange(item, [p]) &&
+        !productChange(item, state.review ?? []) &&
         item.quantity < 99 &&
         (!!current || cart.length < 20);
       const addToAppointment = catalogView?.addToAppointment;
+      const booked = catalogView?.appointmentProducts?.find(
+        (line) => line.productId === p.id,
+      );
+      const mayAddToBooking = booked
+        ? booked.quantity < 99 &&
+          !productChange(booked, [p]) &&
+          !productChange(booked, catalogView?.reviewed ?? [])
+        : (catalogView?.appointmentProducts?.length ?? 0) < 20;
+      const basketSummary = [
+        current ? "Ürün sepetinde " + current.quantity + " adet" : "",
+        booked ? "Randevuda " + booked.quantity + " adet" : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
       result.push({
         key: "p" + p.id,
         product: p,
+        ...(basketSummary ? { basketSummary } : {}),
         title: p.name,
         lines: [
           [p.brand, p.colorCode].filter(Boolean).join(" · "),
@@ -473,6 +491,7 @@ export function cards(
               ]
             : []),
           ...(addToAppointment &&
+          mayAddToBooking &&
           p.unit === "UNIT" &&
           p.currency === catalogView?.appointmentCurrency &&
           Number(p.price) > 0 &&

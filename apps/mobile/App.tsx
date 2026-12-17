@@ -2079,6 +2079,7 @@ export default function App() {
                         catalog.inventoryAvailable ? (
                           <View style={styles.card}>
                             <PublicProducts
+                              appointmentProducts={products}
                               reviewed={productReview}
                               onProducts={(items) => {
                                 setProductReview((old) =>
@@ -2102,7 +2103,10 @@ export default function App() {
                                             current,
                                             productReview,
                                           ) ||
-                                            current.price !== item.price)) ||
+                                            productOrders.productChange(
+                                              current,
+                                              [item],
+                                            ))) ||
                                         (!current && products.length >= 20) ||
                                         current?.quantity === 99
                                       ) {
