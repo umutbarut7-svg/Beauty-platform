@@ -12,6 +12,10 @@ import {
 import { ApiError } from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
 import {
+  readVisualMatches,
+  readVisualMatchingStatus,
+} from "./visual-matching-view";
+import {
   areaCapability,
   closedAreaReadiness,
   readAreaReadiness,
@@ -304,8 +308,8 @@ export function VisualJourney({
     if (area !== "HAIR") return;
     setMatchRead("loading");
     try {
-      const value = await api.request<VisualMatchingStatus>(
-        `/mvp/v1/visual/sessions/${id}/matches`,
+      const value = readVisualMatchingStatus(
+        await api.request<unknown>(`/mvp/v1/visual/sessions/${id}/matches`),
       );
       if (epoch !== generation.current) return;
       setMatches(value.result);
@@ -315,6 +319,7 @@ export function VisualJourney({
     } catch (error) {
       if (epoch !== generation.current) return;
       setRefreshRevision(null);
+      setMatches(null);
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
         clearMatches();
         setSession(null);
@@ -343,14 +348,17 @@ export function VisualJourney({
         return;
       }
       if (epoch !== generation.current) return;
-      const value = await api.request<VisualMatchingStatus>(
-        `/mvp/v1/visual/sessions/${session.id}/matches/refresh`,
-        "POST",
-        {
-          expectedRevision: refreshRevision,
-          requestId: `refresh-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`,
-        },
-        { timeoutMs: 30000 },
+      setMatchRead("loading");
+      const value = readVisualMatchingStatus(
+        await api.request<unknown>(
+          `/mvp/v1/visual/sessions/${session.id}/matches/refresh`,
+          "POST",
+          {
+            expectedRevision: refreshRevision,
+            requestId: `refresh-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`,
+          },
+          { timeoutMs: 30000 },
+        ),
       );
       if (epoch !== generation.current || matchingRequest.current !== request)
         return;
@@ -1185,7 +1193,8 @@ export function VisualJourney({
                 button("Eşleştirme durumunu yenile", async () => {
                   setMatchingRefresh((value) => value + 1);
                 })}
-              {matchingState === "available" &&
+              {area === "HAIR" &&
+                matchingState === "available" &&
                 matchRead === "ready" &&
                 savedMatching !== "RUNNING" &&
                 !matches &&
@@ -1206,11 +1215,14 @@ export function VisualJourney({
                       setMatchingState("unavailable");
                       return;
                     }
-                    const result = await api.request<SemanticMatches>(
-                      `/mvp/v1/visual/sessions/${session.id}/matches`,
-                      "POST",
-                      undefined,
-                      { timeoutMs: 30000 },
+                    setMatchRead("loading");
+                    const result = readVisualMatches(
+                      await api.request<unknown>(
+                        `/mvp/v1/visual/sessions/${session.id}/matches`,
+                        "POST",
+                        undefined,
+                        { timeoutMs: 30000 },
+                      ),
                     );
                     if (
                       epoch === generation.current &&
@@ -1219,26 +1231,33 @@ export function VisualJourney({
                       request.completed = true;
                       setMatches(result);
                       setSavedMatching("READY");
+                      setMatchRead("ready");
                       if (result.status === "NO_MATCH")
                         await restoreMatches(session.id, epoch);
                     }
                   } catch (error) {
                     if (epoch !== generation.current) return;
-                    if (error instanceof ApiError && error.status === 401)
+                    if (
+                      error instanceof ApiError &&
+                      [401, 403, 404].includes(error.status)
+                    ) {
+                      clearMatches();
+                      setSession(null);
+                      setAnswers([]);
                       throw error;
-                    if (error instanceof ApiError && error.status === 409) {
-                      await restoreMatches(session.id, epoch);
-                      return;
                     }
                     if (!capabilityChecked) {
                       setMatchingState("error");
                       return;
                     }
-                    if (error instanceof ApiError && error.status === 503) {
+                    if (error instanceof ApiError && error.status === 503)
                       setMatchingState("unavailable");
-                      return;
-                    }
-                    throw error;
+                    // A malformed or lost response cannot authorize a second paid POST.
+                    // Reconcile through GET, unless the confirmed request already did so.
+                    if (!request.completed)
+                      await restoreMatches(session.id, epoch);
+                    if (!(error instanceof ApiError && error.status === 409))
+                      throw error;
                   } finally {
                     if (
                       matchingRequest.current === request &&
@@ -1281,31 +1300,33 @@ export function VisualJourney({
                     {button("Yeni hizmetlerle tekrar ara", refreshMatches)}
                   </>
                 )}
-              {matches?.items.map((match) => (
-                <View
-                  key={`${match.businessId}-${match.serviceId}`}
-                  style={styles.reportCard}
-                >
-                  <Text style={styles.heading}>
-                    {match.businessName} · {match.serviceName}
-                  </Text>
-                  <Text>
-                    Hizmetin uygunluğu ve müsaitliği ayrıca kontrol edilir.
-                  </Text>
-                  {button(
-                    `${match.serviceName} için uzman ve randevu seç`,
-                    () =>
-                      choose(
-                        {
-                          id: match.businessId,
-                          name: match.businessName,
-                          isVerified: false,
-                        },
-                        match.serviceId,
-                      ),
-                  )}
-                </View>
-              ))}
+              {area === "HAIR" &&
+                matchRead === "ready" &&
+                matches?.items.map((match) => (
+                  <View
+                    key={`${match.businessId}-${match.serviceId}`}
+                    style={styles.reportCard}
+                  >
+                    <Text style={styles.heading}>
+                      {match.businessName} · {match.serviceName}
+                    </Text>
+                    <Text>
+                      Hizmetin uygunluğu ve müsaitliği ayrıca kontrol edilir.
+                    </Text>
+                    {button(
+                      `${match.serviceName} için uzman ve randevu seç`,
+                      () =>
+                        choose(
+                          {
+                            id: match.businessId,
+                            name: match.businessName,
+                            isVerified: false,
+                          },
+                          match.serviceId,
+                        ),
+                    )}
+                  </View>
+                ))}
             </>
           )}
 
