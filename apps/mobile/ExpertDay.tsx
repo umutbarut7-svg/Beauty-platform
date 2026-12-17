@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { View, ScrollView, Pressable } from "react-native";
+import { View, ScrollView, Pressable, useWindowDimensions } from "react-native";
 import {
   businessAppointments as appointments,
   businessSchedule,
@@ -55,6 +55,8 @@ export function ExpertDay({
   ) => Promise<void>;
 }) {
   const p = useOrzellPalette();
+  const { width: viewportWidth } = useWindowDimensions();
+  const fitWeek = viewportWidth >= 375;
   const grid = useRef<ScrollView>(null);
   const [loaded, setPage] = useState<(Page & { day: string }) | null>(null);
   const page = loaded?.day === day ? loaded : null;
@@ -191,6 +193,100 @@ export function ExpertDay({
       });
     });
   }
+  const weekOptions = Array.from({ length: 7 }, (_, offset) => {
+    const date = appointments.shiftAgendaDay(day, offset - 3);
+    const active = date === day;
+    return (
+      <Pressable
+        key={date}
+        accessibilityLabel={displayDay.format(new Date(date))}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        disabled={locked}
+        onPress={() => chooseDay(date)}
+        style={{
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: active ? p.lavender : p.border,
+          minWidth: fitWeek ? 0 : 56,
+          flex: fitWeek ? 1 : undefined,
+          minHeight: 48,
+          justifyContent: "center",
+          paddingVertical: 6,
+          paddingHorizontal: fitWeek ? 1 : 9,
+          gap: 3,
+          alignItems: "center",
+          backgroundColor: active ? p.primary : p.field,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: fitWeek ? 11 : 12,
+            color: active ? "white" : p.muted,
+          }}
+        >
+          {date === today ? "Bugün" : weekday.format(new Date(date))}
+        </Text>
+        <Text
+          style={{
+            fontSize: 13,
+            fontWeight: "600",
+            color: active ? "white" : p.text,
+          }}
+        >
+          {date.slice(8)}.{date.slice(5, 7)}
+        </Text>
+      </Pressable>
+    );
+  });
+  const compactRoster = columns.length <= 3;
+  const expertOptions = page
+    ? [{ id: null, name: "Tümü", items: page.items }, ...columns].map((c) => {
+        const selected = c.id === activeFocus;
+        const count = appointments.filterAgenda(c.items, filter).length;
+        return (
+          <Pressable
+            key={c.id ?? "all"}
+            accessibilityRole="button"
+            accessibilityLabel={`${c.name} · ${count}${page.nextCursor ? " yüklenen randevu (daha fazlası var)" : " randevu"}`}
+            accessibilityState={{ selected, disabled: locked }}
+            disabled={locked}
+            onPress={() => setFocus(c.id)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              minHeight: 44,
+              paddingHorizontal: 9,
+              paddingVertical: 5,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: selected ? p.lavender : p.border,
+              backgroundColor: selected ? p.raised : p.field,
+              ...(compactRoster ? { flexBasis: "47%", flexGrow: 1 } : {}),
+            }}
+          >
+            <StudioIcon name={c.id ? "account" : "customers"} size={15} />
+            <Text
+              numberOfLines={2}
+              style={{ fontSize: 13, ...(compactRoster ? { flex: 1 } : {}) }}
+            >
+              {c.name}
+            </Text>
+            <Text
+              style={{
+                fontSize: 13,
+                color: selected ? p.lavender : p.muted,
+                fontWeight: "600",
+              }}
+            >
+              {count}
+              {page.nextCursor ? "+" : ""}
+            </Text>
+          </Pressable>
+        );
+      })
+    : [];
   return (
     <View style={{ gap: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -268,45 +364,17 @@ export function ExpertDay({
           <Text style={{ color: p.lavender }}>Bugün</Text>
         </Pressable>
       </View>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8 }}
-      >
-        {Array.from({ length: 7 }, (_, offset) => {
-          const date = appointments.shiftAgendaDay(day, offset - 3);
-          const active = date === day;
-          return (
-            <Pressable
-              key={date}
-              accessibilityLabel={displayDay.format(new Date(date))}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              disabled={locked}
-              onPress={() => chooseDay(date)}
-              style={{
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: active ? p.lavender : p.border,
-                minWidth: 56,
-                padding: 9,
-                gap: 5,
-                alignItems: "center",
-                backgroundColor: active ? p.primary : p.field,
-              }}
-            >
-              <Text style={{ fontSize: 12, color: active ? "white" : p.muted }}>
-                {date === today ? "Bugün" : weekday.format(new Date(date))}
-              </Text>
-              <Text
-                style={{ fontWeight: "600", color: active ? "white" : p.text }}
-              >
-                {date.slice(8)}.{date.slice(5, 7)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {fitWeek ? (
+        <View style={{ flexDirection: "row", gap: 3 }}>{weekOptions}</View>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 6 }}
+        >
+          {weekOptions}
+        </ScrollView>
+      )}
       {canManageAppointments && (
         <ManagerBooking
           api={api}
@@ -375,47 +443,23 @@ export function ExpertDay({
               Uzman listesi alınamadı; randevulardaki uzmanlar gösteriliyor.
             </Text>
           )}
-          {columns.length > 1 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 7 }}
-            >
-              {[{ id: null, name: "Tümü", items: page.items }, ...columns].map(
-                (c) => (
-                  <Pressable
-                    key={c.id ?? "all"}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: c.id === activeFocus }}
-                    disabled={locked}
-                    onPress={() => setFocus(c.id)}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 7,
-                      minHeight: 44,
-                      paddingHorizontal: 12,
-                      borderRadius: 14,
-                      borderWidth: 1,
-                      borderColor: c.id === activeFocus ? p.lavender : p.border,
-                      backgroundColor:
-                        c.id === activeFocus ? p.raised : p.field,
-                    }}
-                  >
-                    <StudioIcon
-                      name={c.id ? "account" : "customers"}
-                      size={16}
-                    />
-                    <Text>
-                      {c.name} ·{" "}
-                      {appointments.filterAgenda(c.items, filter).length}
-                      {page.nextCursor ? "+" : ""}
-                    </Text>
-                  </Pressable>
-                ),
-              )}
-            </ScrollView>
-          )}
+          {columns.length > 1 &&
+            (compactRoster ? (
+              <View
+                style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}
+                accessibilityLabel="Uzman seçimi"
+              >
+                {expertOptions}
+              </View>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 7 }}
+              >
+                {expertOptions}
+              </ScrollView>
+            ))}
           {visible.length > 1 && (
             <View
               style={{
