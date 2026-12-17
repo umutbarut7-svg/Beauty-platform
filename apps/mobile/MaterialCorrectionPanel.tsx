@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
+  formatMinorUnits,
   confirmMaterialCorrection,
   findMaterialCorrection,
   previewMaterialCorrection,
@@ -225,6 +226,58 @@ export function MaterialCorrectionPanel({
                   </View>
                 ))}
               </View>
+              {preview.costPreview?.status === "AVAILABLE" &&
+                (() => {
+                  const cost = preview.costPreview;
+                  const money = (value: string) =>
+                    formatMinorUnits(value, cost.currency, cost.minorUnit);
+                  return (
+                    <View style={styles.stock}>
+                      <Text style={styles.heading}>
+                        Sarf maliyeti · {cost.currency}
+                      </Text>
+                      {cost.products.map((product) => {
+                        const item = state.items.find(
+                          (item) => item.productId === product.productId,
+                        );
+                        return (
+                          <View key={product.productId} style={styles.row}>
+                            <Text style={styles.body}>
+                              {item?.productName}
+                              {item?.colorCode ? " · " + item.colorCode : ""}
+                            </Text>
+                            <Text style={styles.heading}>
+                              {money(product.beforeMinor)} →{" "}
+                              {money(product.afterMinor)}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                      <View style={styles.row}>
+                        <Text style={styles.heading}>Toplam</Text>
+                        <Text style={styles.heading}>
+                          {money(cost.beforeMinor)} → {money(cost.afterMinor)}
+                        </Text>
+                      </View>
+                      <View style={styles.summaryLine}>
+                        <Text style={styles.body}>Maliyet farkı</Text>
+                        <Text style={styles.heading}>
+                          {money(cost.deltaMinor)}
+                        </Text>
+                      </View>
+                      <Text style={styles.body}>
+                        İlk fişin kayıtlı maliyetleri. Ürünlere dağıtılan
+                        yuvarlama toplamı korur.
+                      </Text>
+                    </View>
+                  );
+                })()}
+              {preview.costPreview?.status === "UNAVAILABLE" && (
+                <Text accessibilityRole="alert" style={styles.body}>
+                  Maliyet veya para birimi doğrulanamadı; maliyet toplamı
+                  gösterilmiyor.
+                </Text>
+              )}
               <Text style={styles.body}>Gerekçe: {preview.reason}</Text>
               <Text style={styles.body}>
                 {preview.available

@@ -5,6 +5,7 @@ import {
   effectiveMaterialReceipt,
   materialRecord,
 } from "./material-correction.js";
+import { materialCostPreview } from "./material-cost-preview.js";
 import { capturedFormulas } from "./formula-history.js";
 import { productThumbnail } from "./product-thumbnail.js";
 import {
@@ -1150,6 +1151,7 @@ export class InventoryService {
         serviceId: true,
         additionalServiceIds: true,
         businessCustomerId: true,
+        currency: true,
         startsAt: true,
         service: { select: { name: true } },
         staff: { select: { displayName: true } },
@@ -1505,7 +1507,7 @@ export class InventoryService {
       });
     }
     const plan = planMaterialCorrection(raw, dto.items, [...balances.values()]);
-    return { state, raw, byId, plan };
+    return { state, raw, byId, plan, currency: appointment.currency };
   }
 
   async correctionPreview(
@@ -1517,18 +1519,63 @@ export class InventoryService {
     this.enabled();
     return this.db.$transaction(
       async (tx: Prisma.TransactionClient) => {
-        const { state, plan } = await this.correctionState(
+        const { state, plan, raw, byId, currency } = await this.correctionState(
           tx,
           user,
           businessId,
           appointmentId,
           dto,
         );
-        return {
+        const response = {
           businessId,
           appointmentId,
           expectedOperationId: state.operationId,
           ...plan,
+        };
+        // Stock authority alone never grants access to financial values.
+        // Permission is checked inside the same repeatable-read transaction.
+        try {
+          await this.permissions.assertBusinessAccess(
+            user,
+            businessId,
+            "financial:read",
+            tx,
+          );
+        } catch (error) {
+          if (error instanceof ForbiddenException) return response;
+          throw error;
+        }
+        if (!plan.available) return response;
+        const definition = await tx.currencyDefinition.findUnique({
+          where: { code: currency },
+          select: { minorUnit: true },
+        });
+        const minorUnit =
+          definition?.minorUnit ??
+          (Intl.supportedValuesOf("currency").includes(currency)
+            ? new Intl.NumberFormat("en", {
+                style: "currency",
+                currency,
+              }).resolvedOptions().maximumFractionDigits
+            : null) ??
+          null;
+        return {
+          ...response,
+          costPreview: materialCostPreview(
+            currency,
+            minorUnit,
+            raw.map((line) => {
+              const original = byId.get(line.movementId)!;
+              return {
+                movementId: line.movementId,
+                productId: line.productId,
+                quantity: line.quantity,
+                unitCost: original.unitCost?.toFixed() ?? null,
+                costCurrency: original.costCurrency,
+              };
+            }),
+            plan.lines,
+          ),
         };
       },
       { isolationLevel: "RepeatableRead" },
@@ -1755,7 +1802,7 @@ export class InventoryService {
       throw new BadRequestException("Invalid correction history cursor");
     return this.db.$transaction(
       async (tx: Prisma.TransactionClient) => {
-        await this.consumptionAccess(
+        const appointment = await this.consumptionAccess(
           tx,
           user,
           businessId,
@@ -1800,6 +1847,7 @@ export class InventoryService {
         return {
           businessId,
           appointmentId,
+          currency: appointment.currency,
           originalOperationId: state.originalId,
           expectedOperationId: state.operationId,
           revision: state.latest?.revision ?? 0,

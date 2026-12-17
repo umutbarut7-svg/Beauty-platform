@@ -22,6 +22,7 @@ const captured = {
 };
 const initial = {
   ...scope,
+  currency: "TRY",
   originalOperationId: "receipt",
   expectedOperationId: "receipt",
   revision: 0,
@@ -214,4 +215,65 @@ it("can restore an originally captured line corrected to zero without inventing 
     expectedOperationId: "corrected",
     items: [{ movementId: "movement", quantity: "2.5" }],
   });
+});
+
+it("validates complete same-currency monetary totals but keeps stock review usable if cost is unavailable", async () => {
+  const state = await readMaterialCorrections(
+    { request: vi.fn().mockResolvedValue(initial) },
+    "business",
+    "visit",
+  );
+  const validCost = {
+    status: "AVAILABLE",
+    currency: "TRY",
+    minorUnit: 2,
+    products: [{ productId: "product", beforeMinor: "900", afterMinor: "800" }],
+    beforeMinor: "900",
+    afterMinor: "800",
+    deltaMinor: "-100",
+  };
+  const review = (costPreview: unknown) =>
+    previewMaterialCorrection(
+      { request: vi.fn().mockResolvedValue({ ...plan, costPreview }) },
+      state,
+      { movement: "40" },
+      "Measured",
+    );
+  expect((await review(validCost)).costPreview).toEqual(validCost);
+  expect((await review(undefined)).costPreview).toBeUndefined();
+  for (const bad of [
+    { status: "UNAVAILABLE" },
+    { ...validCost, currency: "USD" },
+    { ...validCost, minorUnit: 7 },
+    { ...validCost, products: [] },
+    {
+      ...validCost,
+      products: [{ ...validCost.products[0], productId: "foreign" }],
+    },
+    {
+      ...validCost,
+      products: [{ ...validCost.products[0], beforeMinor: "100" }],
+    },
+    { ...validCost, deltaMinor: "100" },
+    { ...validCost, beforeMinor: "9.00" },
+  ]) {
+    const result = await review(bad);
+    expect(result.available).toBe(true);
+    expect(result.costPreview).toEqual({ status: "UNAVAILABLE" });
+  }
+  const oldState = { ...state, currency: undefined };
+  expect(
+    (
+      await previewMaterialCorrection(
+        {
+          request: vi
+            .fn()
+            .mockResolvedValue({ ...plan, costPreview: validCost }),
+        },
+        oldState,
+        { movement: "40" },
+        "Measured",
+      )
+    ).costPreview,
+  ).toEqual({ status: "UNAVAILABLE" });
 });

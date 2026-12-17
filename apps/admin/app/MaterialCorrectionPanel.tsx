@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import styles from "./material-correction.module.css";
 import {
   ApiError,
+  formatMinorUnits,
   confirmMaterialCorrection,
   findMaterialCorrection,
   previewMaterialCorrection,
@@ -213,6 +214,58 @@ export function MaterialCorrectionPanel({
                   ))}
                 </ul>
               </div>
+              {preview.costPreview?.status === "AVAILABLE" &&
+                (() => {
+                  const cost = preview.costPreview;
+                  const money = (value: string) =>
+                    formatMinorUnits(value, cost.currency, cost.minorUnit);
+                  return (
+                    <div className={styles.stock}>
+                      <h6>Sarf maliyeti · {cost.currency}</h6>
+                      <ul className={styles.rows}>
+                        {cost.products.map((product) => {
+                          const item = state.items.find(
+                            (item) => item.productId === product.productId,
+                          );
+                          return (
+                            <li key={product.productId} className={styles.line}>
+                              <span>
+                                {item?.productName}
+                                {item?.colorCode ? " · " + item.colorCode : ""}
+                              </span>
+                              <strong className={styles.amount}>
+                                {money(product.beforeMinor)} →{" "}
+                                {money(product.afterMinor)}
+                              </strong>
+                            </li>
+                          );
+                        })}
+                        <li className={styles.line}>
+                          <strong>Toplam</strong>
+                          <strong className={styles.amount}>
+                            {money(cost.beforeMinor)} → {money(cost.afterMinor)}
+                          </strong>
+                        </li>
+                        <li className={styles.line}>
+                          <span>Maliyet farkı</span>
+                          <strong className={styles.amount}>
+                            {money(cost.deltaMinor)}
+                          </strong>
+                        </li>
+                      </ul>
+                      <p className={styles.note}>
+                        İlk fişin kayıtlı maliyetleri. Ürünlere dağıtılan
+                        yuvarlama toplamı korur.
+                      </p>
+                    </div>
+                  );
+                })()}
+              {preview.costPreview?.status === "UNAVAILABLE" && (
+                <p role="status" className={styles.note}>
+                  Maliyet veya para birimi doğrulanamadı; maliyet toplamı
+                  gösterilmiyor.
+                </p>
+              )}
               <p className={styles.reason}>
                 <strong>Gerekçe:</strong> {preview.reason}
               </p>

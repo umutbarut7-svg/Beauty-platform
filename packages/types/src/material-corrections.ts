@@ -182,6 +182,10 @@ export async function readMaterialCorrections(
     ),
   );
   scoped(row, businessId, appointmentId);
+  const currency =
+    typeof row.currency === "string" && /^[A-Z]{3}$/.test(row.currency)
+      ? row.currency
+      : undefined;
   const rev = revision(row.revision),
     originalOperationId = id(row.originalOperationId),
     expectedOperationId = id(row.expectedOperationId);
@@ -224,6 +228,7 @@ export async function readMaterialCorrections(
   return {
     businessId,
     appointmentId,
+    ...(currency ? { currency } : {}),
     originalOperationId,
     expectedOperationId,
     revision: rev,
@@ -259,6 +264,81 @@ export function materialCorrectionInput(
   });
   if (!items.length) throw new Error("En az bir sarf miktarını değiştirin.");
   return { expectedOperationId: state.expectedOperationId, items };
+}
+type CostAvailable = {
+  status: "AVAILABLE";
+  currency: string;
+  minorUnit: number;
+  products: { productId: string; beforeMinor: string; afterMinor: string }[];
+  beforeMinor: string;
+  afterMinor: string;
+  deltaMinor: string;
+};
+type CostPreview = CostAvailable | { status: "UNAVAILABLE" };
+function readCostPreview(
+  raw: unknown,
+  state: MaterialCorrectionHistory,
+): CostPreview | undefined {
+  // Older deployments and users without financial permission omit the field.
+  if (raw === undefined) return undefined;
+  const unavailable = { status: "UNAVAILABLE" } as const;
+  try {
+    const row = object(raw);
+    if (row.status !== "AVAILABLE") return unavailable;
+    if (
+      !state.currency ||
+      row.currency !== state.currency ||
+      typeof row.minorUnit !== "number" ||
+      !Number.isInteger(row.minorUnit) ||
+      row.minorUnit < 0 ||
+      row.minorUnit > 6
+    )
+      return unavailable;
+    const minor = (raw: unknown) => {
+      if (typeof raw !== "string" || !/^(0|[1-9]\d{0,39})$/.test(raw))
+        throw invalid();
+      return raw;
+    };
+    const items = array(row.products).map((raw) => {
+      const item = object(raw);
+      return {
+        productId: id(item.productId),
+        beforeMinor: minor(item.beforeMinor),
+        afterMinor: minor(item.afterMinor),
+      };
+    });
+    unique(items.map((item) => item.productId));
+    const expected = new Set(state.items.map((item) => item.productId));
+    if (
+      items.length !== expected.size ||
+      items.some((item) => !expected.has(item.productId))
+    )
+      return unavailable;
+    const beforeMinor = minor(row.beforeMinor),
+      afterMinor = minor(row.afterMinor);
+    const deltaMinor = (BigInt(afterMinor) - BigInt(beforeMinor)).toString();
+    if (
+      row.deltaMinor !== deltaMinor ||
+      items.reduce((sum, item) => sum + BigInt(item.beforeMinor), 0n) !==
+        BigInt(beforeMinor) ||
+      items.reduce((sum, item) => sum + BigInt(item.afterMinor), 0n) !==
+        BigInt(afterMinor)
+    )
+      return unavailable;
+    return {
+      status: "AVAILABLE",
+      currency: state.currency,
+      minorUnit: row.minorUnit,
+      products: items,
+      beforeMinor,
+      afterMinor,
+      deltaMinor,
+    };
+  } catch {
+    // A malformed monetary result cannot block a valid stock correction, but
+    // never expose a partial, mismatched or fabricated sum.
+    return unavailable;
+  }
 }
 export async function previewMaterialCorrection(
   api: Api,
@@ -342,6 +422,9 @@ export async function previewMaterialCorrection(
     (row.available && products.some((product) => !product.available))
   )
     throw invalid();
+  const costPreview = row.available
+    ? readCostPreview(row.costPreview, state)
+    : undefined;
   return {
     businessId: state.businessId,
     appointmentId: state.appointmentId,
@@ -350,6 +433,7 @@ export async function previewMaterialCorrection(
     lines,
     products,
     available: row.available,
+    ...(costPreview ? { costPreview } : {}),
   };
 }
 export type MaterialCorrectionPreview = Awaited<

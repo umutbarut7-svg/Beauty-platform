@@ -712,6 +712,19 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       ],
     });
     expect(JSON.stringify(correction)).not.toMatch(/unitCost|costCurrency/);
+    expect(correction).toMatchObject({
+      costPreview: {
+        status: "AVAILABLE",
+        currency: "TRY",
+        minorUnit: 2,
+        beforeMinor: "900",
+        afterMinor: "803",
+        deltaMinor: "-97",
+        products: [
+          { productId: local.id, beforeMinor: "900", afterMinor: "803" },
+        ],
+      },
+    });
     expect(
       await client.request(correctionPath, "POST", {
         ...correctionInput,
@@ -1162,6 +1175,15 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     const preview = await client.request<{
       products: { productId: string; expectedRevision: number }[];
     }>(correctionPath, "POST", commandInput);
+    expect(preview).toMatchObject({
+      costPreview: {
+        status: "AVAILABLE",
+        currency: "TRY",
+        beforeMinor: "900",
+        afterMinor: "800",
+        deltaMinor: "-100",
+      },
+    });
     const commandCorrection = {
       ...commandInput,
       reason: "Synthetic weighing correction",
@@ -1388,6 +1410,9 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     const mixedPreview = await client.request<{
       products: { productId: string; expectedRevision: number }[];
     }>(mixedPath + "/correction-preview", "POST", mixedInput);
+    expect(mixedPreview).toMatchObject({
+      costPreview: { status: "UNAVAILABLE" },
+    });
     const mixedCommand = {
       ...mixedInput,
       reason: "Synthetic multi-product correction",
