@@ -1879,6 +1879,83 @@ export class InventoryService {
       };
     });
   }
+  async recentMovements(user: AuthenticatedUser, businessId: string) {
+    this.enabled();
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        await this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "inventory:read",
+          tx,
+        );
+        const rows = await tx.inventoryMovement.findMany({
+          where: { businessId },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 10,
+          select: {
+            id: true,
+            businessId: true,
+            productId: true,
+            direction: true,
+            quantity: true,
+            quantityAfter: true,
+            reason: true,
+            createdAt: true,
+            product: {
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+                unit: true,
+                colorCode: true,
+              },
+            },
+            operation: { select: { actorId: true, response: true } },
+          },
+        });
+        return {
+          businessId,
+          items: rows.map(({ product, operation, ...movement }) => {
+            const snapshot = operation.response;
+            const captured =
+              snapshot &&
+              typeof snapshot === "object" &&
+              !Array.isArray(snapshot) &&
+              snapshot.kind === "APPOINTMENT_MATERIAL" &&
+              snapshot.productId === product.id &&
+              typeof snapshot.productName === "string" &&
+              typeof snapshot.sku === "string" &&
+              snapshot.unit === product.unit &&
+              (snapshot.colorCode == null ||
+                typeof snapshot.colorCode === "string")
+                ? {
+                    id: product.id,
+                    name: snapshot.productName,
+                    sku: snapshot.sku,
+                    unit: product.unit,
+                    colorCode:
+                      typeof snapshot.colorCode === "string"
+                        ? snapshot.colorCode
+                        : null,
+                  }
+                : null;
+            return {
+              ...movement,
+              product: captured ?? product,
+              labelSource: captured ? "CAPTURED" : "CATALOG",
+              actorId: operation.actorId,
+              quantityBefore: (movement.direction === "IN"
+                ? movement.quantityAfter.minus(movement.quantity)
+                : movement.quantityAfter.plus(movement.quantity)
+              ).toString(),
+            };
+          }),
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
   async history(
     user: AuthenticatedUser,
     businessId: string,

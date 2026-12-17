@@ -50,6 +50,11 @@ export function BusinessInventory({
     null,
   );
   const [lowOnly, setLowOnly] = useState(false);
+  const [recent, setRecent] = useState<inventory.RecentStockMovement[] | null>(
+    null,
+  );
+  const [recentFailed, setRecentFailed] = useState(false);
+  const [moreRecent, setMoreRecent] = useState(false);
   const [cost, setCost] = useState<{
     product: inventory.ProductCost;
     amount: string;
@@ -80,6 +85,15 @@ export function BusinessInventory({
     requestAnimationFrame(() =>
       document.getElementById("business-stock-" + panel)?.focus(),
     );
+  }
+  async function loadRecent() {
+    setRecent(null);
+    setRecentFailed(false);
+    try {
+      setRecent(await inventory.readRecentMovements(api, businessId));
+    } catch {
+      setRecentFailed(true);
+    }
   }
   async function load(more = false, lowStock = lowOnly) {
     if (!more) setLowOnly(lowStock);
@@ -126,6 +140,7 @@ export function BusinessInventory({
     });
   }
   async function submitStock(command: inventory.ConfirmedStockMovement) {
+    setRecent(null);
     setPending(command);
     setStockDraft(null);
     setPage(null);
@@ -143,6 +158,7 @@ export function BusinessInventory({
     await load();
   }
   async function submitImport(command: inventory.ConfirmedProductImport) {
+    setRecent(null);
     setPendingImport(command);
     setPreview([]);
     setPage(null);
@@ -159,7 +175,9 @@ export function BusinessInventory({
     setImportNotice(items.length + " ürün kaydedildi.");
     await load();
   }
-  const initial = useFirstRead(() => load(false, false));
+  const initial = useFirstRead(async () => {
+    await Promise.all([load(false, false), loadRecent()]);
+  });
   const busy = parentBusy || initial === "reading";
   return (
     <section aria-label="Ürün ve stok yönetimi">
@@ -178,9 +196,40 @@ export function BusinessInventory({
       </p>
       {btn(lowOnly ? "Tüm ürünler" : "Stokları yenile", async () => {
         setNotice("");
-        await load(false, false);
+        await Promise.all([load(false, false), loadRecent()]);
       })}
       {btn("Eksilen stokları göster", () => load(false, true))}
+      <section aria-label="Son stok hareketleri">
+        <h4>Son stok hareketleri</h4>
+        {btn(recent ? "Hareketleri yenile" : "Hareketleri getir", loadRecent)}
+        {recentFailed && <p role="alert">Son hareketler alınamadı.</p>}
+        {recent && !recent.length && <p>Henüz kayıtlı hareket yok.</p>}
+        {recent?.slice(0, moreRecent ? 10 : 3).map((entry) => (
+          <article className="oz-stock-movement" key={entry.id}>
+            <strong>
+              {entry.product.name}
+              {entry.product.colorCode ? " · " + entry.product.colorCode : ""}
+            </strong>
+            <p>
+              {entry.product.sku} ·{" "}
+              {entry.labelSource === "CATALOG" ? "Güncel kart" : "İşlem kaydı"}{" "}
+              · {date(entry.createdAt, timezone)}
+            </p>
+            <p>
+              {entry.direction === "IN" ? "+" : "−"}
+              {entry.quantity} {units[entry.product.unit]} · İşlem bakiyesi:{" "}
+              {entry.quantityBefore} → {entry.quantityAfter}
+            </p>
+          </article>
+        ))}
+        {!!recent && recent.length > 3 && (
+          <button type="button" onClick={() => setMoreRecent(!moreRecent)}>
+            {moreRecent
+              ? "Daha az göster"
+              : "Son " + recent.length + " hareket"}
+          </button>
+        )}
+      </section>
       {notice && <p role="status">{notice}</p>}
       {pending && (
         <article>

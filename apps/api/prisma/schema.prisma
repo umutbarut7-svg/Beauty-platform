@@ -4533,6 +4533,7 @@ model InventoryMovement {
 
   @@unique([businessId, operationId])
   @@index([businessId, productId, createdAt])
+  @@index([businessId, createdAt, id])
   @@index([businessId, appointmentId])
 }
 

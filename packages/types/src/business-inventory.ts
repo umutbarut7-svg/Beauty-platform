@@ -191,6 +191,70 @@ export async function readMovements(
   );
 }
 
+export type RecentStockMovement = StockMovement & {
+  product: Pick<ScopedProduct, "id" | "name" | "sku" | "unit" | "colorCode">;
+  quantityBefore: string;
+  labelSource: "CAPTURED" | "CATALOG";
+};
+/** A bounded private dashboard summary, not a current balance or a full history. */
+export async function readRecentMovements(
+  api: Api,
+  businessId: string,
+): Promise<RecentStockMovement[]> {
+  const result = object(
+    await api.request<unknown>(base(businessId) + "/movements/recent"),
+  );
+  if (
+    result.businessId !== businessId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 10
+  )
+    throw new Error("Invalid recent inventory scope");
+  const items = result.items.map((input: unknown) => {
+    const row = object(input);
+    const product = object(row.product);
+    if (
+      !resourceId(product.id) ||
+      !(row.labelSource === "CAPTURED" || row.labelSource === "CATALOG") ||
+      !(
+        product.unit === "UNIT" ||
+        product.unit === "ML" ||
+        product.unit === "G"
+      )
+    )
+      throw new Error("Invalid recent stock product");
+    const movement = parseMovement(row, businessId, product.id);
+    const quantityBefore = decimal(row.quantityBefore);
+    const before = scale(quantityBefore),
+      amount = scale(movement.quantity),
+      after = scale(movement.quantityAfter);
+    if (
+      amount <= 0n ||
+      (product.unit === "UNIT" &&
+        (before % 1000n || amount % 1000n || after % 1000n)) ||
+      (movement.direction === "IN" ? before + amount : before - amount) !==
+        after
+    )
+      throw new Error("Invalid recent stock balance");
+    return {
+      ...movement,
+      quantityBefore,
+      labelSource: row.labelSource,
+      product: {
+        id: product.id,
+        sku: text(product.sku, 64),
+        name: text(product.name, 120),
+        unit: product.unit,
+        ...(product.colorCode === undefined
+          ? {}
+          : { colorCode: optional(product.colorCode, 40) }),
+      },
+    } satisfies RecentStockMovement;
+  });
+  if (new Set(items.map((row) => row.id)).size !== items.length)
+    throw new Error("Duplicate recent stock movement");
+  return items;
+}
 export type ProductEdit = {
   b2bThumbnail?: string;
   name: string;

@@ -4,6 +4,7 @@ import {
   stockLevel,
   summarizeStockMovements,
   readMovements,
+  readRecentMovements,
   readProducts,
   editProduct,
   prepareStockMovement,
@@ -75,6 +76,41 @@ describe("shared scoped inventory and CRM notes", () => {
     await expect(readMovements({ request }, "a", "p")).rejects.toThrow("scope");
     expect(request.mock.calls[0]).toEqual([
       "/businesses/a/products/p/movements/page",
+    ]);
+  });
+  it("loads a bounded scoped recent ledger without copying costs or invalid balances", async () => {
+    const row = {
+      ...movement,
+      quantityBefore: "1.25",
+      labelSource: "CAPTURED",
+      product: { id: "p", name: "Şampuan", sku: "SKU", unit: "ML" },
+      unitCost: "123",
+      costCurrency: "TRY",
+    };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ businessId: "a", items: [row] })
+      .mockResolvedValueOnce({ businessId: "b", items: [row] })
+      .mockResolvedValueOnce({
+        businessId: "a",
+        items: [{ ...row, quantityBefore: "1" }],
+      })
+      .mockResolvedValueOnce({ businessId: "a", items: [row, row] })
+      .mockResolvedValueOnce({
+        businessId: "a",
+        items: [{ ...row, product: { ...row.product, id: "foreign" } }],
+      });
+    const result = await readRecentMovements({ request }, "a");
+    expect(result[0]).toMatchObject({
+      product: { id: "p" },
+      quantityBefore: "1.25",
+      quantityAfter: "1.125",
+    });
+    expect(JSON.stringify(result)).not.toMatch(/unitCost|costCurrency/);
+    for (let i = 0; i < 4; i++)
+      await expect(readRecentMovements({ request }, "a")).rejects.toThrow();
+    expect(request.mock.calls[0]).toEqual([
+      "/businesses/a/products/movements/recent",
     ]);
   });
   it("rejects foreign customer notes", async () => {

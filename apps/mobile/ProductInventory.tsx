@@ -106,7 +106,14 @@ export function ProductInventory({
 }) {
   const styles = useStyles();
   const palette = useOrzellPalette();
-  const first = useOpeningRead(() => load());
+  const [recent, setRecent] = useState<
+    businessInventory.RecentStockMovement[] | null
+  >(null);
+  const [recentFailed, setRecentFailed] = useState(false);
+  const [moreRecent, setMoreRecent] = useState(false);
+  const first = useOpeningRead(async () => {
+    await Promise.all([load(), loadRecent()]);
+  });
   const busy = parentBusy || first === "loading";
   const [products, setProducts] = useState<businessInventory.ScopedProduct[]>(
     [],
@@ -194,6 +201,15 @@ export function ProductInventory({
       maxLength={200}
     />
   );
+  async function loadRecent() {
+    setRecent(null);
+    setRecentFailed(false);
+    try {
+      setRecent(await businessInventory.readRecentMovements(api, businessId));
+    } catch {
+      setRecentFailed(true);
+    }
+  }
   async function load(more = false, lowStock = lowOnly) {
     if (more && !cursor) return;
     setCost(null);
@@ -271,6 +287,7 @@ export function ProductInventory({
   async function submitMovement(
     command: businessInventory.ConfirmedStockMovement,
   ) {
+    setRecent(null);
     pendingStore.set(scope, command);
     setPendingMovement(command);
     setMovementNotice(
@@ -313,6 +330,7 @@ export function ProductInventory({
   async function submitImport(
     command: businessInventory.ConfirmedProductImport,
   ) {
+    setRecent(null);
     pendingImportStore.set(scope, command);
     setPendingImport(command);
     setMessage("Toplu kayıt sonucu henüz doğrulanmadı.");
@@ -359,7 +377,11 @@ export function ProductInventory({
             accessibilityLabel="Stokları yenile"
             accessibilityState={{ disabled: busy }}
             disabled={busy}
-            onPress={() => void run(async () => load(false, lowOnly))}
+            onPress={() =>
+              void run(async () => {
+                await Promise.all([load(false, lowOnly), loadRecent()]);
+              })
+            }
             style={styles.listRefresh}
           >
             <StudioIcon name="inventory" size={17} />
@@ -427,6 +449,79 @@ export function ProductInventory({
                   </Text>
                 </Pressable>
               ))}
+            </View>
+          )}
+          {loaded && (
+            <View style={styles.card}>
+              <View style={styles.listHeader}>
+                <Text accessibilityRole="header" style={styles.heading}>
+                  Son stok hareketleri
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  accessibilityLabel="Son stok hareketlerini yenile"
+                  onPress={() => void run(loadRecent)}
+                  style={styles.listRefresh}
+                >
+                  <Text style={styles.restockText}>
+                    {recent ? "Yenile" : "Getir"}
+                  </Text>
+                </Pressable>
+              </View>
+              {recentFailed && (
+                <Text accessibilityRole="alert" style={styles.body}>
+                  Son hareketler alınamadı.
+                </Text>
+              )}
+              {recent && !recent.length && (
+                <Text style={styles.body}>Henüz kayıtlı hareket yok.</Text>
+              )}
+              {recent?.slice(0, moreRecent ? 10 : 3).map((entry) => (
+                <View key={entry.id} style={styles.historyRow}>
+                  <View style={styles.productIcon}>
+                    <StudioIcon name="inventory" size={20} />
+                  </View>
+                  <View style={styles.productIdentity}>
+                    <Text style={styles.heading}>
+                      {entry.product.name}
+                      {entry.product.colorCode
+                        ? " · " + entry.product.colorCode
+                        : ""}
+                    </Text>
+                    <Text style={styles.body}>
+                      {entry.product.sku} ·{" "}
+                      {entry.labelSource === "CATALOG"
+                        ? "Güncel kart"
+                        : "İşlem kaydı"}{" "}
+                      ·{" "}
+                      {new Date(entry.createdAt).toLocaleString("tr-TR", {
+                        timeZone: timezone,
+                      })}
+                    </Text>
+                    <Text style={styles.body}>
+                      İşlem bakiyesi: {entry.quantityBefore} →{" "}
+                      {entry.quantityAfter} {unitLabel[entry.product.unit]}
+                    </Text>
+                  </View>
+                  <Text style={styles.price}>
+                    {entry.direction === "IN" ? "+" : "−"}
+                    {entry.quantity} {unitLabel[entry.product.unit]}
+                  </Text>
+                </View>
+              ))}
+              {!!recent && recent.length > 3 && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setMoreRecent(!moreRecent)}
+                >
+                  <Text style={styles.restockText}>
+                    {moreRecent
+                      ? "Daha az göster"
+                      : "Son " + recent.length + " hareket"}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           )}
           {loaded && (

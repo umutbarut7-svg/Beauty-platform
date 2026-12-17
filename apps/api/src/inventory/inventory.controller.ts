@@ -56,6 +56,14 @@ export class InventoryController {
   ) {
     return this.inventory.importProducts(user, businessId, dto, true);
   }
+  @Get("movements/recent")
+  @Header("Cache-Control", "private, no-store")
+  recentMovements(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.inventory.recentMovements(user, businessId);
+  }
   @Get("service-contribution")
   @Header("Cache-Control", "private, no-store")
   serviceContribution(
