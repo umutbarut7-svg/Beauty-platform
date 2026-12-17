@@ -112,6 +112,7 @@ import { ServiceMenu } from "./ServiceMenu";
 import { ProductInventory } from "./ProductInventory";
 import { AppointmentMaterials } from "./AppointmentMaterials";
 import { BusinessB2B } from "./BusinessB2B";
+import { PickupRecovery } from "./pickup-recovery";
 import { PublicProducts } from "./PublicProducts";
 import { BusinessConnections } from "./BusinessConnections";
 import { BusinessDemand } from "./BusinessDemand";
@@ -468,6 +469,9 @@ export default function App() {
     useState<financialReconciliation.RevenueSummary | null>(null);
   const keys = useRef(new Map<string, string>());
   // Holds uncertain writes across screen changes within this signed-in session.
+  const [pickupRecovery, setPickupRecovery] = useState(
+    () => new PickupRecovery(),
+  );
   const pendingCollections = useRef(new Map<string, CollectionCommand>());
   const pendingReturns = useRef(new Map<string, PendingReturn>());
   const pendingTickets = useRef(new Map<string, TicketDraft>());
@@ -540,6 +544,7 @@ export default function App() {
   };
   function report(error: unknown) {
     if (error instanceof ApiError && error.status === 401) {
+      setPickupRecovery(new PickupRecovery());
       setUser(null);
       reset();
     }
@@ -797,6 +802,7 @@ export default function App() {
         setMode("business");
         setScreen("workspace");
       }
+      setPickupRecovery(new PickupRecovery());
       setUser(value);
     } catch (error) {
       if (
@@ -2079,6 +2085,10 @@ export default function App() {
                         catalog.inventoryAvailable ? (
                           <View style={styles.card}>
                             <PublicProducts
+                              recovery={pickupRecovery.forShop(
+                                user.id,
+                                catalog.id,
+                              )}
                               appointmentProducts={products}
                               reviewed={productReview}
                               onProducts={(items) => {
@@ -2144,7 +2154,7 @@ export default function App() {
                                     }
                                   : undefined
                               }
-                              key={catalog.id}
+                              key={JSON.stringify([user.id, catalog.id])}
                               api={api}
                               businessId={catalog.id}
                               busy={busy}
@@ -4999,6 +5009,7 @@ export default function App() {
                   {button(
                     "Çıkış yap",
                     async () => {
+                      setPickupRecovery(new PickupRecovery());
                       setUser(null);
                       reset();
                       await api.logout();

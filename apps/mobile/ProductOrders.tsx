@@ -1,3 +1,4 @@
+import type { PickupScope } from "./pickup-recovery";
 import { StudioIcon } from "./StudioIcon";
 import { ProductPicture } from "./ProductPicture";
 import { formatPrice } from "./ui";
@@ -7,8 +8,14 @@ import { View, Pressable } from "react-native";
 import { productOrders, b2bPicture } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 
-export function ProductOrders(props: productOrders.Props) {
-  const [state, set] = useState<productOrders.State>({ cart: [] });
+export function ProductOrders(
+  props: productOrders.Props & { recovery?: PickupScope },
+) {
+  const recovery = props.mode === "shop" ? props.recovery : undefined;
+  const [state, set] = useState<productOrders.State>(
+    () => recovery?.restore() ?? { cart: [] },
+  );
+  const commit = recovery?.writer(state, set) ?? set;
   const [expanded, expand] = useState<string>();
   const palette = useOrzellPalette();
   const reviewed =
@@ -58,10 +65,19 @@ export function ProductOrders(props: productOrders.Props) {
   }, [props.busy]);
   return (
     <View style={{ gap: 12 }}>
+      {state.pending && (
+        <Text
+          accessibilityRole="alert"
+          style={{ lineHeight: 21, color: palette.text }}
+        >
+          Bekleyen siparişin var. Yeni sipariş vermeden önce aşağıdaki
+          siparişlerini yenile.
+        </Text>
+      )}
       {state.message ? (
         <Text accessibilityRole="alert">{state.message}</Text>
       ) : null}
-      {productOrders.cards(props, state, set, randomUUID).map((card) => (
+      {productOrders.cards(props, state, commit, randomUUID).map((card) => (
         <View
           key={card.key}
           style={{

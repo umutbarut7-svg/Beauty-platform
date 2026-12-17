@@ -1,3 +1,4 @@
+import type { PickupScope } from "./pickup-recovery";
 import { ProductOrders } from "./ProductOrders";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
@@ -10,6 +11,7 @@ import type {
 import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function PublicProducts({
+  recovery,
   api,
   businessId,
   add,
@@ -20,6 +22,7 @@ export function PublicProducts({
   busy,
   run,
 }: {
+  recovery: PickupScope;
   api: MvpApiClient;
   businessId: string;
   add?: (item: PublicProduct) => void;
@@ -62,6 +65,7 @@ export function PublicProducts({
         key={businessId}
         api={api}
         mode="shop"
+        recovery={recovery}
         businessId={businessId}
         run={run}
         busy={busy}
