@@ -156,12 +156,10 @@ it("rejects a mismatched tenant, invented stock delta, tampered confirmation and
   await expect(
     previewMaterialCorrection(
       {
-        request: vi
-          .fn()
-          .mockResolvedValue({
-            ...plan,
-            products: [{ ...plan.products[0], stockAfter: "176" }],
-          }),
+        request: vi.fn().mockResolvedValue({
+          ...plan,
+          products: [{ ...plan.products[0], stockAfter: "176" }],
+        }),
       },
       state,
       { movement: "40" },
@@ -177,14 +175,12 @@ it("rejects a mismatched tenant, invented stock delta, tampered confirmation and
   await expect(
     confirmMaterialCorrection(
       {
-        request: vi
-          .fn()
-          .mockResolvedValue({
-            ...scope,
-            ...correction,
-            reason: "Different",
-            kind: "APPOINTMENT_CONSUMPTION_CORRECTION",
-          }),
+        request: vi.fn().mockResolvedValue({
+          ...scope,
+          ...correction,
+          reason: "Different",
+          kind: "APPOINTMENT_CONSUMPTION_CORRECTION",
+        }),
       },
       review,
     ),
