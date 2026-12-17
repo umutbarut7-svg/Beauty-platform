@@ -43,9 +43,12 @@ export function mapResults<T extends DiscoveryPlace>(
   selectedRegion: string,
   order: RatingSort,
 ) {
-  const located = rows.filter(
-    (row) => !!row.point && !!storefront.storefront(row.point).point,
-  );
+  const located: T[] = [];
+  const unlocated: T[] = [];
+  for (const row of rows) {
+    const hasPoint = !!row.point && !!storefront.storefront(row.point).point;
+    (hasPoint ? located : unlocated).push(row);
+  }
   const regions = [...new Set(located.map(region).filter(Boolean))].sort(
     (a, b) => a.localeCompare(b, "tr"),
   );
@@ -66,7 +69,7 @@ export function mapResults<T extends DiscoveryPlace>(
       );
     });
   }
-  return { located, regions, filtered };
+  return { located, unlocated, regions, filtered };
 }
 
 // An explicit street request is scoped to the exact published location.

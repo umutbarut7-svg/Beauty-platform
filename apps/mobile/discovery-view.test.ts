@@ -57,6 +57,30 @@ describe("published map results", () => {
       ).filtered.map((x) => x.businessId),
     ).toEqual(["a"]);
   });
+  it("keeps unpublished or invalid map points reachable outside the map", () => {
+    const invalid = {
+      businessId: "invalid",
+      name: "Invalid",
+      point: { latitude: 100, longitude: 29 },
+    };
+    const result = mapResults(
+      [...rows, invalid],
+      "verified",
+      "Kadıköy · İstanbul",
+      "google",
+    );
+    expect(result.filtered.map((row) => row.businessId)).toEqual(["a"]);
+    expect(result.unlocated.map((row) => row.businessId)).toEqual([
+      "d",
+      "invalid",
+    ]);
+    expect(result.located.map((row) => row.businessId)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(rows.map((row) => row.businessId)).toEqual(["a", "b", "c", "d"]);
+  });
   it("sorts each rating source independently with unscored results last", () => {
     expect(
       mapResults(rows, "all", "", "orzell").filtered.map((x) => x.businessId),

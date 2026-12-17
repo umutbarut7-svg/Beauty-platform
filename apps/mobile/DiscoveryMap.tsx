@@ -24,11 +24,12 @@ export function DiscoveryMap({
   const p = useOrzellPalette();
   const [selected, pick] = useState("");
   const [streetId, showStreet] = useState("");
+  const [showUnlocated, setShowUnlocated] = useState(false);
   const [facet, filter] = useState<storefront.Facet>("all");
   const [width, measure] = useState(0);
   const [selectedRegion, selectRegion] = useState("");
   const [order, setOrder] = useState<RatingSort>("default");
-  const { located, regions, filtered } = mapResults(
+  const { located, unlocated, regions, filtered } = mapResults(
     items,
     facet,
     selectedRegion,
@@ -155,12 +156,87 @@ export function DiscoveryMap({
     if (near) near.indices.push(i);
     else groups.push({ left, top, indices: [i] });
   });
-  if (!located.length) return null;
+  // A map is not the entire search result: an unpublished or invalid point
+  // must never silently hide a business or create an invented marker.
+  const otherResults = unlocated.length > 0 && (
+    <View
+      style={{
+        borderWidth: 1,
+        borderColor: p.border,
+        borderRadius: 14,
+        backgroundColor: p.field,
+        paddingHorizontal: 10,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Harita konumu olmayan ${unlocated.length} işletme`}
+        accessibilityState={{ expanded: showUnlocated, disabled: busy }}
+        disabled={busy}
+        onPress={() => setShowUnlocated((value) => !value)}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 7,
+          minHeight: 44,
+        }}
+      >
+        <StudioIcon name="workspace" size={16} />
+        <Text
+          style={{ flex: 1, fontSize: 13, color: p.text, fontWeight: "600" }}
+        >
+          {unlocated.length} işletmenin harita konumu yok
+        </Text>
+        <Text style={{ color: p.lavender, fontWeight: "600" }}>
+          {showUnlocated ? "−" : "+"}
+        </Text>
+      </Pressable>
+      {showUnlocated && (
+        <View style={{ gap: 6, paddingBottom: 8 }}>
+          <Text style={{ fontSize: 12, color: p.muted }}>
+            Arama sonuçları · harita filtreleri dışında
+          </Text>
+          {unlocated.map((row) => (
+            <Pressable
+              key={row.businessId}
+              accessibilityRole="button"
+              accessibilityLabel={row.name + " · İşletmeyi gör"}
+              disabled={busy}
+              onPress={() => open(row.businessId)}
+              style={{
+                minHeight: 44,
+                borderTopWidth: 1,
+                borderColor: p.border,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 7,
+                paddingVertical: 7,
+              }}
+            >
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={{ color: p.text, fontWeight: "600" }}>
+                  {row.name}
+                </Text>
+                {!!(row.district || row.city) && (
+                  <Text style={{ color: p.muted, fontSize: 12 }}>
+                    {[row.district, row.city].filter(Boolean).join(" · ")}
+                  </Text>
+                )}
+              </View>
+              <Text style={{ color: p.lavender }}>›</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+  if (!located.length) return otherResults || null;
   if (!active)
     return (
       <View style={{ gap: 10 }}>
         {header}
         <Text>Haritada bu filtreyle eşleşen işletme yok.</Text>
+        {otherResults}
       </View>
     );
   return (
@@ -181,6 +257,7 @@ export function DiscoveryMap({
         </Text>
       </View>
       {header}
+      {otherResults}
       {active.row.point && (
         <StreetDetail
           key={scope}
