@@ -42,6 +42,8 @@ import { inventoryEnabled } from "./inventory-policy.js";
 import { readServiceContribution } from "./service-contribution.js";
 const MAX_STOCK = new Prisma.Decimal("999999999999.999");
 const publicSelect = {
+  publicThumbnail: true,
+  colorCode: true,
   id: true,
   sku: true,
   name: true,
@@ -548,6 +550,8 @@ export class InventoryService {
     });
     if (!product) throw new NotFoundException("Product not found");
     const { expectedRevision, colorCode, packageNetQuantity, ...data } = dto;
+    if (data.publicThumbnail !== undefined)
+      data.publicThumbnail = await productThumbnail(data.publicThumbnail);
     if (data.b2bThumbnail !== undefined)
       data.b2bThumbnail = await productThumbnail(data.b2bThumbnail);
     if (data.name !== undefined && !data.name.trim())

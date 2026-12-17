@@ -60,7 +60,13 @@ export type State = {
   message?: string;
 };
 type Action = { label: string; click: () => void };
-type Card = { key: string; title: string; lines: string[]; actions: Action[] };
+type Card = {
+  product?: PublicProduct;
+  key: string;
+  title: string;
+  lines: string[];
+  actions: Action[];
+};
 
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
 function endpoint(id: string) {
@@ -251,9 +257,10 @@ export function cards(
       const addToAppointment = catalogView?.addToAppointment;
       result.push({
         key: "p" + p.id,
+        product: p,
         title: p.name,
         lines: [
-          p.brand ?? "",
+          [p.brand, p.colorCode].filter(Boolean).join(" · "),
           p.description ?? "",
           catalogView
             ? p.price.replace(".", ",") + " " + p.currency

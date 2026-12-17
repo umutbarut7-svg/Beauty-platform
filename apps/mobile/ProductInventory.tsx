@@ -1,3 +1,4 @@
+import { ProductPictureEditor } from "./ProductPicture";
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
@@ -1002,6 +1003,20 @@ export function ProductInventory({
                 )}
               {field("Ürün fiyatı", editPrice, setEditPrice)}
               {field("Düşük stok eşiği", editThreshold, setEditThreshold)}
+              <ProductPictureEditor
+                key={selected.id + ":" + selected.revision}
+                value={selected.publicThumbnail}
+                busy={busy}
+                run={run}
+                save={async (publicThumbnail) => {
+                  await api.request(`${base}/${selected.id}`, "PATCH", {
+                    expectedRevision: selected.revision,
+                    publicThumbnail,
+                  });
+                  await refreshProduct(selected.id);
+                  setMessage("Vitrin fotoğrafı güncellendi.");
+                }}
+              />
               {button("Ürün bilgilerini kaydet", async () => {
                 const price = editPrice.trim().replace(",", "."),
                   threshold = editThreshold.trim().replace(",", "."),

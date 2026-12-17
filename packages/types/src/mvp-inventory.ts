@@ -1,5 +1,6 @@
 export type InventoryUnit = "UNIT" | "ML" | "G";
 export interface CatalogProduct {
+  publicThumbnail?: string | null;
   b2bThumbnail?: string | null;
   b2bAvailable?: boolean;
   id: string;
@@ -21,6 +22,8 @@ export interface CatalogProduct {
 export type PublicProduct = Pick<
   CatalogProduct,
   | "id"
+  | "publicThumbnail"
+  | "colorCode"
   | "sku"
   | "name"
   | "brand"

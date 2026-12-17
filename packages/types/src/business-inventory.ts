@@ -89,6 +89,9 @@ export function parseProduct(
     lowStockThreshold: decimal(p.lowStockThreshold),
     isActive: p.isActive,
     isPublic: p.isPublic,
+    ...(typeof p.publicThumbnail === "string"
+      ? { publicThumbnail: p.publicThumbnail }
+      : {}),
     ...(typeof p.b2bThumbnail === "string"
       ? { b2bThumbnail: p.b2bThumbnail }
       : {}),

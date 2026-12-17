@@ -1,3 +1,5 @@
+import { ProductPicture } from "./ProductPicture";
+import { formatPrice } from "./ui";
 import { useState } from "react";
 import { randomUUID } from "expo-crypto";
 import { View, Pressable } from "react-native";
@@ -24,39 +26,78 @@ export function ProductOrders(props: productOrders.Props) {
             gap: 10,
           }}
         >
-          {card.title ? (
+          {card.product ? (
+            <View
+              style={{ flexDirection: "row", gap: 12, alignItems: "center" }}
+            >
+              <ProductPicture value={card.product.publicThumbnail} />
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={{ fontSize: 16, fontWeight: "600" }}>
+                  {card.title}
+                </Text>
+                {(card.product.brand || card.product.colorCode) && (
+                  <Text style={{ color: palette.muted, fontSize: 13 }}>
+                    {[card.product.brand, card.product.colorCode]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                )}
+                <Text style={{ color: palette.lavender, fontWeight: "600" }}>
+                  {formatPrice(card.product.price, card.product.currency)}
+                  {card.product.availability === "OUT_OF_STOCK"
+                    ? " · Tükendi"
+                    : ""}
+                </Text>
+              </View>
+            </View>
+          ) : card.title ? (
             <Text style={{ fontSize: 17, fontWeight: "600" }}>
               {card.title}
             </Text>
           ) : null}
-          {card.lines.map((line, i) => (
+          {(card.product
+            ? [card.product.description].filter(Boolean)
+            : card.lines
+          ).map((line, i) => (
             <Text key={i} style={{ color: palette.muted }}>
               {line}
             </Text>
           ))}
-          {card.actions.map((a) => (
-            <Pressable
-              accessibilityRole="button"
-              disabled={props.busy}
-              key={a.label}
-              onPress={a.click}
-              style={{
-                padding: 14,
-                borderRadius: 14,
-                backgroundColor: palette.raised,
-              }}
-            >
-              <Text
+          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+            {card.actions.map((a) => (
+              <Pressable
+                accessibilityRole="button"
+                disabled={props.busy}
+                key={
+                  card.product && a.label.startsWith("Randevuya ekle · ")
+                    ? "Randevuya ekle"
+                    : a.label
+                }
+                accessibilityLabel={a.label}
+                onPress={a.click}
                 style={{
-                  textAlign: "center",
-                  color: palette.lavender,
-                  fontWeight: "600",
+                  flexGrow: 1,
+                  minHeight: 44,
+                  justifyContent: "center",
+                  paddingHorizontal: 10,
+                  borderRadius: 14,
+                  backgroundColor: palette.raised,
                 }}
               >
-                {a.label}
-              </Text>
-            </Pressable>
-          ))}
+                <Text
+                  style={{
+                    textAlign: "center",
+                    color: palette.lavender,
+                    fontWeight: "600",
+                  }}
+                >
+                  {card.product && a.label.startsWith("Randevuya ekle · ")
+                    ? "Randevuya ekle"
+                    : a.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       ))}
     </View>

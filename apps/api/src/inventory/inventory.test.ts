@@ -43,6 +43,11 @@ it("scopes public product search to active published inventory and escapes LIKE 
   await expect(
     service.publicCatalog("salon-a", undefined, " "),
   ).rejects.toMatchObject({ status: 400 });
+  const fields = findMany.mock.calls[0]![0].select;
+  expect(fields.publicThumbnail).toBe(true);
+  expect(fields.colorCode).toBe(true);
+  for (const key of ["b2bThumbnail", "unitCost", "costCurrency"])
+    expect(fields).not.toHaveProperty(key);
   expect(findMany).toHaveBeenCalledTimes(1);
 });
 describe("inventory rollout and permissions", () => {
