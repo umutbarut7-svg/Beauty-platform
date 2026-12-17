@@ -164,6 +164,48 @@ export type MaterialDraftLine = {
   quantity: string;
 };
 
+export async function readMaterialSuggestions(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+  serviceId: string,
+  operator = false,
+): Promise<MaterialDraftLine[]> {
+  if (!resourceId(serviceId))
+    throw new Error("Sarf önerisi hizmeti doğrulanamadı.");
+  const row = object(
+    await api.request<unknown>(
+      endpoint(businessId, appointmentId, operator) +
+        "/suggestions/" +
+        serviceId,
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.appointmentId !== appointmentId ||
+    row.serviceId !== serviceId ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    row.revision < 0 ||
+    !Array.isArray(row.items) ||
+    row.items.length > 50 ||
+    (row.revision === 0 && row.items.length !== 0)
+  )
+    throw new Error("Sarf önerisinin kapsamı doğrulanamadı.");
+  const lines = row.items.map((input: unknown) => {
+    const line = object(input);
+    const product = parseMaterialProduct(line.product, businessId, operator);
+    const amount =
+      typeof line.quantity === "string" &&
+      validMaterialQuantity(line.quantity, product.unit);
+    if (!amount) throw new Error("Sarf önerisi miktarı doğrulanamadı.");
+    return { serviceId, product, quantity: amount };
+  });
+  if (new Set(lines.map((line) => line.product.id)).size !== lines.length)
+    throw new Error("Yinelenen sarf önerisi.");
+  return lines;
+}
+
 // Suggestions are editable draft quantities, not stock writes. A service
 // with manually entered lines must never be silently replaced by a template.
 export function appendMaterialSuggestions(

@@ -6,6 +6,7 @@ import {
   validMaterialQuantity,
   validMaterialDraft,
   appendMaterialSuggestions,
+  readMaterialSuggestions,
   type MaterialProduct,
   readAppointmentFormulas,
   readFormulaDraft,
@@ -228,6 +229,44 @@ export function AppointmentMaterials({
     setQuantity("");
     setMessage(
       "Formül önerisi taslağa eklendi. Diğer hizmetlerin sarfları korundu. Gerçek miktarları kontrol edip düzenle; henüz stok hareketi yok.",
+    );
+  }
+  async function copyServiceRecipe(serviceId: string) {
+    if (
+      review ||
+      pending ||
+      receipt ||
+      selected ||
+      !availableFormulaServices.has(serviceId)
+    )
+      return;
+    const suggestions = await readMaterialSuggestions(
+      api,
+      businessId,
+      appointmentId,
+      serviceId,
+      operator,
+    );
+    if (!suggestions.length) {
+      setMessage("Bu hizmet için henüz ortalama sarf reçetesi tanımlanmamış.");
+      return;
+    }
+    const combined = appendMaterialSuggestions(
+      lines,
+      suggestions,
+      businessId,
+      serviceId,
+    );
+    if (!combined) {
+      setMessage(
+        "Sarf önerisi eklenmedi. Mevcut ürünleri, birimleri ve 50 satır sınırını kontrol et.",
+      );
+      return;
+    }
+    setLines(combined);
+    setChoice(serviceId);
+    setMessage(
+      "Ortalama sarf önerisi eklendi. Gerçekte kullanılan miktarları düzenle; stok yalnız onayda düşer.",
     );
   }
   const submitting = useRef(false);
@@ -495,6 +534,12 @@ export function AppointmentMaterials({
                   ))}
                 </>
               )}
+              {active &&
+                !selected &&
+                availableFormulaServices.has(active.serviceId) &&
+                button("Ortalama sarfları taslağa al", () =>
+                  copyServiceRecipe(active.serviceId),
+                )}
               <TextInput
                 accessibilityLabel="Sarf ürünü, marka veya renk kodu ara"
                 placeholder="Ürün, marka veya stok kodu"

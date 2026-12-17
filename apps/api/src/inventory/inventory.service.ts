@@ -20,6 +20,7 @@ import { COLOR_CODE, QUANTITY } from "./inventory-quantities.js";
 import type {
   AppointmentConsumptionDto,
   ImportProductsDto,
+  MaterialRecipeDto,
   ProductCostDto,
   PurchaseDeliveryDto,
   StockMovementDto,
@@ -838,6 +839,243 @@ export class InventoryService {
   }
   private consumptionKey(appointmentId: string) {
     return `appointment-consumption\0${appointmentId}`;
+  }
+  private async recipeState(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    serviceId: string,
+  ) {
+    const service = await tx.service.findFirst({
+      where: { businessId, id: serviceId, isActive: true },
+      select: { id: true },
+    });
+    if (!service) throw new NotFoundException("Active service not found");
+    const recipe = await tx.serviceMaterialRecipe.findUnique({
+      where: { businessId_serviceId: { businessId, serviceId } },
+      select: {
+        revision: true,
+        items: {
+          select: {
+            productId: true,
+            quantity: true,
+            unit: true,
+            sku: true,
+            brand: true,
+            colorCode: true,
+          },
+          orderBy: { productId: "asc" },
+        },
+      },
+    });
+    return {
+      businessId,
+      serviceId,
+      revision: recipe?.revision ?? 0,
+      items: recipe?.items ?? [],
+    };
+  }
+  async materialRecipe(
+    user: AuthenticatedUser,
+    businessId: string,
+    serviceId: string,
+  ) {
+    this.enabled();
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "inventory:manage",
+        tx,
+      );
+      return this.recipeState(tx, businessId, serviceId);
+    });
+  }
+  async setMaterialRecipe(
+    user: AuthenticatedUser,
+    businessId: string,
+    serviceId: string,
+    dto: MaterialRecipeDto,
+  ) {
+    this.enabled();
+    if (
+      !Number.isInteger(dto.expectedRevision) ||
+      dto.expectedRevision < 0 ||
+      dto.expectedRevision > 2147483646 ||
+      !Array.isArray(dto.items) ||
+      dto.items.length > 50 ||
+      new Set(dto.items.map((item) => item.productId)).size !== dto.items.length
+    )
+      throw new BadRequestException("Invalid material recipe");
+    try {
+      return await this.db.$transaction(
+        async (tx: Prisma.TransactionClient) => {
+          await this.permissions.assertBusinessAccess(
+            user,
+            businessId,
+            "inventory:manage",
+            tx,
+          );
+          const prior = await this.recipeState(tx, businessId, serviceId);
+          if (prior.revision !== dto.expectedRevision)
+            throw new ConflictException("Recipe changed; reload before saving");
+          const products = await tx.catalogProduct.findMany({
+            where: {
+              businessId,
+              isActive: true,
+              id: { in: dto.items.map((item) => item.productId) },
+            },
+            select: {
+              id: true,
+              unit: true,
+              sku: true,
+              brand: true,
+              colorCode: true,
+            },
+          });
+          const items = dto.items.map((item) => {
+            const product = products.find((p) => p.id === item.productId);
+            if (!product)
+              throw new NotFoundException("Active recipe product not found");
+            const quantity = this.quantity(item.quantity, product.unit);
+            if (!quantity.gt(0))
+              throw new BadRequestException("Recipe quantity must be positive");
+            return {
+              businessId,
+              serviceId,
+              productId: product.id,
+              quantity,
+              unit: product.unit,
+              sku: product.sku,
+              brand: product.brand,
+              colorCode: product.colorCode,
+            };
+          });
+          if (!prior.revision) {
+            await tx.serviceMaterialRecipe.create({
+              data: { businessId, serviceId },
+            });
+          } else {
+            const changed = await tx.serviceMaterialRecipe.updateMany({
+              where: { businessId, serviceId, revision: dto.expectedRevision },
+              data: { revision: { increment: 1 } },
+            });
+            if (changed.count !== 1)
+              throw new ConflictException(
+                "Recipe changed; reload before saving",
+              );
+            await tx.serviceMaterialRecipeItem.deleteMany({
+              where: { businessId, serviceId },
+            });
+          }
+          if (items.length)
+            await tx.serviceMaterialRecipeItem.createMany({ data: items });
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              actorType: "USER",
+              action: "SERVICE_MATERIAL_RECIPE_SET",
+              resourceType: "Service",
+              resourceId: serviceId,
+              metadata: {
+                previousRevision: prior.revision,
+                revision: prior.revision + 1,
+                previousItemCount: prior.items.length,
+                itemCount: items.length,
+              },
+              result: "SUCCEEDED",
+            },
+          });
+          return this.recipeState(tx, businessId, serviceId);
+        },
+        { isolationLevel: "Serializable", timeout: 10000 },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ["P2002", "P2034"].includes(error.code)
+      )
+        throw new ConflictException("Recipe changed; reload before saving");
+      throw error;
+    }
+  }
+  async materialSuggestions(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    serviceId: string,
+    operator = false,
+  ) {
+    this.enabled();
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      const target = await this.consumptionAccess(
+        tx,
+        user,
+        businessId,
+        appointmentId,
+        true,
+        operator,
+      );
+      if (
+        target.status !== "COMPLETED" ||
+        ![target.serviceId, ...target.additionalServiceIds].includes(serviceId)
+      )
+        throw new ConflictException(
+          "Recipe does not match this completed visit",
+        );
+      const receipt = await tx.inventoryOperation.findUnique({
+        where: {
+          businessId_keyHash: {
+            businessId,
+            keyHash: digest(this.consumptionKey(appointmentId)),
+          },
+        },
+        select: { id: true },
+      });
+      if (receipt) throw new ConflictException("Materials already recorded");
+      const recipe = await this.recipeState(tx, businessId, serviceId);
+      const products = await tx.catalogProduct.findMany({
+        where: {
+          businessId,
+          isActive: true,
+          id: { in: recipe.items.map((item) => item.productId) },
+        },
+        select: {
+          businessId: true,
+          id: true,
+          name: true,
+          sku: true,
+          brand: true,
+          colorCode: true,
+          packageNetQuantity: true,
+          unit: true,
+          stockQuantity: true,
+          isActive: true,
+          ...(!operator ? { lowStockThreshold: true } : {}),
+        },
+      });
+      const items = recipe.items.map((item) => {
+        const product = products.find((p) => p.id === item.productId);
+        if (
+          !product ||
+          product.unit !== item.unit ||
+          product.sku !== item.sku ||
+          product.brand !== item.brand ||
+          product.colorCode !== item.colorCode
+        )
+          throw new ConflictException(
+            "A recipe variant has changed; update the recipe or select products manually",
+          );
+        return { product, quantity: item.quantity };
+      });
+      return {
+        businessId,
+        appointmentId,
+        serviceId,
+        revision: recipe.revision,
+        items,
+      };
+    });
   }
   private async consumptionAccess(
     tx: Prisma.TransactionClient,

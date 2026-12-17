@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import { CurrentUser } from "../auth/auth.decorators.js";
@@ -19,6 +20,7 @@ import {
   ImportProductsDto,
   ProductPageDto,
   MaterialProductPageDto,
+  MaterialRecipeDto,
   PublicProductPageDto,
   ProductCostDto,
   StockMovementDto,
@@ -61,6 +63,25 @@ export class InventoryController {
     @Query() query: ContributionPageDto,
   ) {
     return this.inventory.serviceContribution(user, businessId, query.after);
+  }
+  @Get("service-material-recipes/:serviceId")
+  @Header("Cache-Control", "private, no-store")
+  recipe(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("serviceId", ResourceIdPipe) serviceId: string,
+  ) {
+    return this.inventory.materialRecipe(user, businessId, serviceId);
+  }
+  @Put("service-material-recipes/:serviceId")
+  @Header("Cache-Control", "private, no-store")
+  saveRecipe(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("serviceId", ResourceIdPipe) serviceId: string,
+    @Body() dto: MaterialRecipeDto,
+  ) {
+    return this.inventory.setMaterialRecipe(user, businessId, serviceId, dto);
   }
   @Get(":productId/cost")
   @Header("Cache-Control", "private, no-store")
@@ -176,6 +197,37 @@ export class AppointmentMaterialsController {
       appointmentId,
       page.after,
       page.q,
+      true,
+    );
+  }
+  @Get("suggestions/:serviceId")
+  @Header("Cache-Control", "private, no-store")
+  suggestions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Param("serviceId", ResourceIdPipe) serviceId: string,
+  ) {
+    return this.inventory.materialSuggestions(
+      user,
+      businessId,
+      appointmentId,
+      serviceId,
+    );
+  }
+  @Get("operator/suggestions/:serviceId")
+  @Header("Cache-Control", "private, no-store")
+  operatorSuggestions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Param("serviceId", ResourceIdPipe) serviceId: string,
+  ) {
+    return this.inventory.materialSuggestions(
+      user,
+      businessId,
+      appointmentId,
+      serviceId,
       true,
     );
   }

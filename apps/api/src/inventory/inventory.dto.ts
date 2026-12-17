@@ -131,3 +131,17 @@ export class AppointmentConsumptionDto {
   @Type(() => AppointmentMaterialInput)
   items!: AppointmentMaterialInput[];
 }
+
+export class MaterialRecipeItemDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
+  @IsString() @Matches(QUANTITY) quantity!: string;
+}
+
+export class MaterialRecipeDto {
+  @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => MaterialRecipeItemDto)
+  items!: MaterialRecipeItemDto[];
+}

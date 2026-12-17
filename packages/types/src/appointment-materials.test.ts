@@ -5,6 +5,7 @@ import {
   readMaterialProducts,
   validMaterialDraft,
   appendMaterialSuggestions,
+  readMaterialSuggestions,
   type MaterialProduct,
 } from "./appointment-materials.js";
 
@@ -234,4 +235,73 @@ it("rejects duplicate service, changed color, cross-tenant and oversized suggest
   ).toBeNull();
   expect(append([{ ...line, quantity: "0" }])).toBeNull();
   expect(current).toEqual([{ product, serviceId: "service-a", quantity: "5" }]);
+});
+
+it("reads only the selected visit and service's average recipe without writing stock or exposing prices", async () => {
+  const response = {
+    businessId: "business-a",
+    appointmentId: "appointment-a",
+    serviceId: "service-a",
+    revision: 2,
+    items: [
+      {
+        product: {
+          ...product,
+          price: "100",
+          unitCost: "5",
+          lowStockThreshold: "10",
+        },
+        quantity: "50",
+      },
+    ],
+  };
+  const api = { request: vi.fn().mockResolvedValue(response) };
+  const draft = await readMaterialSuggestions(
+    api,
+    "business-a",
+    "appointment-a",
+    "service-a",
+    true,
+  );
+  expect(draft).toEqual([{ product, serviceId: "service-a", quantity: "50" }]);
+  expect(api.request).toHaveBeenCalledExactlyOnceWith(
+    "/businesses/business-a/appointments/appointment-a/materials/operator/suggestions/service-a",
+  );
+  // Planned quantity is not an actual stock authorization.
+  expect(validMaterialDraft(draft)).toBe(false);
+  expect(validMaterialDraft([{ ...draft[0]!, quantity: "20" }])).toBe(true);
+  for (const invalid of [
+    { ...response, serviceId: "other" },
+    { ...response, revision: 0 },
+    { ...response, items: [response.items[0], response.items[0]] },
+    {
+      ...response,
+      items: [{ product: { ...product, businessId: "other" }, quantity: "50" }],
+    },
+    {
+      ...response,
+      items: [{ product: { ...product, unit: "UNIT" }, quantity: "1.5" }],
+    },
+  ]) {
+    api.request.mockResolvedValueOnce(invalid);
+    await expect(
+      readMaterialSuggestions(
+        api,
+        "business-a",
+        "appointment-a",
+        "service-a",
+        true,
+      ),
+    ).rejects.toThrow();
+  }
+  api.request.mockResolvedValueOnce({ ...response, revision: 0, items: [] });
+  await expect(
+    readMaterialSuggestions(
+      api,
+      "business-a",
+      "appointment-a",
+      "service-a",
+      true,
+    ),
+  ).resolves.toEqual([]);
 });

@@ -1386,6 +1386,7 @@ model Service {
   platformServiceType   PlatformServiceType?         @relation(fields: [platformServiceTypeId], references: [id], onDelete: SetNull)
   attributeValues       ServiceAttributeValue[]
   resourceRequirements  ServiceResourceRequirement[]
+  materialRecipe        ServiceMaterialRecipe?
 
   campaignReferences GrowthCampaignReference[]
 
@@ -4434,32 +4435,33 @@ enum InventoryDirection {
 }
 
 model CatalogProduct {
-  b2bThumbnail       String?             @db.VarChar(16384)
-  b2bAvailable       Boolean             @default(false)
-  b2bQuotes          B2BQuoteRequest[]
-  b2bStockOrders     B2BQuoteRequest[]   @relation("B2BBuyerStock")
-  id                 String              @id @default(cuid())
-  businessId         String
-  sku                String
-  name               String
-  colorCode          String?             @db.VarChar(40)
-  packageNetQuantity Decimal?            @db.Decimal(15, 3)
-  brand              String?
-  description        String?
-  price              Decimal             @db.Decimal(12, 2)
-  currency           String              @db.Char(3)
-  unit               InventoryUnit
-  stockQuantity      Decimal             @default(0) @db.Decimal(15, 3)
-  lowStockThreshold  Decimal             @default(0) @db.Decimal(15, 3)
-  unitCost           Decimal?            @db.Decimal(16, 6)
-  costCurrency       String?             @db.Char(3)
-  isActive           Boolean             @default(true)
-  isPublic           Boolean             @default(false)
-  revision           Int                 @default(0)
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  business           Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  movements          InventoryMovement[]
+  b2bThumbnail        String?                     @db.VarChar(16384)
+  b2bAvailable        Boolean                     @default(false)
+  b2bQuotes           B2BQuoteRequest[]
+  b2bStockOrders      B2BQuoteRequest[]           @relation("B2BBuyerStock")
+  id                  String                      @id @default(cuid())
+  businessId          String
+  sku                 String
+  name                String
+  colorCode           String?                     @db.VarChar(40)
+  packageNetQuantity  Decimal?                    @db.Decimal(15, 3)
+  brand               String?
+  description         String?
+  price               Decimal                     @db.Decimal(12, 2)
+  currency            String                      @db.Char(3)
+  unit                InventoryUnit
+  stockQuantity       Decimal                     @default(0) @db.Decimal(15, 3)
+  lowStockThreshold   Decimal                     @default(0) @db.Decimal(15, 3)
+  unitCost            Decimal?                    @db.Decimal(16, 6)
+  costCurrency        String?                     @db.Char(3)
+  isActive            Boolean                     @default(true)
+  isPublic            Boolean                     @default(false)
+  revision            Int                         @default(0)
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+  business            Business                    @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  movements           InventoryMovement[]
+  materialRecipeItems ServiceMaterialRecipeItem[]
 
   @@unique([businessId, sku])
   @@unique([businessId, id])
@@ -4480,6 +4482,34 @@ model InventoryOperation {
 
   @@unique([businessId, keyHash])
   @@unique([businessId, id])
+}
+
+// A private service recipe is a suggested amount, never a stock movement.
+model ServiceMaterialRecipe {
+  businessId String
+  serviceId  String
+  revision   Int                         @default(1)
+  updatedAt  DateTime                    @updatedAt
+  service    Service                     @relation(fields: [businessId, serviceId], references: [businessId, id], onDelete: Cascade)
+  items      ServiceMaterialRecipeItem[]
+
+  @@id([businessId, serviceId])
+}
+
+model ServiceMaterialRecipeItem {
+  businessId String
+  serviceId  String
+  productId  String
+  quantity   Decimal               @db.Decimal(15, 3)
+  unit       InventoryUnit
+  sku        String
+  brand      String?
+  colorCode  String?               @db.VarChar(40)
+  recipe     ServiceMaterialRecipe @relation(fields: [businessId, serviceId], references: [businessId, serviceId], onDelete: Cascade)
+  product    CatalogProduct        @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  @@id([businessId, serviceId, productId])
+  @@index([businessId, productId])
 }
 
 model InventoryMovement {

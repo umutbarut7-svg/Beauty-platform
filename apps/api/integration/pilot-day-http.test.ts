@@ -402,6 +402,48 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     }
     const materials = base + "/appointments/" + appointmentId + "/materials";
     const operatorMaterials = materials + "/operator";
+    const recipePath = base + "/products/service-material-recipes/" + model.id;
+    const recipeDraft = {
+      expectedRevision: 0,
+      items: [{ productId: local.id, quantity: "55" }],
+    };
+    expect(await client.request(recipePath)).toMatchObject({
+      revision: 0,
+      items: [],
+    });
+    await expect(
+      vendor.request(recipePath, "PUT", recipeDraft),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      client.request(recipePath, "PUT", {
+        ...recipeDraft,
+        items: [{ productId: source.id, quantity: "50" }],
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await client.request(recipePath, "PUT", recipeDraft)).toMatchObject({
+      businessId,
+      serviceId: model.id,
+      revision: 1,
+      items: [
+        { productId: local.id, quantity: "55", colorCode: "T-01", unit: "G" },
+      ],
+    });
+    await expect(
+      client.request(recipePath, "PUT", recipeDraft),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      await client.request(recipePath, "PUT", {
+        expectedRevision: 1,
+        items: [{ productId: local.id, quantity: "50" }],
+      }),
+    ).toMatchObject({
+      revision: 2,
+      items: [{ productId: local.id, quantity: "50" }],
+    });
+    expect(await stock()).toBe("215");
+    await expect(
+      visitor.request(operatorMaterials + "/suggestions/" + model.id),
+    ).rejects.toMatchObject({ status: 403 });
     const materialPayload = {
       reason: "Day treatment",
       items: [{ serviceId: model.id, productId: local.id, quantity: "45" }],
@@ -496,6 +538,37 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     expect(await visitor.request(operatorMaterials)).toMatchObject({
       consumption: null,
     });
+    await expect(visitor.request(recipePath)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      visitor.request(recipePath, "PUT", {
+        ...recipeDraft,
+        expectedRevision: 2,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      visitor.request(operatorMaterials + "/suggestions/" + service.id),
+    ).rejects.toMatchObject({ status: 409 });
+    const suggested = await visitor.request<{
+      items: { product: Record<string, unknown>; quantity: string }[];
+    }>(operatorMaterials + "/suggestions/" + model.id);
+    expect(suggested).toMatchObject({
+      businessId,
+      appointmentId,
+      serviceId: model.id,
+      revision: 2,
+      items: [
+        {
+          quantity: "50",
+          product: { id: local.id, unit: "G", stockQuantity: "215" },
+        },
+      ],
+    });
+    expect(Object.keys(suggested.items[0]!.product).sort()).toEqual(
+      Object.keys(permitted!).sort(),
+    );
+    expect(await stock()).toBe("215");
     await expect(
       visitor.request(operatorMaterials, "POST", {
         ...materialPayload,
@@ -526,6 +599,9 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       ),
     ).toEqual(recorded);
     expect(await stock()).toBe("170");
+    await expect(
+      visitor.request(operatorMaterials + "/suggestions/" + model.id),
+    ).rejects.toMatchObject({ status: 409 });
     expect(await client.request(materials)).toMatchObject({
       consumption: { operationId: recorded.operationId },
     });
