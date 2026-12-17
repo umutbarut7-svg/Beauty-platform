@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ValidationPipe } from "@nestjs/common";
 import {
@@ -2485,6 +2487,63 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
           where: { businessId, appointmentId: visit.id },
         }),
       ).toBe(5);
+      // Probe the actual four-product receipt, without touching the signed restore reference.
+      const sql = readFileSync(
+        resolve(
+          process.cwd(),
+          "../../infra/operations/recovery-materials-check.sql",
+        ),
+        "utf8",
+      );
+      await db.$transaction(async (tx) => {
+        const clean = {
+          full_visibility: true,
+          revision_chain: true,
+          movement_costs: true,
+        };
+        const result = await tx.$queryRawUnsafe<Record<string, boolean>[]>(sql);
+        expect(result).toHaveLength(1);
+        expect(Object.keys(result[0]!).sort()).toEqual(
+          Object.keys(clean).sort(),
+        );
+        for (const [name, filter] of [
+          ["Appointment", "id"],
+          ["AppointmentMaterialCorrection", '"appointmentId"'],
+          ["InventoryMovement", '"appointmentId"'],
+          ["InventoryOperation", "response->>'appointmentId'"],
+        ] as const) {
+          await tx.$executeRawUnsafe(
+            `CREATE TEMP TABLE "${name}" ON COMMIT DROP AS SELECT * FROM public."${name}" WHERE ${filter}=$1`,
+            visit.id,
+          );
+        }
+        const probe = () =>
+          tx.$queryRawUnsafe(sql.replaceAll('public."', 'pg_temp."'));
+        expect(await probe()).toEqual([clean]);
+        for (const [statement, flags] of [
+          [
+            `UPDATE pg_temp."InventoryMovement" SET "unitCost"="unitCost"+0.000001 WHERE "originalMovementId" IS NOT NULL`,
+            { movement_costs: false },
+          ],
+          [
+            `UPDATE pg_temp."InventoryMovement" SET "businessId"='foreign' WHERE "originalMovementId" IS NOT NULL`,
+            { movement_costs: false, revision_chain: false },
+          ],
+          [
+            `UPDATE pg_temp."AppointmentMaterialCorrection" SET "previousOperationId"='broken'`,
+            { revision_chain: false },
+          ],
+          [
+            `DELETE FROM pg_temp."InventoryMovement" WHERE "originalMovementId" IS NOT NULL`,
+            { revision_chain: false },
+          ],
+        ] as const) {
+          await tx.$executeRawUnsafe("SAVEPOINT mutation");
+          expect(await tx.$executeRawUnsafe(statement)).toBe(1);
+          expect(await probe()).toEqual([{ ...clean, ...flags }]);
+          await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT mutation");
+        }
+      });
     }
   } finally {
     await app?.close();
