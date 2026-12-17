@@ -339,6 +339,7 @@ export default function App() {
   >({});
   const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>("service");
   const [mapMode, setMapMode] = useState(false);
+  const [mapSearchOpen, setMapSearchOpen] = useState(false);
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const [discoveryCategory, setDiscoveryCategory] =
     useState<DiscoveryCategoryFilter | null>(null);
@@ -484,6 +485,7 @@ export default function App() {
     setDate(todayIso());
     setDiscoveryMode("service");
     setMapMode(false);
+    setMapSearchOpen(false);
     setDiscoveryQuery("");
     setDiscoveryCategory(null);
     setMatchCity("");
@@ -852,6 +854,7 @@ export default function App() {
     });
     setDiscoveryCursor(response.nextCursor);
     setSearched(true);
+    if (!after) setMapSearchOpen(false);
   }
   async function checkSavedDemand(id: string) {
     const { city, items } = await customerDemand.checkDemandSelection(api, id);
@@ -864,6 +867,7 @@ export default function App() {
     setDiscoveryCursor(null);
     setMatches(items.map((item) => ({ ...item, professionals: [] })));
     setSearched(true);
+    setMapSearchOpen(false);
     setScreen("discover");
   }
   async function loadQuotedSlots(
@@ -1291,6 +1295,9 @@ export default function App() {
     : "";
   const singleBusiness =
     !!business && businesses.length === 1 && businesses[0]?.id === business.id;
+  const compactMapSearch =
+    mapMode && searched && matches.some((item) => !!item.point);
+  const searchCardHidden = compactMapSearch && !mapSearchOpen;
   const home =
     screen === "discover" &&
     !exploring &&
@@ -1314,6 +1321,7 @@ export default function App() {
       setExploring(route === "discover");
       setSector(undefined);
       setMapMode(false);
+      setMapSearchOpen(false);
       if (route === "home") {
         setDiscoveryQuery("");
         setDiscoveryCategory(null);
@@ -1587,7 +1595,50 @@ export default function App() {
                             olan sonuçları haritada gör.
                           </Text>
                         )}
-                        <View style={styles.searchCard}>
+                        {compactMapSearch && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              mapSearchOpen
+                                ? "Aramayı kapat"
+                                : "Aramayı düzenle"
+                            }
+                            accessibilityState={{
+                              expanded: mapSearchOpen,
+                              disabled: busy,
+                            }}
+                            disabled={busy}
+                            onPress={() => setMapSearchOpen((open) => !open)}
+                            style={styles.mapSearchToggle}
+                          >
+                            <StudioIcon name="discover" size={19} />
+                            <View style={styles.grow}>
+                              <Text numberOfLines={1} style={styles.heading}>
+                                {discoveryQuery.trim() ||
+                                  discoveryCategory?.label ||
+                                  discoveryModes[discoveryMode].label}
+                              </Text>
+                              <Text style={styles.small}>
+                                {mapSearchOpen
+                                  ? "Aramayı kapat"
+                                  : "Aramayı düzenle"}
+                              </Text>
+                            </View>
+                            <Text style={styles.arrow}>
+                              {mapSearchOpen ? "−" : "›"}
+                            </Text>
+                          </Pressable>
+                        )}
+                        <View
+                          accessibilityElementsHidden={searchCardHidden}
+                          importantForAccessibility={
+                            searchCardHidden ? "no-hide-descendants" : "auto"
+                          }
+                          style={[
+                            styles.searchCard,
+                            searchCardHidden && { display: "none" },
+                          ]}
+                        >
                           <View style={styles.row}>
                             {(
                               Object.keys(discoveryModes) as DiscoveryMode[]
@@ -1738,7 +1789,10 @@ export default function App() {
                                   selected: map === mapMode,
                                 }}
                                 disabled={busy}
-                                onPress={() => setMapMode(map)}
+                                onPress={() => {
+                                  setMapMode(map);
+                                  setMapSearchOpen(false);
+                                }}
                                 style={[
                                   styles.choice,
                                   map === mapMode && styles.choiceSelected,
@@ -4687,6 +4741,17 @@ const useAppStyles = createThemedStyles((palette) =>
       color: palette.lavender,
       fontSize: 13,
       fontWeight: "600",
+    },
+    mapSearchToggle: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.surface,
+      padding: 10,
+      minHeight: 52,
     },
     searchCard: { gap: 10 },
     searchInput: {
