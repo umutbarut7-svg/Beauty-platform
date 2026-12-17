@@ -642,7 +642,7 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         product: {
           id: local.id,
           sku: local.sku,
-          name: local.name,
+          name: originalProduct.name,
           unit: "G",
           colorCode: "T-01",
         },
