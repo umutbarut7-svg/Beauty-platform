@@ -67,6 +67,7 @@ import {
   type OrzellShareTarget,
 } from "@beauty-platform/types";
 import {
+  additionalServices,
   canBookSharedSelection,
   hasUnknownStaffLocations,
   initialBookingSelection,
@@ -1283,6 +1284,16 @@ export default function App() {
         extraIds.every((id) => s.services.some((x) => x.serviceId === id)),
       )
     : [];
+  const basketPreference = staffId || (!locationId ? preferredStaffId : "");
+  const extras =
+    adding && catalog
+      ? additionalServices(
+          catalog.services,
+          serviceBasket,
+          basketStaff,
+          basketPreference,
+        )
+      : [];
   const quotedSelection = JSON.stringify([
     serviceQuantities,
     ...extraIds,
@@ -2188,6 +2199,7 @@ export default function App() {
                                             ...old,
                                             ["id:" + s.id]: "1",
                                           }));
+                                          setAvailabilityNotice("");
                                           setExtraIds(
                                             extraIds.filter(
                                               (id) => id !== s.id,
@@ -2265,7 +2277,9 @@ export default function App() {
                                   )}
                                 {adding && (
                                   <Text style={styles.badge}>
-                                    Aşağıdan ek hizmeti seç.
+                                    {extras.length
+                                      ? "Uygun ek hizmeti seç."
+                                      : "Bu seçim için uygun ek hizmet yok. Uzmanı veya şubeyi değiştirebilirsin."}
                                   </Text>
                                 )}
                                 {button(
@@ -2284,22 +2298,25 @@ export default function App() {
                                 )}
                               </View>
                             )}
-                            {(!selectedService || adding) && (
+                            {(!selectedService ||
+                              (adding && extras.length > 0)) && (
                               <ServiceMenu
                                 key={catalog.id}
                                 services={
-                                  !selectedService && preferredStaffId
-                                    ? catalog.services.filter((item) =>
-                                        catalog.staff.some(
-                                          (person) =>
-                                            person.id === preferredStaffId &&
-                                            person.services.some(
-                                              (link) =>
-                                                link.serviceId === item.id,
-                                            ),
-                                        ),
-                                      )
-                                    : catalog.services
+                                  adding && selectedService
+                                    ? extras
+                                    : !selectedService && preferredStaffId
+                                      ? catalog.services.filter((item) =>
+                                          catalog.staff.some(
+                                            (person) =>
+                                              person.id === preferredStaffId &&
+                                              person.services.some(
+                                                (link) =>
+                                                  link.serviceId === item.id,
+                                              ),
+                                          ),
+                                        )
+                                      : catalog.services
                                 }
                                 selected={serviceId}
                                 busy={busy}
@@ -2329,17 +2346,26 @@ export default function App() {
                                         ),
                                       ),
                                     );
-                                    if (!eligible.length) {
+                                    if (
+                                      !eligible.length ||
+                                      (basketPreference &&
+                                        !eligible.some(
+                                          (s) => s.id === basketPreference,
+                                        ))
+                                    ) {
                                       setNotice(
                                         "Bu hizmetler için ortak uzman yok. Şubeyi veya hizmeti değiştir.",
                                       );
                                       return;
                                     }
+                                    setAvailabilityNotice("");
                                     setExtraIds(ids);
                                     setAdding(false);
                                     setStaffId(
-                                      eligible.find((s) => s.id === staffId)
-                                        ?.id ?? eligible[0]!.id,
+                                      basketPreference ||
+                                        (eligible.length === 1
+                                          ? eligible[0]!.id
+                                          : ""),
                                     );
                                     setSlots([]);
                                     setPendingSlot(null);
@@ -2395,16 +2421,16 @@ export default function App() {
                                 button(
                                   `${locationLabel(location, catalog.locations)}${locationId === location.id ? " ✓" : ""}`,
                                   async () => {
+                                    if (locationId === location.id) return;
                                     setLocationId(location.id);
                                     setStaffId(
-                                      extraIds.length
-                                        ? ""
-                                        : preferredStaffForBooking(
-                                            catalog,
-                                            serviceId,
-                                            location.id,
-                                            preferredStaffId,
-                                          ),
+                                      preferredStaffForBooking(
+                                        catalog,
+                                        serviceId,
+                                        location.id,
+                                        staffId || preferredStaffId,
+                                        extraIds,
+                                      ),
                                     );
                                     setAvailabilityNotice("");
                                     setSlots([]);
