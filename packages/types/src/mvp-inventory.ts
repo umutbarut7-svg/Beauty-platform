@@ -98,4 +98,5 @@ export interface AppointmentConsumptionInput {
   noMaterials?: true;
   reason: string;
   items: Array<{ productId: string; quantity: string; serviceId?: string }>;
+  expectedProducts?: Array<{ productId: string; expectedRevision: number }>;
 }

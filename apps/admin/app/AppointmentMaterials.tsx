@@ -15,6 +15,9 @@ import {
   readMaterialContext,
   materialTotal,
   recordAppointmentMaterials,
+  previewAppointmentMaterials,
+  materialPreviewMatchesProduct,
+  formatMinorUnits,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
   type MvpApiClient,
@@ -61,6 +64,8 @@ export function AppointmentMaterials({
   const [review, setReview] = useState<AppointmentConsumptionInput | null>(
     null,
   );
+  const [preview, setPreview] =
+    useState<Awaited<ReturnType<typeof previewAppointmentMaterials>>>();
   const [pending, setPending] = useState<AppointmentConsumptionInput | null>(
     null,
   );
@@ -290,7 +295,26 @@ export function AppointmentMaterials({
       return;
     }
     setNotice("");
-    setReview({ reason: reason.trim(), items });
+    setPreview(undefined);
+    const payload = { reason: reason.trim(), items };
+    const response = await previewAppointmentMaterials(
+      api,
+      businessId,
+      appointmentId,
+      payload,
+    );
+    if (
+      response.products.some((product) =>
+        products?.items.some(
+          (item) =>
+            item.id === product.productId &&
+            !materialPreviewMatchesProduct(product, item),
+        ),
+      )
+    )
+      throw new Error("Sarf ürün bilgisi değişti; stokları yenileyin.");
+    setPreview(response);
+    setReview({ ...payload, expectedProducts: response.expectedProducts });
   }
   async function save(payload: AppointmentConsumptionInput) {
     setPending(payload);
@@ -428,6 +452,60 @@ export function AppointmentMaterials({
               </li>
             ))}
           </ul>
+          {!review.noMaterials && preview && (
+            <section aria-label="Onay sonrası stok ve maliyet">
+              <h4>Onay sonrası stok</h4>
+              {preview.products.map((product) => (
+                <p key={product.productId}>
+                  {
+                    products?.items.find(
+                      (item) => item.id === product.productId,
+                    )?.name
+                  }{" "}
+                  · {product.stockBefore} → {product.stockAfter}{" "}
+                  {unit[product.unit]}
+                </p>
+              ))}
+              {preview.costPreview?.status === "AVAILABLE" &&
+                (() => {
+                  const cost = preview.costPreview;
+                  return (
+                    <>
+                      <h4>Sarf maliyeti · {cost.currency}</h4>
+                      {cost.products.map((product) => (
+                        <p key={product.productId}>
+                          {
+                            products?.items.find(
+                              (item) => item.id === product.productId,
+                            )?.name
+                          }{" "}
+                          ·{" "}
+                          {formatMinorUnits(
+                            product.costMinor,
+                            cost.currency,
+                            cost.minorUnit,
+                          )}
+                        </p>
+                      ))}
+                      <strong>
+                        Toplam{" "}
+                        {formatMinorUnits(
+                          cost.totalMinor,
+                          cost.currency,
+                          cost.minorUnit,
+                        )}
+                      </strong>
+                    </>
+                  );
+                })()}
+              {preview.costPreview?.status === "UNAVAILABLE" && (
+                <p>
+                  Maliyet kaydı eksik veya para birimi uyumsuz. Toplam
+                  gösterilmiyor.
+                </p>
+              )}
+            </section>
+          )}
           <button
             type="button"
             disabled={busy}

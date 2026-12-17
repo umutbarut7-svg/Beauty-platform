@@ -358,6 +358,21 @@ export class AppointmentMaterialsController {
       dto,
     );
   }
+  @Post("preview")
+  @Header("Cache-Control", "private, no-store")
+  consumptionPreview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: AppointmentConsumptionDto,
+  ) {
+    return this.inventory.consumptionPreview(
+      user,
+      businessId,
+      appointmentId,
+      dto,
+    );
+  }
   @Post("operator")
   @Header("Cache-Control", "private, no-store")
   operatorConsume(

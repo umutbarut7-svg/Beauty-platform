@@ -125,6 +125,10 @@ export class AppointmentMaterialInput {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
   @IsString() @Matches(QUANTITY) quantity!: string;
 }
+export class MaterialCorrectionProductDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
+  @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
+}
 export class AppointmentConsumptionDto {
   @IsOptional() @IsBoolean() noMaterials?: boolean;
   @IsString() @MinLength(1) @MaxLength(200) reason!: string;
@@ -133,6 +137,12 @@ export class AppointmentConsumptionDto {
   @ValidateNested({ each: true })
   @Type(() => AppointmentMaterialInput)
   items!: AppointmentMaterialInput[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => MaterialCorrectionProductDto)
+  expectedProducts?: MaterialCorrectionProductDto[];
 }
 
 export class MaterialRecipeItemDto {
@@ -164,10 +174,6 @@ export class MaterialCorrectionPreviewDto {
   items!: MaterialCorrectionLineDto[];
 }
 
-export class MaterialCorrectionProductDto {
-  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
-  @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
-}
 export class ConfirmMaterialCorrectionDto extends MaterialCorrectionPreviewDto {
   @IsString() @MinLength(1) @MaxLength(200) reason!: string;
   @IsArray()

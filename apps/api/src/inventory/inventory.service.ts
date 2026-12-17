@@ -1867,20 +1867,27 @@ export class InventoryService {
     );
   }
 
-  async consume(
-    user: AuthenticatedUser,
-    businessId: string,
+  private consumptionPayload(
     appointmentId: string,
     dto: AppointmentConsumptionDto,
-    operator = false,
   ) {
-    this.enabled();
-    if (!operator) await this.access(user, businessId, true);
+    if (
+      dto.expectedProducts !== undefined &&
+      !Array.isArray(dto.expectedProducts)
+    )
+      throw new BadRequestException("Invalid material preview revisions");
     const payload = {
       kind: "APPOINTMENT_CONSUMPTION",
       appointmentId,
       ...(dto.noMaterials === true ? { noMaterials: true } : {}),
       reason: dto.reason.trim(),
+      ...(dto.expectedProducts === undefined
+        ? {}
+        : {
+            expectedProducts: [...dto.expectedProducts].sort((a, b) =>
+              a.productId.localeCompare(b.productId, "en"),
+            ),
+          }),
       items: dto.items
         .map((item) => ({
           productId: item.productId,
@@ -1907,6 +1914,194 @@ export class InventoryService {
       throw new BadRequestException(
         "Reason required; use each product only once per service",
       );
+    if (payload.expectedProducts !== undefined) {
+      const ids = new Set(payload.items.map((item) => item.productId));
+      if (
+        payload.expectedProducts.length !== ids.size ||
+        new Set(payload.expectedProducts.map((item) => item.productId)).size !==
+          ids.size ||
+        payload.expectedProducts.some((item) => !ids.has(item.productId))
+      )
+        throw new BadRequestException("Material preview product scope changed");
+    }
+    return payload;
+  }
+
+  // This is a read-only snapshot. Stock and cost revisions are checked by the
+  // original atomic consume transaction when a new client confirms the preview.
+  async consumptionPreview(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    dto: AppointmentConsumptionDto,
+  ) {
+    this.enabled();
+    if (dto.expectedProducts !== undefined || dto.noMaterials === true)
+      throw new BadRequestException("Preview requires material lines");
+    const payload = this.consumptionPayload(appointmentId, dto);
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        const appointment = await this.consumptionAccess(
+          tx,
+          user,
+          businessId,
+          appointmentId,
+          true,
+        );
+        if (
+          appointment.status !== "COMPLETED" ||
+          (await tx.inventoryOperation.findUnique({
+            where: {
+              businessId_keyHash: {
+                businessId,
+                keyHash: digest(this.consumptionKey(appointmentId)),
+              },
+            },
+            select: { id: true },
+          }))
+        )
+          throw new ConflictException(
+            "Appointment cannot record another material receipt",
+          );
+        const services = new Set([appointment.serviceId]);
+        for (const service of await tx.service.findMany({
+          where: { businessId, id: { in: appointment.additionalServiceIds } },
+          select: { id: true },
+        }))
+          services.add(service.id);
+        const seen = new Set<string>();
+        const ids = [...new Set(payload.items.map((line) => line.productId))];
+        const products = await tx.catalogProduct.findMany({
+          where: { businessId, id: { in: ids }, isActive: true },
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            brand: true,
+            colorCode: true,
+            unit: true,
+            stockQuantity: true,
+            revision: true,
+            unitCost: true,
+            costCurrency: true,
+          },
+        });
+        const byId = new Map(products.map((product) => [product.id, product]));
+        const totals = new Map<string, Prisma.Decimal>();
+        const lines = payload.items.map((item, index) => {
+          const serviceId = item.serviceId ?? appointment.serviceId;
+          const key = JSON.stringify([serviceId, item.productId]);
+          if (
+            (appointment.additionalServiceIds.length > 0 && !item.serviceId) ||
+            !services.has(serviceId) ||
+            seen.has(key)
+          )
+            throw new BadRequestException(
+              "Each material must identify a unique product and booked service",
+            );
+          seen.add(key);
+          const product = byId.get(item.productId);
+          if (!product) throw new NotFoundException("Active product not found");
+          const quantity = this.quantity(item.quantity, product.unit);
+          if (!quantity.gt(0))
+            throw new BadRequestException("Material quantity must be positive");
+          totals.set(
+            product.id,
+            (totals.get(product.id) ?? new Prisma.Decimal(0)).plus(quantity),
+          );
+          return {
+            movementId: String(index),
+            productId: product.id,
+            quantity: "0",
+            unitCost: product.unitCost?.toFixed() ?? null,
+            costCurrency: product.costCurrency,
+            after: quantity.toString(),
+          };
+        });
+        const balances = ids.map((id) => {
+          const product = byId.get(id)!;
+          const quantity = totals.get(id)!;
+          const after = product.stockQuantity.minus(quantity);
+          if (after.lt(0))
+            throw new ConflictException(
+              "Insufficient stock; no materials were recorded",
+            );
+          return {
+            productId: id,
+            productName: product.name,
+            sku: product.sku,
+            brand: product.brand,
+            colorCode: product.colorCode,
+            unit: product.unit,
+            quantity: quantity.toString(),
+            stockBefore: product.stockQuantity.toString(),
+            stockAfter: after.toString(),
+            expectedRevision: product.revision,
+          };
+        });
+        const response = { businessId, appointmentId, products: balances };
+        try {
+          await this.permissions.assertBusinessAccess(
+            user,
+            businessId,
+            "financial:read",
+            tx,
+          );
+        } catch (error) {
+          if (error instanceof ForbiddenException) return response;
+          throw error;
+        }
+        const currency = appointment.currency;
+        const definition = await tx.currencyDefinition.findUnique({
+          where: { code: currency },
+          select: { minorUnit: true },
+        });
+        const minorUnit =
+          definition?.minorUnit ??
+          (Intl.supportedValuesOf("currency").includes(currency)
+            ? new Intl.NumberFormat("en", {
+                style: "currency",
+                currency,
+              }).resolvedOptions().maximumFractionDigits
+            : null) ??
+          null;
+        const cost = materialCostPreview(
+          currency,
+          minorUnit,
+          lines,
+          lines.map(({ movementId, after }) => ({ movementId, after })),
+        );
+        return {
+          ...response,
+          costPreview:
+            cost.status === "AVAILABLE"
+              ? {
+                  status: "AVAILABLE" as const,
+                  currency: cost.currency,
+                  minorUnit: cost.minorUnit,
+                  products: cost.products.map(({ productId, afterMinor }) => ({
+                    productId,
+                    costMinor: afterMinor,
+                  })),
+                  totalMinor: cost.afterMinor,
+                }
+              : cost,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  async consume(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    dto: AppointmentConsumptionDto,
+    operator = false,
+  ) {
+    this.enabled();
+    if (!operator) await this.access(user, businessId, true);
+    const payload = this.consumptionPayload(appointmentId, dto);
     return this.operation(
       user,
       businessId,
@@ -1951,6 +2146,34 @@ export class InventoryService {
             );
           }
           seen.add(key);
+        }
+        if (payload.expectedProducts !== undefined) {
+          const current = await tx.catalogProduct.findMany({
+            where: {
+              businessId,
+              isActive: true,
+              id: {
+                in: payload.expectedProducts.map(
+                  (product) => product.productId,
+                ),
+              },
+            },
+            select: { id: true, revision: true },
+          });
+          if (
+            current.length !== payload.expectedProducts.length ||
+            payload.expectedProducts.some(
+              (expected) =>
+                !current.some(
+                  (product) =>
+                    product.id === expected.productId &&
+                    product.revision === expected.expectedRevision,
+                ),
+            )
+          )
+            throw new ConflictException(
+              "Material preview changed; reload before confirming",
+            );
         }
         const items: Prisma.InputJsonValue[] = [];
         const createdAt = new Date().toISOString();

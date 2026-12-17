@@ -578,6 +578,181 @@ export async function readAppointmentMaterials(
   return (await readMaterialContext(api, businessId, appointmentId, operator))
     .consumption;
 }
+type InitialCostPreview =
+  | { status: "UNAVAILABLE" }
+  | {
+      status: "AVAILABLE";
+      currency: string;
+      minorUnit: number;
+      products: { productId: string; costMinor: string }[];
+      totalMinor: string;
+    };
+function milliQuantity(value: string) {
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole!) * 1000n + BigInt(fraction.padEnd(3, "0"));
+}
+function readInitialCost(
+  value: unknown,
+  productIds: Set<string>,
+): InitialCostPreview | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const row = object(value);
+    if (
+      row.status !== "AVAILABLE" ||
+      typeof row.currency !== "string" ||
+      !/^[A-Z]{3}$/.test(row.currency) ||
+      typeof row.minorUnit !== "number" ||
+      !Number.isInteger(row.minorUnit) ||
+      row.minorUnit < 0 ||
+      row.minorUnit > 6 ||
+      !Array.isArray(row.products) ||
+      row.products.length !== productIds.size
+    )
+      return { status: "UNAVAILABLE" };
+    const minor = (value: unknown) => {
+      if (typeof value !== "string" || !/^\d{1,32}$/.test(value))
+        throw new Error("Invalid cost");
+      return value;
+    };
+    const seen = new Set<string>();
+    const products = row.products.map((input: unknown) => {
+      const p = object(input);
+      if (
+        !resourceId(p.productId) ||
+        !productIds.has(p.productId) ||
+        seen.has(p.productId)
+      )
+        throw new Error("Invalid cost product");
+      seen.add(p.productId);
+      return { productId: p.productId, costMinor: minor(p.costMinor) };
+    });
+    const totalMinor = minor(row.totalMinor);
+    if (
+      products.reduce((sum, product) => sum + BigInt(product.costMinor), 0n) !==
+      BigInt(totalMinor)
+    )
+      throw new Error("Invalid cost total");
+    return {
+      status: "AVAILABLE",
+      currency: row.currency,
+      minorUnit: row.minorUnit,
+      totalMinor,
+      products,
+    };
+  } catch {
+    return { status: "UNAVAILABLE" };
+  }
+}
+export async function previewAppointmentMaterials(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+  payload: AppointmentConsumptionInput,
+) {
+  if (
+    payload.noMaterials ||
+    payload.expectedProducts ||
+    !payload.items.length ||
+    payload.items.length > 50
+  )
+    throw new Error("Sarf önizleme listesi geçersiz.");
+  const expected = new Map<string, bigint>();
+  for (const line of payload.items) {
+    if (!resourceId(line.productId)) throw new Error("Sarf ürünü geçersiz.");
+    expected.set(
+      line.productId,
+      (expected.get(line.productId) ?? 0n) +
+        milliQuantity(quantity(line.quantity)),
+    );
+  }
+  const row = object(
+    await api.request<unknown>(
+      endpoint(businessId, appointmentId) + "/preview",
+      "POST",
+      payload,
+    ),
+  );
+  if (
+    row.businessId !== businessId ||
+    row.appointmentId !== appointmentId ||
+    !Array.isArray(row.products) ||
+    row.products.length !== expected.size
+  )
+    throw new Error("Sarf önizlemesi doğrulanamadı.");
+  const seen = new Set<string>();
+  const products = row.products.map((input: unknown) => {
+    const p = object(input);
+    if (
+      !resourceId(p.productId) ||
+      !expected.has(p.productId) ||
+      typeof p.productName !== "string" ||
+      !p.productName.trim() ||
+      p.productName.length > 120 ||
+      typeof p.sku !== "string" ||
+      !p.sku.trim() ||
+      p.sku.length > 64 ||
+      !(
+        p.brand === null ||
+        (typeof p.brand === "string" && p.brand.length <= 120)
+      ) ||
+      !(p.colorCode === null || validColorCode(p.colorCode)) ||
+      seen.has(p.productId) ||
+      !(p.unit === "UNIT" || p.unit === "G" || p.unit === "ML") ||
+      typeof p.expectedRevision !== "number" ||
+      !Number.isSafeInteger(p.expectedRevision) ||
+      p.expectedRevision < 0 ||
+      p.expectedRevision > 2147483646
+    )
+      throw new Error("Sarf stok önizlemesi doğrulanamadı.");
+    const used = quantity(p.quantity),
+      before = quantity(p.stockBefore, true),
+      after = quantity(p.stockAfter, true);
+    if (
+      milliQuantity(used) !== expected.get(p.productId) ||
+      milliQuantity(before) - milliQuantity(after) !== milliQuantity(used) ||
+      (p.unit === "UNIT" &&
+        [used, before, after].some((v) => milliQuantity(v) % 1000n !== 0n))
+    )
+      throw new Error("Sarf stok farkı doğrulanamadı.");
+    seen.add(p.productId);
+    return {
+      productId: p.productId,
+      productName: p.productName,
+      sku: p.sku,
+      brand: p.brand,
+      colorCode: p.colorCode,
+      unit: p.unit as InventoryUnit,
+      quantity: used,
+      stockBefore: before,
+      stockAfter: after,
+      expectedRevision: p.expectedRevision,
+    };
+  });
+  return {
+    products,
+    costPreview: readInitialCost(row.costPreview, seen),
+    expectedProducts: products.map(({ productId, expectedRevision }) => ({
+      productId,
+      expectedRevision,
+    })),
+  };
+}
+export function materialPreviewMatchesProduct(
+  preview: Awaited<
+    ReturnType<typeof previewAppointmentMaterials>
+  >["products"][number],
+  product: MaterialProduct,
+) {
+  return (
+    preview.productId === product.id &&
+    preview.productName === product.name &&
+    preview.sku === product.sku &&
+    preview.brand === product.brand &&
+    (preview.colorCode ?? null) === (product.colorCode ?? null) &&
+    preview.unit === product.unit
+  );
+}
 export async function recordAppointmentMaterials(
   api: Api,
   businessId: string,

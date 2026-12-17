@@ -13,6 +13,7 @@ import {
   salonImport,
   MvpApiClient,
   recordAppointmentMaterials,
+  previewAppointmentMaterials,
   readCustomerFormulas,
   readAppointmentFormulas,
   readFormulaDraft,
@@ -597,6 +598,48 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       }),
     ).rejects.toMatchObject({ status: 409 });
     expect(await stock()).toBe("215");
+    const initialPreview = await previewAppointmentMaterials(
+      client,
+      businessId,
+      appointmentId,
+      materialPayload,
+    );
+    expect(initialPreview).toMatchObject({
+      products: [
+        {
+          productId: local.id,
+          quantity: "45",
+          stockBefore: "215",
+          stockAfter: "170",
+          unit: "G",
+        },
+      ],
+      costPreview: {
+        status: "AVAILABLE",
+        currency: "TRY",
+        totalMinor: "900",
+        products: [{ productId: local.id, costMinor: "900" }],
+      },
+    });
+    await expect(
+      visitor.request(materials + "/preview", "POST", materialPayload),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      vendor.request(materials + "/preview", "POST", materialPayload),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      client.request(materials, "POST", {
+        ...materialPayload,
+        expectedProducts: initialPreview.expectedProducts.map((p) => ({
+          ...p,
+          expectedRevision: p.expectedRevision + 1,
+        })),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await stock()).toBe("215");
+    expect(await client.request(materials)).toMatchObject({
+      consumption: null,
+    });
     const recorded = await recordAppointmentMaterials(
       visitor,
       businessId,
@@ -1429,19 +1472,64 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       },
     });
     const mixedPath = base + "/appointments/" + mixedVisit.id + "/materials";
+    const mixedPayload = {
+      reason: "Synthetic initial materials",
+      items: mixedProducts.map((product) => ({
+        productId: product.id,
+        serviceId: model.id,
+        quantity: "5",
+      })),
+    };
+    const initialMixedPreview = await previewAppointmentMaterials(
+      client,
+      businessId,
+      mixedVisit.id,
+      mixedPayload,
+    );
+    expect(initialMixedPreview.costPreview).toEqual({ status: "UNAVAILABLE" });
+    // A real intervening catalogue revision invalidates the preview; neither
+    // product may lose stock before the refreshed, atomic confirmation.
+    await db.catalogProduct.update({
+      where: { id: mixedProducts[0]!.id },
+      data: { revision: { increment: 1 } },
+    });
+    await expect(
+      client.request(mixedPath, "POST", {
+        ...mixedPayload,
+        expectedProducts: initialMixedPreview.expectedProducts,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await client.request(mixedPath)).toMatchObject({
+      consumption: null,
+    });
+    const refreshedMixedPreview = await previewAppointmentMaterials(
+      client,
+      businessId,
+      mixedVisit.id,
+      mixedPayload,
+    );
+    expect(refreshedMixedPreview.products.map((p) => p.stockBefore)).toEqual([
+      "20",
+      "20",
+    ]);
+    const boundMixedPayload = {
+      ...mixedPayload,
+      expectedProducts: refreshedMixedPreview.expectedProducts,
+    };
     const mixedReceipt = await recordAppointmentMaterials(
       client,
       businessId,
       mixedVisit.id,
-      {
-        reason: "Synthetic initial materials",
-        items: mixedProducts.map((product) => ({
-          productId: product.id,
-          serviceId: model.id,
-          quantity: "5",
-        })),
-      },
+      boundMixedPayload,
     );
+    expect(
+      await recordAppointmentMaterials(
+        client,
+        businessId,
+        mixedVisit.id,
+        boundMixedPayload,
+      ),
+    ).toEqual(mixedReceipt);
     const mixedInput = {
       expectedOperationId: mixedReceipt.operationId,
       items: mixedReceipt.items.map((line) => ({
