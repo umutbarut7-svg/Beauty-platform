@@ -28,6 +28,12 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import {
+  pickVisualPhoto,
+  scopedVisualConsent,
+  scopedVisualPhoto,
+  type VisualPhotoSource,
+} from "./visual-photo-picker";
+import {
   checkConsultationFrame,
   PhotoPreparationError,
   prepareWebPhoto,
@@ -172,11 +178,13 @@ export function VisualJourney({
   const [accepted, setAccepted] = useState(false);
   const capabilityRequest = useRef(0);
   useEffect(() => {
-    if (!readiness) return;
+    if (readiness === undefined) return;
     capabilityRequest.current++;
     setAccepted(false);
     setCapability(
-      readiness.checking ? null : areaCapability(readiness.areas[area], area),
+      !readiness || readiness.checking
+        ? null
+        : areaCapability(readiness.areas[area], area),
     );
   }, [readiness, area]);
   const [consentId, setConsentId] = useState("");
@@ -523,6 +531,145 @@ export function VisualJourney({
       clearTimeout(timer);
     };
   }, [session, currentReport, api, area, query]);
+  async function selectAndUpload(source: VisualPhotoSource) {
+    const policy = capability?.policy;
+    if (
+      !capability?.available ||
+      !policy ||
+      !accepted ||
+      !intent.trim() ||
+      !target.trim()
+    ) {
+      setMessage("İsteğinizi ve hedefinizi yazıp izin metnini onaylayın.");
+      return;
+    }
+    const epoch = ++generation.current;
+    const policyEpoch = capabilityRequest.current;
+    const current = () =>
+      epoch === generation.current && policyEpoch === capabilityRequest.current;
+    setMessage("");
+    setUploadMessage("");
+    let cleanup: (() => void) | undefined;
+    let newConsentId: string | undefined;
+    try {
+      const result = await pickVisualPhoto(
+        ImagePicker,
+        source,
+        Platform.OS,
+        current,
+      );
+      if (!result || !current()) return;
+      if (result.canceled || !result.assets[0]) {
+        setUploadMessage("Fotoğraf seçimi iptal edildi.");
+        return;
+      }
+      const asset = result.assets[0];
+      checkConsultationFrame(asset.width, asset.height);
+      setUploadMessage("Fotoğraf hazırlanıyor…");
+      const form = new FormData();
+      if (Platform.OS === "web") {
+        const jpeg = await prepareWebPhoto(asset, {
+          requireConsultationFrame: true,
+        });
+        form.append("photo", jpeg, "photo.jpg");
+      } else {
+        const { prepareDevicePhoto, appendDevicePhoto } =
+          await import("./native-photo-expo");
+        const photo = await prepareDevicePhoto(asset, undefined, {
+          requireConsultationFrame: true,
+        });
+        cleanup = photo.cleanup;
+        appendDevicePhoto(form, photo);
+      }
+      if (!current()) return;
+      setSession(null);
+      setConsultations(null);
+      clearMatches();
+      setAnswers([]);
+      // A new upload never revokes a prior consultation or passport photo.
+      setConsentId("");
+      setAccepted(false);
+      if (!current()) return;
+      const consent = await api.request<{
+        id: string;
+        area?: string;
+        policyVersion?: string;
+      }>("/mvp/v1/photos/consents", "POST", {
+        policyVersion: policy.version,
+        area,
+        accepted: true,
+      });
+      if (!scopedVisualConsent(consent, area, policy.version)) {
+        setMessage(
+          detail.label + " analizi izni doğrulanamadı. Fotoğraf gönderilmedi.",
+        );
+        return;
+      }
+      newConsentId = consent.id;
+      const withdrawNew = () =>
+        api.request(`/mvp/v1/photos/consents/${consent.id}/withdraw`, "POST");
+      if (!current()) {
+        await withdrawNew();
+        return;
+      }
+      setConsentId(consent.id);
+      setUploadMessage("Fotoğraf yükleniyor…");
+      if (!current()) {
+        await withdrawNew();
+        return;
+      }
+      const photo = await api.request<{
+        id: string;
+        area: VisualArea;
+      }>(`/mvp/v1/photos/upload/${consent.id}?area=${area}`, "POST", form, {
+        multipart: true,
+        timeoutMs: 45000,
+      });
+      if (!current()) {
+        await withdrawNew();
+        return;
+      }
+      if (!scopedVisualPhoto(photo, area)) {
+        await withdrawNew();
+        denyReport();
+        return;
+      }
+      const next = await api.request<MvpVisualSession>(
+        "/mvp/v1/visual/sessions",
+        "POST",
+        { area, photoId: photo.id, intent, target },
+      );
+      if (!current()) {
+        await withdrawNew();
+        return;
+      }
+      if (next.area !== area) {
+        await withdrawNew();
+        denyReport();
+        return;
+      }
+      setSession(next);
+      setUploadMessage("Fotoğraf kaydedildi. Analizi başlatabilirsiniz.");
+    } catch (error) {
+      if (!current()) {
+        if (newConsentId)
+          await api
+            .request(`/mvp/v1/photos/consents/${newConsentId}/withdraw`, "POST")
+            .catch(() => {});
+        return;
+      }
+      setUploadMessage(
+        error instanceof PhotoPreparationError
+          ? error.message
+          : error instanceof ApiError && error.status === 400
+            ? "Fotoğraf uygun değil. Net, eşit aydınlatılmış, kısa kenarı en az 320 piksel bir kare seç."
+            : "Fotoğraf yüklenemedi. Yeniden deneyin.",
+      );
+      if (!(error instanceof PhotoPreparationError)) throw error;
+    } finally {
+      cleanup?.();
+    }
+  }
   return (
     <View style={styles.panel}>
       {!currentReport && (
@@ -530,26 +677,26 @@ export function VisualJourney({
           {children}
           {!capability && (
             <Text style={styles.reportMeta}>
-              Fotoğraf seçmeden önce alanın kullanılabilirliği ve izin koşulları
-              doğrulanır.
+              Fotoğraf seçmeden önce analiz durumunu kontrol edin.
             </Text>
           )}
-          {button(
-            detail.label + " · Analiz durumunu kontrol et",
-            async () => {
-              const request = ++capabilityRequest.current;
-              setAccepted(false);
-              setCapability(null);
-              const value = await api.request<PhotoCapability>(
-                "/mvp/v1/photos/policy?area=" + area,
-              );
-              if (request !== capabilityRequest.current) return;
-              setCapability(areaCapability(value, area));
-              setAccepted(false);
-            },
-            false,
-            capability ? "Durumu yenile" : "Analiz durumunu kontrol et",
-          )}
+          {readiness === undefined &&
+            button(
+              detail.label + " · Analiz durumunu kontrol et",
+              async () => {
+                const request = ++capabilityRequest.current;
+                setAccepted(false);
+                setCapability(null);
+                const value = await api.request<PhotoCapability>(
+                  "/mvp/v1/photos/policy?area=" + area,
+                );
+                if (request !== capabilityRequest.current) return;
+                setCapability(areaCapability(value, area));
+                setAccepted(false);
+              },
+              false,
+              capability ? "Durumu yenile" : "Analiz durumunu kontrol et",
+            )}
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}>
               {button(
@@ -702,136 +849,26 @@ export function VisualJourney({
                   incelenmesine izin veriyorum
                 </Text>
               </Pressable>
-              {button("İzinle fotoğraf seç ve yükle", async () => {
-                if (!accepted || !intent.trim() || !target.trim()) {
-                  setMessage(
-                    "İsteğinizi ve hedefinizi yazıp izin metnini onaylayın.",
-                  );
-                  return;
-                }
-                const epoch = ++generation.current;
-                setMessage("");
-                setUploadMessage("");
-                let cleanup: (() => void) | undefined;
-                try {
-                  const result = await ImagePicker.launchImageLibraryAsync({
-                    mediaTypes: ["images"],
-                    base64: false,
-                    exif: false,
-                    quality: 0.8,
-                    ...(Platform.OS !== "web"
-                      ? {
-                          shouldDownloadFromNetwork: true,
-                          preferredAssetRepresentationMode:
-                            ImagePicker
-                              .UIImagePickerPreferredAssetRepresentationMode
-                              .Compatible,
-                        }
-                      : {}),
-                  });
-                  if (epoch !== generation.current) return;
-                  if (result.canceled || !result.assets[0]) {
-                    setUploadMessage("Fotoğraf seçimi iptal edildi.");
-                    return;
-                  }
-                  const asset = result.assets[0];
-                  checkConsultationFrame(asset.width, asset.height);
-                  setUploadMessage("Fotoğraf hazırlanıyor…");
-                  const form = new FormData();
-                  if (Platform.OS === "web") {
-                    const jpeg = await prepareWebPhoto(asset, {
-                      requireConsultationFrame: true,
-                    });
-                    form.append("photo", jpeg, "photo.jpg");
-                  } else {
-                    const { prepareDevicePhoto, appendDevicePhoto } =
-                      await import("./native-photo-expo");
-                    const photo = await prepareDevicePhoto(asset, undefined, {
-                      requireConsultationFrame: true,
-                    });
-                    cleanup = photo.cleanup;
-                    appendDevicePhoto(form, photo);
-                  }
-                  if (epoch !== generation.current) return;
-                  setSession(null);
-                  setConsultations(null);
-                  clearMatches();
-                  setAnswers([]);
-                  // A new upload never revokes a prior consultation or passport photo.
-                  setConsentId("");
-                  setAccepted(false);
-                  if (epoch !== generation.current) return;
-                  const consent = await api.request<{
-                    id: string;
-                    area?: string;
-                    policyVersion?: string;
-                  }>("/mvp/v1/photos/consents", "POST", {
-                    policyVersion: capability.policy!.version,
-                    area,
-                    accepted: true,
-                  });
-                  if (epoch !== generation.current) {
-                    await api.request(
-                      `/mvp/v1/photos/consents/${consent.id}/withdraw`,
-                      "POST",
-                    );
-                    return;
-                  }
-                  if (
-                    consent.area !== area ||
-                    consent.policyVersion !== capability.policy!.version
-                  ) {
-                    setMessage(
-                      detail.label +
-                        " analizi izni doğrulanamadı. Fotoğraf gönderilmedi.",
-                    );
-                    return;
-                  }
-                  setConsentId(consent.id);
-                  setUploadMessage("Fotoğraf yükleniyor…");
-                  if (epoch !== generation.current) return;
-                  const photo = await api.request<{
-                    id: string;
-                    area: VisualArea;
-                  }>(
-                    `/mvp/v1/photos/upload/${consent.id}?area=${area}`,
-                    "POST",
-                    form,
-                    { multipart: true, timeoutMs: 45000 },
-                  );
-                  if (epoch !== generation.current) return;
-                  if (photo.area !== area) {
-                    denyReport();
-                    return;
-                  }
-                  const next = await api.request<MvpVisualSession>(
-                    "/mvp/v1/visual/sessions",
-                    "POST",
-                    { area, photoId: photo.id, intent, target },
-                  );
-                  if (epoch !== generation.current) return;
-                  if (next.area !== area) {
-                    denyReport();
-                    return;
-                  }
-                  setSession(next);
-                  setUploadMessage(
-                    "Fotoğraf kaydedildi. Analizi başlatabilirsiniz.",
-                  );
-                } catch (error) {
-                  if (epoch !== generation.current) return;
-                  setUploadMessage(
-                    error instanceof PhotoPreparationError
-                      ? error.message
-                      : error instanceof ApiError && error.status === 400
-                        ? "Fotoğraf uygun değil. Net, eşit aydınlatılmış, kısa kenarı en az 320 piksel bir kare seç."
-                        : "Fotoğraf yüklenemedi. Yeniden deneyin.",
-                  );
-                  if (!(error instanceof PhotoPreparationError)) throw error;
-                } finally {
-                  cleanup?.();
-                }
-              })}
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {Platform.OS !== "web" && (
+                  <View style={{ flex: 1 }}>
+                    {button(
+                      "İzinle kamerayı aç",
+                      () => selectAndUpload("camera"),
+                      false,
+                      "Kamera",
+                    )}
+                  </View>
+                )}
+                <View style={{ flex: 1 }}>
+                  {button(
+                    "İzinle galeriden fotoğraf seç",
+                    () => selectAndUpload("gallery"),
+                    false,
+                    "Galeri",
+                  )}
+                </View>
+              </View>
               {uploadMessage ? (
                 <Text
                   accessibilityRole="alert"

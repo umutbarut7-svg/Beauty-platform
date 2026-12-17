@@ -13,7 +13,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Seçtiğiniz fotoğrafı izin verdiğiniz görsel danışmanlık için kullanın.",
-          "cameraPermission": false,
+          "cameraPermission": "Yalnızca seçtiğiniz saç, cilt veya tırnak danışmanlığı için fotoğraf çekmenize izin verin.",
           "microphonePermission": false
         }
       ]
