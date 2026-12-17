@@ -24,7 +24,41 @@ export function TicketDesk({
   const [message, setMessage] = useState("");
   const [draftBlocked, setDraftBlocked] = useState(false);
 
+  const [uncertain, mark] = useState<string>();
+  const [receipts, show] =
+    useState<Awaited<ReturnType<typeof ticketDesk.readIssued>>>();
+  async function check(next: ticketDesk.Salon, target?: string) {
+    if (
+      draftBlocked ||
+      (uncertain && (target !== uncertain || salon?.id !== next.id))
+    )
+      return;
+    setSalon(next);
+    setPage(undefined);
+    confirm(undefined);
+    show(undefined);
+    setMessage("");
+    try {
+      const proof = await ticketDesk.readIssued(api, next.id, target);
+      show(proof);
+      if (target && proof.length) {
+        mark(undefined);
+        setMessage("Adisyon kaydı doğrulandı.");
+      }
+      if (!proof.length)
+        setMessage(
+          target
+            ? "Kayıt doğrulanamadı. Yeniden kaydetmeden önce işletme sahibiyle kontrol edin."
+            : "Bu yetki dönemine ait adisyon kaydı bulunamadı.",
+        );
+    } catch (error) {
+      setMessage("Adisyon sonucu okunamadı. Kayıt isteği tekrarlanmadı.");
+      throw error;
+    }
+  }
   async function open(next: ticketDesk.Salon) {
+    if (draftBlocked || uncertain) return;
+    show(undefined);
     setSalon(next);
     setPage(undefined);
     setMessage("");
@@ -32,8 +66,19 @@ export function TicketDesk({
     setPage(await ticketDesk.listAppointments(api, next.id));
   }
   async function issue() {
-    if (!salon || !pending) return;
-    await ticketDesk.issue(api, salon.id, pending);
+    if (!salon || !pending || draftBlocked || uncertain) return;
+    try {
+      await ticketDesk.issue(api, salon.id, pending);
+    } catch (error) {
+      mark(pending.id);
+      confirm(undefined);
+      setPage(undefined);
+      show(undefined);
+      setMessage(
+        "Sonuç kesinleşmedi. Yeniden adisyon açmadan kaydı doğrulayın.",
+      );
+      throw error;
+    }
     setPage(
       (current) =>
         current && {
@@ -63,13 +108,62 @@ export function TicketDesk({
         Hizmet adisyonu
       </Text>
       {salons.map((item) => (
-        <ActionButton
-          key={item.id}
-          disabled={busy}
-          title={item.name}
-          onPress={() => void run(() => open(item))}
-        />
+        <View key={item.id} style={{ gap: 4 }}>
+          <ActionButton
+            disabled={busy || draftBlocked || !!uncertain}
+            title={item.name}
+            onPress={() => void run(() => open(item))}
+          />
+          <ActionButton
+            disabled={busy || draftBlocked || !!uncertain}
+            title="Son adisyonlarım"
+            accessibilityLabel={item.name + " · Son adisyonlarım"}
+            onPress={() => void run(() => check(item))}
+          />
+        </View>
       ))}
+      {draftBlocked && (
+        <Text accessibilityRole="alert">
+          Başka randevuya geçmeden sarf listesini tamamlayın veya taslaktan
+          vazgeçin.
+        </Text>
+      )}
+      {uncertain && salon && (
+        <>
+          <Text selectable>Randevu · {uncertain}</Text>
+          <ActionButton
+            disabled={busy}
+            title="Adisyon sonucunu doğrula"
+            onPress={() => void run(() => check(salon, uncertain))}
+          />
+          <ActionButton
+            title="Doğrulamayı kapat"
+            disabled={busy}
+            onPress={() => {
+              mark(undefined);
+              setMessage(
+                "Kayıt henüz doğrulanmadı. Yeni işlemden önce son adisyonlarınızı kontrol edin.",
+              );
+            }}
+          />
+        </>
+      )}
+      {salon && receipts && receipts.length > 0 && (
+        <View style={{ gap: 8 }}>
+          <Text accessibilityRole="header">
+            {salon.name} · {uncertain ? "Adisyon kaydı" : "Son adisyonlarım"}
+          </Text>
+          {receipts.map((row) => (
+            <Text key={row.ticketId} selectable>
+              {new Date(row.createdAt).toLocaleString("tr-TR", {
+                timeZone: salon.timezone,
+              })}
+              {"\n"}Randevu · {row.appointmentId}
+              {"\n"}Adisyon · {row.ticketId}
+            </Text>
+          ))}
+        </View>
+      )}
       {!!message && <Text accessibilityRole="alert">{message}</Text>}
       {salon && page && (
         <>
@@ -112,7 +206,15 @@ export function TicketDesk({
                 </>
               ) : (
                 <ActionButton
-                  disabled={busy}
+                  disabled={busy || draftBlocked}
+                  accessibilityLabel={[
+                    "Adisyon aç",
+                    row.label,
+                    ticketDesk.localStart(salon, row),
+                    row.professional,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                   title="Adisyon aç"
                   onPress={() => {
                     confirm(row);
@@ -124,7 +226,7 @@ export function TicketDesk({
           ))}
           {page.nextCursor && (
             <ActionButton
-              disabled={busy}
+              disabled={busy || draftBlocked}
               title="Daha eski randevular"
               onPress={() =>
                 void run(async () => {

@@ -1223,6 +1223,11 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     await expect(
       visitor.request(financial + "/cash-shift"),
     ).rejects.toMatchObject({ status: 403 });
+    const lookup = desk + "/receipts?appointmentId=" + appointmentId;
+    expect(await visitor.request(lookup)).toEqual({ businessId, items: [] });
+    await expect(
+      visitor.request("/ticket-desk/" + supplier.businessId + "/receipts"),
+    ).rejects.toMatchObject({ status: 403 });
     const issueOperatorTicket = () =>
       visitor.request(issuePath, "POST", { expectedCurrency: "TRY" });
     const [operatorTicket, concurrentTicket] = await Promise.all([
@@ -1235,6 +1240,21 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       ticketId: expect.any(String),
     });
     expect(concurrentTicket).toEqual(operatorTicket);
+    const proof = await visitor.request(lookup);
+    expect(proof).toEqual({
+      businessId,
+      items: [
+        {
+          appointmentId,
+          ticketId: (operatorTicket as { ticketId: string }).ticketId,
+          createdAt: expect.any(String),
+        },
+      ],
+    });
+    expect(await visitor.request(desk + "/receipts")).toEqual(proof);
+    expect(
+      await visitor.request(desk + "/receipts?appointmentId=missing"),
+    ).toEqual({ businessId, items: [] });
     expect(
       await db.appointmentTicket.count({
         where: { businessId, appointmentId },
@@ -1372,6 +1392,9 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       visitor.request(operatorMaterials, "POST", materialPayload),
     ).rejects.toMatchObject({ status: 403 });
     await expect(issueOperatorTicket()).rejects.toMatchObject({ status: 403 });
+    await expect(visitor.request(lookup)).rejects.toMatchObject({
+      status: 403,
+    });
     expect(await client.request(sale + "/ticket", "POST", {})).toMatchObject({
       ticket: {
         appointmentId,

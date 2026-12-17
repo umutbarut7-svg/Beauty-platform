@@ -140,3 +140,48 @@ export async function revoke(api: Api, businessId: string, userId: string) {
   )
     throw new Error("Yetki kaldırma doğrulanamadı.");
 }
+
+export async function readIssued(
+  api: Api,
+  businessId: string,
+  appointmentId?: string,
+) {
+  if (appointmentId !== undefined && !resourceId(appointmentId))
+    throw new Error("Randevu doğrulanamadı.");
+  const response = object(
+    await api.request<unknown>(
+      path(businessId) +
+        "/receipts" +
+        (appointmentId ? "?appointmentId=" + appointmentId : ""),
+    ),
+  );
+  if (
+    response.businessId !== businessId ||
+    !Array.isArray(response.items) ||
+    response.items.length > (appointmentId ? 1 : 5)
+  )
+    throw new Error("Adisyon kayıtları doğrulanamadı.");
+  const appointments = new Set<string>(),
+    tickets = new Set<string>();
+  return response.items.map((value) => {
+    const row = object(value);
+    if (
+      !resourceId(row.ticketId) ||
+      !resourceId(row.appointmentId) ||
+      (appointmentId && appointmentId !== row.appointmentId) ||
+      appointments.has(row.appointmentId) ||
+      tickets.has(row.ticketId) ||
+      typeof row.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(row.createdAt)) ||
+      new Date(row.createdAt).toISOString() !== row.createdAt
+    )
+      throw new Error("Adisyon kaydı doğrulanamadı.");
+    appointments.add(row.appointmentId);
+    tickets.add(row.ticketId);
+    return {
+      appointmentId: row.appointmentId,
+      ticketId: row.ticketId,
+      createdAt: row.createdAt,
+    };
+  });
+}

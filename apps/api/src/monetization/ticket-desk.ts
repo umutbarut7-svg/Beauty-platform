@@ -125,6 +125,54 @@ export class TicketDeskController {
     };
   }
 
+  @Get(":businessId/receipts")
+  @Header("Cache-Control", "private, no-store")
+  async receipts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query("appointmentId") appointmentId?: string,
+  ) {
+    if (
+      appointmentId !== undefined &&
+      (typeof appointmentId !== "string" ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(appointmentId))
+    )
+      throw new BadRequestException("Invalid appointment");
+    const target = appointmentId ?? null;
+    // A single snapshot checks the active grant and the issuing operator.
+    // The null outer row distinguishes no receipts from a revoked grant.
+    const rows = await this.db.$queryRaw<
+      {
+        ticketId: string | null;
+        appointmentId: string | null;
+        createdAt: Date | null;
+      }[]
+    >`
+      SELECT receipt.* FROM "TicketOperator" g
+      JOIN "Business" b ON b.id=g."businessId" AND b.status='ACTIVE'
+      JOIN "User" u ON u.id=g."userId" AND u."accountDeletedAt" IS NULL
+      LEFT JOIN LATERAL (
+        SELECT t.id AS "ticketId", t."appointmentId", t."createdAt"
+        FROM "AppointmentTicket" t
+        WHERE t."businessId"=g."businessId" AND t."createdById"=g."userId"
+          AND t."createdAt">=g."createdAt" AND t."appointmentId" IS NOT NULL
+          AND (${target}::text IS NULL OR t."appointmentId"=${target}::text)
+          AND EXISTS (
+            SELECT FROM "AuditLog" a WHERE a."businessId"=g."businessId"
+              AND a."actorType"='USER' AND a."actorId"=g."userId"
+              AND a."resourceType"='AppointmentTicket' AND a."resourceId"=t.id
+              AND a.action='financial.operator_service_ticket_issued' AND a.result='SUCCEEDED'
+          )
+        ORDER BY t."createdAt" DESC,t.id DESC LIMIT 5
+      ) receipt ON TRUE
+      WHERE g."businessId"=${businessId} AND g."userId"=${user.id}
+      ORDER BY receipt."createdAt" DESC,receipt."ticketId" DESC
+    `;
+    if (!rows.length)
+      throw new ForbiddenException("Ticket entry access denied");
+    return { businessId, items: rows.filter((row) => row.ticketId !== null) };
+  }
+
   @Post(":businessId/appointments/:appointmentId")
   @Header("Cache-Control", "private, no-store")
   issue(
