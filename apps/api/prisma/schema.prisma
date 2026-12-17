@@ -4434,32 +4434,32 @@ enum InventoryDirection {
 }
 
 model CatalogProduct {
-  b2bThumbnail      String?             @db.VarChar(16384)
-  b2bAvailable      Boolean             @default(false)
-  b2bQuotes         B2BQuoteRequest[]
-  b2bStockOrders    B2BQuoteRequest[]   @relation("B2BBuyerStock")
-  id                String              @id @default(cuid())
-  businessId        String
-  sku               String
-  name              String
-  colorCode         String?             @db.VarChar(40)
-  packageNetQuantity Decimal?           @db.Decimal(15, 3)
-  brand             String?
-  description       String?
-  price             Decimal             @db.Decimal(12, 2)
-  currency          String              @db.Char(3)
-  unit              InventoryUnit
-  stockQuantity     Decimal             @default(0) @db.Decimal(15, 3)
-  lowStockThreshold Decimal             @default(0) @db.Decimal(15, 3)
-  unitCost          Decimal?            @db.Decimal(16, 6)
-  costCurrency      String?             @db.Char(3)
-  isActive          Boolean             @default(true)
-  isPublic          Boolean             @default(false)
-  revision          Int                 @default(0)
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
-  business          Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  movements         InventoryMovement[]
+  b2bThumbnail       String?             @db.VarChar(16384)
+  b2bAvailable       Boolean             @default(false)
+  b2bQuotes          B2BQuoteRequest[]
+  b2bStockOrders     B2BQuoteRequest[]   @relation("B2BBuyerStock")
+  id                 String              @id @default(cuid())
+  businessId         String
+  sku                String
+  name               String
+  colorCode          String?             @db.VarChar(40)
+  packageNetQuantity Decimal?            @db.Decimal(15, 3)
+  brand              String?
+  description        String?
+  price              Decimal             @db.Decimal(12, 2)
+  currency           String              @db.Char(3)
+  unit               InventoryUnit
+  stockQuantity      Decimal             @default(0) @db.Decimal(15, 3)
+  lowStockThreshold  Decimal             @default(0) @db.Decimal(15, 3)
+  unitCost           Decimal?            @db.Decimal(16, 6)
+  costCurrency       String?             @db.Char(3)
+  isActive           Boolean             @default(true)
+  isPublic           Boolean             @default(false)
+  revision           Int                 @default(0)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  business           Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  movements          InventoryMovement[]
 
   @@unique([businessId, sku])
   @@unique([businessId, id])
