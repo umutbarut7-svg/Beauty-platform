@@ -39,7 +39,8 @@ export type Props = {
       businessId: string;
       catalogView?: {
         query: string;
-        onProducts?: (items: PublicProduct[]) => void;
+        reviewed?: Review[];
+        onProducts?: (items: Review[]) => void;
         appointmentCurrency?: string;
         addToAppointment?: (item: PublicProduct) => void;
       };
@@ -153,6 +154,28 @@ export type State = {
   confirm?: string;
   message?: string;
 };
+// A booking conflict may arrive while the product tab is hidden. Update
+// cached cards and require a new decision for a separate, overlapping cart.
+export function syncReviewedProducts(state: State, updates: Review[]): State {
+  const byId = new Map(updates.map((p) => [p.id, p]));
+  const goods = state.goods && {
+    ...state.goods,
+    items: state.goods.items.flatMap((p) => {
+      const next = byId.get(p.id);
+      if (!next) return [p];
+      if (next.availability !== "IN_STOCK") return [];
+      return [{ ...p, ...next }];
+    }),
+  };
+  const review = reviewProducts(state.cart, state.review ?? [], updates);
+  const conflict = state.cart.some((line) => productChange(line, review));
+  return {
+    ...state,
+    goods,
+    review,
+    ...(conflict && !state.pending ? { confirm: undefined } : {}),
+  };
+}
 type Action = { label: string; click: () => void };
 type Card = {
   product?: PublicProduct;
@@ -479,6 +502,7 @@ export function cards(
                 businessId,
                 cart,
               ).catch(() => null);
+              if (review) catalogView?.onProducts?.(review);
               if (review && cart.some((line) => productChange(line, review))) {
                 change({
                   pending: undefined,

@@ -1,7 +1,11 @@
 import { ProductOrders } from "./ProductOrders";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
-import type { MvpApiClient, PublicProduct } from "@beauty-platform/types";
+import type {
+  MvpApiClient,
+  PublicProduct,
+  productOrders,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function PublicProducts({
@@ -9,6 +13,7 @@ export function PublicProducts({
   businessId,
   add,
   currency,
+  reviewed,
   onProducts,
   busy,
   run,
@@ -17,7 +22,8 @@ export function PublicProducts({
   businessId: string;
   add?: (item: PublicProduct) => void;
   currency?: string;
-  onProducts?: (items: PublicProduct[]) => void;
+  reviewed?: productOrders.Review[];
+  onProducts?: (items: productOrders.Review[]) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -58,6 +64,7 @@ export function PublicProducts({
         busy={busy}
         catalogView={{
           query,
+          reviewed,
           onProducts,
           appointmentCurrency: currency,
           addToAppointment: add,

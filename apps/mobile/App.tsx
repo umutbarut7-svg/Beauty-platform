@@ -2079,6 +2079,7 @@ export default function App() {
                         catalog.inventoryAvailable ? (
                           <View style={styles.card}>
                             <PublicProducts
+                              reviewed={productReview}
                               onProducts={(items) => {
                                 setProductReview((old) =>
                                   productOrders.reviewProducts(
@@ -2097,7 +2098,11 @@ export default function App() {
                                       );
                                       if (
                                         (current &&
-                                          current.price !== item.price) ||
+                                          (productOrders.productChange(
+                                            current,
+                                            productReview,
+                                          ) ||
+                                            current.price !== item.price)) ||
                                         (!current && products.length >= 20) ||
                                         current?.quantity === 99
                                       ) {
@@ -3069,9 +3074,7 @@ export default function App() {
                                         )
                                       ) {
                                         setProductReview(updated);
-                                        setAvailabilityNotice(
-                                          "Ürünler değişti. Sepetini kontrol et.",
-                                        );
+                                        setAvailabilityNotice("");
                                         return;
                                       }
                                     }

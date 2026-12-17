@@ -1,6 +1,6 @@
 import { ProductPicture } from "./ProductPicture";
 import { formatPrice } from "./ui";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { randomUUID } from "expo-crypto";
 import { View, Pressable } from "react-native";
 import { productOrders, b2bPicture } from "@beauty-platform/types";
@@ -10,6 +10,12 @@ export function ProductOrders(props: productOrders.Props) {
   const [state, set] = useState<productOrders.State>({ cart: [] });
   const [expanded, expand] = useState<string>();
   const palette = useOrzellPalette();
+  const reviewed =
+    props.mode === "shop" ? props.catalogView?.reviewed : undefined;
+  useEffect(() => {
+    if (reviewed?.length)
+      set((old) => productOrders.syncReviewedProducts(old, reviewed));
+  }, [reviewed]);
   return (
     <View style={{ gap: 12 }}>
       {state.message ? (

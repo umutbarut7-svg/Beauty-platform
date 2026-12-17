@@ -1,5 +1,10 @@
 import { expect, it, vi } from "vitest";
-import { cards, type Props, type State } from "./product-orders.js";
+import {
+  syncReviewedProducts,
+  cards,
+  type Props,
+  type State,
+} from "./product-orders.js";
 import type { PublicProduct } from "./mvp-inventory.js";
 const product: PublicProduct = {
   id: "mask",
@@ -103,4 +108,32 @@ it("hides previous results on query change without losing the independent cart",
   expect(rows.find((x) => x.key === "linemask")).toBeDefined();
   expect(rows[0]?.actions).toEqual([]);
   expect(request).not.toHaveBeenCalled();
+});
+
+it("synchronizes hidden cards without accepting new prices or losing a pending order", () => {
+  const state: State = {
+    goods: { items: [product], nextCursor: null },
+    cart: [
+      {
+        productId: product.id,
+        name: product.name,
+        currency: product.currency,
+        price: product.price,
+        quantity: 2,
+      },
+    ],
+    confirm: "submit",
+  };
+  const changed = syncReviewedProducts(state, [
+    { ...product, price: "135.50" },
+  ]);
+  expect(changed.goods?.items[0]?.price).toBe("135.50");
+  expect(changed.confirm).toBeUndefined();
+  expect(changed.cart).toEqual(state.cart);
+  const depleted = syncReviewedProducts({ ...changed, pending: "retry" }, [
+    { ...product, availability: "OUT_OF_STOCK" },
+  ]);
+  expect(depleted.pending).toBe("retry");
+  expect(depleted.cart).toEqual(state.cart);
+  expect(depleted.goods?.items).toEqual([]);
 });
