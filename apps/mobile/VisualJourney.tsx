@@ -1,3 +1,4 @@
+import { activeConsultations, activePhotoConsents } from "./visual-history";
 import { withUploadConsent } from "./visual-upload-consent";
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
 import { ReportPhoto } from "./ReportPhoto";
@@ -268,6 +269,28 @@ export function VisualJourney({
   const [activeConsents, setActiveConsents] = useState<
     Array<{ id: string; expiresAt: string }>
   >([]);
+  useEffect(() => {
+    const expiry = Math.min(
+      ...[...(consultations ?? []), ...activeConsents].map((row) =>
+        Date.parse(row.expiresAt),
+      ),
+    );
+    if (!Number.isFinite(expiry)) return;
+    const timer = setTimeout(
+      () => {
+        const now = Date.now();
+        setConsultations(
+          (rows) =>
+            rows?.filter((row) => Date.parse(row.expiresAt) > now) ?? null,
+        );
+        setActiveConsents((rows) =>
+          rows.filter((row) => Date.parse(row.expiresAt) > now),
+        );
+      },
+      Math.min(2147483647, Math.max(0, expiry - Date.now() + 1)),
+    );
+    return () => clearTimeout(timer);
+  }, [consultations, activeConsents]);
   const generation = useRef(0);
   const reportVisibility = useRef(0);
   const matchingRequest = useRef<{
@@ -758,13 +781,12 @@ export function VisualJourney({
                 detail.label + " · Aktif danışmanlıklarım",
                 async () => {
                   const epoch = generation.current;
-                  const value = await api.request<{
-                    items: MvpVisualSessionSummary[];
-                  }>("/mvp/v1/visual/sessions" + query);
+                  setConsultations(null);
+                  const value = await api.request<unknown>(
+                    "/mvp/v1/visual/sessions" + query,
+                  );
                   if (epoch === generation.current)
-                    setConsultations(
-                      value.items.filter((item) => item.area === area),
-                    );
+                    setConsultations(activeConsultations(value, area));
                 },
                 true,
                 "Danışmanlıklarım",
@@ -774,10 +796,13 @@ export function VisualJourney({
               {button(
                 detail.label + " · Fotoğraf izinlerim",
                 async () => {
-                  const rows = await api.request<
-                    Array<{ id: string; expiresAt: string; area: VisualArea }>
-                  >("/mvp/v1/photos/consents" + query);
-                  setActiveConsents(rows.filter((row) => row.area === area));
+                  const epoch = generation.current;
+                  setActiveConsents([]);
+                  const rows = await api.request<unknown>(
+                    "/mvp/v1/photos/consents" + query,
+                  );
+                  if (epoch === generation.current)
+                    setActiveConsents(activePhotoConsents(rows, area));
                 },
                 true,
                 "İzinlerim",

@@ -1,0 +1,72 @@
+import type {
+  MvpVisualSessionSummary,
+  VisualArea,
+} from "@beauty-platform/types";
+
+type Consent = { id: string; area: VisualArea; expiresAt: string };
+const identifier = (id: unknown) =>
+  typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+function time(value: unknown) {
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+  )
+    return NaN;
+  return Date.parse(value);
+}
+function invalid(): never {
+  throw new Error("Danışmanlık kayıtları doğrulanamadı.");
+}
+function scoped<T extends Consent>(
+  raw: unknown,
+  area: VisualArea,
+  limit: number,
+  now: number,
+) {
+  if (!Array.isArray(raw) || raw.length > limit) invalid();
+  const seen = new Set<string>();
+  return raw.filter((row: T) => {
+    if (
+      !row ||
+      row.area !== area ||
+      !identifier(row.id) ||
+      seen.has(row.id) ||
+      !Number.isFinite(time(row.expiresAt))
+    )
+      invalid();
+    seen.add(row.id);
+    return time(row.expiresAt) > now;
+  }) as T[];
+}
+export function activePhotoConsents(
+  raw: unknown,
+  area: VisualArea,
+  now = Date.now(),
+) {
+  return scoped<Consent>(raw, area, 50, now).map(({ id, expiresAt }) => ({
+    id,
+    expiresAt,
+  }));
+}
+export function activeConsultations(
+  raw: unknown,
+  area: VisualArea,
+  now = Date.now(),
+) {
+  const items = (raw as { items?: unknown } | null)?.items;
+  return scoped<MvpVisualSessionSummary>(items, area, 20, now).map((row) => {
+    if (
+      !identifier(row.consentId) ||
+      !(time(row.createdAt) < time(row.expiresAt)) ||
+      !["PLAN", "FAILED", "CREATED", "RUNNING", "NEEDS_INFORMATION"].includes(
+        row.status,
+      ) ||
+      [row.intent, row.target].some(
+        (text) =>
+          typeof text !== "string" || !text.trim() || text.length > 1000,
+      )
+    )
+      invalid();
+    return row;
+  });
+}
