@@ -1,5 +1,13 @@
-import { useState } from "react";
-import { Image, Linking, Platform, Pressable, View } from "react-native";
+import { streetGroups, streetDeadline } from "./street-interaction";
+import { useState, useEffect } from "react";
+import {
+  ScrollView,
+  Image,
+  Linking,
+  Platform,
+  Pressable,
+  View,
+} from "react-native";
 import { storefront } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { tileLoadStatus } from "./discovery-view";
@@ -150,6 +158,20 @@ function StreetTiles({
   const tiles = storefront.streetTiles(point, width, zoom);
   const status = tileLoadStatus(tiles, loaded, error);
   const ready = status === "ready";
+  const [groupId, chooseGroup] = useState("");
+  useEffect(() => {
+    if (status === "loading" && width > 0)
+      return streetDeadline(() => fail(true));
+  }, [status, width]);
+  const groups = ready
+    ? streetGroups(
+        storefront.streetMarkers(point, width, zoom, markers),
+        businessId,
+      )
+    : [];
+  const openGroup = groups.find(
+    (g) => g.row.businessId === groupId && g.choices.length > 1,
+  );
   if (status === "failed")
     return (
       <View
@@ -240,47 +262,119 @@ function StreetTiles({
           </Text>
         </View>
       )}
-      {ready &&
-        storefront
-          .streetMarkers(point, width, zoom, markers)
-          .map(({ row, left, top }) => (
-            <Pressable
-              key={row.businessId}
-              accessibilityRole="button"
-              accessibilityLabel={row.name + " · Konumu seç"}
-              accessibilityState={{
-                selected: row.businessId === businessId,
-              }}
-              onPress={() => select(row.businessId)}
+      {!openGroup &&
+        groups.map(({ row, left, top, choices }) => (
+          <Pressable
+            key={row.businessId}
+            accessibilityRole="button"
+            accessibilityLabel={
+              choices.length > 1
+                ? choices.length + " yakın işletmeyi göster"
+                : row.name + " · Konumu seç"
+            }
+            accessibilityState={{
+              selected: row.businessId === businessId,
+            }}
+            hitSlop={6}
+            onPress={() =>
+              choices.length > 1
+                ? chooseGroup(row.businessId)
+                : select(row.businessId)
+            }
+            style={{
+              position: "absolute",
+              left,
+              top,
+              marginLeft: -16,
+              marginTop: -16,
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              borderWidth: 2,
+              borderColor: "#fff",
+              backgroundColor:
+                row.businessId === businessId ? "#7124cf" : "#291c3f",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: row.businessId === businessId ? 2 : 1,
+            }}
+          >
+            <Text
               style={{
-                position: "absolute",
-                left,
-                top,
-                marginLeft: -16,
-                marginTop: -16,
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                borderWidth: 2,
-                borderColor: "#fff",
-                backgroundColor:
-                  row.businessId === businessId ? "#7124cf" : "#291c3f",
-                alignItems: "center",
-                justifyContent: "center",
-                zIndex: row.businessId === businessId ? 2 : 1,
+                color: "#fff",
+                fontSize: 14,
+                fontWeight: "700",
               }}
             >
-              <Text
+              {choices.length > 1
+                ? choices.length
+                : row.businessId === businessId
+                  ? "●"
+                  : "•"}
+            </Text>
+          </Pressable>
+        ))}
+      {openGroup && (
+        <View
+          accessibilityViewIsModal
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: p.surface,
+            paddingHorizontal: 12,
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <Text
+              accessibilityRole="header"
+              style={{ fontWeight: "600", flex: 1 }}
+            >
+              Yakın işletmeler
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => chooseGroup("")}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={{ color: p.lavender }}>Haritaya dön</Text>
+            </Pressable>
+          </View>
+          <ScrollView nestedScrollEnabled>
+            {openGroup.choices.map((item) => (
+              <Pressable
+                key={item.businessId}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: item.businessId === businessId,
+                }}
+                onPress={() => {
+                  chooseGroup("");
+                  select(item.businessId);
+                }}
                 style={{
-                  color: "#fff",
-                  fontSize: 14,
-                  fontWeight: "700",
+                  minHeight: 48,
+                  padding: 10,
+                  justifyContent: "center",
+                  borderRadius: 12,
+                  backgroundColor:
+                    item.businessId === businessId ? p.raised : p.surface,
                 }}
               >
-                {row.businessId === businessId ? "●" : "•"}
-              </Text>
-            </Pressable>
-          ))}
+                <Text>{item.name}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
     </>
   );
 }
