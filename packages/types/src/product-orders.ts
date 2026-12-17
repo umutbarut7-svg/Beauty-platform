@@ -285,7 +285,6 @@ export async function readCatalog(
         !row ||
         typeof row.id !== "string" ||
         !idPattern.test(row.id) ||
-        row.id === after ||
         typeof row.name !== "string" ||
         !row.name.trim() ||
         typeof row.price !== "string" ||
@@ -297,7 +296,10 @@ export async function readCatalog(
     ) ||
     new Set(page.items.map((p) => p.id)).size !== page.items.length ||
     (page.nextCursor !== null &&
-      (!page.items.length || page.nextCursor !== page.items.at(-1)?.id))
+      (!page.items.length ||
+        typeof page.nextCursor !== "string" ||
+        !idPattern.test(page.nextCursor) ||
+        page.nextCursor === after))
   )
     throw new Error("Ürün listesi doğrulanamadı.");
   return page;

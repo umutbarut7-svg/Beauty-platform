@@ -267,7 +267,8 @@ it("loads the storefront with one read and rejects ambiguous catalog pages", asy
   expect(request).toHaveBeenCalledTimes(1);
   for (const page of [
     { items: [item, item], nextCursor: null },
-    { items: [item], nextCursor: "another" },
+    { items: [item], nextCursor: "last" },
+    { items: [item], nextCursor: "invalid/cursor" },
     { items: [{ ...item, price: "NaN" }], nextCursor: null },
     { items: [{ ...item, availability: "UNKNOWN" }], nextCursor: null },
   ]) {
