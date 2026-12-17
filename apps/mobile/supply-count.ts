@@ -21,3 +21,27 @@ export function recountSupply(
   const input = rows.join("\n");
   return { input, ...businessInventory.previewSupplyOpening(input) };
 }
+
+// Retain the initial physical quantities and exact aggregate only for this draft.
+// Recounting a second SKU must not reset the comparison to the first edit.
+type Opening = ReturnType<typeof businessInventory.previewSupplyOpening>;
+type Baseline = { minor: string; quantities: Map<string, string | undefined> };
+export function supplyReview(
+  { products, ...totals }: Opening,
+  baseline?: Baseline,
+) {
+  const origin = baseline ?? {
+    minor: totals.countedMinor,
+    quantities: new Map(products.map((p) => [p.sku, p.openingQuantity])),
+  };
+  const changed = products.filter(
+    (p) => origin.quantities.get(p.sku) !== p.openingQuantity,
+  );
+  const delta = BigInt(totals.countedMinor) - BigInt(origin.minor);
+  return {
+    ...totals,
+    origin,
+    changed: changed.length,
+    deltaMinor: delta.toString(),
+  };
+}

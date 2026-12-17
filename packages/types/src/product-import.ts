@@ -155,6 +155,7 @@ export function previewSupplyOpening(text: string) {
   return {
     openValue: money(openCents),
     counted: money(counted),
+    countedMinor: counted.toString(),
     rounding:
       variance === 0n
         ? null

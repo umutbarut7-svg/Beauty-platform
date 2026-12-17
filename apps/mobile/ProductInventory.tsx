@@ -1,4 +1,4 @@
-import { recountSupply } from "./supply-count";
+import { recountSupply, supplyReview } from "./supply-count";
 import { inventoryAccess } from "./inventory-access";
 import { ProductPictureEditor } from "./ProductPicture";
 import { Comparisons, useOpeningRead } from "./Comparisons";
@@ -22,6 +22,7 @@ import { StudioIcon } from "./StudioIcon";
 import { parseProductRows } from "./product-import";
 import {
   ApiError,
+  formatMinorUnits,
   b2bPicture,
   businessInventory,
 } from "@beauty-platform/types";
@@ -134,14 +135,8 @@ export function ProductInventory({
   const [loaded, setLoaded] = useState(false);
   const [supplies, setSupplies] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [supplyValue, setSupplyValue] = useState<{
-    looseGrams: Record<string, string>;
-    purchase: string;
-    converted: string;
-    openValue: string;
-    counted: string;
-    rounding: string | null;
-  }>();
+  const [supplyValue, setSupplyValue] =
+    useState<ReturnType<typeof supplyReview>>();
   const [countEdit, editCount] = useState<{
     sku: string;
     count: string;
@@ -1228,7 +1223,12 @@ export function ProductInventory({
                       const { products, ...values } =
                         businessInventory.previewSupplyOpening(paste);
                       setPreview(products);
-                      setSupplyValue(values);
+                      setSupplyValue(
+                        supplyReview(
+                          { products, ...values },
+                          supplyValue?.origin,
+                        ),
+                      );
                     } else {
                       const products = parseProductRows(paste);
                       if (!access.canImport(products))
@@ -1254,40 +1254,74 @@ export function ProductInventory({
                       ? "Sayım düzenleniyor"
                       : preview.length + " ürün eklenmeye hazır"}
                   </Text>
-                  {supplies && supplyValue && !countEdit && (
-                    <View style={{ gap: 6 }}>
-                      <Text style={styles.body}>
-                        {Object.keys(supplyValue.looseGrams).length
-                          ? "Tam paket ve adet alış toplamı"
-                          : "Alış toplamı"}{" "}
-                        · {supplyValue.purchase}
-                      </Text>
-                      {!!Object.keys(supplyValue.looseGrams).length && (
-                        <>
-                          <Text style={styles.body}>
-                            Açık ambalajların değeri · {supplyValue.openValue}
-                          </Text>
-                          <Text style={styles.body}>
-                            Sayım toplamı · {supplyValue.counted}
-                          </Text>
-                          <Text style={styles.body}>
-                            Açık gramlar paket fiyatıyla değerlenir. Alış
-                            toplamına eklenmez.
-                          </Text>
-                        </>
-                      )}
-                      {supplyValue.rounding && (
-                        <Text accessibilityRole="alert" style={styles.body}>
-                          Gram maliyetinden kaynaklanan yuvarlama farkı ·{" "}
-                          {supplyValue.rounding}
-                          {"\n"}
-                          Kaydedilecek stok değeri · {supplyValue.converted}
-                          {"\n"}
-                          Kaydetmeden önce farkı kontrol et.
+                  {supplies &&
+                    access.writeCost &&
+                    supplyValue &&
+                    !countEdit && (
+                      <View style={{ gap: 6 }}>
+                        <Text style={styles.body}>
+                          {Object.keys(supplyValue.looseGrams).length
+                            ? "Tam paket ve adet alış toplamı"
+                            : "Alış toplamı"}{" "}
+                          · {supplyValue.purchase}
                         </Text>
-                      )}
-                    </View>
-                  )}
+                        {!!Object.keys(supplyValue.looseGrams).length && (
+                          <>
+                            <Text style={styles.body}>
+                              Açık ambalajların değeri · {supplyValue.openValue}
+                            </Text>
+                            <Text style={styles.body}>
+                              Sayım toplamı · {supplyValue.counted}
+                            </Text>
+                            <Text style={styles.body}>
+                              Açık gramlar paket fiyatıyla değerlenir. Alış
+                              toplamına eklenmez.
+                            </Text>
+                          </>
+                        )}
+                        {supplyValue.changed > 0 && (
+                          <View
+                            accessibilityLiveRegion="polite"
+                            style={{ gap: 4 }}
+                          >
+                            <Text style={styles.body}>
+                              İlk önizleme ·{" "}
+                              {formatMinorUnits(
+                                supplyValue.origin.minor,
+                                "TRY",
+                                2,
+                              )}
+                            </Text>
+                            <Text style={styles.heading}>
+                              Sayım farkı ·{" "}
+                              {supplyValue.deltaMinor !== "0" &&
+                              !supplyValue.deltaMinor.startsWith("-")
+                                ? "+"
+                                : ""}
+                              {formatMinorUnits(
+                                supplyValue.deltaMinor,
+                                "TRY",
+                                2,
+                              )}
+                            </Text>
+                            <Text style={styles.body}>
+                              {supplyValue.changed} ürünün miktarı değişti. Bu
+                              fark gram maliyeti yuvarlamasını içermez.
+                            </Text>
+                          </View>
+                        )}
+                        {supplyValue.rounding && (
+                          <Text accessibilityRole="alert" style={styles.body}>
+                            Gram maliyetinden kaynaklanan yuvarlama farkı ·{" "}
+                            {supplyValue.rounding}
+                            {"\n"}
+                            Kaydedilecek stok değeri · {supplyValue.converted}
+                            {"\n"}
+                            Kaydetmeden önce farkı kontrol et.
+                          </Text>
+                        )}
+                      </View>
+                    )}
                   {preview.map((p, index) => (
                     <View
                       key={p.sku}
@@ -1319,10 +1353,24 @@ export function ProductInventory({
                           ? "belirtilmedi"
                           : p.unitCost.replace(".", ",") + " " + p.currency}
                       </Text>
+                      {supplies &&
+                        supplyValue?.origin.quantities.has(p.sku) &&
+                        supplyValue.origin.quantities.get(p.sku) !==
+                          p.openingQuantity && (
+                          <Text style={styles.body}>
+                            İlk miktar ·{" "}
+                            {supplyValue.origin.quantities
+                              .get(p.sku)
+                              ?.replace(".", ",")}{" "}
+                            {unitLabel[p.unit]}
+                          </Text>
+                        )}
                       {supplies && access.writeCost && !countEdit && (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={p.name + " · Sayımı düzelt"}
+                          accessibilityLabel={
+                            p.name + " · " + p.sku + " · Sayımı düzelt"
+                          }
                           disabled={busy}
                           style={{ minHeight: 44, justifyContent: "center" }}
                           onPress={() => {
@@ -1388,16 +1436,17 @@ export function ProductInventory({
                           </Text>
                           {button("Önizlemeyi güncelle", async () => {
                             try {
-                              const { input, products, ...values } =
-                                recountSupply(
-                                  paste,
-                                  p.sku,
-                                  countEdit.count,
-                                  countEdit.loose,
-                                );
+                              const { input, ...opening } = recountSupply(
+                                paste,
+                                p.sku,
+                                countEdit.count,
+                                countEdit.loose,
+                              );
                               setPaste(input);
-                              setPreview(products);
-                              setSupplyValue(values);
+                              setPreview(opening.products);
+                              setSupplyValue(
+                                supplyReview(opening, supplyValue?.origin),
+                              );
                               editCount(undefined);
                             } catch {
                               editCount({
