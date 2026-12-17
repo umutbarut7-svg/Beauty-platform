@@ -2340,9 +2340,26 @@ export default function App() {
                                           ? "Ürün alınamıyor"
                                           : "Birim fiyatı değişti"}
                                       </Text>
-                                      <Text style={styles.body}>
-                                        {line.name}
-                                      </Text>
+                                      <View
+                                        style={{
+                                          flexDirection: "row",
+                                          alignItems: "center",
+                                          gap: 10,
+                                        }}
+                                      >
+                                        <ProductPicture
+                                          value={line.publicThumbnail}
+                                          size={48}
+                                        />
+                                        <Text
+                                          style={[styles.body, { flex: 1 }]}
+                                        >
+                                          {line.name}
+                                          {changed === "unavailable"
+                                            ? " · " + line.quantity + " adet"
+                                            : ""}
+                                        </Text>
+                                      </View>
                                       {changed !== "unavailable" && (
                                         <View
                                           style={{
@@ -2394,26 +2411,37 @@ export default function App() {
                                           )}
                                         </View>
                                       )}
+                                      {changed !== "unavailable" &&
+                                        button(
+                                          "Yeni fiyatı kabul et",
+                                          async () => {
+                                            setProducts((old) =>
+                                              old.map((p) =>
+                                                p.productId !== line.productId
+                                                  ? p
+                                                  : {
+                                                      ...p,
+                                                      name: changed.name,
+                                                      price: changed.price,
+                                                      publicThumbnail:
+                                                        changed.publicThumbnail,
+                                                    },
+                                              ),
+                                            );
+                                            setProductReview((old) =>
+                                              old.filter(
+                                                (p) => p.id !== line.productId,
+                                              ),
+                                            );
+                                          },
+                                        )}
                                       {button(
-                                        changed === "unavailable"
-                                          ? "Ürünü çıkar"
-                                          : "Yeni fiyatı kabul et",
+                                        "Ürünü çıkar",
                                         async () => {
                                           setProducts((old) =>
-                                            old.flatMap((p) =>
-                                              p.productId !== line.productId
-                                                ? [p]
-                                                : changed === "unavailable"
-                                                  ? []
-                                                  : [
-                                                      {
-                                                        ...p,
-                                                        name: changed.name,
-                                                        price: changed.price,
-                                                        publicThumbnail:
-                                                          changed.publicThumbnail,
-                                                      },
-                                                    ],
+                                            old.filter(
+                                              (p) =>
+                                                p.productId !== line.productId,
                                             ),
                                           );
                                           setProductReview((old) =>
@@ -2427,96 +2455,109 @@ export default function App() {
                                     </View>
                                   );
                                 })}
-                                {products.map((p) => (
-                                  <View
-                                    key={p.productId}
-                                    style={{
-                                      borderTopWidth: 1,
-                                      borderColor: palette.border,
-                                      flexDirection: "row",
-                                      gap: 6,
-                                      alignItems: "center",
-                                      paddingVertical: 8,
-                                    }}
-                                  >
-                                    <ProductPicture
-                                      value={p.publicThumbnail}
-                                      size={48}
-                                    />
-                                    <View style={{ flex: 1, marginLeft: 8 }}>
-                                      <Text style={{ fontWeight: "600" }}>
-                                        {p.name}
-                                      </Text>
-                                      <Text style={styles.small}>
-                                        {formatPrice(
-                                          bookingBasket.total([p], p.currency),
-                                          p.currency,
-                                        )}
-                                      </Text>
-                                    </View>
-                                    {([-1, 1] as const).map((delta) => (
-                                      <View
-                                        key={delta}
-                                        style={{
-                                          flexDirection: "row",
-                                          alignItems: "center",
-                                        }}
-                                      >
-                                        {delta === 1 && (
-                                          <Text>{p.quantity}</Text>
-                                        )}
-                                        <Pressable
-                                          accessibilityRole="button"
-                                          accessibilityLabel={
-                                            p.name +
-                                            (delta === 1 ? " + 1" : " − 1")
-                                          }
-                                          disabled={
-                                            busy ||
-                                            (delta === 1 &&
-                                              (p.quantity === 99 ||
-                                                !!productOrders.productChange(
-                                                  p,
-                                                  productReview,
-                                                )))
-                                          }
+                                {products
+                                  .filter(
+                                    (p) =>
+                                      !productOrders.productChange(
+                                        p,
+                                        productReview,
+                                      ),
+                                  )
+                                  .map((p) => (
+                                    <View
+                                      key={p.productId}
+                                      style={{
+                                        borderTopWidth: 1,
+                                        borderColor: palette.border,
+                                        flexDirection: "row",
+                                        gap: 6,
+                                        alignItems: "center",
+                                        paddingVertical: 8,
+                                      }}
+                                    >
+                                      <ProductPicture
+                                        value={p.publicThumbnail}
+                                        size={48}
+                                      />
+                                      <View style={{ flex: 1, marginLeft: 8 }}>
+                                        <Text style={{ fontWeight: "600" }}>
+                                          {p.name}
+                                        </Text>
+                                        <Text style={styles.small}>
+                                          {formatPrice(
+                                            bookingBasket.total(
+                                              [p],
+                                              p.currency,
+                                            ),
+                                            p.currency,
+                                          )}
+                                        </Text>
+                                      </View>
+                                      {([-1, 1] as const).map((delta) => (
+                                        <View
+                                          key={delta}
                                           style={{
-                                            width: 44,
-                                            height: 44,
-                                            justifyContent: "center",
+                                            flexDirection: "row",
                                             alignItems: "center",
                                           }}
-                                          onPress={() => {
-                                            setProducts((old) =>
-                                              old
-                                                .map((x) =>
-                                                  x.productId === p.productId
-                                                    ? {
-                                                        ...x,
-                                                        quantity: Math.min(
-                                                          99,
-                                                          x.quantity + delta,
-                                                        ),
-                                                      }
-                                                    : x,
-                                                )
-                                                .filter((x) => x.quantity > 0),
-                                            );
-                                          }}
                                         >
-                                          <Text
+                                          {delta === 1 && (
+                                            <Text>{p.quantity}</Text>
+                                          )}
+                                          <Pressable
+                                            accessibilityRole="button"
+                                            accessibilityLabel={
+                                              p.name +
+                                              (delta === 1 ? " + 1" : " − 1")
+                                            }
+                                            disabled={
+                                              busy ||
+                                              (delta === 1 &&
+                                                (p.quantity === 99 ||
+                                                  !!productOrders.productChange(
+                                                    p,
+                                                    productReview,
+                                                  )))
+                                            }
                                             style={{
-                                              fontSize: 22,
-                                              color: palette.lavender,
+                                              width: 44,
+                                              height: 44,
+                                              justifyContent: "center",
+                                              alignItems: "center",
+                                            }}
+                                            onPress={() => {
+                                              setProducts((old) =>
+                                                old
+                                                  .map((x) =>
+                                                    x.productId === p.productId
+                                                      ? {
+                                                          ...x,
+                                                          quantity: Math.min(
+                                                            99,
+                                                            x.quantity + delta,
+                                                          ),
+                                                        }
+                                                      : x,
+                                                  )
+                                                  .filter(
+                                                    (x) => x.quantity > 0,
+                                                  ),
+                                              );
                                             }}
                                           >
-                                            {delta === 1 ? "+" : "−"}
-                                          </Text>
-                                        </Pressable>
-                                      </View>
-                                    ))}
-                                  </View>
-                                ))}
+                                            <Text
+                                              style={{
+                                                fontSize: 22,
+                                                color: palette.lavender,
+                                              }}
+                                            >
+                                              {delta === 1 ? "+" : "−"}
+                                            </Text>
+                                          </Pressable>
+                                        </View>
+                                      ))}
+                                    </View>
+                                  ))}
                                 {products.length > 0 &&
                                   !invalidUnits &&
                                   !productConflict && (
