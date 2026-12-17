@@ -145,6 +145,8 @@ export function ProductInventory({
     );
   const [message, setMessage] = useState("");
   const [editName, setEditName] = useState("");
+  const [editBrand, setEditBrand] = useState("");
+  const [editColorCode, setEditColorCode] = useState("");
   const [editPrice, setEditPrice] = useState("");
   const [editThreshold, setEditThreshold] = useState("");
   const base = `/businesses/${businessId}/products`;
@@ -197,6 +199,8 @@ export function ProductInventory({
       setSelected(current);
       if (current) {
         setEditName(current.name);
+        setEditBrand(current.brand ?? "");
+        setEditColorCode(current.colorCode ?? "");
         setEditPrice(current.price);
         setEditThreshold(current.lowStockThreshold);
       }
@@ -221,6 +225,8 @@ export function ProductInventory({
     setHistory(null);
     if (current) {
       setEditName(current.name);
+      setEditBrand(current.brand ?? "");
+      setEditColorCode(current.colorCode ?? "");
       setEditPrice(current.price);
       setEditThreshold(current.lowStockThreshold);
     }
@@ -434,6 +440,8 @@ export function ProductInventory({
                         setCost(null);
                         if (!pendingMovement) setMovementNotice("");
                         setEditName(product.name);
+                        setEditBrand(product.brand ?? "");
+                        setEditColorCode(product.colorCode ?? "");
                         setEditPrice(product.price);
                         setEditThreshold(product.lowStockThreshold);
                         setQuantity("");
@@ -447,7 +455,7 @@ export function ProductInventory({
                         <View style={styles.productIdentity}>
                           <Text style={styles.heading}>{product.name}</Text>
                           <Text style={styles.body}>
-                            {[product.brand, product.sku]
+                            {[product.brand, product.colorCode, product.sku]
                               .filter(Boolean)
                               .join(" · ")}
                           </Text>
@@ -546,7 +554,9 @@ export function ProductInventory({
                   {selected.name}
                 </Text>
                 <Text style={styles.body}>
-                  {[selected.brand, selected.sku].filter(Boolean).join(" · ")}
+                  {[selected.brand, selected.colorCode, selected.sku]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </Text>
               </View>
             </View>
@@ -791,6 +801,12 @@ export function ProductInventory({
                 </>
               )}
               {field("Ürün adı", editName, setEditName)}
+              {field("Marka", editBrand, setEditBrand)}
+              {field(
+                "Renk kodu (isteğe bağlı)",
+                editColorCode,
+                setEditColorCode,
+              )}
               {field("Ürün fiyatı", editPrice, setEditPrice)}
               {field("Düşük stok eşiği", editThreshold, setEditThreshold)}
               {button("Ürün bilgilerini kaydet", async () => {
@@ -798,6 +814,10 @@ export function ProductInventory({
                   threshold = editThreshold.trim().replace(",", ".");
                 if (
                   !editName.trim() ||
+                  editBrand.trim().length > 120 ||
+                  !/^(?:[A-Za-z0-9][A-Za-z0-9. /+_-]{0,39})?$/.test(
+                    editColorCode.trim(),
+                  ) ||
                   !/^\d{1,10}(?:\.\d{1,2})?$/.test(price) ||
                   !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(threshold)
                 ) {
@@ -807,6 +827,8 @@ export function ProductInventory({
                 await api.request(`${base}/${selected.id}`, "PATCH", {
                   expectedRevision: selected.revision,
                   name: editName.trim(),
+                  brand: editBrand.trim(),
+                  colorCode: editColorCode.trim(),
                   price,
                   lowStockThreshold: threshold,
                 });

@@ -6,6 +6,9 @@ import {
   validMaterialQuantity,
   validMaterialDraft,
   type MaterialProduct,
+  readAppointmentFormulas,
+  readFormulaDraft,
+  type CustomerFormulaPage,
   readAppointmentMaterials,
   readMaterialContext,
   materialTotal,
@@ -61,6 +64,7 @@ export function AppointmentMaterials({
   const [selected, setSelected] = useState<CatalogProduct | null>(null);
   const [quantity, setQuantity] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([]);
+  const [formulas, setFormulas] = useState<CustomerFormulaPage>();
   const total = (id: string, extra = "") =>
     materialTotal([
       ...lines.filter((x) => x.product.id === id).map((x) => x.quantity),
@@ -143,6 +147,58 @@ export function AppointmentMaterials({
     setCursor(result.nextCursor);
     setSelected(null);
     setQuantity("");
+  }
+  async function loadFormulas(more = false) {
+    if (more && !formulas?.nextCursor) return;
+    const result = await readAppointmentFormulas(
+      api,
+      businessId,
+      appointmentId,
+      operator,
+      more ? (formulas?.nextCursor ?? undefined) : undefined,
+    );
+    setFormulas((old) =>
+      more && old
+        ? {
+            ...result,
+            items: [
+              ...old.items,
+              ...result.items.filter(
+                (visit) =>
+                  !old.items.some(
+                    (row) => row.appointmentId === visit.appointmentId,
+                  ),
+              ),
+            ],
+          }
+        : result,
+    );
+  }
+  async function copyFormula(sourceId: string, serviceId: string) {
+    if (
+      lines.length ||
+      pending ||
+      receipt ||
+      !services.some((service) => service.serviceId === serviceId)
+    )
+      return;
+    const draft = await readFormulaDraft(
+      api,
+      businessId,
+      appointmentId,
+      sourceId,
+      serviceId,
+      operator,
+    );
+    setLines(draft);
+    setChoice(serviceId);
+    setSelected(null);
+    setQuantity("");
+    setReason("");
+    setFormulas(undefined);
+    setMessage(
+      "Geçmiş formül taslağa alındı. Gerçek miktarları kontrol edip düzenle; henüz stok hareketi yok.",
+    );
   }
   const submitting = useRef(false);
   async function submit(payload: AppointmentConsumptionInput) {
@@ -252,8 +308,10 @@ export function AppointmentMaterials({
               style={styles.body}
             >
               {item.serviceName ? item.serviceName + " · " : ""}
-              {item.productName} · {item.sku} · −{item.quantity}{" "}
-              {unitLabel[item.unit]} · İşlem sonrası: {item.quantityAfter}
+              {item.productName} · {item.brand ? item.brand + " · " : ""}
+              {item.colorCode ? item.colorCode + " · " : ""}
+              {item.sku} · −{item.quantity} {unitLabel[item.unit]} · İşlem
+              sonrası: {item.quantityAfter}
             </Text>
           ))}
           {onRestock &&
@@ -330,6 +388,58 @@ export function AppointmentMaterials({
             })}
           {!review && (
             <>
+              {!lines.length && !selected && (
+                <View style={styles.card}>
+                  {button("Geçmiş boya formülünü seç", () => loadFormulas())}
+                  {formulas && (
+                    <>
+                      {!formulas.items.length && (
+                        <Text style={styles.body}>
+                          Bu sayfada eşleşen onaylı formül bulunamadı.
+                        </Text>
+                      )}
+                      {formulas.items.map((visit) => (
+                        <View key={visit.appointmentId} style={styles.card}>
+                          <Text style={styles.body}>
+                            {new Date(visit.startsAt).toLocaleString("tr-TR")}{" "}
+                            {visit.staffName ? " · " + visit.staffName : ""}
+                          </Text>
+                          {visit.services.map((group) => (
+                            <View key={group.serviceId} style={styles.line}>
+                              <Text style={styles.heading}>
+                                {group.serviceName}
+                              </Text>
+                              {group.items.map((line) => (
+                                <Text key={line.productId} style={styles.body}>
+                                  {[
+                                    line.brand,
+                                    line.productName,
+                                    line.colorCode,
+                                    line.sku,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}{" "}
+                                  · {line.quantity} {unitLabel[line.unit]}
+                                </Text>
+                              ))}
+                              {button(
+                                group.serviceName + " formülünü taslağa al",
+                                () =>
+                                  copyFormula(
+                                    visit.appointmentId,
+                                    group.serviceId,
+                                  ),
+                              )}
+                            </View>
+                          ))}
+                        </View>
+                      ))}
+                      {!!formulas.nextCursor &&
+                        button("Daha eski formüller", () => loadFormulas(true))}
+                    </>
+                  )}
+                </View>
+              )}
               {services.length > 1 && (
                 <>
                   <Text style={styles.heading}>Sarf hangi hizmete ait?</Text>
@@ -391,6 +501,7 @@ export function AppointmentMaterials({
                   <Text style={styles.body}>
                     {product.name} ·{" "}
                     {product.brand ? product.brand + " · " : ""}
+                    {product.colorCode ? product.colorCode + " · " : ""}
                     {product.sku} · Stok: {product.stockQuantity}{" "}
                     {unitLabel[product.unit]}
                   </Text>
@@ -471,7 +582,11 @@ export function AppointmentMaterials({
                 >
                   <Text style={styles.body}>
                     {line.serviceId ? label(line.serviceId) + " · " : ""}
-                    {line.product.name} · {line.product.sku} ·{" "}
+                    {line.product.name} ·{" "}
+                    {line.product.colorCode
+                      ? line.product.colorCode + " · "
+                      : ""}
+                    {line.product.sku} ·{" "}
                     {review
                       ? line.quantity + " " + unitLabel[line.product.unit]
                       : unitLabel[line.product.unit]}

@@ -179,6 +179,73 @@ export class AppointmentMaterialsController {
       true,
     );
   }
+  @Get("formulas")
+  @Header("Cache-Control", "private, no-store")
+  formulas(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Query() page: MaterialProductPageDto,
+  ) {
+    return this.inventory.appointmentFormulas(
+      user,
+      businessId,
+      appointmentId,
+      false,
+      page.after,
+    );
+  }
+  @Get("operator/formulas")
+  @Header("Cache-Control", "private, no-store")
+  operatorFormulas(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Query() page: MaterialProductPageDto,
+  ) {
+    return this.inventory.appointmentFormulas(
+      user,
+      businessId,
+      appointmentId,
+      true,
+      page.after,
+    );
+  }
+  @Get("formulas/:sourceId/:serviceId")
+  @Header("Cache-Control", "private, no-store")
+  formulaDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Param("sourceId", ResourceIdPipe) sourceId: string,
+    @Param("serviceId", ResourceIdPipe) serviceId: string,
+  ) {
+    return this.inventory.formulaDraft(
+      user,
+      businessId,
+      appointmentId,
+      sourceId,
+      serviceId,
+    );
+  }
+  @Get("operator/formulas/:sourceId/:serviceId")
+  @Header("Cache-Control", "private, no-store")
+  operatorFormulaDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Param("sourceId", ResourceIdPipe) sourceId: string,
+    @Param("serviceId", ResourceIdPipe) serviceId: string,
+  ) {
+    return this.inventory.formulaDraft(
+      user,
+      businessId,
+      appointmentId,
+      sourceId,
+      serviceId,
+      true,
+    );
+  }
   @Post("operator")
   @Header("Cache-Control", "private, no-store")
   operatorConsume(
@@ -198,5 +265,25 @@ export class AppointmentMaterialsController {
     @Body() dto: AppointmentConsumptionDto,
   ) {
     return this.inventory.consume(user, businessId, appointmentId, dto);
+  }
+}
+
+@Controller("businesses/:businessId/customers/:customerId/formulas")
+export class CustomerFormulasController {
+  constructor(private readonly inventory: InventoryService) {}
+  @Get()
+  @Header("Cache-Control", "private, no-store")
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("customerId", ResourceIdPipe) customerId: string,
+    @Query() page: MaterialProductPageDto,
+  ) {
+    return this.inventory.customerFormulas(
+      user,
+      businessId,
+      customerId,
+      page.after,
+    );
   }
 }

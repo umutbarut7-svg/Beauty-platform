@@ -28,6 +28,7 @@ export type MaterialProduct = {
   name: string;
   sku: string;
   brand: string | null;
+  colorCode?: string;
   unit: InventoryUnit;
   stockQuantity: string;
   isActive: true;
@@ -61,39 +62,9 @@ export async function readMaterialProducts(
     !(row.nextCursor === null || resourceId(row.nextCursor))
   )
     throw new Error("Sarf ürün sayfası doğrulanamadı.");
-  const items: MaterialProduct[] = row.items.map((input: unknown) => {
-    const p = object(input);
-    if (
-      !resourceId(p.id) ||
-      p.businessId !== businessId ||
-      p.isActive !== true ||
-      typeof p.name !== "string" ||
-      !p.name ||
-      p.name.length > 120 ||
-      typeof p.sku !== "string" ||
-      !p.sku ||
-      p.sku.length > 64 ||
-      !(
-        p.brand === null ||
-        (typeof p.brand === "string" && p.brand.length <= 120)
-      ) ||
-      !(p.unit === "UNIT" || p.unit === "ML" || p.unit === "G")
-    )
-      throw new Error("Sarf ürünü doğrulanamadı.");
-    return {
-      id: p.id,
-      businessId,
-      name: p.name,
-      sku: p.sku,
-      brand: p.brand,
-      unit: p.unit,
-      stockQuantity: quantity(p.stockQuantity, true),
-      isActive: true,
-      ...(!operator && p.lowStockThreshold !== undefined
-        ? { lowStockThreshold: quantity(p.lowStockThreshold, true) }
-        : {}),
-    };
-  });
+  const items = row.items.map((input: unknown) =>
+    parseMaterialProduct(input, businessId, operator),
+  );
   if (
     items.some((p) => p.id === after) ||
     new Set(items.map((p) => p.id)).size !== items.length ||
@@ -102,6 +73,52 @@ export async function readMaterialProducts(
   )
     throw new Error("Sarf ürün sayfası yinelendi.");
   return { items, nextCursor: row.nextCursor };
+}
+export function parseMaterialProduct(
+  input: unknown,
+  businessId: string,
+  operator = false,
+): MaterialProduct {
+  const p = object(input);
+  if (
+    !resourceId(p.id) ||
+    p.businessId !== businessId ||
+    p.isActive !== true ||
+    typeof p.name !== "string" ||
+    !p.name ||
+    p.name.length > 120 ||
+    typeof p.sku !== "string" ||
+    !p.sku ||
+    p.sku.length > 64 ||
+    !(
+      p.brand === null ||
+      (typeof p.brand === "string" && p.brand.length <= 120)
+    ) ||
+    !(p.colorCode == null || validColorCode(p.colorCode)) ||
+    !(p.unit === "UNIT" || p.unit === "ML" || p.unit === "G")
+  )
+    throw new Error("Sarf ürünü doğrulanamadı.");
+  return {
+    id: p.id,
+    businessId,
+    name: p.name,
+    sku: p.sku,
+    brand: p.brand,
+    ...(typeof p.colorCode === "string" ? { colorCode: p.colorCode } : {}),
+    unit: p.unit,
+    stockQuantity: quantity(p.stockQuantity, true),
+    isActive: true,
+    ...(!operator && p.lowStockThreshold !== undefined
+      ? { lowStockThreshold: quantity(p.lowStockThreshold, true) }
+      : {}),
+  };
+}
+export function validColorCode(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[A-Za-z0-9][A-Za-z0-9. /+_-]{0,39}$/.test(value) &&
+    value.trim() === value
+  );
 }
 function service(value: unknown) {
   const row = object(value);
@@ -202,6 +219,11 @@ function parseReceipt(
         !resourceId(line.movementId) ||
         typeof line.productName !== "string" ||
         typeof line.sku !== "string" ||
+        (line.brand !== undefined &&
+          (typeof line.brand !== "string" ||
+            !line.brand.trim() ||
+            line.brand.length > 120)) ||
+        (line.colorCode !== undefined && !validColorCode(line.colorCode)) ||
         (line.unit !== "UNIT" && line.unit !== "ML" && line.unit !== "G")
       )
         throw new Error("Sarf ürün satırı doğrulanamadı.");
@@ -211,6 +233,10 @@ function parseReceipt(
         movementId: line.movementId,
         productName: line.productName,
         sku: line.sku,
+        ...(typeof line.brand === "string" ? { brand: line.brand } : {}),
+        ...(typeof line.colorCode === "string"
+          ? { colorCode: line.colorCode }
+          : {}),
         unit: line.unit,
         quantity: quantity(line.quantity),
         quantityAfter: quantity(line.quantityAfter, true),

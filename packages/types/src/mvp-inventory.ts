@@ -6,6 +6,7 @@ export interface CatalogProduct {
   sku: string;
   name: string;
   brand: string | null;
+  colorCode?: string | null;
   description: string | null;
   price: string;
   currency: string;
@@ -37,6 +38,7 @@ export interface ProductImportRow {
   sku: string;
   name: string;
   brand?: string;
+  colorCode?: string;
   price: string;
   currency: string;
   unit: InventoryUnit;
@@ -60,6 +62,8 @@ export interface AppointmentMaterialLine {
   productId: string;
   productName: string;
   sku: string;
+  brand?: string;
+  colorCode?: string;
   unit: InventoryUnit;
   quantity: string;
   quantityAfter: string;

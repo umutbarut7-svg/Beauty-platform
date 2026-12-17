@@ -69,6 +69,9 @@ export function parseProduct(
     sku: text(p.sku, 64),
     name: text(p.name, 120),
     brand: optional(p.brand, 120),
+    ...(p.colorCode !== undefined
+      ? { colorCode: optional(p.colorCode, 40) }
+      : {}),
     description: optional(p.description, 2000),
     price: decimal(p.price),
     currency: currencyCode(p.currency),

@@ -13,6 +13,9 @@ import {
   salonImport,
   MvpApiClient,
   recordAppointmentMaterials,
+  readCustomerFormulas,
+  readAppointmentFormulas,
+  readFormulaDraft,
   type B2BQuote,
   recordAgreedPurchase,
   receivePurchase,
@@ -242,6 +245,14 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     const local = (
       await businessInventory.postProductImport(client, businessId, opening)
     )[0]!;
+    const originalProduct = await db.catalogProduct.findUniqueOrThrow({
+      where: { id: local.id },
+    });
+    await client.request(base + "/products/" + local.id, "PATCH", {
+      expectedRevision: originalProduct.revision,
+      brand: "Test dye brand",
+      colorCode: "T-01",
+    });
     const commission = "CI Staff\t20\tPilot opening";
     const plan = await salonImport.preview(
       client,
@@ -458,19 +469,21 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       visitor.request(operatorMaterials.replace(appointmentId, cancelled.id)),
     ).rejects.toMatchObject({ status: 404 });
     const choices = await visitor.request<{ items: Record<string, unknown>[] }>(
-      operatorMaterials + "/products?q=Day+mask",
+      operatorMaterials + "/products?q=T-01",
     );
     const permitted = choices.items.find((row) => row.id === local.id);
     expect(permitted).toMatchObject({
       id: local.id,
       businessId,
       unit: "G",
+      colorCode: "T-01",
       stockQuantity: "215",
     });
     expect(Object.keys(permitted!).sort()).toEqual(
       [
         "brand",
         "businessId",
+        "colorCode",
         "id",
         "isActive",
         "name",
@@ -499,6 +512,8 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     expect(recorded.items[0]).toMatchObject({
       productId: local.id,
       quantity: "45",
+      brand: "Test dye brand",
+      colorCode: "T-01",
     });
     expect(
       await recordAppointmentMaterials(
@@ -564,6 +579,109 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     await expect(visitor.request(operatorMaterials)).rejects.toMatchObject({
       status: 404,
     });
+    const sourceVisit = await db.appointment.findUniqueOrThrow({
+      where: { id: appointmentId },
+    });
+    expect(sourceVisit.businessCustomerId).toBeTruthy();
+    const profileId = sourceVisit.businessCustomerId!;
+    const formulaPage = await readCustomerFormulas(
+      client,
+      businessId,
+      profileId,
+    );
+    expect(formulaPage.items).toMatchObject([
+      {
+        appointmentId,
+        staffName: "CI Staff",
+        services: [
+          {
+            serviceId: model.id,
+            items: [
+              {
+                productId: local.id,
+                brand: "Test dye brand",
+                colorCode: "T-01",
+                quantity: "45",
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    await expect(
+      readCustomerFormulas(visitor, businessId, profileId),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      readCustomerFormulas(vendor, supplier.businessId, profileId),
+    ).rejects.toMatchObject({ status: 404 });
+    const nextVisit = await db.appointment.create({
+      data: {
+        businessId,
+        businessCustomerId: profileId,
+        serviceId: model.id,
+        staffId,
+        startsAt: new Date(sourceVisit.endsAt.getTime() + 3600000),
+        endsAt: new Date(sourceVisit.endsAt.getTime() + 7200000),
+        status: "COMPLETED",
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    try {
+      const page = await readAppointmentFormulas(
+        visitor,
+        businessId,
+        nextVisit.id,
+        true,
+      );
+      expect(page.items).toMatchObject([{ appointmentId }]);
+      const draft = () =>
+        readFormulaDraft(
+          visitor,
+          businessId,
+          nextVisit.id,
+          appointmentId,
+          model.id,
+          true,
+        );
+      expect(await draft()).toMatchObject([
+        {
+          serviceId: model.id,
+          quantity: "45",
+          product: { id: local.id, colorCode: "T-01", stockQuantity: "170" },
+        },
+      ]);
+      expect(await stock()).toBe("170");
+      expect(
+        await db.inventoryMovement.count({
+          where: { businessId, appointmentId: nextVisit.id },
+        }),
+      ).toBe(0);
+      const current = await db.catalogProduct.findUniqueOrThrow({
+        where: { id: local.id },
+      });
+      await client.request(base + "/products/" + local.id, "PATCH", {
+        expectedRevision: current.revision,
+        colorCode: "T-02",
+      });
+      expect(await readCustomerFormulas(client, businessId, profileId)).toEqual(
+        formulaPage,
+      );
+      await expect(draft()).rejects.toMatchObject({ status: 409 });
+      const modified = await db.catalogProduct.findUniqueOrThrow({
+        where: { id: local.id },
+      });
+      await client.request(base + "/products/" + local.id, "PATCH", {
+        expectedRevision: modified.revision,
+        colorCode: "T-01",
+      });
+      expect(await draft()).toMatchObject([
+        { quantity: "45", product: { colorCode: "T-01" } },
+      ]);
+      expect(await stock()).toBe("170");
+    } finally {
+      await db.appointment.delete({ where: { id: nextVisit.id } });
+    }
     await client.request(desk + "/operators/" + customer.id, "DELETE");
     await expect(
       visitor.request(operatorMaterials, "POST", materialPayload),

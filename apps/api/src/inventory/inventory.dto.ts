@@ -17,6 +17,8 @@ import {
   ValidateNested,
 } from "class-validator";
 
+import { COLOR_CODE, QUANTITY } from "./inventory-quantities.js";
+export { COLOR_CODE, QUANTITY } from "./inventory-quantities.js";
 const MONEY = /^\d{1,10}(?:\.\d{1,2})?$/;
 export class ContributionPageDto {
   @IsOptional()
@@ -35,7 +37,6 @@ export class MaterialProductPageDto {
 export class PublicProductPageDto extends ProductPageDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(80) q?: string;
 }
-export const QUANTITY = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/;
 export class ProductInput {
   @IsOptional() @IsString() @Matches(QUANTITY) openingQuantity?: string;
   @IsOptional()
@@ -45,6 +46,7 @@ export class ProductInput {
   @IsString() @Matches(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/) sku!: string;
   @IsString() @MinLength(1) @MaxLength(120) name!: string;
   @IsOptional() @IsString() @MaxLength(120) brand?: string;
+  @IsOptional() @IsString() @Matches(COLOR_CODE) colorCode?: string;
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
   @IsString() @Matches(MONEY) price!: string;
   @IsISO4217CurrencyCode() currency!: string;
@@ -67,6 +69,7 @@ export class UpdateProductDto {
   @IsInt() @Min(0) @Max(2147483646) expectedRevision!: number;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
   @IsOptional() @IsString() @MaxLength(120) brand?: string;
+  @IsOptional() @IsString() @Matches(COLOR_CODE) colorCode?: string;
   @IsOptional() @IsString() @MaxLength(2000) description?: string;
   @IsOptional() @IsString() @Matches(MONEY) price?: string;
   @IsOptional() @IsISO4217CurrencyCode() currency?: string;

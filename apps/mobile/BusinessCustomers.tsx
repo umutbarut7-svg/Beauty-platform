@@ -4,6 +4,8 @@ import { TextInput, View } from "react-native";
 import {
   ApiError,
   businessCustomers as crm,
+  readCustomerFormulas,
+  type CustomerFormulaPage,
   type MvpApiClient,
   type MvpBooking,
 } from "@beauty-platform/types";
@@ -88,6 +90,116 @@ function LegacyHistory({ items }: { items: MvpBooking[] }) {
         </Text>
       ))}
     </>
+  );
+}
+
+function CustomerFormulaHistory({
+  api,
+  businessId,
+  customerId,
+  button,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  customerId: string;
+  button: ActionButton;
+}) {
+  const palette = useOrzellPalette();
+  const [page, setPage] = useState<CustomerFormulaPage>();
+  const load = async (more = false) => {
+    if (more && !page?.nextCursor) return;
+    const result = await readCustomerFormulas(
+      api,
+      businessId,
+      customerId,
+      more ? (page?.nextCursor ?? undefined) : undefined,
+    );
+    setPage((current) =>
+      more && current
+        ? {
+            ...result,
+            items: [
+              ...current.items,
+              ...result.items.filter(
+                (row) =>
+                  !current.items.some(
+                    (visit) => visit.appointmentId === row.appointmentId,
+                  ),
+              ),
+            ],
+          }
+        : result,
+    );
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      {button(
+        page ? "Boya formüllerini yenile" : "Geçmiş boya formülleri",
+        () => load(),
+        true,
+      )}
+      {page && (
+        <>
+          {!page.items.length && (
+            <Text style={{ color: palette.muted }}>
+              Bu sayfada renk koduyla onaylanmış formül yok.
+            </Text>
+          )}
+          {page.items.map((visit) => (
+            <View
+              key={visit.appointmentId}
+              style={{
+                gap: 8,
+                borderWidth: 1,
+                borderColor: palette.border,
+                borderRadius: 16,
+                padding: 12,
+                backgroundColor: palette.field,
+              }}
+            >
+              <Text style={{ fontWeight: "700" }}>
+                {date(visit.startsAt)} · {status(visit.status)}
+              </Text>
+              {visit.staffName && (
+                <Text style={{ color: palette.muted }}>
+                  Uzman: {visit.staffName}
+                </Text>
+              )}
+              {visit.services.map((group) => (
+                <View key={group.serviceId} style={{ gap: 5 }}>
+                  <Text style={{ fontWeight: "700", color: palette.lavender }}>
+                    {group.serviceName}
+                  </Text>
+                  {group.items.map((line) => (
+                    <Text key={line.productId}>
+                      {[
+                        line.brand,
+                        line.productName,
+                        line.colorCode ? "Renk " + line.colorCode : undefined,
+                        line.sku,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}{" "}
+                      · {line.quantity}{" "}
+                      {line.unit === "G"
+                        ? "g"
+                        : line.unit === "ML"
+                          ? "ml"
+                          : "adet"}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+              <Text style={{ color: palette.muted, fontSize: 12 }}>
+                Gerçek kullanım kaydı · {date(visit.recordedAt)}
+              </Text>
+            </View>
+          ))}
+          {!!page.nextCursor &&
+            button("Daha eski boya formülleri", () => load(true), true)}
+        </>
+      )}
+    </View>
   );
 }
 
@@ -548,6 +660,13 @@ function CustomerCard({
         customer={customer}
         button={button}
         refresh={refreshProfile}
+      />
+      <CustomerFormulaHistory
+        key={businessId + ":" + customer.id}
+        api={api}
+        businessId={businessId}
+        customerId={customer.id}
+        button={button}
       />
       {!!customer.tags?.length && (
         <Text>

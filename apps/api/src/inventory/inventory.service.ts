@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
+import { capturedFormulas } from "./formula-history.js";
 import { productThumbnail } from "./product-thumbnail.js";
 import {
   BadRequestException,
@@ -15,6 +16,7 @@ import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
+import { COLOR_CODE } from "./inventory-quantities.js";
 import type {
   AppointmentConsumptionDto,
   ImportProductsDto,
@@ -392,6 +394,9 @@ export class InventoryService {
       sku: p.sku.toUpperCase(),
       name: p.name.trim(),
       brand: p.brand?.trim(),
+      ...(p.colorCode !== undefined
+        ? { colorCode: this.colorCode(p.colorCode) }
+        : {}),
       description: p.description?.trim(),
       price: new Prisma.Decimal(p.price).toFixed(2),
       lowStockThreshold: this.quantity(p.lowStockThreshold, p.unit).toString(),
@@ -522,7 +527,7 @@ export class InventoryService {
       where: { id: productId, businessId },
     });
     if (!product) throw new NotFoundException("Product not found");
-    const { expectedRevision, ...data } = dto;
+    const { expectedRevision, colorCode, ...data } = dto;
     if (data.b2bThumbnail !== undefined)
       data.b2bThumbnail = await productThumbnail(data.b2bThumbnail);
     if (data.name !== undefined && !data.name.trim())
@@ -534,6 +539,9 @@ export class InventoryService {
       data: {
         ...data,
         ...(data.name !== undefined ? { name: data.name.trim() } : {}),
+        ...(colorCode !== undefined
+          ? { colorCode: this.colorCode(colorCode) }
+          : {}),
         revision: { increment: 1 },
       },
     });
@@ -764,6 +772,11 @@ export class InventoryService {
   // Internal NUL-separated keys cannot collide with validated manual movement
   // keys. One permanent parent receipt per appointment prevents duplicate use
   // across devices, retries, new client keys and later application sessions.
+  private colorCode(value: string) {
+    if (typeof value !== "string" || !COLOR_CODE.test(value))
+      throw new BadRequestException("Invalid color code");
+    return value.trim() || null;
+  }
   private consumptionKey(appointmentId: string) {
     return `appointment-consumption\0${appointmentId}`;
   }
@@ -800,7 +813,10 @@ export class InventoryService {
         status: true,
         serviceId: true,
         additionalServiceIds: true,
+        businessCustomerId: true,
+        startsAt: true,
         service: { select: { name: true } },
+        staff: { select: { displayName: true } },
       },
     });
     if (!appointment) throw new NotFoundException("Appointment not found");
@@ -843,6 +859,12 @@ export class InventoryService {
                     brand: { contains: escaped, mode: "insensitive" as const },
                   },
                   { sku: { contains: escaped, mode: "insensitive" as const } },
+                  {
+                    colorCode: {
+                      contains: escaped,
+                      mode: "insensitive" as const,
+                    },
+                  },
                 ],
               }
             : {}),
@@ -853,6 +875,7 @@ export class InventoryService {
           name: true,
           sku: true,
           brand: true,
+          colorCode: true,
           unit: true,
           stockQuantity: true,
           isActive: true,
@@ -1065,6 +1088,8 @@ export class InventoryService {
             productId: product.id,
             productName: product.name,
             sku: product.sku,
+            ...(product.brand ? { brand: product.brand } : {}),
+            ...(product.colorCode ? { colorCode: product.colorCode } : {}),
             unit: product.unit,
             quantity: quantity.toString(),
             quantityAfter: after.toString(),
@@ -1088,6 +1113,9 @@ export class InventoryService {
           appointmentId,
           serviceId: appointment.serviceId,
           serviceName: appointment.service.name,
+          ...(appointment.staff
+            ? { staffName: appointment.staff.displayName }
+            : {}),
           ...(dto.noMaterials === true ? { noMaterials: true } : {}),
           operationId: parentOperationId,
           reason: payload.reason,
@@ -1106,6 +1134,264 @@ export class InventoryService {
         );
       },
     );
+  }
+  async customerFormulas(
+    user: AuthenticatedUser,
+    businessId: string,
+    customerId: string,
+    after?: string,
+  ) {
+    this.enabled();
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      // A customer-readable CRM role alone never opens inventory data.
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "customer:read",
+        tx,
+      );
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "inventory:read",
+        tx,
+      );
+      const customer = await tx.businessCustomer.findFirst({
+        where: {
+          id: customerId,
+          businessId,
+          archivedAt: null,
+          mergedIntoId: null,
+        },
+        select: { id: true },
+      });
+      if (!customer) throw new NotFoundException("Customer not found");
+      return {
+        businessId,
+        customerId,
+        ...(await this.formulaVisits(tx, businessId, customerId, after)),
+      };
+    });
+  }
+  private async formulaVisits(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    customerId: string,
+    after?: string,
+    before?: Date,
+  ) {
+    const scope = {
+      businessId,
+      businessCustomerId: customerId,
+      ...(before ? { startsAt: { lt: before } } : {}),
+    };
+    const anchor = after
+      ? await tx.appointment.findFirst({
+          where: { ...scope, id: after },
+          select: { id: true, startsAt: true },
+        })
+      : null;
+    if (after && !anchor) throw new NotFoundException("Formula page not found");
+    const visits = await tx.appointment.findMany({
+      where: {
+        ...scope,
+        ticket: { isNot: null },
+        materialMovements: { some: { direction: "OUT" } },
+        ...(anchor
+          ? {
+              OR: [
+                { startsAt: { lt: anchor.startsAt } },
+                { startsAt: anchor.startsAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
+      select: { id: true, startsAt: true, status: true },
+      orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+      take: 21,
+    });
+    const page = visits.slice(0, 20);
+    const keys = new Map(
+      page.map((visit) => [digest(this.consumptionKey(visit.id)), visit]),
+    );
+    const receipts = await tx.inventoryOperation.findMany({
+      where: {
+        businessId,
+        type: "MOVEMENT",
+        keyHash: { in: [...keys.keys()] },
+      },
+      select: { keyHash: true, response: true },
+    });
+    const byVisit = new Map(
+      receipts.map((receipt) => [
+        keys.get(receipt.keyHash)?.id,
+        receipt.response,
+      ]),
+    );
+    const items = page.flatMap((visit) => {
+      const formula = capturedFormulas(byVisit.get(visit.id), visit.id);
+      return formula
+        ? [{ ...formula, startsAt: visit.startsAt, status: visit.status }]
+        : [];
+    });
+    return { items, nextCursor: visits.length > 20 ? page[19]!.id : null };
+  }
+  async appointmentFormulas(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    operator = false,
+    after?: string,
+  ) {
+    this.enabled();
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      const target = await this.consumptionAccess(
+        tx,
+        user,
+        businessId,
+        appointmentId,
+        true,
+        operator,
+      );
+      if (target.status !== "COMPLETED")
+        throw new ConflictException("Visit is not completed");
+      if (!target.businessCustomerId)
+        return { businessId, appointmentId, items: [], nextCursor: null };
+      const page = await this.formulaVisits(
+        tx,
+        businessId,
+        target.businessCustomerId,
+        after,
+        target.startsAt,
+      );
+      const services = new Set([
+        target.serviceId,
+        ...target.additionalServiceIds,
+      ]);
+      // A desk operator can only see matching earlier services for this
+      // particular adisyon, never arbitrary customers or their full history.
+      return {
+        businessId,
+        appointmentId,
+        items: page.items
+          .filter((visit) => visit.status === "COMPLETED")
+          .map((visit) => ({
+            ...visit,
+            services: visit.services.filter((group) =>
+              services.has(group.serviceId),
+            ),
+          }))
+          .filter((visit) => visit.services.length > 0),
+        nextCursor: page.nextCursor,
+      };
+    });
+  }
+  async formulaDraft(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    sourceId: string,
+    serviceId: string,
+    operator = false,
+  ) {
+    this.enabled();
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      const target = await this.consumptionAccess(
+        tx,
+        user,
+        businessId,
+        appointmentId,
+        true,
+        operator,
+      );
+      if (
+        target.status !== "COMPLETED" ||
+        !target.businessCustomerId ||
+        ![target.serviceId, ...target.additionalServiceIds].includes(serviceId)
+      )
+        throw new ConflictException("Formula does not match this visit");
+      const prior = await tx.inventoryOperation.findUnique({
+        where: {
+          businessId_keyHash: {
+            businessId,
+            keyHash: digest(this.consumptionKey(appointmentId)),
+          },
+        },
+        select: { id: true },
+      });
+      if (prior) throw new ConflictException("Materials already recorded");
+      const source = await tx.appointment.findFirst({
+        where: {
+          id: sourceId,
+          businessId,
+          businessCustomerId: target.businessCustomerId,
+          status: "COMPLETED",
+          ticket: { isNot: null },
+          startsAt: { lt: target.startsAt },
+        },
+        select: { id: true },
+      });
+      if (!source) throw new NotFoundException("Formula visit not found");
+      const receipt = await tx.inventoryOperation.findUnique({
+        where: {
+          businessId_keyHash: {
+            businessId,
+            keyHash: digest(this.consumptionKey(source.id)),
+          },
+        },
+        select: { response: true, type: true },
+      });
+      const formula =
+        receipt?.type === "MOVEMENT"
+          ? capturedFormulas(receipt.response, source.id)
+          : null;
+      const group = formula?.services.find(
+        (row) => row.serviceId === serviceId,
+      );
+      if (!group) throw new NotFoundException("Formula not found");
+      const products = await tx.catalogProduct.findMany({
+        where: {
+          businessId,
+          isActive: true,
+          id: { in: group.items.map((line) => line.productId) },
+        },
+        select: {
+          businessId: true,
+          id: true,
+          name: true,
+          sku: true,
+          brand: true,
+          colorCode: true,
+          unit: true,
+          isActive: true,
+          stockQuantity: true,
+          ...(!operator ? { lowStockThreshold: true } : {}),
+        },
+      });
+      const items = group.items.map((line) => {
+        const product = products.find((p) => p.id === line.productId);
+        if (
+          !product ||
+          product.sku !== line.sku ||
+          product.unit !== line.unit ||
+          (product.brand || undefined) !== line.brand ||
+          (product.colorCode || undefined) !== line.colorCode
+        )
+          throw new ConflictException(
+            "A formula variant has changed or is unavailable; select products manually",
+          );
+        return { product, quantity: line.quantity };
+      });
+      // Read-only: the new confirmed material operation will check current stock
+      // and take its own current cost snapshot. Never reuse the old cost.
+      return {
+        businessId,
+        appointmentId,
+        sourceAppointmentId: sourceId,
+        serviceId,
+        items,
+      };
+    });
   }
   async history(
     user: AuthenticatedUser,

@@ -353,6 +353,7 @@ it("permits ticket-only material reads just for a currently granted completed un
         name: true,
         sku: true,
         brand: true,
+        colorCode: true,
         unit: true,
         isActive: true,
         stockQuantity: true,
