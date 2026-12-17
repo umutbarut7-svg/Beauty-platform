@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { StaffPortraitForm } from "./StaffPortraitForm";
+import { ServiceMaterialRecipeEditor } from "./ServiceMaterialRecipeEditor";
 import {
   salonImport as setup,
   bookingBasket,
@@ -15,6 +16,7 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   currency: string;
+  canManageInventory?: boolean;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -41,6 +43,7 @@ export function BusinessManagement({
   api,
   businessId,
   currency,
+  canManageInventory = false,
   busy,
   run,
 }: Props) {
@@ -877,6 +880,19 @@ export function BusinessManagement({
               {serviceId ? "Hizmeti kaydet" : "Hizmet ekle"}
             </button>
           </form>
+          {canManageInventory &&
+            records.services.some(
+              (row) => row.id === serviceId && row.isActive,
+            ) && (
+              <ServiceMaterialRecipeEditor
+                key={`${businessId}:${serviceId}`}
+                api={api}
+                businessId={businessId}
+                serviceId={serviceId}
+                busy={busy}
+                run={run}
+              />
+            )}
         </>
       )}
     </section>

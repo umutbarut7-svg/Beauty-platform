@@ -623,6 +623,9 @@ export default function HomePage() {
                       <BusinessManagement
                         api={api}
                         businessId={selected.id}
+                        canManageInventory={
+                          selected.canManageInventory === true
+                        }
                         currency={selected.currency}
                         busy={busy}
                         run={run}

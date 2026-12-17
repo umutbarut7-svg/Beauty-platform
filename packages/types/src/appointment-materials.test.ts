@@ -4,6 +4,7 @@ import {
   recordAppointmentMaterials,
   readMaterialProducts,
   validMaterialDraft,
+  materialBalancePreview,
   appendMaterialSuggestions,
   readMaterialSuggestions,
   readMaterialRecipe,
@@ -118,6 +119,20 @@ const product: MaterialProduct = {
   stockQuantity: "25.125",
   isActive: true,
 };
+it("previews exact measured balances without inventory-management or cost fields", () => {
+  expect(materialBalancePreview(product, "5.125", "g")).toBe(
+    "25,125 − 5,125 = 20 g",
+  );
+  expect(materialBalancePreview(product, "25.125", "g")).toBe(
+    "25,125 − 25,125 = 0 g",
+  );
+  expect(materialBalancePreview(product, "25.126", "g")).toContain(
+    "kontrol et",
+  );
+  expect(
+    materialBalancePreview({ ...product, unit: "UNIT" }, "1.5", "adet"),
+  ).toContain("kontrol et");
+});
 it("loads only appointment-scoped material choices and strips financial fields", async () => {
   const api = {
     request: vi

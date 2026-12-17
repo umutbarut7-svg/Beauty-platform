@@ -2,7 +2,14 @@
 import { useState } from "react";
 import {
   ApiError,
-  businessInventory,
+  readMaterialProducts,
+  readMaterialSuggestions,
+  readAppointmentFormulas,
+  readFormulaDraft,
+  appendMaterialSuggestions,
+  materialBalancePreview,
+  type MaterialDraftLine,
+  type CustomerFormulaPage,
   readAppointmentMaterials,
   readMaterialContext,
   materialTotal,
@@ -42,9 +49,11 @@ export function AppointmentMaterials({
     services.find((x) => x.serviceId === id)?.serviceName;
   const [receipt, setReceipt] = useState<AppointmentConsumption | null>(null);
   const [products, setProducts] = useState<Awaited<
-    ReturnType<typeof businessInventory.readProducts>
+    ReturnType<typeof readMaterialProducts>
   > | null>(null);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [staleProducts, setStaleProducts] = useState<string[]>([]);
+  const [formulas, setFormulas] = useState<CustomerFormulaPage>();
   const [reason, setReason] = useState("");
   const [review, setReview] = useState<AppointmentConsumptionInput | null>(
     null,
@@ -56,18 +65,40 @@ export function AppointmentMaterials({
   async function loadProducts(more = false) {
     const prior = more ? products : null;
     if (more && !prior?.nextCursor) return;
-    const page = await businessInventory.readProducts(
+    const page = await readMaterialProducts(
       api,
       businessId,
+      appointmentId,
       prior?.nextCursor ?? undefined,
     );
-    const seen = new Set(prior?.items.map((item) => item.id));
+    const merged = new Map((prior?.items ?? []).map((item) => [item.id, item]));
+    const stale = new Set(more ? staleProducts : []);
+    for (const item of page.items) {
+      const existing = merged.get(item.id);
+      if (
+        existing &&
+        Object.entries(amounts).some(
+          ([key, value]) => key.endsWith(":" + item.id) && value.trim(),
+        ) &&
+        (existing.sku !== item.sku ||
+          existing.brand !== item.brand ||
+          existing.colorCode !== item.colorCode ||
+          existing.unit !== item.unit)
+      ) {
+        stale.add(item.id);
+      } else {
+        merged.set(item.id, item);
+        stale.delete(item.id);
+      }
+    }
+    setStaleProducts([...stale]);
+    if (stale.size)
+      setNotice(
+        "Ürün varyantı değişti. Stokları yenileyip miktarları yeniden girin.",
+      );
     setProducts({
       ...page,
-      items: [
-        ...(prior?.items ?? []),
-        ...page.items.filter((item) => !seen.has(item.id)),
-      ],
+      items: [...merged.values()],
     });
   }
   async function load() {
@@ -88,6 +119,133 @@ export function AppointmentMaterials({
     serviceId + ":" + id;
   const total = (id: string) =>
     materialTotal(slots.map((slot) => amounts[keyFor(id, slot)] ?? ""));
+  const draftLines = (): MaterialDraftLine[] =>
+    (products?.items ?? []).flatMap((product) =>
+      slots.flatMap((serviceId) => {
+        const quantity = amounts[keyFor(product.id, serviceId)];
+        return quantity?.trim()
+          ? [{ product, quantity, ...(serviceId ? { serviceId } : {}) }]
+          : [];
+      }),
+    );
+  const hasServiceDraft = (serviceId: string) =>
+    Object.entries(amounts).some(
+      ([key, value]) => key.startsWith(serviceId + ":") && value.trim(),
+    );
+  async function copySuggestions(serviceId: string) {
+    if (
+      !products ||
+      !services.some((row) => row.serviceId === serviceId) ||
+      hasServiceDraft(serviceId) ||
+      receipt ||
+      review ||
+      pending
+    )
+      return;
+    const suggestions = await readMaterialSuggestions(
+      api,
+      businessId,
+      appointmentId,
+      serviceId,
+    );
+    if (!suggestions.length) {
+      setNotice("Bu hizmet için henüz ortalama sarf reçetesi tanımlanmamış.");
+      return;
+    }
+    appendSuggestions(serviceId, suggestions, "Ortalama sarf önerisi");
+  }
+  async function loadFormulas(more = false) {
+    if (more && !formulas?.nextCursor) return;
+    const page = await readAppointmentFormulas(
+      api,
+      businessId,
+      appointmentId,
+      false,
+      more ? (formulas?.nextCursor ?? undefined) : undefined,
+    );
+    setFormulas((old) =>
+      more && old
+        ? {
+            ...page,
+            items: [
+              ...old.items,
+              ...page.items.filter(
+                (item) =>
+                  !old.items.some(
+                    (row) => row.appointmentId === item.appointmentId,
+                  ),
+              ),
+            ],
+          }
+        : page,
+    );
+  }
+  async function copyFormula(sourceId: string, serviceId: string) {
+    if (
+      !products ||
+      !services.some((row) => row.serviceId === serviceId) ||
+      hasServiceDraft(serviceId) ||
+      receipt ||
+      review ||
+      pending
+    )
+      return;
+    appendSuggestions(
+      serviceId,
+      await readFormulaDraft(
+        api,
+        businessId,
+        appointmentId,
+        sourceId,
+        serviceId,
+      ),
+      "Geçmiş boya formülü",
+    );
+  }
+  function appendSuggestions(
+    serviceId: string,
+    suggestions: MaterialDraftLine[],
+    title: string,
+  ) {
+    if (!products) return;
+    const current = draftLines();
+    if (
+      current.length !==
+      Object.values(amounts).filter((value) => value.trim()).length
+    ) {
+      setNotice("Güncel ürünleri ve taslak satırlarını kontrol edin.");
+      return;
+    }
+    const combined = appendMaterialSuggestions(
+      current,
+      suggestions,
+      businessId,
+      serviceId,
+    );
+    if (!combined) {
+      setNotice(
+        "Öneri eklenmedi. Ürün varyantlarını, mevcut hizmetleri ve 50 satır sınırını kontrol edin.",
+      );
+      return;
+    }
+    const merged = new Map(
+      products.items.map((product) => [product.id, product]),
+    );
+    for (const line of combined) merged.set(line.product.id, line.product);
+    setProducts({ ...products, items: [...merged.values()] });
+    setAmounts(
+      Object.fromEntries(
+        combined.map((line) => [
+          keyFor(line.product.id, line.serviceId),
+          line.quantity,
+        ]),
+      ),
+    );
+    setChoice(serviceId);
+    setNotice(
+      `${title} eklendi. Gerçek miktarları düzenleyin; stok yalnız onayda düşer.`,
+    );
+  }
   async function prepare() {
     const items: AppointmentConsumptionInput["items"] = [];
     for (const product of products?.items ?? []) {
@@ -98,6 +256,7 @@ export function AppointmentMaterials({
         if (!quantity) continue;
         if (
           !product.isActive ||
+          staleProducts.includes(product.id) ||
           !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(quantity) ||
           Number(quantity) <= 0 ||
           !total(product.id) ||
@@ -117,7 +276,13 @@ export function AppointmentMaterials({
         });
       }
     }
-    if (!reason.trim() || items.length < 1 || items.length > 50) {
+    if (
+      !reason.trim() ||
+      items.length < 1 ||
+      items.length > 50 ||
+      items.length !==
+        Object.values(amounts).filter((value) => value.trim()).length
+    ) {
       setNotice("Sarf açıklaması ve 1–50 ürün gerekiyor.");
       return;
     }
@@ -182,14 +347,17 @@ export function AppointmentMaterials({
               );
               const low =
                 used?.isActive &&
+                used.lowStockThreshold !== undefined &&
                 Number(line.quantityAfter) <= Number(used.lowStockThreshold);
               return (
                 <li key={(line.serviceId ?? "") + ":" + line.productId}>
                   {line.serviceName ??
                     (line.serviceId ? label(line.serviceId) : "")}
                   {line.serviceId ? " · " : ""}
-                  {line.productName} · {line.quantity} {unit[line.unit]} · Sarf
-                  sonrası stok {line.quantityAfter}
+                  {line.productName} · {line.brand ? line.brand + " · " : ""}
+                  {line.colorCode ? line.colorCode + " · " : ""}
+                  {line.sku} · {line.quantity} {unit[line.unit]} · Sarf sonrası
+                  stok {line.quantityAfter}
                   {low && (
                     <button
                       type="button"
@@ -301,15 +469,123 @@ export function AppointmentMaterials({
                     </p>
                   </fieldset>
                 )}
+                {active && !hasServiceDraft(active.serviceId) && (
+                  <fieldset>
+                    <legend>{active.serviceName} önerileri</legend>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() => copySuggestions(active.serviceId))
+                      }
+                    >
+                      Ortalama sarfları taslağa al
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void run(() => loadFormulas())}
+                    >
+                      Geçmiş boya formüllerini göster
+                    </button>
+                    {formulas && (
+                      <>
+                        {!formulas.items.some((visit) =>
+                          visit.services.some(
+                            (group) => group.serviceId === active.serviceId,
+                          ),
+                        ) && (
+                          <p>
+                            Bu sayfada hizmete ait onaylı formül bulunamadı.
+                          </p>
+                        )}
+                        {formulas.items.flatMap((visit) =>
+                          visit.services
+                            .filter(
+                              (group) => group.serviceId === active.serviceId,
+                            )
+                            .map((group) => (
+                              <div
+                                key={
+                                  visit.appointmentId + ":" + group.serviceId
+                                }
+                              >
+                                <p>
+                                  {new Date(visit.startsAt).toLocaleDateString(
+                                    "tr-TR",
+                                  )}
+                                  {visit.staffName
+                                    ? " · " + visit.staffName
+                                    : ""}{" "}
+                                  · {group.serviceName}
+                                </p>
+                                <ul>
+                                  {group.items.map((line) => (
+                                    <li key={line.productId}>
+                                      {[
+                                        line.productName,
+                                        line.brand,
+                                        line.colorCode,
+                                        line.sku,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" · ")}{" "}
+                                      · {line.quantity} {unit[line.unit]}
+                                    </li>
+                                  ))}
+                                </ul>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void run(() =>
+                                      copyFormula(
+                                        visit.appointmentId,
+                                        group.serviceId,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  Bu formülü taslağa al
+                                </button>
+                              </div>
+                            )),
+                        )}
+                        {!!formulas.nextCursor && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void run(() => loadFormulas(true))}
+                          >
+                            Daha eski formüller
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </fieldset>
+                )}
                 {products.items
                   .filter(
                     (product) =>
-                      product.isActive && Number(product.stockQuantity) > 0,
+                      product.isActive &&
+                      (Number(product.stockQuantity) > 0 ||
+                        slots.some((slot) =>
+                          amounts[keyFor(product.id, slot)]?.trim(),
+                        )),
                   )
                   .map((product) => (
                     <p key={product.id}>
+                      {staleProducts.includes(product.id) && (
+                        <span role="alert">
+                          Ürün varyantı değişti. Stokları yenileyip miktarı
+                          yeniden girin.
+                        </span>
+                      )}
                       <label>
-                        {product.name} · Stok {product.stockQuantity}{" "}
+                        {product.name} ·{" "}
+                        {product.brand ? product.brand + " · " : ""}
+                        {product.colorCode ? product.colorCode + " · " : ""}
+                        {product.sku} · Stok {product.stockQuantity}{" "}
                         {unit[product.unit]}
                         <input
                           aria-label={`${product.name} sarf miktarı`}
@@ -328,16 +604,9 @@ export function AppointmentMaterials({
                         />
                       </label>
                       <output>
-                        {businessInventory.stockPreview(
-                          businessId,
+                        {materialBalancePreview(
                           product,
-                          {
-                            direction: "OUT",
-                            quantity:
-                              total(product.id) === "0"
-                                ? ""
-                                : total(product.id),
-                          },
+                          total(product.id),
                           unit[product.unit],
                         )}
                       </output>

@@ -158,6 +158,33 @@ export function validMaterialQuantity(value: string, unit: InventoryUnit) {
     return null;
   return normalized;
 }
+
+// Preview measured consumption from the read-only material product without
+// requiring inventory-management revision data or financial fields.
+export function materialBalancePreview(
+  product: MaterialProduct,
+  total: string,
+  unit: string,
+) {
+  if (!total || total === "0") return "";
+  const normalized = validMaterialQuantity(total, product.unit);
+  if (!normalized || !decimal.test(product.stockQuantity))
+    return "Miktarı, birimi ve mevcut stoku kontrol et.";
+  const scale = (value: string) => {
+    const [whole, fraction = ""] = value.split(".");
+    return BigInt(whole!) * 1000n + BigInt(fraction.padEnd(3, "0"));
+  };
+  const after = scale(product.stockQuantity) - scale(normalized);
+  if (after < 0n) return "Miktarı, birimi ve mevcut stoku kontrol et.";
+  const display = (value: bigint) => {
+    const fraction = (value % 1000n)
+      .toString()
+      .padStart(3, "0")
+      .replace(/0+$/, "");
+    return (value / 1000n).toString() + (fraction ? "," + fraction : "");
+  };
+  return `${display(scale(product.stockQuantity))} − ${display(scale(normalized))} = ${display(after)} ${unit}`;
+}
 export type MaterialDraftLine = {
   serviceId?: string;
   product: MaterialProduct;
