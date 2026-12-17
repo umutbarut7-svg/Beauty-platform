@@ -1,3 +1,4 @@
+import { recountSupply } from "./supply-count";
 import { inventoryAccess } from "./inventory-access";
 import { ProductPictureEditor } from "./ProductPicture";
 import { Comparisons, useOpeningRead } from "./Comparisons";
@@ -140,6 +141,12 @@ export function ProductInventory({
     openValue: string;
     counted: string;
     rounding: string | null;
+  }>();
+  const [countEdit, editCount] = useState<{
+    sku: string;
+    count: string;
+    loose: string;
+    error?: string;
   }>();
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState<ProductImportRow[]>([]);
@@ -1172,6 +1179,8 @@ export function ProductInventory({
                     : "Adet ve gramla sarf açılışı",
                   async () => {
                     setSupplies(!supplies);
+                    editCount(undefined);
+                    setSupplyValue(undefined);
                     setPreview([]);
                     setMessage("");
                   },
@@ -1200,47 +1209,52 @@ export function ProductInventory({
                 accessibilityLabel="Toplu ürün satırları"
                 multiline
                 style={[styles.input, styles.paste]}
-                editable={!busy}
+                editable={!busy && !countEdit}
                 value={paste}
                 onChangeText={(value) => {
                   setPaste(value);
+                  editCount(undefined);
+                  setSupplyValue(undefined);
                   setPreview([]);
                 }}
                 maxLength={50000}
                 placeholderTextColor={palette.muted}
                 placeholder="Tablodan kopyalanan satırları yapıştır"
               />
-              {button("Ürün listesini önizle", async () => {
-                try {
-                  if (supplies) {
-                    const { products, ...values } =
-                      businessInventory.previewSupplyOpening(paste);
-                    setPreview(products);
-                    setSupplyValue(values);
-                  } else {
-                    const products = parseProductRows(paste);
-                    if (!access.canImport(products))
-                      throw new Error(
-                        "Maliyet eklemek için finans yönetimi yetkisi gerekiyor.",
-                      );
-                    setPreview(products);
+              {!countEdit &&
+                button("Ürün listesini önizle", async () => {
+                  try {
+                    if (supplies) {
+                      const { products, ...values } =
+                        businessInventory.previewSupplyOpening(paste);
+                      setPreview(products);
+                      setSupplyValue(values);
+                    } else {
+                      const products = parseProductRows(paste);
+                      if (!access.canImport(products))
+                        throw new Error(
+                          "Maliyet eklemek için finans yönetimi yetkisi gerekiyor.",
+                        );
+                      setPreview(products);
+                    }
+                    setMessage("");
+                  } catch (error) {
+                    setPreview([]);
+                    setMessage(
+                      error instanceof Error
+                        ? error.message
+                        : "Listeyi kontrol et.",
+                    );
                   }
-                  setMessage("");
-                } catch (error) {
-                  setPreview([]);
-                  setMessage(
-                    error instanceof Error
-                      ? error.message
-                      : "Listeyi kontrol et.",
-                  );
-                }
-              })}
+                })}
               {!!preview.length && (
                 <View style={styles.card}>
                   <Text style={styles.heading}>
-                    {preview.length} ürün eklenmeye hazır
+                    {countEdit
+                      ? "Sayım düzenleniyor"
+                      : preview.length + " ürün eklenmeye hazır"}
                   </Text>
-                  {supplies && supplyValue && (
+                  {supplies && supplyValue && !countEdit && (
                     <View style={{ gap: 6 }}>
                       <Text style={styles.body}>
                         {Object.keys(supplyValue.looseGrams).length
@@ -1274,43 +1288,155 @@ export function ProductInventory({
                       )}
                     </View>
                   )}
-                  {preview.map((p) => (
-                    <Text key={p.sku} style={styles.body}>
-                      {p.sku} · {p.name} ·{" "}
-                      {supplies
-                        ? p.packageNetQuantity
-                          ? p.packageNetQuantity.replace(".", ",") +
-                            " g / paket"
-                          : "Adet"
-                        : formatPrice(p.price, p.currency)}
-                      {"\n"}Açılış {p.openingQuantity?.replace(".", ",") ?? "0"}{" "}
-                      {unitLabel[p.unit]}
-                      {supplies && supplyValue?.looseGrams[p.sku]
-                        ? " (açık ambalajlardan " +
-                          supplyValue.looseGrams[p.sku]?.replace(".", ",") +
-                          " g dahil)"
-                        : ""}{" "}
-                      · Birim maliyet{" "}
-                      {p.unitCost === undefined
-                        ? "belirtilmedi"
-                        : p.unitCost.replace(".", ",") + " " + p.currency}
-                    </Text>
+                  {preview.map((p, index) => (
+                    <View
+                      key={p.sku}
+                      style={{
+                        gap: 6,
+                        borderTopWidth: 1,
+                        borderColor: palette.border,
+                        paddingTop: 10,
+                      }}
+                    >
+                      <Text style={styles.body}>
+                        {p.sku} · {p.name} ·{" "}
+                        {supplies
+                          ? p.packageNetQuantity
+                            ? p.packageNetQuantity.replace(".", ",") +
+                              " g / paket"
+                            : "Adet"
+                          : formatPrice(p.price, p.currency)}
+                        {"\n"}Açılış{" "}
+                        {p.openingQuantity?.replace(".", ",") ?? "0"}{" "}
+                        {unitLabel[p.unit]}
+                        {supplies && supplyValue?.looseGrams[p.sku]
+                          ? " (açık ambalajlardan " +
+                            supplyValue.looseGrams[p.sku]?.replace(".", ",") +
+                            " g dahil)"
+                          : ""}{" "}
+                        · Birim maliyet{" "}
+                        {p.unitCost === undefined
+                          ? "belirtilmedi"
+                          : p.unitCost.replace(".", ",") + " " + p.currency}
+                      </Text>
+                      {supplies && access.writeCost && !countEdit && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={p.name + " · Sayımı düzelt"}
+                          disabled={busy}
+                          style={{ minHeight: 44, justifyContent: "center" }}
+                          onPress={() => {
+                            const cells = paste
+                              .replace(/\r\n?/g, "\n")
+                              .split("\n")
+                              .at(index)
+                              ?.split("\t");
+                            editCount({
+                              sku: p.sku,
+                              count: cells?.[2]?.trim() ?? "",
+                              loose: cells?.[5]?.trim() ?? "",
+                            });
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: palette.lavender,
+                              fontWeight: "600",
+                            }}
+                          >
+                            Sayımı düzelt
+                          </Text>
+                        </Pressable>
+                      )}
+                      {supplies && countEdit?.sku === p.sku && (
+                        <View style={{ gap: 8 }}>
+                          <Text style={styles.body}>
+                            {p.unit === "G" ? "Kapalı paket sayısı" : "Adet"}
+                          </Text>
+                          {field(
+                            p.unit === "G" ? "Kapalı paket sayısı" : "Adet",
+                            countEdit.count,
+                            (count) =>
+                              editCount({
+                                ...countEdit,
+                                count,
+                                error: undefined,
+                              }),
+                          )}
+                          {p.unit === "G" && (
+                            <>
+                              <Text style={styles.body}>
+                                Tüm açık paketlerde kalan gram
+                              </Text>
+                              {field("Açık gram", countEdit.loose, (loose) =>
+                                editCount({
+                                  ...countEdit,
+                                  loose,
+                                  error: undefined,
+                                }),
+                              )}
+                            </>
+                          )}
+                          {!!countEdit.error && (
+                            <Text accessibilityRole="alert">
+                              {countEdit.error}
+                            </Text>
+                          )}
+                          <Text style={styles.body}>
+                            Yeni miktar ve toplamı görmek için önizlemeyi
+                            güncelle. Bu adım stok kaydetmez.
+                          </Text>
+                          {button("Önizlemeyi güncelle", async () => {
+                            try {
+                              const { input, products, ...values } =
+                                recountSupply(
+                                  paste,
+                                  p.sku,
+                                  countEdit.count,
+                                  countEdit.loose,
+                                );
+                              setPaste(input);
+                              setPreview(products);
+                              setSupplyValue(values);
+                              editCount(undefined);
+                            } catch {
+                              editCount({
+                                ...countEdit,
+                                error:
+                                  p.unit === "G"
+                                    ? "Paket sayısını tam sayı, gramı en fazla üç ondalık basamakla gir."
+                                    : "Adedi sıfır veya pozitif tam sayı olarak gir.",
+                              });
+                            }
+                          })}
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={busy}
+                            style={{ minHeight: 44, justifyContent: "center" }}
+                            onPress={() => editCount(undefined)}
+                          >
+                            <Text>Vazgeç</Text>
+                          </Pressable>
+                        </View>
+                      )}
+                    </View>
                   ))}
                   <Text style={styles.body}>
                     Yeni ürünler işletmeye özel kaydedilir. Müşteri
                     görünürlüğünü ürün kartından açabilirsin.
                   </Text>
-                  {button("Önizlenen ürünleri onayla ve kaydet", async () => {
-                    const command =
-                      pendingImportStore.get(scope) ??
-                      businessInventory.prepareProductImport(
-                        businessId,
-                        randomUUID(),
-                        paste,
-                        supplies ? "supplies" : "catalog",
-                      );
-                    await submitImport(command);
-                  })}
+                  {!countEdit &&
+                    button("Önizlenen ürünleri onayla ve kaydet", async () => {
+                      const command =
+                        pendingImportStore.get(scope) ??
+                        businessInventory.prepareProductImport(
+                          businessId,
+                          randomUUID(),
+                          paste,
+                          supplies ? "supplies" : "catalog",
+                        );
+                      await submitImport(command);
+                    })}
                 </View>
               )}
             </>
