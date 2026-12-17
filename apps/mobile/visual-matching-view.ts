@@ -18,7 +18,10 @@ function title(raw: unknown) {
     typeof raw !== "string" ||
     !raw.trim() ||
     raw.length > 500 ||
-    /[\u0000-\u001f\u007f]/.test(raw)
+    Array.from(raw).some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
   )
     throw invalid();
   return raw;

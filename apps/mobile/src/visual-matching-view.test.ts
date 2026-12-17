@@ -40,6 +40,7 @@ it("rejects unverified provider, status, duplicate references, invalid ids, miss
     { ...result, items: [match, match] },
     { ...result, items: [{ ...match, serviceId: "../wrong" }] },
     { ...result, items: [{ ...match, businessName: "" }] },
+    { ...result, items: [{ ...match, serviceName: "Saç\nBakımı" }] },
     { ...result, items: [{ ...match, similarity: Infinity }] },
     { ...result, items: [{ ...match, similarity: 40 }] },
   ]) {
