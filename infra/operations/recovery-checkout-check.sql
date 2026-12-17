@@ -25,6 +25,9 @@ SELECT
       END
     OR CASE WHEN r.operation = 'CUSTOMER_PICKUP_PENDING' THEN NOT EXISTS (
       SELECT FROM orders o WHERE o.id = r."resultId" AND o."businessId" = r."businessId" AND o."userId" = r."actorId"
+        AND r."requestHash" = encode(sha256(convert_to(
+          '[' || to_json(r."actorId")::text || ',' || to_json(r."businessId")::text ||
+          ',"pickup",' || to_json(o."requestId")::text || ']', 'UTF8')), 'hex')
     ) ELSE NOT EXISTS (
       SELECT FROM public."Appointment" a JOIN public."Customer" c ON c.id = a."customerId"
       WHERE a.id = r."resultId" AND a."businessId" = r."businessId" AND c."userId" = r."actorId"
@@ -43,7 +46,28 @@ SELECT
       OR (o.status = 'DELIVERED') IS DISTINCT FROM (o."ticketId" IS NOT NULL)
       OR jsonb_array_length(o.basket) NOT BETWEEN 1 AND 20
       OR jsonb_array_length(o.basket) <> (SELECT count(DISTINCT p->>'productId') FROM jsonb_array_elements(o.basket) p)
+      -- Validate stored order snapshots even before fulfilment or after cancellation.
+      OR EXISTS (
+        SELECT FROM jsonb_array_elements(o.basket) p
+        WHERE jsonb_typeof(p->'productId') IS DISTINCT FROM 'string'
+          OR (p->>'productId') !~ '^[A-Za-z0-9_-]{1,64}$'
+          OR jsonb_typeof(p->'name') IS DISTINCT FROM 'string'
+          OR btrim(p->>'name') = ''
+          OR p->>'currency' IS DISTINCT FROM o.currency::text
+          OR jsonb_typeof(p->'quantity') IS DISTINCT FROM 'number'
+          OR (p->>'quantity') !~ '^[1-9][0-9]?$'
+          OR jsonb_typeof(p->'price') IS DISTINCT FROM 'string'
+          OR (p->>'price') !~ '^[0-9]{1,10}[.][0-9]{2}$'
+          OR (p->>'price') ~ '^0+[.]00$'
+      )
       OR (o.status = 'DELIVERED' AND (
+        EXISTS (
+          SELECT FROM public."TicketLineReturn" r
+          WHERE r."ticketId" = t.id AND (r.quantity IS NULL OR r.quantity <= 0 OR NOT EXISTS (
+            SELECT FROM public."AppointmentTicketLine" l
+            WHERE l."ticketId" = r."ticketId" AND l.position = r.position
+          ))
+        ) OR
         t.id IS NULL OR t."appointmentId" IS NOT NULL OR t.currency IS DISTINCT FROM o.currency
         OR t."retailRequestId" IS DISTINCT FROM 'pickup_' || o.id
         OR jsonb_array_length(o.basket) <> (SELECT count(*) FROM public."AppointmentTicketLine" l WHERE l."ticketId" = t.id)

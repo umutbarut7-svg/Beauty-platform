@@ -36,18 +36,30 @@ it("detects crossed receipts, missing replay protection and inconsistent restore
       createHash("sha256")
         .update(JSON.stringify(["u", kind]))
         .digest("hex");
+    const pickupHash = createHash("sha256")
+      .update(JSON.stringify(["u", "b", "pickup", "request"]))
+      .digest("hex");
+    const basket = JSON.stringify([
+      {
+        productId: "p",
+        name: "Sample",
+        quantity: 2,
+        price: "1.25",
+        currency: "TRY",
+      },
+    ]);
     const cases = [
       ["Customer", 'id,"userId"', "('c','u')"],
       ["Appointment", 'id,"businessId","customerId"', "('a','b','c')"],
       [
         "CrmCreateReceipt",
         'key,"businessId","actorId",operation,"requestHash","resultId"',
-        `('${key("booking")}','b','u','CUSTOMER_BOOKING_PENDING','h','a'),('self-booking:h','b','u','CUSTOMER_BOOKING_KEY','h','a'),('${key("pickup")}','b','u','CUSTOMER_PICKUP_PENDING','i','o')`,
+        `('${key("booking")}','b','u','CUSTOMER_BOOKING_PENDING','h','a'),('self-booking:h','b','u','CUSTOMER_BOOKING_KEY','h','a'),('${key("pickup")}','b','u','CUSTOMER_PICKUP_PENDING','${pickupHash}','o')`,
       ],
       [
         "ProductOrder",
-        'id,"businessId","userId","ticketId",currency,status,products',
-        `('o','b','u','t','TRY','DELIVERED','[{"productId":"p","quantity":2,"price":"1.25"}]')`,
+        'id,"businessId","userId","ticketId",currency,status,products,"requestId"',
+        `('o','b','u','t','TRY','DELIVERED','${basket}','request'),('pending','b','u',NULL,'TRY','PENDING','${basket}','next'),('cancelled','b','u',NULL,'TRY','CANCELLED','${basket}','last')`,
       ],
       [
         "AppointmentTicket",
@@ -73,6 +85,30 @@ it("detects crossed receipts, missing replay protection and inconsistent restore
       tx.$queryRawUnsafe(sql.replaceAll('public."', 'pg_temp."'));
     expect(await check()).toEqual([clean]);
     for (const [probe, changes] of [
+      [
+        `UPDATE pg_temp."ProductOrder" SET "requestId"='other' WHERE id='o'`,
+        { receipt_scope: false },
+      ],
+      [
+        `UPDATE pg_temp."ProductOrder" SET products=jsonb_set(products,'{0,price}','"0.00"') WHERE id='pending'`,
+        { delivery_lines: false },
+      ],
+      [
+        `UPDATE pg_temp."ProductOrder" SET products=jsonb_set(products,'{0,quantity}','"2"') WHERE id='pending'`,
+        { delivery_lines: false },
+      ],
+      [
+        `UPDATE pg_temp."ProductOrder" SET products=jsonb_set(products,'{0,currency}','"USD"') WHERE id='cancelled'`,
+        { delivery_lines: false },
+      ],
+      [
+        `UPDATE pg_temp."TicketLineReturn" SET quantity=-1`,
+        { delivery_lines: false },
+      ],
+      [
+        `UPDATE pg_temp."TicketLineReturn" SET position=9`,
+        { delivery_lines: false },
+      ],
       [
         `UPDATE pg_temp."CrmCreateReceipt" SET key='corrupt' WHERE operation='CUSTOMER_PICKUP_PENDING'`,
         { receipt_scope: false },
