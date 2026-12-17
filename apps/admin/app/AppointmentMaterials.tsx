@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { MaterialCorrectionPanel } from "./MaterialCorrectionPanel";
 import {
   ApiError,
   readMaterialProducts,
@@ -25,6 +26,7 @@ type Props = {
   businessId: string;
   appointmentId: string;
   onRestock: (query: string, unit: InventoryUnit) => void;
+  canCorrect?: boolean;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -35,6 +37,7 @@ export function AppointmentMaterials({
   businessId,
   appointmentId,
   onRestock,
+  canCorrect = false,
   busy,
   run,
 }: Props) {
@@ -336,9 +339,11 @@ export function AppointmentMaterials({
       {receipt ? (
         <div role="status">
           <p>
-            {receipt.noMaterials
-              ? "Bu hizmette ürün kullanılmadığı kaydedildi."
-              : "Sarf kaydedildi. Stok düşümü tamamlandı."}
+            {receipt.correctionRevision
+              ? "Sarf düzeltildi · Revizyon " + receipt.correctionRevision
+              : receipt.noMaterials
+                ? "Bu hizmette ürün kullanılmadığı kaydedildi."
+                : "Sarf kaydedildi. Stok düşümü tamamlandı."}
           </p>
           <ul>
             {receipt.items.map((line) => {
@@ -372,6 +377,19 @@ export function AppointmentMaterials({
             })}
           </ul>
           <p>{receipt.reason}</p>
+          {canCorrect &&
+            (!receipt.noMaterials ||
+              receipt.correctionRevision !== undefined) && (
+              <MaterialCorrectionPanel
+                key={appointmentId}
+                api={api}
+                businessId={businessId}
+                appointmentId={appointmentId}
+                busy={busy}
+                run={run}
+                onUpdated={load}
+              />
+            )}
         </div>
       ) : pending ? (
         <>

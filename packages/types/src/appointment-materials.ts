@@ -476,6 +476,18 @@ function parseReceipt(
     row.items.length > 50
   )
     throw new Error("Randevu sarf kaydı doğrulanamadı.");
+  const corrected = row.correctionRevision !== undefined;
+  if (
+    corrected &&
+    (!resourceId(row.originalOperationId) ||
+      typeof row.correctionRevision !== "number" ||
+      !Number.isSafeInteger(row.correctionRevision) ||
+      row.correctionRevision < 1 ||
+      row.originalOperationId === row.operationId ||
+      typeof row.correctedAt !== "string" ||
+      !Number.isFinite(Date.parse(row.correctedAt)))
+  )
+    throw new Error("Sarf düzeltme kaydı doğrulanamadı.");
   const items = row.items.map(
     (item: unknown): AppointmentConsumption["items"][number] => {
       const line = object(item);
@@ -507,6 +519,9 @@ function parseReceipt(
           : { packageNetQuantity: quantity(line.packageNetQuantity) }),
         unit: line.unit,
         quantity: quantity(line.quantity),
+        ...(corrected
+          ? { originalQuantity: quantity(line.originalQuantity) }
+          : {}),
         quantityAfter: quantity(line.quantityAfter, true),
       };
     },
@@ -516,6 +531,13 @@ function parseReceipt(
   return {
     appointmentId,
     operationId: row.operationId,
+    ...(corrected
+      ? {
+          originalOperationId: row.originalOperationId as string,
+          correctionRevision: row.correctionRevision as number,
+          correctedAt: row.correctedAt as string,
+        }
+      : {}),
     serviceId: row.serviceId,
     serviceName: row.serviceName,
     reason: row.reason,

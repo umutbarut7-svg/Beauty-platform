@@ -19,6 +19,7 @@ type Props = {
   businessId: string;
   timezone: string;
   canManageOperations: boolean;
+  canManageInventory?: boolean;
   canManageSchedule: boolean;
   canCollect: boolean;
   onRestock: (query: string, unit: InventoryUnit) => void;
@@ -47,6 +48,7 @@ export function BusinessAppointments({
   businessId,
   timezone,
   canManageOperations,
+  canManageInventory = false,
   canManageSchedule,
   canCollect,
   onRestock,
@@ -510,6 +512,7 @@ export function BusinessAppointments({
                               </button>
                             )}
                             <AppointmentMaterials
+                              canCorrect={canManageInventory}
                               onRestock={onRestock}
                               api={api}
                               businessId={businessId}

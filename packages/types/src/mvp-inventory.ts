@@ -77,11 +77,15 @@ export interface AppointmentMaterialLine {
   packageNetQuantity?: string;
   unit: InventoryUnit;
   quantity: string;
+  originalQuantity?: string;
   quantityAfter: string;
   movementId: string;
 }
 export interface AppointmentConsumption {
   noMaterials?: true;
+  originalOperationId?: string;
+  correctionRevision?: number;
+  correctedAt?: string;
   appointmentId: string;
   serviceId: string;
   serviceName: string;

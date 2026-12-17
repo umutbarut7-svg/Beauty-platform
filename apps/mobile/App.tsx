@@ -4410,6 +4410,7 @@ export default function App() {
                       business.id === selected.businessId &&
                       selected.status === "COMPLETED" && (
                         <AppointmentMaterials
+                          canCorrect={business.canManageInventory === true}
                           onRestock={(query, unit) => {
                             setRestock({
                               businessId: business.id,

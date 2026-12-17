@@ -22,6 +22,7 @@ import {
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { unitLabel } from "./ProductInventory";
+import { MaterialCorrectionPanel } from "./MaterialCorrectionPanel";
 
 type CatalogProduct = MaterialProduct;
 type DraftLine = {
@@ -32,6 +33,7 @@ type DraftLine = {
 export function AppointmentMaterials({
   onRestock,
   operator = false,
+  canCorrect = false,
   onDraftChange,
   api,
   businessId,
@@ -44,6 +46,7 @@ export function AppointmentMaterials({
   appointmentId: string;
   onRestock?: (query: string, unit: InventoryUnit) => void;
   operator?: boolean;
+  canCorrect?: boolean;
   onDraftChange?: (blocked: boolean) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -96,8 +99,10 @@ export function AppointmentMaterials({
     null,
   );
   const [message, setMessage] = useState("");
+  const [correctionPending, setCorrectionPending] = useState(false);
   const draftBlocked =
-    !receipt && (lines.length > 0 || pending !== null || selected !== null);
+    correctionPending ||
+    (!receipt && (lines.length > 0 || pending !== null || selected !== null));
   useEffect(() => {
     onDraftChange?.(draftBlocked);
     return () => onDraftChange?.(false);
@@ -349,10 +354,7 @@ export function AppointmentMaterials({
   return (
     <View style={styles.panel}>
       <Text style={styles.heading}>Randevuda kullanılan ürünler</Text>
-      <Text style={styles.body}>
-        Kullanılan sarfları birlikte kaydet. Stok yalnız son onayında düşer.
-        Randevu başına tek liste kaydedilir.
-      </Text>
+      <Text style={styles.body}>Stok yalnız onayda güncellenir.</Text>
       {!!message && (
         <Text accessibilityRole="alert" style={styles.body}>
           {message}
@@ -366,7 +368,11 @@ export function AppointmentMaterials({
       )}
       {loaded && receipt && (
         <View style={styles.card}>
-          <Text style={styles.heading}>Kayıtlı sarf</Text>
+          <Text style={styles.heading}>
+            {receipt.correctionRevision
+              ? "Düzeltilmiş sarf · " + receipt.correctionRevision
+              : "Kayıtlı sarf"}
+          </Text>
           <Text style={styles.body}>
             {receipt.serviceName} ·{" "}
             {new Date(receipt.createdAt).toLocaleString("tr-TR")}
@@ -405,10 +411,30 @@ export function AppointmentMaterials({
               );
             })}
           <Text style={styles.body}>{receipt.reason}</Text>
-          <Text style={styles.body}>
-            Bu liste yeniden stok düşürmez. Bir düzeltme gerekiyorsa ürünün stok
-            hareketlerine açıklamalı giriş veya çıkış ekle.
-          </Text>
+          {!operator &&
+            canCorrect &&
+            (!receipt.noMaterials ||
+              receipt.correctionRevision !== undefined) && (
+              <MaterialCorrectionPanel
+                key={appointmentId}
+                api={api}
+                businessId={businessId}
+                appointmentId={appointmentId}
+                busy={busy}
+                run={run}
+                onUpdated={async () => {
+                  const current = await readAppointmentMaterials(
+                    api,
+                    businessId,
+                    appointmentId,
+                    false,
+                  );
+                  if (!current) throw new Error("Güncel sarf kaydı okunamadı.");
+                  setReceipt(current);
+                }}
+                onPendingChange={setCorrectionPending}
+              />
+            )}
         </View>
       )}
       {loaded && !receipt && pending && (

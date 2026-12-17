@@ -390,3 +390,24 @@ it("saves an explicitly reviewed recipe revision and detects changed variants or
     readMaterialRecipe(api, "business-a", "service-a"),
   ).rejects.toThrow();
 });
+it("exposes corrected receipt revision without changing the original identity", async () => {
+  const corrected = {
+    ...receipt,
+    operationId: "correction",
+    originalOperationId: receipt.operationId,
+    correctionRevision: 1,
+    correctedAt: receipt.createdAt,
+    items: [{ ...receipt.items[0], quantity: "1", originalQuantity: "1.25" }],
+  };
+  const stored = await readAppointmentMaterials(
+    { request: vi.fn().mockResolvedValue({ consumption: corrected }) },
+    "business-a",
+    "appointment-a",
+  );
+  expect(stored).toMatchObject({
+    operationId: "correction",
+    originalOperationId: receipt.operationId,
+    correctionRevision: 1,
+    items: [{ quantity: "1", originalQuantity: "1.25" }],
+  });
+});
