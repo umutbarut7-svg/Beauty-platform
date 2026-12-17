@@ -6,7 +6,10 @@ import {
   scheduleVisualExpiry,
 } from "./visual-session-guard";
 import { activeConsultations, activePhotoConsents } from "./visual-history";
-import { withUploadConsent } from "./visual-upload-consent";
+import {
+  photoTransferWindow,
+  withUploadConsent,
+} from "./visual-upload-consent";
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
 import { withCurrentPlan, withMatchedService } from "./report-action";
 import { reportServiceTerm } from "./care-catalog";
@@ -728,6 +731,8 @@ export function VisualJourney({
     setUploadMessage("");
     let cleanup: (() => void) | undefined;
     let withdrawalUnconfirmed = false;
+    let visible: (() => boolean) | undefined;
+    const canContinue = () => current() && !!visible?.();
     try {
       const result = await pickVisualPhoto(
         ImagePicker,
@@ -740,6 +745,10 @@ export function VisualJourney({
         setUploadMessage("Fotoğraf seçimi iptal edildi.");
         return;
       }
+      visible = photoTransferWindow(
+        reportVisibility,
+        () => AppState.currentState,
+      );
       const asset = result.assets[0];
       checkConsultationFrame(asset.width, asset.height);
       setUploadMessage("Fotoğraf hazırlanıyor…");
@@ -758,13 +767,13 @@ export function VisualJourney({
         cleanup = photo.cleanup;
         appendDevicePhoto(form, photo);
       }
-      if (!current()) return;
+      if (!canContinue()) return;
       setUploadMessage("Fotoğraf izni kontrol ediliyor…");
       const fresh = areaCapability(
         await api.request("/mvp/v1/photos/policy?area=" + area),
         area,
       );
-      if (!current()) return;
+      if (!canContinue()) return;
       if (!unchangedPhotoPolicy(policy, fresh, area)) {
         setAccepted(false);
         setCapability(fresh);
@@ -783,7 +792,7 @@ export function VisualJourney({
       // A new upload never revokes a prior consultation or passport photo.
       setConsentId("");
       setAccepted(false);
-      if (!current()) return;
+      if (!canContinue()) return;
       const consent = await api.request<{
         id: string;
         area?: string;
@@ -795,6 +804,8 @@ export function VisualJourney({
         accepted: true,
       });
       if (!scopedVisualConsent(consent, area, policy.version)) {
+        if (!canContinue()) return;
+        setUploadMessage("");
         setMessage(
           detail.label + " analizi izni doğrulanamadı. Fotoğraf gönderilmedi.",
         );
@@ -804,6 +815,7 @@ export function VisualJourney({
         async () => {
           if (!current()) return null;
           setConsentId(consent.id);
+          if (!canContinue()) return null;
           if (!activeWindow(consent.expiresAt)) return null;
           setUploadMessage("Fotoğraf yükleniyor…");
           const photo = await api.request<{
@@ -815,7 +827,7 @@ export function VisualJourney({
             timeoutMs: 45000,
           });
           if (
-            !current() ||
+            !canContinue() ||
             !scopedVisualPhoto(photo, area) ||
             !activeWindow(photo.expiresAt) ||
             Date.parse(photo.expiresAt) > Date.parse(consent.expiresAt)
@@ -826,7 +838,7 @@ export function VisualJourney({
             "POST",
             { area, photoId: photo.id, intent, target },
           );
-          return current() &&
+          return canContinue() &&
             validSession(next, area) &&
             next.status === "CREATED" &&
             Date.parse(next.expiresAt) <= Date.parse(photo.expiresAt)
@@ -842,7 +854,7 @@ export function VisualJourney({
           withdrawalUnconfirmed = true;
         },
       );
-      if (!current()) return;
+      if (!canContinue()) return;
       if (!next) {
         setUploadMessage(
           withdrawalUnconfirmed
@@ -870,6 +882,14 @@ export function VisualJourney({
       if (!(error instanceof PhotoPreparationError)) throw error;
     } finally {
       cleanup?.();
+      if (current() && visible && !visible()) {
+        setAccepted(false);
+        setUploadMessage(
+          withdrawalUnconfirmed
+            ? "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın."
+            : "Uygulama arka plana geçti. Devam etmek için yeniden izin verip fotoğrafı seçin.",
+        );
+      }
     }
   }
   return (
@@ -1048,7 +1068,10 @@ export function VisualJourney({
                   detail.label +
                   " fotoğrafımın AI ile incelenmesine izin veriyorum"
                 }
-                accessibilityState={{ checked: accepted }}
+                accessibilityState={{
+                  checked: accepted,
+                  disabled: busy || withdrawing,
+                }}
                 aria-checked={accepted}
                 disabled={busy || withdrawing}
                 onPress={() => setAccepted(!accepted)}
@@ -1059,9 +1082,9 @@ export function VisualJourney({
                   incelenmesine izin veriyorum
                 </Text>
               </Pressable>
-              <View style={{ flexDirection: "row", gap: 8 }}>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {Platform.OS !== "web" && (
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flexGrow: 1, flexBasis: 128 }}>
                     {button(
                       "İzinle kamerayı aç",
                       () => selectAndUpload("camera"),
@@ -1070,7 +1093,7 @@ export function VisualJourney({
                     )}
                   </View>
                 )}
-                <View style={{ flex: 1 }}>
+                <View style={{ flexGrow: 1, flexBasis: 128 }}>
                   {button(
                     "İzinle galeriden fotoğraf seç",
                     () => selectAndUpload("gallery"),
@@ -1663,6 +1686,7 @@ const useStyles = createThemedStyles((palette) =>
     },
     white: { color: "white", fontWeight: "600", textAlign: "center" },
     check: {
+      minHeight: 44,
       padding: 12,
       borderWidth: 1,
       borderColor: palette.border,

@@ -21,3 +21,19 @@ export async function withUploadConsent<T>(
     }
   }
 }
+
+// Arm only after returning from the native picker. Once interrupted,
+// foregrounding must not resume the previous upload automatically.
+export function photoTransferWindow(
+  visibility: { readonly current: number },
+  state: () => string | null | undefined,
+) {
+  const initial = visibility.current;
+  let stopped = false;
+  return () => {
+    const value = state();
+    if (visibility.current !== initial || (value != null && value !== "active"))
+      stopped = true;
+    return !stopped;
+  };
+}
