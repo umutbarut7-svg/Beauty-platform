@@ -22,15 +22,13 @@ it.each(["PREPARED", "DISPATCHED", "COMPLETED"] as const)(
   "rejects a reused request key across %s records",
   async (status) => {
     const other = { ...row, id: "other", status };
-    const request = vi
-      .fn()
-      .mockResolvedValue({
-        businessId: "shop",
-        actorId: "actor",
-        operation: status === "COMPLETED" ? null : other,
-        completed: status === "COMPLETED" ? [row, other] : [row],
-        blockedByOtherDomain: false,
-      });
+    const request = vi.fn().mockResolvedValue({
+      businessId: "shop",
+      actorId: "actor",
+      operation: status === "COMPLETED" ? null : other,
+      completed: status === "COMPLETED" ? [row, other] : [row],
+      blockedByOtherDomain: false,
+    });
     await expect(
       readCashRecovery({ request }, "shop", "actor"),
     ).rejects.toThrow();

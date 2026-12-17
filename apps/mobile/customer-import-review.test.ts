@@ -4,13 +4,11 @@ import { customerImportReview } from "./customer-import-review";
 const input =
   "Ada · A\tÖrnek\t05320000012\tprivate@example.test\nEce\tTest\t\tother@example.test";
 it("shows the row and availability of contact methods without exposing the customer", async () => {
-  const request = vi
-    .fn()
-    .mockResolvedValue({
-      businessId: "shop",
-      digest: "a".repeat(64),
-      add: [true, false],
-    });
+  const request = vi.fn().mockResolvedValue({
+    businessId: "shop",
+    digest: "a".repeat(64),
+    add: [true, false],
+  });
   const plan = await salonImport.preview(
     { request },
     "shop",
