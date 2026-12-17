@@ -70,6 +70,10 @@ export function parseSupplyOpening(text: string): ProductImportRow[] {
 }
 export function previewSupplyOpening(text: string) {
   const looseGrams: Record<string, string> = Object.create(null);
+  // Sum up to 50 measured portions at their exact pack price before rounding
+  // the entire count to kuruş. Individually rounded portions can drift.
+  let numerator = 0n,
+    denominator = 1n;
   let purchase = 0n,
     converted = 0n;
   const lines = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
@@ -125,6 +129,10 @@ export function previewSupplyOpening(text: string) {
     const micros = (cents * 10000000n + net / 2n) / net;
     if (!micros || micros > 9999999999999999n)
       throw new Error(index + 1 + ". satırın birim maliyeti kaydedilemiyor.");
+    if (extra) {
+      numerator = numerator * net + extra * cents * denominator;
+      denominator *= net;
+    }
     purchase += BigInt(count) * cents;
     converted += micros * amount;
     return {
@@ -140,10 +148,22 @@ export function previewSupplyOpening(text: string) {
     "," +
     (c % 100n).toString().padStart(2, "0") +
     " TL";
+  const openCents = (numerator + denominator / 2n) / denominator;
+  const counted = purchase + openCents;
+  const stored = (converted + 5000000n) / 10000000n;
+  const variance = stored - counted;
   return {
+    openValue: money(openCents),
+    counted: money(counted),
+    rounding:
+      variance === 0n
+        ? null
+        : variance > 0n
+          ? "+" + money(variance)
+          : "-" + money(-variance),
     products,
     looseGrams,
     purchase: money(purchase),
-    converted: money((converted + 5000000n) / 10000000n),
+    converted: money(stored),
   };
 }

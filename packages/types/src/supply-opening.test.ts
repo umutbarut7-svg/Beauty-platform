@@ -70,3 +70,19 @@ it("rejects ambiguous piece weights, extra columns, signs, excess precision and 
     ).toThrow();
   }
 });
+it("rounds measured stock once across open containers before comparing unit cost", () => {
+  expect(
+    previewSupplyOpening("A\tTest\t0\t0,01\t3\t1\nB\tTest\t0\t0,01\t3\t1"),
+  ).toMatchObject({ openValue: "0,01 TL", counted: "0,01 TL", rounding: null });
+});
+it.each([
+  ["1", "10.001,00 TL", "-0,01 TL"],
+  ["2", "20.002,00 TL", "+0,01 TL"],
+])(
+  "reports signed conversion drift separately from open stock at %s",
+  (cost, counted, rounding) => {
+    expect(
+      previewSupplyOpening("A\tTest\t10000\t" + cost + "\t3\t3"),
+    ).toMatchObject({ counted, rounding, openValue: cost + ",00 TL" });
+  },
+);

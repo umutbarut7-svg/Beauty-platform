@@ -137,6 +137,9 @@ export function ProductInventory({
     looseGrams: Record<string, string>;
     purchase: string;
     converted: string;
+    openValue: string;
+    counted: string;
+    rounding: string | null;
   }>();
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState<ProductImportRow[]>([]);
@@ -1210,10 +1213,10 @@ export function ProductInventory({
               {button("Ürün listesini önizle", async () => {
                 try {
                   if (supplies) {
-                    const { products, purchase, converted, looseGrams } =
+                    const { products, ...values } =
                       businessInventory.previewSupplyOpening(paste);
                     setPreview(products);
-                    setSupplyValue({ purchase, converted, looseGrams });
+                    setSupplyValue(values);
                   } else {
                     const products = parseProductRows(paste);
                     if (!access.canImport(products))
@@ -1245,21 +1248,29 @@ export function ProductInventory({
                           : "Alış toplamı"}{" "}
                         · {supplyValue.purchase}
                       </Text>
-                      {Object.keys(supplyValue.looseGrams).length ? (
-                        <Text style={styles.body}>
-                          Açık ambalajlar dahil stok değeri ·{" "}
-                          {supplyValue.converted}
-                          {"\n"}Açık gramlar aynı ürünün paket fiyatından
-                          hesaplanır. Bu tutar yeni bir alış değildir.
-                        </Text>
-                      ) : (
-                        supplyValue.purchase !== supplyValue.converted && (
-                          <Text accessibilityRole="alert" style={styles.body}>
-                            Gram maliyeti yuvarlandığında stok değeri{" "}
-                            {supplyValue.converted} olur. Kaydetmeden önce farkı
-                            kontrol et.
+                      {!!Object.keys(supplyValue.looseGrams).length && (
+                        <>
+                          <Text style={styles.body}>
+                            Açık ambalajların değeri · {supplyValue.openValue}
                           </Text>
-                        )
+                          <Text style={styles.body}>
+                            Sayım toplamı · {supplyValue.counted}
+                          </Text>
+                          <Text style={styles.body}>
+                            Açık gramlar paket fiyatıyla değerlenir. Alış
+                            toplamına eklenmez.
+                          </Text>
+                        </>
+                      )}
+                      {supplyValue.rounding && (
+                        <Text accessibilityRole="alert" style={styles.body}>
+                          Gram maliyetinden kaynaklanan yuvarlama farkı ·{" "}
+                          {supplyValue.rounding}
+                          {"\n"}
+                          Kaydedilecek stok değeri · {supplyValue.converted}
+                          {"\n"}
+                          Kaydetmeden önce farkı kontrol et.
+                        </Text>
                       )}
                     </View>
                   )}
