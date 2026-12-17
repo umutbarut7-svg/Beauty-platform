@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
+import { planMaterialCorrection } from "./material-correction.js";
 import { capturedFormulas } from "./formula-history.js";
 import { productThumbnail } from "./product-thumbnail.js";
 import {
@@ -21,6 +22,7 @@ import type {
   AppointmentConsumptionDto,
   ImportProductsDto,
   MaterialRecipeDto,
+  MaterialCorrectionPreviewDto,
   ProductCostDto,
   PurchaseDeliveryDto,
   StockMovementDto,
@@ -1272,6 +1274,157 @@ export class InventoryService {
             : null,
       };
     });
+  }
+  async correctionPreview(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    dto: MaterialCorrectionPreviewDto,
+  ) {
+    this.enabled();
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        const appointment = await this.consumptionAccess(
+          tx,
+          user,
+          businessId,
+          appointmentId,
+          true,
+        );
+        if (appointment.status !== "COMPLETED")
+          throw new ConflictException(
+            "Only completed visits have a material correction preview",
+          );
+        const receipt = await tx.inventoryOperation.findUnique({
+          where: {
+            businessId_keyHash: {
+              businessId,
+              keyHash: digest(this.consumptionKey(appointmentId)),
+            },
+          },
+          select: { id: true, type: true, response: true },
+        });
+        const invalid = () =>
+          new ConflictException(
+            "Captured material receipt changed or is inconsistent",
+          );
+        if (
+          !receipt ||
+          receipt.id !== dto.expectedOperationId ||
+          receipt.type !== "MOVEMENT"
+        )
+          throw invalid();
+        const response = receipt.response;
+        if (
+          !response ||
+          typeof response !== "object" ||
+          Array.isArray(response) ||
+          response.kind !== "APPOINTMENT_CONSUMPTION" ||
+          response.appointmentId !== appointmentId ||
+          response.operationId !== receipt.id ||
+          !Array.isArray(response.items) ||
+          response.items.length === 0 ||
+          response.items.length > 50
+        )
+          throw invalid();
+        const raw = response.items.map((line) => {
+          if (
+            !line ||
+            typeof line !== "object" ||
+            Array.isArray(line) ||
+            typeof line.movementId !== "string" ||
+            typeof line.productId !== "string" ||
+            typeof line.quantity !== "string" ||
+            !QUANTITY.test(line.quantity) ||
+            typeof line.serviceId !== "string" ||
+            ![
+              appointment.serviceId,
+              ...appointment.additionalServiceIds,
+            ].includes(line.serviceId) ||
+            typeof line.sku !== "string" ||
+            !(line.unit === "UNIT" || line.unit === "G" || line.unit === "ML")
+          )
+            throw invalid();
+          const unit: "UNIT" | "G" | "ML" = line.unit;
+          return {
+            movementId: line.movementId,
+            productId: line.productId,
+            serviceId: line.serviceId,
+            quantity: line.quantity,
+            unit,
+            sku: line.sku,
+            brand: line.brand,
+            colorCode: line.colorCode,
+            packageNetQuantity: line.packageNetQuantity,
+          };
+        });
+        const movements = await tx.inventoryMovement.findMany({
+          where: { businessId, appointmentId },
+          select: {
+            id: true,
+            productId: true,
+            direction: true,
+            quantity: true,
+            product: {
+              select: {
+                id: true,
+                unit: true,
+                sku: true,
+                brand: true,
+                colorCode: true,
+                packageNetQuantity: true,
+                stockQuantity: true,
+                revision: true,
+                isActive: true,
+              },
+            },
+          },
+        });
+        if (movements.length !== raw.length) throw invalid();
+        const byId = new Map(
+          movements.map((movement) => [movement.id, movement]),
+        );
+        const balances = new Map<
+          string,
+          { id: string; stockQuantity: string; revision: number }
+        >();
+        for (const line of raw) {
+          const move = byId.get(line.movementId);
+          if (
+            !move ||
+            move.direction !== "OUT" ||
+            move.productId !== line.productId ||
+            !move.quantity.eq(line.quantity)
+          )
+            throw invalid();
+          const product = move.product;
+          if (
+            !product.isActive ||
+            product.unit !== line.unit ||
+            product.sku !== line.sku ||
+            (product.brand || undefined) !== line.brand ||
+            (product.colorCode || undefined) !== line.colorCode ||
+            (product.packageNetQuantity?.toString() ?? undefined) !==
+              line.packageNetQuantity
+          )
+            throw new ConflictException(
+              "Captured material variant is no longer available; review the original receipt",
+            );
+          balances.set(product.id, {
+            id: product.id,
+            stockQuantity: product.stockQuantity.toString(),
+            revision: product.revision,
+          });
+        }
+        return {
+          businessId,
+          appointmentId,
+          expectedOperationId: receipt.id,
+          ...planMaterialCorrection(raw, dto.items, [...balances.values()]),
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
   }
   async consume(
     user: AuthenticatedUser,

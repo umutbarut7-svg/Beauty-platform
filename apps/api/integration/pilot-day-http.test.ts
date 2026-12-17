@@ -626,6 +626,80 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     expect(await client.request(materials)).toMatchObject({
       consumption: { operationId: recorded.operationId },
     });
+    const correctionPath = materials + "/correction-preview";
+    const correctionInput = {
+      expectedOperationId: recorded.operationId,
+      items: [
+        { movementId: recorded.items[0]!.movementId, quantity: "40.125" },
+      ],
+    };
+    const correctionOperations = await db.inventoryOperation.count({
+      where: { businessId },
+    });
+    const correctionMovements = await db.inventoryMovement.count({
+      where: { businessId, appointmentId },
+    });
+    await expect(
+      visitor.request(correctionPath, "POST", correctionInput),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      client.request(correctionPath, "POST", {
+        ...correctionInput,
+        expectedOperationId: local.id,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      vendor.request(correctionPath, "POST", correctionInput),
+    ).rejects.toMatchObject({ status: 403 });
+    const correction = await client.request(
+      correctionPath,
+      "POST",
+      correctionInput,
+    );
+    expect(correction).toMatchObject({
+      businessId,
+      appointmentId,
+      expectedOperationId: recorded.operationId,
+      available: true,
+      lines: [
+        {
+          productId: local.id,
+          serviceId: model.id,
+          before: "45",
+          after: "40.125",
+          direction: "IN",
+          difference: "4.875",
+        },
+      ],
+      products: [
+        {
+          productId: local.id,
+          stockBefore: "170",
+          stockAfter: "174.875",
+          available: true,
+        },
+      ],
+    });
+    expect(JSON.stringify(correction)).not.toMatch(/unitCost|costCurrency/);
+    expect(
+      await client.request(correctionPath, "POST", {
+        ...correctionInput,
+        items: [{ movementId: recorded.items[0]!.movementId, quantity: "216" }],
+      }),
+    ).toMatchObject({
+      available: false,
+      products: [{ stockAfter: "-1", available: false }],
+    });
+    expect(await db.inventoryOperation.count({ where: { businessId } })).toBe(
+      correctionOperations,
+    );
+    expect(
+      await db.inventoryMovement.count({
+        where: { businessId, appointmentId },
+      }),
+    ).toBe(correctionMovements);
+    expect(await stock()).toBe("170");
+
     await expect(
       visitor.request(issuePath, "POST", {
         expectedCurrency: "TRY",
@@ -833,6 +907,11 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       contribution: "7100",
       usage: [{ productId: local.id, quantity: "45", unit: "g" }],
     });
+    // Ticket issuance and collections do not change a read-only correction preview.
+    expect(
+      await client.request(correctionPath, "POST", correctionInput),
+    ).toEqual(correction);
+    expect((await contribution())?.contribution).toBe("7100");
     expect(await stock()).toBe("170");
     const buyerScope = `/businesses/${businessId}/b2b`;
     const vendorScope = `/businesses/${supplier.businessId}/b2b`;

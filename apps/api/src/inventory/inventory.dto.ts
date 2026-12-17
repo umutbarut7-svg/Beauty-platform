@@ -146,3 +146,17 @@ export class MaterialRecipeDto {
   @Type(() => MaterialRecipeItemDto)
   items!: MaterialRecipeItemDto[];
 }
+
+export class MaterialCorrectionLineDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) movementId!: string;
+  @IsString() @Matches(QUANTITY) quantity!: string;
+}
+export class MaterialCorrectionPreviewDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) expectedOperationId!: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => MaterialCorrectionLineDto)
+  items!: MaterialCorrectionLineDto[];
+}

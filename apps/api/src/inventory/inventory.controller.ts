@@ -21,6 +21,7 @@ import {
   ProductPageDto,
   MaterialProductPageDto,
   MaterialRecipeDto,
+  MaterialCorrectionPreviewDto,
   PublicProductPageDto,
   ProductCostDto,
   StockMovementDto,
@@ -296,6 +297,21 @@ export class AppointmentMaterialsController {
       sourceId,
       serviceId,
       true,
+    );
+  }
+  @Post("correction-preview")
+  @Header("Cache-Control", "private, no-store")
+  correctionPreview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("appointmentId", ResourceIdPipe) appointmentId: string,
+    @Body() dto: MaterialCorrectionPreviewDto,
+  ) {
+    return this.inventory.correctionPreview(
+      user,
+      businessId,
+      appointmentId,
+      dto,
     );
   }
   @Post("operator")
