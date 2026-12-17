@@ -3479,6 +3479,16 @@ export default function App() {
                   )}
                   <Text style={styles.title}>{business.name}</Text>
                   <View style={styles.card}>
+                    <BusinessSetup
+                      canManageSchedule={business.canManageSchedule === true}
+                      key={business.id}
+                      api={api}
+                      businessId={business.id}
+                      busy={busy}
+                      run={run}
+                    />
+                  </View>
+                  <View style={styles.card}>
                     <Text style={styles.heading}>Profil</Text>
                     {input("İşletme / profil adı", name, setName)}
                     {button("Profil adını kaydet", async () => {
@@ -3525,14 +3535,6 @@ export default function App() {
                         />
                       </View>
                     )}
-                    <BusinessSetup
-                      canManageSchedule={business.canManageSchedule === true}
-                      key={business.id}
-                      api={api}
-                      businessId={business.id}
-                      busy={busy}
-                      run={run}
-                    />
                   </View>
                   <View style={styles.card}>
                     <BusinessIntelligenceSetup

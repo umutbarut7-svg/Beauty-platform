@@ -13,6 +13,15 @@ import { StaffPortraitEditor } from "./StaffPortraitEditor";
 import { ServiceShare } from "./ServiceShare";
 import { PersonnelSchedule } from "./PersonnelSchedule";
 import { ManagementServiceList } from "./ManagementServiceList";
+import { NavigationPane } from "./WorkspaceNavigation";
+
+const setupSections = [
+  { key: "catalog", label: "Hizmetler" },
+  { key: "team", label: "Ekip" },
+  { key: "location", label: "Konum" },
+  { key: "hours", label: "Saatler" },
+  { key: "import", label: "Aktarım" },
+] as const;
 export function BusinessSetup({
   canManageSchedule,
   api,
@@ -28,6 +37,9 @@ export function BusinessSetup({
 }) {
   const styles = useStyles();
   const palette = useOrzellPalette();
+  const [section, setSection] =
+    useState<(typeof setupSections)[number]["key"]>("catalog");
+  const [editorOpen, setEditorOpen] = useState(false);
   const [locations, setLocations] = useState<m.Location[]>([]);
   const [categories, setCategories] = useState<m.Category[]>([]);
   const [staff, setStaff] = useState<m.Staff[]>([]);
@@ -179,569 +191,670 @@ export function BusinessSetup({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.heading}>Profesyoneller, hizmetler ve uygunluk</Text>
+      <Text style={styles.heading}>İşletme yönetimi</Text>
       {message && <Text accessibilityRole="alert">{message}</Text>}
       {button("Yönetim kayıtlarını yükle", load)}
-      <SetupImport
-        key={businessId}
-        api={api}
-        businessId={businessId}
-        busy={busy}
-        run={run}
-        reload={load}
-      />
-      <Text style={styles.heading}>Konum</Text>
-      {locations.map((l) =>
-        button(`${l.name}${l.id === locationId ? " ✓" : ""}`, async () => {
-          setLocationId(l.id);
-          setLocationName(l.name);
-          setAddress(l.address);
-          setCity(l.city);
-        }),
-      )}
-      {field("Konum adı", locationName, setLocationName)}
-      {field("Adres", address, setAddress)}
-      {field("Şehir", city, setCity)}
-      {button("Konum ekle", async () => {
-        const l = await m.saveLocation(api, businessId, undefined, {
-          name: locationName.trim(),
-          address: address.trim(),
-          city: city.trim(),
-          isActive: true,
-        });
-        setLocationId(l.id);
-        await load();
-      })}
-      {selectedLocation && (
-        <>
-          {button("Seçilen konumu kaydet", async () => {
-            await m.saveLocation(api, businessId, selectedLocation.id, {
-              name: locationName.trim(),
-              address: address.trim(),
-              city: city.trim(),
-              isActive: selectedLocation.isActive,
-            });
-            await load();
-          })}
-          {button(
-            selectedLocation.isActive
-              ? "Konumu pasife al"
-              : "Konumu etkinleştir",
-            async () => {
-              await api.request(
-                `${path}/locations/${selectedLocation.id}`,
-                "PATCH",
-                {
-                  isActive: !selectedLocation.isActive,
-                },
-              );
-              await load();
-            },
-          )}
-        </>
-      )}
-      <Text style={styles.heading}>İşletme ekibi</Text>
-      {button("İşletme üyelerini yükle", refreshTeam)}
-      {team?.members.map((row) => (
-        <Text key={row.id}>
-          {row.user.email} · {m.roleLabels[row.role]}
-        </Text>
-      ))}
-      {team?.canManage && (
-        <>
-          {field("Kayıtlı hesap e-postası", memberEmail, setMemberEmail)}
-          {roleChoice("Yeni üyenin rolü", teamRole, setTeamRole)}
-          {button("Üyelik ver", async () => {
-            await m.addTeamMember(api, businessId, memberEmail, teamRole);
-            setMemberEmail("");
-            setMessage("Üyelik oluşturuldu.");
-            await refreshTeam();
-          })}
-          {manageableMembers.map((row) =>
-            button(
-              `Yönet: ${row.user.email}${memberId === row.id ? " ✓" : ""}`,
-              async () => {
-                setMemberId(row.id);
-                setRevoking(false);
-                if (row.role !== "BUSINESS_OWNER") setNextRole(row.role);
-              },
-            ),
-          )}
-          {selectedMember && (
-            <>
-              {roleChoice("Güncel işletme rolü", nextRole, setNextRole)}
-              {nextRole !== selectedMember.role &&
-                button("Rolü kaydet", async () => {
-                  await m.updateTeamRole(
-                    api,
-                    businessId,
-                    selectedMember.id,
-                    nextRole,
-                  );
-                  setRevoking(false);
-                  setMessage("Üyenin işletme rolü güncellendi.");
-                  await refreshTeam();
+      <View accessibilityRole="tablist" style={styles.tabs}>
+        {setupSections.map((item) => (
+          <Pressable
+            key={item.key}
+            accessibilityRole="tab"
+            accessibilityState={{
+              selected: section === item.key,
+              disabled: busy,
+            }}
+            disabled={busy}
+            onPress={() => setSection(item.key)}
+            style={[styles.tab, section === item.key && styles.selectedTab]}
+          >
+            <Text style={section === item.key && styles.selectedLabel}>
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      <NavigationPane visible={section === "catalog"}>
+        <View style={styles.container}>
+          <Text style={styles.heading}>Hizmet, seri ve modeller</Text>
+          <ManagementServiceList
+            rows={services}
+            categories={categories}
+            selected={serviceId}
+            busy={busy}
+            choose={(s) => {
+              resetPhoto();
+              setEditorOpen(true);
+              setServiceId(s.id);
+              setServiceName(s.serviceGroup ?? s.name);
+              setServiceDescription(s.description ?? "");
+              setOption(s.serviceGroup ? m.editOption(s) : null);
+              setPrice(s.price);
+              setCurrency(s.currency);
+              setDuration(String(s.durationMinutes));
+              setCategoryId(s.categoryId ?? "");
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: editorOpen, disabled: busy }}
+            disabled={busy}
+            onPress={() => setEditorOpen(!editorOpen)}
+            style={styles.tab}
+          >
+            <Text>
+              {editorOpen
+                ? "Düzenleyiciyi kapat −"
+                : selectedService
+                  ? "Hizmet düzenleyicisini aç +"
+                  : "Kategori veya yeni hizmet ekle +"}
+            </Text>
+          </Pressable>
+          <NavigationPane visible={editorOpen}>
+            <View style={styles.container}>
+              <Text style={styles.heading}>Kategori ve hizmet</Text>
+              {categories.map((c) =>
+                button(
+                  `${c.name}${c.id === categoryId ? " ✓" : ""}`,
+                  async () => {
+                    setCategoryId(c.id);
+                    setCategoryName(c.name);
+                  },
+                ),
+              )}
+              {field("Kategori adı", categoryName, setCategoryName)}
+              {button("Kategori ekle", async () => {
+                const c = await m.saveCategory(api, businessId, undefined, {
+                  name: categoryName.trim(),
+                  isActive: true,
+                });
+                setCategoryId(c.id);
+                await load();
+              })}
+              {selectedCategory &&
+                button("Seçilen kategoriyi kaydet", async () => {
+                  await m.saveCategory(api, businessId, selectedCategory.id, {
+                    name: categoryName.trim(),
+                    isActive: selectedCategory.isActive,
+                  });
+                  await load();
                 })}
-              {revoking ? (
+              <Text style={styles.heading}>
+                {selectedService ? "Hizmet düzenle" : "Yeni hizmet"}
+              </Text>
+              {selectedService &&
+                button("Yeni hizmet oluştur", async () => {
+                  resetPhoto();
+                  setServiceId("");
+                  setServiceName("");
+                  setServiceDescription("");
+                  setOption(null);
+                  setPrice("");
+                  setDuration("");
+                })}
+              {selectedService?.serviceGroup &&
+                option &&
+                button("Bu gruba yeni model ekle", async () => {
+                  resetPhoto();
+                  setServiceId("");
+                  setServiceName(selectedService.serviceGroup!);
+                  setServiceDescription("");
+                  setOption({
+                    ...m.editOption(selectedService),
+                    modelName: "",
+                  });
+                  setCategoryId(selectedService.categoryId ?? "");
+                  setPrice("");
+                  setDuration("");
+                })}
+              {field("Hizmet adı", serviceName, setServiceName)}
+              <TextInput
+                accessibilityLabel="Hizmet açıklaması"
+                placeholder="Hizmet açıklaması"
+                placeholderTextColor={palette.muted}
+                value={serviceDescription}
+                onChangeText={setServiceDescription}
+                maxLength={2000}
+                multiline
+                editable={!busy}
+                style={[styles.input, styles.serviceDescription]}
+              />
+              {photo === undefined ? (
+                button(
+                  selectedService?.catalogPhotoUrl
+                    ? "Hizmet fotoğrafını yönet"
+                    : "Hizmet fotoğrafı ekle",
+                  async () => {
+                    changePhoto(selectedService?.catalogPhotoUrl ?? "");
+                    approve(false);
+                  },
+                )
+              ) : (
                 <>
-                  <Text>
-                    {selectedMember.user.email} bu işletmedeki erişimini
-                    kaybedecek.
-                  </Text>
-                  {button("Erişimi kaldırmayı onayla", async () => {
-                    await m.revokeTeamMember(
-                      api,
-                      businessId,
-                      selectedMember.id,
-                    );
-                    setRevoking(false);
-                    setMemberId("");
-                    setMessage("Üyenin işletme erişimi kaldırıldı.");
-                    await refreshTeam();
+                  {field("Fotoğraf bağlantısı (HTTPS)", photo, (value) => {
+                    changePhoto(value);
+                    approve(false);
                   })}
-                  {button("Erişim kaldırmaktan vazgeç", async () =>
-                    setRevoking(false),
+                  {!!photo.trim() && (
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      disabled={busy}
+                      accessibilityState={{ checked: approval }}
+                      onPress={() => approve(!approval)}
+                      style={{ minHeight: 48, justifyContent: "center" }}
+                    >
+                      <Text>
+                        {approval ? "☑" : "☐"} Bu görselin bu hizmet veya model
+                        için herkese açık yayınına izin verildiğini
+                        doğruluyorum.
+                      </Text>
+                    </Pressable>
+                  )}
+                  {!photo.trim() && !!selectedService?.catalogPhotoUrl && (
+                    <Text>
+                      Hizmeti kaydettiğinde fotoğraf yayından kaldırılacak.
+                    </Text>
+                  )}
+                  {button("Fotoğraf değişikliğinden vazgeç", async () =>
+                    resetPhoto(),
                   )}
                 </>
-              ) : (
-                button("İşletme erişimini kaldır", async () =>
-                  setRevoking(true),
-                )
+              )}
+              {button(
+                option ? "Tek seçime dön" : "Alt grup ve model ekle",
+                async () => setOption(option ? null : m.emptyOption),
+              )}
+              {option && (
+                <>
+                  {field(
+                    "Alt grup (isteğe bağlı)",
+                    option.subgroup,
+                    (subgroup) => setOption({ ...option, subgroup }),
+                  )}
+                  {field("Seri (isteğe bağlı)", option.series, (series) =>
+                    setOption({ ...option, series }),
+                  )}
+                  {field("Model", option.modelName, (modelName) =>
+                    setOption({ ...option, modelName }),
+                  )}
+                  <Pressable
+                    accessibilityRole="switch"
+                    accessibilityLabel="Adet başına fiyatlandır"
+                    disabled={busy}
+                    accessibilityState={{ checked: byUnit, disabled: busy }}
+                    onPress={() =>
+                      setOption({
+                        ...option,
+                        measure: byUnit
+                          ? sizeText
+                          : sizeText.trim()
+                            ? "adet · " + sizeText.trim()
+                            : "adet",
+                      })
+                    }
+                    style={{
+                      minHeight: 48,
+                      padding: 12,
+                      borderWidth: 1,
+                      borderColor: byUnit ? palette.lavender : palette.border,
+                      backgroundColor: byUnit ? palette.raised : palette.field,
+                      borderRadius: 14,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={{ flex: 1, fontWeight: "600" }}>
+                      Adet başına fiyatlandır
+                    </Text>
+                    <Text style={{ color: palette.lavender }}>
+                      {byUnit ? "Açık ✓" : "Kapalı"}
+                    </Text>
+                  </Pressable>
+                  {field("Ölçü (isteğe bağlı)", sizeText, (measure) =>
+                    setOption({
+                      ...option,
+                      measure: byUnit
+                        ? measure.trim()
+                          ? "adet · " + measure
+                          : "adet"
+                        : measure,
+                    }),
+                  )}
+                  {byUnit && (
+                    <Text style={{ color: palette.muted, fontSize: 13 }}>
+                      Fiyat tek adet içindir. Süre, randevunun tamamı içindir.
+                      Stok, gerçek kullanım kaydedildiğinde düşer.
+                    </Text>
+                  )}
+                </>
+              )}
+              {field(
+                byUnit ? "Birim fiyat (adet)" : "Fiyat (ondalık metin)",
+                price,
+                setPrice,
+              )}
+              {field("Para birimi", currency, setCurrency)}
+              {field("Süre (dakika)", duration, setDuration)}
+              {!selectedService &&
+                button("Hizmet ekle", async () => {
+                  if (
+                    !categories.some((category) => category.id === categoryId)
+                  ) {
+                    setMessage("Hizmet eklemek için bir kategori seçin.");
+                    return;
+                  }
+                  const s = await m.saveService(
+                    api,
+                    businessId,
+                    undefined,
+                    serviceFields(),
+                  );
+                  resetPhoto();
+                  setServiceId(s.id);
+                  await load();
+                })}
+              {selectedService && (
+                <>
+                  {button("Hizmeti kaydet", async () => {
+                    await m.saveService(
+                      api,
+                      businessId,
+                      selectedService.id,
+                      serviceFields(selectedService),
+                    );
+                    resetPhoto();
+                    await load();
+                  })}
+                  {button(
+                    selectedService.isBookable
+                      ? "Hizmeti randevuya kapat"
+                      : "Hizmeti randevuya aç",
+                    async () => {
+                      await api.request(
+                        `${path}/services/${selectedService.id}`,
+                        "PATCH",
+                        {
+                          isBookable: !selectedService.isBookable,
+                        },
+                      );
+                      await load();
+                    },
+                  )}
+                </>
+              )}
+              {selectedStaff &&
+                selectedService &&
+                (() => {
+                  const assigned = selectedStaff.services.some(
+                    (item) => item.serviceId === selectedService.id,
+                  );
+                  return button(
+                    assigned
+                      ? "Personelin hizmet atamasını kaldır"
+                      : "Hizmeti seçilen profesyonele ata",
+                    async () => {
+                      await m.setStaffService(
+                        api,
+                        businessId,
+                        selectedStaff.id,
+                        selectedService.id,
+                        !assigned,
+                      );
+                      await load();
+                    },
+                  );
+                })()}
+              {process.env.EXPO_PUBLIC_ORZELL_EVERYWHERE_ENABLED === "true" &&
+                process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN &&
+                serviceId && (
+                  <ServiceShare
+                    key={`${businessId}:${serviceId}:${staffId}`}
+                    api={api}
+                    target={{
+                      businessId,
+                      serviceId,
+                      ...(staffId ? { professionalId: staffId } : {}),
+                    }}
+                    origin={process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN}
+                    busy={busy}
+                    run={run}
+                  />
+                )}
+            </View>
+          </NavigationPane>
+        </View>
+      </NavigationPane>
+      <NavigationPane visible={section === "team"}>
+        <View style={styles.container}>
+          <Text style={styles.heading}>İşletme ekibi</Text>
+          {button("İşletme üyelerini yükle", refreshTeam)}
+          {team?.members.map((row) => (
+            <Text key={row.id}>
+              {row.user.email} · {m.roleLabels[row.role]}
+            </Text>
+          ))}
+          {team?.canManage && (
+            <>
+              {field("Kayıtlı hesap e-postası", memberEmail, setMemberEmail)}
+              {roleChoice("Yeni üyenin rolü", teamRole, setTeamRole)}
+              {button("Üyelik ver", async () => {
+                await m.addTeamMember(api, businessId, memberEmail, teamRole);
+                setMemberEmail("");
+                setMessage("Üyelik oluşturuldu.");
+                await refreshTeam();
+              })}
+              {manageableMembers.map((row) =>
+                button(
+                  `Yönet: ${row.user.email}${memberId === row.id ? " ✓" : ""}`,
+                  async () => {
+                    setMemberId(row.id);
+                    setRevoking(false);
+                    if (row.role !== "BUSINESS_OWNER") setNextRole(row.role);
+                  },
+                ),
+              )}
+              {selectedMember && (
+                <>
+                  {roleChoice("Güncel işletme rolü", nextRole, setNextRole)}
+                  {nextRole !== selectedMember.role &&
+                    button("Rolü kaydet", async () => {
+                      await m.updateTeamRole(
+                        api,
+                        businessId,
+                        selectedMember.id,
+                        nextRole,
+                      );
+                      setRevoking(false);
+                      setMessage("Üyenin işletme rolü güncellendi.");
+                      await refreshTeam();
+                    })}
+                  {revoking ? (
+                    <>
+                      <Text>
+                        {selectedMember.user.email} bu işletmedeki erişimini
+                        kaybedecek.
+                      </Text>
+                      {button("Erişimi kaldırmayı onayla", async () => {
+                        await m.revokeTeamMember(
+                          api,
+                          businessId,
+                          selectedMember.id,
+                        );
+                        setRevoking(false);
+                        setMemberId("");
+                        setMessage("Üyenin işletme erişimi kaldırıldı.");
+                        await refreshTeam();
+                      })}
+                      {button("Erişim kaldırmaktan vazgeç", async () =>
+                        setRevoking(false),
+                      )}
+                    </>
+                  ) : (
+                    button("İşletme erişimini kaldır", async () =>
+                      setRevoking(true),
+                    )
+                  )}
+                </>
               )}
             </>
           )}
-        </>
-      )}
-      <Text style={styles.heading}>Profesyonel</Text>
-      {team?.members
-        .filter((row) => row.role === "STAFF")
-        .map((row) =>
-          button(
-            `Profil hesabı: ${row.user.email}${selectedUserId === row.user.id ? " ✓" : ""}`,
-            async () => setSelectedUserId(row.user.id),
-          ),
-        )}
-      {staffId &&
-        selectedUserId &&
-        button("Seçilen profesyoneli hesaba bağla", async () => {
-          await m.linkStaffUser(api, businessId, staffId, selectedUserId);
-          setMessage("Profesyonel profili seçilen üyeye bağlandı.");
-          await load();
-        })}
-
-      {staff.map((p) =>
-        button(`${p.displayName}${p.id === staffId ? " ✓" : ""}`, async () => {
-          setStaffId(p.id);
-          setLinks(p.portfolioLinks?.join("\n") ?? "");
-          setConsent(false);
-          setFirstName(p.firstName);
-          setLastName(p.lastName);
-          setDisplayName(p.displayName);
-        }),
-      )}
-      {field("Ad", firstName, setFirstName)}
-      {field("Soyad", lastName, setLastName)}
-      {field("Görünen ad", displayName, setDisplayName)}
-      {button("Profesyonel ekle", async () => {
-        const p = await m.saveStaff(api, businessId, undefined, {
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          displayName: displayName.trim(),
-          isActive: true,
-          acceptsBookings: true,
-          locationIds: locationId ? [locationId] : [],
-        });
-        setStaffId(p.id);
-        setLinks("");
-        setConsent(false);
-        await load();
-      })}
-      {selectedStaff && (
-        <>
-          <StaffPortraitEditor
-            key={JSON.stringify([
-              businessId,
-              selectedStaff.id,
-              selectedStaff.publicAvatarUrl,
-            ])}
-            staff={selectedStaff}
-            busy={busy}
-            save={(changes) => run(() => updateStaff(selectedStaff, changes))}
-          />
-          <Text style={styles.heading}>
-            {selectedStaff.displayName} · Portföy
-          </Text>
-          <Text>
-            Doğrulanmış işletme profilinde gösterilecek en fazla 6 fotoğraf veya
-            sosyal gönderi bağlantısı. Her satıra bir HTTPS bağlantısı yaz.
-          </Text>
-          <TextInput
-            style={styles.input}
-            multiline
-            accessibilityLabel="Portföy bağlantıları"
-            editable={!busy}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={links}
-            onChangeText={(text) => {
-              setLinks(text);
-              setConsent(false);
-            }}
-          />
-          {!!links.trim() &&
-            button(
-              consent
-                ? "Yayın izni doğrulandı ✓"
-                : "Uzmanın ve görseldeki kişilerin yayın iznini doğruluyorum",
-              async () => setConsent(!consent),
+          <Text style={styles.heading}>Profesyonel</Text>
+          {team?.members
+            .filter((row) => row.role === "STAFF")
+            .map((row) =>
+              button(
+                `Profil hesabı: ${row.user.email}${selectedUserId === row.user.id ? " ✓" : ""}`,
+                async () => setSelectedUserId(row.user.id),
+              ),
             )}
-          {button(
-            links.trim() ? "Portföyü kaydet" : "Portföyü kaldır",
-            async () => {
-              await updateStaff(
-                selectedStaff,
-                portfolio.publication(links, consent),
-              );
-              setConsent(false);
-            },
+          {staffId &&
+            selectedUserId &&
+            button("Seçilen profesyoneli hesaba bağla", async () => {
+              await m.linkStaffUser(api, businessId, staffId, selectedUserId);
+              setMessage("Profesyonel profili seçilen üyeye bağlandı.");
+              await load();
+            })}
+
+          {staff.map((p) =>
+            button(
+              `${p.displayName}${p.id === staffId ? " ✓" : ""}`,
+              async () => {
+                setStaffId(p.id);
+                setLinks(p.portfolioLinks?.join("\n") ?? "");
+                setConsent(false);
+                setFirstName(p.firstName);
+                setLastName(p.lastName);
+                setDisplayName(p.displayName);
+              },
+            ),
           )}
-          {button("Personel profilini kaydet", () =>
-            updateStaff(selectedStaff, {
+          {field("Ad", firstName, setFirstName)}
+          {field("Soyad", lastName, setLastName)}
+          {field("Görünen ad", displayName, setDisplayName)}
+          {button("Profesyonel ekle", async () => {
+            const p = await m.saveStaff(api, businessId, undefined, {
               firstName: firstName.trim(),
               lastName: lastName.trim(),
               displayName: displayName.trim(),
-            }),
-          )}
-          {button(
-            selectedStaff.isActive
-              ? "Personeli pasife al"
-              : "Personeli etkinleştir",
-            () =>
-              updateStaff(selectedStaff, { isActive: !selectedStaff.isActive }),
-          )}
-          {button(
-            selectedStaff.acceptsBookings
-              ? "Personelin randevu kabulünü durdur"
-              : "Personeli randevuya aç",
-            () =>
-              updateStaff(selectedStaff, {
-                acceptsBookings: !selectedStaff.acceptsBookings,
-              }),
-          )}
-          {selectedLocation &&
-            (() => {
-              const locationIds = selectedStaff.locations.map(
-                (item) => item.locationId,
-              );
-              const assigned = locationIds.includes(selectedLocation.id);
-              return button(
-                assigned
-                  ? "Personelin konum atamasını kaldır"
-                  : "Personeli seçilen konuma ata",
-                () =>
-                  updateStaff(selectedStaff, {
-                    locationIds: assigned
-                      ? locationIds.filter((id) => id !== selectedLocation.id)
-                      : [...locationIds, selectedLocation.id],
-                  }),
-              );
-            })()}
-        </>
-      )}
-      <Text style={styles.heading}>Kategori ve hizmet</Text>
-      {categories.map((c) =>
-        button(`${c.name}${c.id === categoryId ? " ✓" : ""}`, async () => {
-          setCategoryId(c.id);
-          setCategoryName(c.name);
-        }),
-      )}
-      {field("Kategori adı", categoryName, setCategoryName)}
-      {button("Kategori ekle", async () => {
-        const c = await m.saveCategory(api, businessId, undefined, {
-          name: categoryName.trim(),
-          isActive: true,
-        });
-        setCategoryId(c.id);
-        await load();
-      })}
-      {selectedCategory &&
-        button("Seçilen kategoriyi kaydet", async () => {
-          await m.saveCategory(api, businessId, selectedCategory.id, {
-            name: categoryName.trim(),
-            isActive: selectedCategory.isActive,
-          });
-          await load();
-        })}
-      <ManagementServiceList
-        rows={services}
-        categories={categories}
-        selected={serviceId}
-        busy={busy}
-        choose={(s) => {
-          resetPhoto();
-          setServiceId(s.id);
-          setServiceName(s.serviceGroup ?? s.name);
-          setServiceDescription(s.description ?? "");
-          setOption(s.serviceGroup ? m.editOption(s) : null);
-          setPrice(s.price);
-          setCurrency(s.currency);
-          setDuration(String(s.durationMinutes));
-          setCategoryId(s.categoryId ?? "");
-        }}
-      />
-      <Text style={styles.heading}>
-        {selectedService ? "Hizmet düzenle" : "Yeni hizmet"}
-      </Text>
-      {selectedService &&
-        button("Yeni hizmet oluştur", async () => {
-          resetPhoto();
-          setServiceId("");
-          setServiceName("");
-          setServiceDescription("");
-          setOption(null);
-          setPrice("");
-          setDuration("");
-        })}
-      {selectedService?.serviceGroup &&
-        option &&
-        button("Bu gruba yeni model ekle", async () => {
-          resetPhoto();
-          setServiceId("");
-          setServiceName(selectedService.serviceGroup!);
-          setServiceDescription("");
-          setOption({ ...m.editOption(selectedService), modelName: "" });
-          setCategoryId(selectedService.categoryId ?? "");
-          setPrice("");
-          setDuration("");
-        })}
-      {field("Hizmet adı", serviceName, setServiceName)}
-      <TextInput
-        accessibilityLabel="Hizmet açıklaması"
-        placeholder="Hizmet açıklaması"
-        placeholderTextColor={palette.muted}
-        value={serviceDescription}
-        onChangeText={setServiceDescription}
-        maxLength={2000}
-        multiline
-        editable={!busy}
-        style={[styles.input, styles.serviceDescription]}
-      />
-      {photo === undefined ? (
-        button(
-          selectedService?.catalogPhotoUrl
-            ? "Hizmet fotoğrafını yönet"
-            : "Hizmet fotoğrafı ekle",
-          async () => {
-            changePhoto(selectedService?.catalogPhotoUrl ?? "");
-            approve(false);
-          },
-        )
-      ) : (
-        <>
-          {field("Fotoğraf bağlantısı (HTTPS)", photo, (value) => {
-            changePhoto(value);
-            approve(false);
-          })}
-          {!!photo.trim() && (
-            <Pressable
-              accessibilityRole="checkbox"
-              disabled={busy}
-              accessibilityState={{ checked: approval }}
-              onPress={() => approve(!approval)}
-              style={{ minHeight: 48, justifyContent: "center" }}
-            >
-              <Text>
-                {approval ? "☑" : "☐"} Bu görselin bu hizmet veya model için
-                herkese açık yayınına izin verildiğini doğruluyorum.
-              </Text>
-            </Pressable>
-          )}
-          {!photo.trim() && !!selectedService?.catalogPhotoUrl && (
-            <Text>Hizmeti kaydettiğinde fotoğraf yayından kaldırılacak.</Text>
-          )}
-          {button("Fotoğraf değişikliğinden vazgeç", async () => resetPhoto())}
-        </>
-      )}
-      {button(option ? "Tek seçime dön" : "Alt grup ve model ekle", async () =>
-        setOption(option ? null : m.emptyOption),
-      )}
-      {option && (
-        <>
-          {field("Alt grup (isteğe bağlı)", option.subgroup, (subgroup) =>
-            setOption({ ...option, subgroup }),
-          )}
-          {field("Seri (isteğe bağlı)", option.series, (series) =>
-            setOption({ ...option, series }),
-          )}
-          {field("Model", option.modelName, (modelName) =>
-            setOption({ ...option, modelName }),
-          )}
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityLabel="Adet başına fiyatlandır"
-            disabled={busy}
-            accessibilityState={{ checked: byUnit, disabled: busy }}
-            onPress={() =>
-              setOption({
-                ...option,
-                measure: byUnit
-                  ? sizeText
-                  : sizeText.trim()
-                    ? "adet · " + sizeText.trim()
-                    : "adet",
-              })
-            }
-            style={{
-              minHeight: 48,
-              padding: 12,
-              borderWidth: 1,
-              borderColor: byUnit ? palette.lavender : palette.border,
-              backgroundColor: byUnit ? palette.raised : palette.field,
-              borderRadius: 14,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <Text style={{ flex: 1, fontWeight: "600" }}>
-              Adet başına fiyatlandır
-            </Text>
-            <Text style={{ color: palette.lavender }}>
-              {byUnit ? "Açık ✓" : "Kapalı"}
-            </Text>
-          </Pressable>
-          {field("Ölçü (isteğe bağlı)", sizeText, (measure) =>
-            setOption({
-              ...option,
-              measure: byUnit
-                ? measure.trim()
-                  ? "adet · " + measure
-                  : "adet"
-                : measure,
-            }),
-          )}
-          {byUnit && (
-            <Text style={{ color: palette.muted, fontSize: 13 }}>
-              Fiyat tek adet içindir. Süre, randevunun tamamı içindir. Stok,
-              gerçek kullanım kaydedildiğinde düşer.
-            </Text>
-          )}
-        </>
-      )}
-      {field(
-        byUnit ? "Birim fiyat (adet)" : "Fiyat (ondalık metin)",
-        price,
-        setPrice,
-      )}
-      {field("Para birimi", currency, setCurrency)}
-      {field("Süre (dakika)", duration, setDuration)}
-      {!selectedService &&
-        button("Hizmet ekle", async () => {
-          if (!categories.some((category) => category.id === categoryId)) {
-            setMessage("Hizmet eklemek için bir kategori seçin.");
-            return;
-          }
-          const s = await m.saveService(
-            api,
-            businessId,
-            undefined,
-            serviceFields(),
-          );
-          resetPhoto();
-          setServiceId(s.id);
-          await load();
-        })}
-      {selectedService && (
-        <>
-          {button("Hizmeti kaydet", async () => {
-            await m.saveService(
-              api,
-              businessId,
-              selectedService.id,
-              serviceFields(selectedService),
-            );
-            resetPhoto();
+              isActive: true,
+              acceptsBookings: true,
+              locationIds: locationId ? [locationId] : [],
+            });
+            setStaffId(p.id);
+            setLinks("");
+            setConsent(false);
             await load();
           })}
-          {button(
-            selectedService.isBookable
-              ? "Hizmeti randevuya kapat"
-              : "Hizmeti randevuya aç",
-            async () => {
-              await api.request(
-                `${path}/services/${selectedService.id}`,
-                "PATCH",
-                {
-                  isBookable: !selectedService.isBookable,
+          {selectedStaff && (
+            <>
+              <StaffPortraitEditor
+                key={JSON.stringify([
+                  businessId,
+                  selectedStaff.id,
+                  selectedStaff.publicAvatarUrl,
+                ])}
+                staff={selectedStaff}
+                busy={busy}
+                save={(changes) =>
+                  run(() => updateStaff(selectedStaff, changes))
+                }
+              />
+              <Text style={styles.heading}>
+                {selectedStaff.displayName} · Portföy
+              </Text>
+              <Text>
+                Doğrulanmış işletme profilinde gösterilecek en fazla 6 fotoğraf
+                veya sosyal gönderi bağlantısı. Her satıra bir HTTPS bağlantısı
+                yaz.
+              </Text>
+              <TextInput
+                style={styles.input}
+                multiline
+                accessibilityLabel="Portföy bağlantıları"
+                editable={!busy}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={links}
+                onChangeText={(text) => {
+                  setLinks(text);
+                  setConsent(false);
+                }}
+              />
+              {!!links.trim() &&
+                button(
+                  consent
+                    ? "Yayın izni doğrulandı ✓"
+                    : "Uzmanın ve görseldeki kişilerin yayın iznini doğruluyorum",
+                  async () => setConsent(!consent),
+                )}
+              {button(
+                links.trim() ? "Portföyü kaydet" : "Portföyü kaldır",
+                async () => {
+                  await updateStaff(
+                    selectedStaff,
+                    portfolio.publication(links, consent),
+                  );
+                  setConsent(false);
                 },
-              );
-              await load();
-            },
+              )}
+              {button("Personel profilini kaydet", () =>
+                updateStaff(selectedStaff, {
+                  firstName: firstName.trim(),
+                  lastName: lastName.trim(),
+                  displayName: displayName.trim(),
+                }),
+              )}
+              {button(
+                selectedStaff.isActive
+                  ? "Personeli pasife al"
+                  : "Personeli etkinleştir",
+                () =>
+                  updateStaff(selectedStaff, {
+                    isActive: !selectedStaff.isActive,
+                  }),
+              )}
+              {button(
+                selectedStaff.acceptsBookings
+                  ? "Personelin randevu kabulünü durdur"
+                  : "Personeli randevuya aç",
+                () =>
+                  updateStaff(selectedStaff, {
+                    acceptsBookings: !selectedStaff.acceptsBookings,
+                  }),
+              )}
+              {selectedLocation &&
+                (() => {
+                  const locationIds = selectedStaff.locations.map(
+                    (item) => item.locationId,
+                  );
+                  const assigned = locationIds.includes(selectedLocation.id);
+                  return button(
+                    assigned
+                      ? "Personelin konum atamasını kaldır"
+                      : "Personeli seçilen konuma ata",
+                    () =>
+                      updateStaff(selectedStaff, {
+                        locationIds: assigned
+                          ? locationIds.filter(
+                              (id) => id !== selectedLocation.id,
+                            )
+                          : [...locationIds, selectedLocation.id],
+                      }),
+                  );
+                })()}
+            </>
           )}
-        </>
-      )}
-      {selectedStaff &&
-        selectedService &&
-        (() => {
-          const assigned = selectedStaff.services.some(
-            (item) => item.serviceId === selectedService.id,
-          );
-          return button(
-            assigned
-              ? "Personelin hizmet atamasını kaldır"
-              : "Hizmeti seçilen profesyonele ata",
-            async () => {
-              await m.setStaffService(
-                api,
-                businessId,
-                selectedStaff.id,
-                selectedService.id,
-                !assigned,
-              );
-              await load();
-            },
-          );
-        })()}
-      {process.env.EXPO_PUBLIC_ORZELL_EVERYWHERE_ENABLED === "true" &&
-        process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN &&
-        serviceId && (
-          <ServiceShare
-            key={`${businessId}:${serviceId}:${staffId}`}
+        </View>
+      </NavigationPane>
+      <NavigationPane visible={section === "location"}>
+        <View style={styles.container}>
+          <Text style={styles.heading}>Konum</Text>
+          {locations.map((l) =>
+            button(`${l.name}${l.id === locationId ? " ✓" : ""}`, async () => {
+              setLocationId(l.id);
+              setLocationName(l.name);
+              setAddress(l.address);
+              setCity(l.city);
+            }),
+          )}
+          {field("Konum adı", locationName, setLocationName)}
+          {field("Adres", address, setAddress)}
+          {field("Şehir", city, setCity)}
+          {button("Konum ekle", async () => {
+            const l = await m.saveLocation(api, businessId, undefined, {
+              name: locationName.trim(),
+              address: address.trim(),
+              city: city.trim(),
+              isActive: true,
+            });
+            setLocationId(l.id);
+            await load();
+          })}
+          {selectedLocation && (
+            <>
+              {button("Seçilen konumu kaydet", async () => {
+                await m.saveLocation(api, businessId, selectedLocation.id, {
+                  name: locationName.trim(),
+                  address: address.trim(),
+                  city: city.trim(),
+                  isActive: selectedLocation.isActive,
+                });
+                await load();
+              })}
+              {button(
+                selectedLocation.isActive
+                  ? "Konumu pasife al"
+                  : "Konumu etkinleştir",
+                async () => {
+                  await api.request(
+                    `${path}/locations/${selectedLocation.id}`,
+                    "PATCH",
+                    {
+                      isActive: !selectedLocation.isActive,
+                    },
+                  );
+                  await load();
+                },
+              )}
+            </>
+          )}
+        </View>
+      </NavigationPane>
+      <NavigationPane visible={section === "hours"}>
+        <View style={styles.container}>
+          <WeekEditor
+            key={businessId}
             api={api}
-            target={{
-              businessId,
-              serviceId,
-              ...(staffId ? { professionalId: staffId } : {}),
-            }}
-            origin={process.env.EXPO_PUBLIC_ORZELL_WEB_ORIGIN}
+            businessId={businessId}
             busy={busy}
             run={run}
           />
-        )}
-      <WeekEditor
-        key={businessId}
-        api={api}
-        businessId={businessId}
-        busy={busy}
-        run={run}
-      />
-      {staffId && (
-        <PersonnelSchedule
-          canManage={canManageSchedule}
-          key={staffId}
-          api={api}
-          businessId={businessId}
-          staffId={staffId}
-          busy={busy}
-          run={run}
-        />
-      )}
+          {staffId && (
+            <PersonnelSchedule
+              canManage={canManageSchedule}
+              key={staffId}
+              api={api}
+              businessId={businessId}
+              staffId={staffId}
+              busy={busy}
+              run={run}
+            />
+          )}
+        </View>
+      </NavigationPane>
+      <NavigationPane visible={section === "import"}>
+        <View style={styles.container}>
+          <SetupImport
+            key={businessId}
+            api={api}
+            businessId={businessId}
+            busy={busy}
+            run={run}
+            reload={load}
+          />
+        </View>
+      </NavigationPane>
     </View>
   );
 }
 const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     container: { gap: 12 },
+    tabs: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    tab: {
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.field,
+      paddingHorizontal: 11,
+      minHeight: 44,
+      justifyContent: "center",
+    },
+    selectedTab: {
+      borderColor: palette.lavender,
+      backgroundColor: palette.raised,
+    },
+    selectedLabel: { color: palette.lavender, fontWeight: "600" },
     heading: {
       fontSize: 18,
       fontWeight: "600",
