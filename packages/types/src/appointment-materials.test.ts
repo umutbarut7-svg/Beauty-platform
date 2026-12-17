@@ -4,6 +4,7 @@ import {
   recordAppointmentMaterials,
   readMaterialProducts,
   validMaterialDraft,
+  appendMaterialSuggestions,
   type MaterialProduct,
 } from "./appointment-materials.js";
 
@@ -176,4 +177,61 @@ it("validates revised decimal amounts across distinct services without duplicati
       line("s-b", "1", { ...product, stockQuantity: "3" }),
     ]),
   ).toBe(false);
+});
+
+it("appends a second service's suggestions without replacing the first service's actual amounts", () => {
+  const first = [{ product, serviceId: "service-a", quantity: "5.125" }];
+  const fresh = { ...product, stockQuantity: "30" };
+  const next = appendMaterialSuggestions(
+    first,
+    [
+      { product: fresh, serviceId: "service-b", quantity: "20" },
+      {
+        product: { ...fresh, id: "product-b", sku: "TINT-02" },
+        serviceId: "service-b",
+        quantity: "1.25",
+      },
+    ],
+    "business-a",
+    "service-b",
+  );
+  expect(next?.map(({ serviceId, quantity }) => [serviceId, quantity])).toEqual(
+    [
+      ["service-a", "5.125"],
+      ["service-b", "20"],
+      ["service-b", "1.25"],
+    ],
+  );
+  expect(next?.[0]?.product.stockQuantity).toBe("30");
+  expect(first[0]?.product.stockQuantity).toBe("25.125");
+  expect(validMaterialDraft(next!)).toBe(true);
+  // Older suggested amounts may exceed stock but remain editable; only the
+  // explicit review/confirmation should reject this combined draft.
+  next![1] = { ...next![1]!, quantity: "25" };
+  expect(validMaterialDraft(next!)).toBe(false);
+});
+
+it("rejects duplicate service, changed color, cross-tenant and oversized suggestion drafts", () => {
+  const current = [{ product, serviceId: "service-a", quantity: "5" }];
+  const line = { product, serviceId: "service-b", quantity: "2" };
+  const append = (items: typeof current, serviceId = "service-b") =>
+    appendMaterialSuggestions(current, items, "business-a", serviceId);
+  expect(append([current[0]!], "service-a")).toBeNull();
+  expect(append([line, line])).toBeNull();
+  expect(
+    append([{ ...line, product: { ...product, colorCode: "B.02" } }]),
+  ).toBeNull();
+  expect(
+    append([{ ...line, product: { ...product, businessId: "foreign" } }]),
+  ).toBeNull();
+  expect(
+    append(
+      Array.from({ length: 50 }, (_, i) => ({
+        ...line,
+        product: { ...product, id: `p-${i}` },
+      })),
+    ),
+  ).toBeNull();
+  expect(append([{ ...line, quantity: "0" }])).toBeNull();
+  expect(current).toEqual([{ product, serviceId: "service-a", quantity: "5" }]);
 });

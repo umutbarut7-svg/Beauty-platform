@@ -158,9 +158,65 @@ export function validMaterialQuantity(value: string, unit: InventoryUnit) {
     return null;
   return normalized;
 }
-export function validMaterialDraft(
-  lines: { product: MaterialProduct; quantity: string; serviceId?: string }[],
-) {
+export type MaterialDraftLine = {
+  serviceId?: string;
+  product: MaterialProduct;
+  quantity: string;
+};
+
+// Suggestions are editable draft quantities, not stock writes. A service
+// with manually entered lines must never be silently replaced by a template.
+export function appendMaterialSuggestions(
+  current: readonly MaterialDraftLine[],
+  suggestions: readonly MaterialDraftLine[],
+  businessId: string,
+  serviceId: string,
+): MaterialDraftLine[] | null {
+  if (
+    !resourceId(businessId) ||
+    !resourceId(serviceId) ||
+    !suggestions.length ||
+    current.length + suggestions.length > 50 ||
+    current.some(
+      (line) =>
+        !resourceId(line.serviceId) ||
+        line.serviceId === serviceId ||
+        line.product.businessId !== businessId,
+    ) ||
+    suggestions.some(
+      (line) =>
+        line.serviceId !== serviceId ||
+        line.product.businessId !== businessId ||
+        !validMaterialQuantity(line.quantity, line.product.unit),
+    )
+  )
+    return null;
+  const fresh = new Map(
+    suggestions.map((line) => [line.product.id, line.product]),
+  );
+  if (fresh.size !== suggestions.length) return null;
+  // A shared product uses the current balance for every service, without
+  // changing any manually entered amount. Reject changed variant identities.
+  for (const { product } of current) {
+    const next = fresh.get(product.id);
+    if (
+      next &&
+      (next.unit !== product.unit ||
+        next.sku !== product.sku ||
+        next.brand !== product.brand ||
+        next.colorCode !== product.colorCode)
+    )
+      return null;
+  }
+  return [
+    ...current.map((line) => ({
+      ...line,
+      product: fresh.get(line.product.id) ?? line.product,
+    })),
+    ...suggestions,
+  ];
+}
+export function validMaterialDraft(lines: MaterialDraftLine[]) {
   if (!lines.length || lines.length > 50) return false;
   const seen = new Set<string>();
   const byProduct = new Map<

@@ -5,6 +5,7 @@ import {
   readMaterialProducts,
   validMaterialQuantity,
   validMaterialDraft,
+  appendMaterialSuggestions,
   type MaterialProduct,
   readAppointmentFormulas,
   readFormulaDraft,
@@ -65,6 +66,24 @@ export function AppointmentMaterials({
   const [quantity, setQuantity] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [formulas, setFormulas] = useState<CustomerFormulaPage>();
+  const availableFormulaServices = new Set(
+    services
+      .filter(
+        (service) =>
+          !lines.some(
+            (line) => !line.serviceId || line.serviceId === service.serviceId,
+          ),
+      )
+      .map((service) => service.serviceId),
+  );
+  const visibleFormulaVisits = (formulas?.items ?? [])
+    .map((visit) => ({
+      ...visit,
+      services: visit.services.filter((group) =>
+        availableFormulaServices.has(group.serviceId),
+      ),
+    }))
+    .filter((visit) => visit.services.length > 0);
   const total = (id: string, extra = "") =>
     materialTotal([
       ...lines.filter((x) => x.product.id === id).map((x) => x.quantity),
@@ -176,10 +195,11 @@ export function AppointmentMaterials({
   }
   async function copyFormula(sourceId: string, serviceId: string) {
     if (
-      lines.length ||
+      review ||
+      selected ||
       pending ||
       receipt ||
-      !services.some((service) => service.serviceId === serviceId)
+      !availableFormulaServices.has(serviceId)
     )
       return;
     const draft = await readFormulaDraft(
@@ -190,14 +210,24 @@ export function AppointmentMaterials({
       serviceId,
       operator,
     );
-    setLines(draft);
+    const combined = appendMaterialSuggestions(
+      lines,
+      draft,
+      businessId,
+      serviceId,
+    );
+    if (!combined) {
+      setMessage(
+        "Formül eklenmedi. Hizmetin mevcut satırlarını, ürün varyantlarını ve 50 satır sınırını kontrol et.",
+      );
+      return;
+    }
+    setLines(combined);
     setChoice(serviceId);
     setSelected(null);
     setQuantity("");
-    setReason("");
-    setFormulas(undefined);
     setMessage(
-      "Geçmiş formül taslağa alındı. Gerçek miktarları kontrol edip düzenle; henüz stok hareketi yok.",
+      "Formül önerisi taslağa eklendi. Diğer hizmetlerin sarfları korundu. Gerçek miktarları kontrol edip düzenle; henüz stok hareketi yok.",
     );
   }
   const submitting = useRef(false);
@@ -388,17 +418,17 @@ export function AppointmentMaterials({
             })}
           {!review && (
             <>
-              {!lines.length && !selected && (
+              {availableFormulaServices.size > 0 && !selected && (
                 <View style={styles.card}>
                   {button("Geçmiş boya formülünü seç", () => loadFormulas())}
                   {formulas && (
                     <>
-                      {!formulas.items.length && (
+                      {!visibleFormulaVisits.length && (
                         <Text style={styles.body}>
                           Bu sayfada eşleşen onaylı formül bulunamadı.
                         </Text>
                       )}
-                      {formulas.items.map((visit) => (
+                      {visibleFormulaVisits.map((visit) => (
                         <View key={visit.appointmentId} style={styles.card}>
                           <Text style={styles.body}>
                             {new Date(visit.startsAt).toLocaleString("tr-TR")}{" "}
