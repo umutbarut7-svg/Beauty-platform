@@ -4,6 +4,8 @@ import {
   PhotoPreparationError,
   photoDimensions,
   photoEncoding,
+  checkConsultationFrame,
+  type PhotoPreparationOptions,
 } from "./photo-upload";
 
 export type NativePhotoAsset = {
@@ -58,7 +60,10 @@ async function encodePhoto(
 export async function prepareNativePhoto(
   asset: NativePhotoAsset,
   io: NativePhotoIO,
+  options: PhotoPreparationOptions = {},
 ) {
+  if (options.requireConsultationFrame)
+    checkConsultationFrame(asset.width, asset.height);
   const size = photoDimensions(asset.width, asset.height);
   const source = await io.inspect(asset.uri);
   if (
@@ -90,6 +95,10 @@ export async function prepareNativePhoto(
       );
     let keep = false;
     try {
+      // Native output may not agree with the picker's width/height. Reject
+      // a too-small actual consultation frame and remove its temporary JPEG.
+      if (options.requireConsultationFrame)
+        checkConsultationFrame(output.width, output.height);
       const outputSize = photoDimensions(output.width, output.height);
       const file = await io.inspect(output.uri);
       if (

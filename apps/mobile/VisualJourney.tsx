@@ -602,8 +602,8 @@ export function VisualJourney({
                 </Text>
                 <Text style={styles.reportText}>{detail.photo}</Text>
                 <Text style={styles.reportMeta}>
-                  Küçük ve çok dar kareler gönderilmeden önce cihazında kontrol
-                  edilir.
+                  Küçük ve çok dar kareler, seçilen ve hazırlanan fotoğrafta
+                  gönderimden önce cihazında kontrol edilir.
                 </Text>
               </View>
               <Text>{capability.policy.notice}</Text>
@@ -664,12 +664,16 @@ export function VisualJourney({
                   setUploadMessage("Fotoğraf hazırlanıyor…");
                   const form = new FormData();
                   if (Platform.OS === "web") {
-                    const jpeg = await prepareWebPhoto(asset);
+                    const jpeg = await prepareWebPhoto(asset, {
+                      requireConsultationFrame: true,
+                    });
                     form.append("photo", jpeg, "photo.jpg");
                   } else {
                     const { prepareDevicePhoto, appendDevicePhoto } =
                       await import("./native-photo-expo");
-                    const photo = await prepareDevicePhoto(asset);
+                    const photo = await prepareDevicePhoto(asset, undefined, {
+                      requireConsultationFrame: true,
+                    });
                     cleanup = photo.cleanup;
                     appendDevicePhoto(form, photo);
                   }

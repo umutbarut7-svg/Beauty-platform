@@ -52,7 +52,12 @@ export function checkConsultationFrame(width: number, height: number) {
     );
 }
 
-export async function prepareWebPhoto(asset: { uri: string; file?: Blob }) {
+export type PhotoPreparationOptions = { requireConsultationFrame?: boolean };
+
+export async function prepareWebPhoto(
+  asset: { uri: string; file?: Blob },
+  options: PhotoPreparationOptions = {},
+) {
   const source = asset.file ?? (await (await fetch(asset.uri)).blob());
   if (!source.size || source.size > MAX_SOURCE_BYTES)
     throw new PhotoPreparationError(
@@ -91,6 +96,10 @@ export async function prepareWebPhoto(asset: { uri: string; file?: Blob }) {
       image.src = localUrl;
     });
     clearTimeout(deadline);
+    // Picker metadata is only a preliminary hint. Use the decoded pixels
+    // before allocating the normalized JPEG or requesting any consent.
+    if (options.requireConsultationFrame)
+      checkConsultationFrame(image.naturalWidth, image.naturalHeight);
     const size = photoDimensions(image.naturalWidth, image.naturalHeight);
     canvas.width = size.width;
     canvas.height = size.height;

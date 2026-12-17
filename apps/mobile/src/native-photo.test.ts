@@ -144,6 +144,45 @@ describe("native photo preparation", () => {
     expect(io.remove).toHaveBeenCalledTimes(3);
   });
 
+  it("rejects a consultation source with a short edge below 320 before reading", async () => {
+    const io = fixture();
+    await expect(
+      prepareNativePhoto({ ...asset, width: 1600, height: 319 }, io, {
+        requireConsultationFrame: true,
+      }),
+    ).rejects.toThrow("320 piksel");
+    expect(io.inspect).not.toHaveBeenCalled();
+    expect(io.encode).not.toHaveBeenCalled();
+  });
+
+  it("rejects a too-small actual consultation JPEG despite valid picker dimensions and removes only its cache file", async () => {
+    const io = fixture({ outputDimensions: { width: 1600, height: 319 } });
+    await expect(
+      prepareNativePhoto(asset, io, {
+        requireConsultationFrame: true,
+      }),
+    ).rejects.toThrow("320 piksel");
+    expect(io.encode).toHaveBeenCalledTimes(1);
+    expect(io.remove).toHaveBeenCalledExactlyOnceWith(
+      "file:///cache/prepared-1.jpg",
+    );
+    expect(io.remove).not.toHaveBeenCalledWith(asset.uri);
+  });
+
+  it("accepts the exact normalized 320-pixel consultation boundary and keeps the non-consultation encoder contract", async () => {
+    const io = fixture({ outputDimensions: { width: 1600, height: 320 } });
+    const photo = await prepareNativePhoto(asset, io, {
+      requireConsultationFrame: true,
+    });
+    expect(photo.type).toBe("image/jpeg");
+    photo.cleanup();
+    expect(io.remove).toHaveBeenCalledExactlyOnceWith(photo.uri);
+    const generic = fixture({ outputDimensions: { width: 200, height: 200 } });
+    const genericPhoto = await prepareNativePhoto(asset, generic);
+    genericPhoto.cleanup();
+    expect(generic.remove).toHaveBeenCalledExactlyOnceWith(genericPhoto.uri);
+  });
+
   it("rejects excessive source pixels before reading or decoding", async () => {
     const io = fixture();
     await expect(
