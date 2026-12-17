@@ -1,3 +1,4 @@
+import { validPhotoPolicy } from "@beauty-platform/types";
 import { activeWindow } from "./visual-window";
 import type {
   MvpVisualSession,
@@ -50,13 +51,7 @@ export function areaCapability(raw: unknown, expected: VisualArea) {
   if (
     row?.area === expected &&
     row.available === true &&
-    policy &&
-    typeof policy.version === "string" &&
-    policy.version.trim() &&
-    typeof policy.notice === "string" &&
-    policy.notice.trim() &&
-    Number.isFinite(policy.retentionHours) &&
-    policy.retentionHours > 0
+    validPhotoPolicy(policy)
   )
     return row;
   return {

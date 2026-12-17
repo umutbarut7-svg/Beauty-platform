@@ -1,4 +1,4 @@
-import type { VisualArea } from "@beauty-platform/types";
+import { validPhotoPolicy, type VisualArea } from "@beauty-platform/types";
 import { ServiceUnavailableException } from "@nestjs/common";
 
 export function configuredInteger(name: string, min: number, max: number) {
@@ -15,13 +15,15 @@ export function photoPolicy(area: VisualArea = "HAIR") {
   if (process.env[prefix + "POLICY_REVIEWED"] !== "true") return null;
   const version = process.env[prefix + "POLICY_VERSION"];
   const notice = process.env[prefix + "NOTICE"];
-  if (!version || version.length > 100 || !notice || notice.length > 10000)
-    return null;
   try {
-    return {
+    const policy = {
       version,
       notice,
       retentionHours: configuredInteger(prefix + "RETENTION_HOURS", 1, 720),
+    };
+    if (!validPhotoPolicy(policy)) return null;
+    return {
+      ...policy,
       auditDays: configuredInteger(prefix + "AUDIT_RETENTION_DAYS", 1, 3650),
     };
   } catch {

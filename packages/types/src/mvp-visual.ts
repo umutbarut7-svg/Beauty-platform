@@ -5,6 +5,27 @@ export interface PhotoCapability {
   policy: { version: string; notice: string; retentionHours: number } | null;
   reason: string;
 }
+// Verify the exact text shown to the user. Do not normalize the notice,
+// because the server records the hash of its original bytes.
+export function validPhotoPolicy(
+  value: unknown,
+): value is NonNullable<PhotoCapability["policy"]> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { version, notice, retentionHours } = value as Record<string, unknown>;
+  return (
+    typeof version === "string" &&
+    version.length <= 100 &&
+    /[\p{L}\p{N}]/u.test(version) &&
+    !/[\p{Cc}\p{Cf}]/u.test(version) &&
+    typeof notice === "string" &&
+    notice.length <= 10000 &&
+    /[\p{L}\p{N}]/u.test(notice) &&
+    typeof retentionHours === "number" &&
+    Number.isInteger(retentionHours) &&
+    retentionHours >= 1 &&
+    retentionHours <= 720
+  );
+}
 export const VISUAL_AREAS = ["HAIR", "SKIN", "NAIL"] as const;
 export type VisualArea = (typeof VISUAL_AREAS)[number];
 export interface MvpVisualSession {
