@@ -161,7 +161,7 @@ export function MaterialCorrectionPanel({
         </Text>
       )}
       {!state ? (
-        button("Sarfı düzelt / geçmişi gör", () => void run(() => refresh()))
+        button("Sarfı düzelt", () => void run(() => refresh()))
       ) : (
         <>
           {pending ? (
@@ -183,36 +183,49 @@ export function MaterialCorrectionPanel({
             </>
           ) : preview ? (
             <>
-              <Text style={styles.heading}>Stok farkı</Text>
-              {preview.lines.map((line) => (
-                <View key={line.movementId} style={styles.row}>
-                  <Text style={styles.body}>
-                    {
-                      state.items.find(
-                        (item) => item.movementId === line.movementId,
-                      )?.productName
-                    }
-                  </Text>
-                  <Text style={styles.heading}>
-                    {line.before} → {line.after} {unit[line.unit]}
-                  </Text>
-                  <Text style={styles.body}>
-                    {line.direction === "IN" ? "+" : "−"}
-                    {line.difference} {unit[line.unit]}
-                  </Text>
-                </View>
-              ))}
-              {preview.products.map((product) => (
-                <Text key={product.productId} style={styles.body}>
-                  {
-                    state.items.find(
-                      (item) => item.productId === product.productId,
-                    )?.productName
-                  }
-                  : stok {product.stockBefore} → {product.stockAfter}{" "}
-                  {unit[product.unit]}
-                </Text>
-              ))}
+              <Text style={styles.heading}>Onaydan önce kontrol et</Text>
+              {preview.lines.map((line) => {
+                const item = state.items.find(
+                  (item) => item.movementId === line.movementId,
+                );
+                return (
+                  <View key={line.movementId} style={styles.row}>
+                    <Text style={styles.heading}>
+                      {item?.productName}
+                      {item?.colorCode ? " · " + item.colorCode : ""}
+                    </Text>
+                    <Text style={styles.body}>{item?.serviceName}</Text>
+                    <View style={styles.summaryLine}>
+                      <Text style={styles.heading}>
+                        {line.before} → {line.after} {unit[line.unit]}
+                      </Text>
+                      <Text style={styles.body}>
+                        Stok {line.direction === "IN" ? "+" : "−"}
+                        {line.difference} {unit[line.unit]}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+              <View style={styles.stock}>
+                <Text style={styles.heading}>Güncel stok → Onay sonrası</Text>
+                {preview.products.map((product) => (
+                  <View key={product.productId} style={styles.row}>
+                    <Text style={styles.body}>
+                      {
+                        state.items.find(
+                          (item) => item.productId === product.productId,
+                        )?.productName
+                      }
+                    </Text>
+                    <Text style={styles.heading}>
+                      {product.stockBefore} → {product.stockAfter}{" "}
+                      {unit[product.unit]}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={styles.body}>Gerekçe: {preview.reason}</Text>
               <Text style={styles.body}>
                 {preview.available
                   ? "İlk fişin maliyeti kullanılır. Tahsilat ve prim değişmez."
@@ -232,35 +245,40 @@ export function MaterialCorrectionPanel({
                 <>
                   {state.items.map((line) => (
                     <View key={line.movementId} style={styles.row}>
-                      <Text style={styles.body}>
-                        {line.serviceName} · {line.productName}
+                      <Text style={styles.heading}>
+                        {line.productName}
                         {line.colorCode ? " · " + line.colorCode : ""}
                       </Text>
-                      <View style={styles.inputRow}>
-                        <TextInput
-                          accessibilityLabel={
-                            line.serviceName +
-                            " " +
-                            line.productName +
-                            " yeni miktar"
-                          }
-                          style={styles.input}
-                          keyboardType="decimal-pad"
-                          editable={!busy}
-                          maxLength={16}
-                          value={values[line.movementId] ?? line.quantity}
-                          onChangeText={(value) =>
-                            setValues((old) => ({
-                              ...old,
-                              [line.movementId]: value,
-                            }))
-                          }
-                        />
-                        <Text style={styles.body}>{unit[line.unit]}</Text>
+                      <View style={styles.summaryLine}>
+                        <Text style={[styles.body, styles.service]}>
+                          {line.serviceName}
+                        </Text>
+                        <View style={styles.inputRow}>
+                          <TextInput
+                            accessibilityLabel={
+                              line.serviceName +
+                              " " +
+                              line.productName +
+                              " yeni miktar"
+                            }
+                            style={[styles.input, styles.quantity]}
+                            keyboardType="decimal-pad"
+                            editable={!busy}
+                            maxLength={16}
+                            value={values[line.movementId] ?? line.quantity}
+                            onChangeText={(value) =>
+                              setValues((old) => ({
+                                ...old,
+                                [line.movementId]: value,
+                              }))
+                            }
+                          />
+                          <Text style={styles.body}>{unit[line.unit]}</Text>
+                        </View>
                       </View>
                       {line.originalQuantity !== line.quantity && (
                         <Text style={styles.body}>
-                          İlk sarf: {line.originalQuantity}
+                          İlk sarf: {line.originalQuantity} {unit[line.unit]}
                         </Text>
                       )}
                     </View>
@@ -309,16 +327,27 @@ export function MaterialCorrectionPanel({
                         {new Date(entry.createdAt).toLocaleString("tr-TR")}
                       </Text>
                       <Text style={styles.body}>{entry.reason}</Text>
-                      {entry.lines.map((line) => (
-                        <Text key={line.movementId} style={styles.body}>
-                          {
-                            state.items.find(
-                              (item) => item.movementId === line.movementId,
-                            )?.productName
-                          }{" "}
-                          · {line.before} → {line.after} {unit[line.unit]}
-                        </Text>
-                      ))}
+                      {entry.lines.map((line) => {
+                        const item = state.items.find(
+                          (item) => item.movementId === line.movementId,
+                        );
+                        return (
+                          <View key={line.movementId}>
+                            <Text style={styles.heading}>
+                              {item?.productName}
+                              {item?.colorCode ? " · " + item.colorCode : ""}
+                            </Text>
+                            <View style={styles.summaryLine}>
+                              <Text style={styles.body}>
+                                {item?.serviceName}
+                              </Text>
+                              <Text style={styles.heading}>
+                                {line.before} → {line.after} {unit[line.unit]}
+                              </Text>
+                            </View>
+                          </View>
+                        );
+                      })}
                     </View>
                   ))}
                   {state.nextBefore &&
@@ -347,7 +376,24 @@ const useStyles = createThemedStyles((palette) =>
       borderBottomColor: palette.border,
       paddingVertical: 8,
     },
-    inputRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    summaryLine: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 6,
+    },
+    service: { flexShrink: 1 },
+    stock: {
+      borderColor: palette.border,
+      borderWidth: 1,
+      backgroundColor: palette.surface,
+      borderRadius: 12,
+      padding: 10,
+      gap: 4,
+    },
+    inputRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+    quantity: { flexGrow: 0, minWidth: 76, textAlign: "right" },
     input: {
       flexGrow: 1,
       color: palette.text,

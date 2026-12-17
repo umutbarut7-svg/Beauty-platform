@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import styles from "./material-correction.module.css";
 import {
   ApiError,
   confirmMaterialCorrection,
@@ -126,15 +127,19 @@ export function MaterialCorrectionPanel({
     setState({ ...page, history: [...state.history, ...page.history] });
   }
   return (
-    <div aria-label="Sarf düzeltme">
-      {message && <p role="status">{message}</p>}
+    <div className={styles.panel} aria-label="Sarf düzeltme">
+      {message && (
+        <p className={styles.notice} role="status">
+          {message}
+        </p>
+      )}
       {!state ? (
         <button
           type="button"
           disabled={busy}
           onClick={() => void run(() => refresh())}
         >
-          Sarfı düzelt / geçmişi gör
+          Sarfı düzelt
         </button>
       ) : (
         <>
@@ -160,87 +165,122 @@ export function MaterialCorrectionPanel({
             </>
           ) : preview ? (
             <>
-              <h6>Stok farkı</h6>
-              <ul>
-                {preview.lines.map((line) => (
-                  <li key={line.movementId}>
-                    {
-                      state.items.find(
-                        (item) => item.movementId === line.movementId,
-                      )?.productName
-                    }{" "}
-                    · {line.before} → {line.after} {units[line.unit]} ·{" "}
-                    {line.direction === "IN" ? "+" : "−"}
-                    {line.difference}
-                  </li>
-                ))}
+              <h6>Onaydan önce kontrol edin</h6>
+              <ul className={styles.rows}>
+                {preview.lines.map((line) => {
+                  const item = state.items.find(
+                    (item) => item.movementId === line.movementId,
+                  );
+                  return (
+                    <li key={line.movementId} className={styles.line}>
+                      <div>
+                        <strong>
+                          {item?.productName}
+                          {item?.colorCode ? " · " + item.colorCode : ""}
+                        </strong>
+                        <small>{item?.serviceName}</small>
+                      </div>
+                      <div className={styles.amount}>
+                        <strong>
+                          {line.before} → {line.after} {units[line.unit]}
+                        </strong>
+                        <small>
+                          Stok {line.direction === "IN" ? "+" : "−"}
+                          {line.difference} {units[line.unit]}
+                        </small>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
-              <ul>
-                {preview.products.map((product) => (
-                  <li key={product.productId}>
-                    {
-                      state.items.find(
-                        (item) => item.productId === product.productId,
-                      )?.productName
-                    }
-                    : stok {product.stockBefore} → {product.stockAfter}{" "}
-                    {units[product.unit]}
-                  </li>
-                ))}
-              </ul>
-              <p>
+              <div className={styles.stock}>
+                <h6>Güncel stok → Onay sonrası</h6>
+                <ul className={styles.rows}>
+                  {preview.products.map((product) => (
+                    <li key={product.productId} className={styles.line}>
+                      <span>
+                        {
+                          state.items.find(
+                            (item) => item.productId === product.productId,
+                          )?.productName
+                        }
+                      </span>
+                      <strong className={styles.amount}>
+                        {product.stockBefore} → {product.stockAfter}{" "}
+                        {units[product.unit]}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <p className={styles.reason}>
+                <strong>Gerekçe:</strong> {preview.reason}
+              </p>
+              <p className={preview.available ? styles.note : styles.notice}>
                 {preview.available
-                  ? "Maliyet ilk sarf fişindeki birim maliyetle güncellenir. Tahsilat ve prim değişmez."
+                  ? "Maliyet ilk fişin birim maliyetiyle güncellenir. Tahsilat ve prim değişmez."
                   : "Stok sınırı aşılıyor; bu liste onaylanamaz."}
               </p>
-              <button
-                type="button"
-                disabled={busy || !preview.available}
-                onClick={() => void run(() => save(preview))}
-              >
-                Düzeltmeyi onayla
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setPreview(undefined)}
-              >
-                Miktarları düzenle
-              </button>
+              <div className={styles.actions}>
+                <button
+                  type="button"
+                  disabled={busy || !preview.available}
+                  onClick={() => void run(() => save(preview))}
+                >
+                  Düzeltmeyi onayla
+                </button>
+                <button
+                  className={styles.secondary}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setPreview(undefined)}
+                >
+                  Miktarları düzenle
+                </button>
+              </div>
             </>
           ) : (
             <>
               {state.items.length ? (
                 <>
                   {state.items.map((line) => (
-                    <label key={line.movementId}>
-                      {line.serviceName} · {line.productName}
-                      {line.colorCode ? " · " + line.colorCode : ""} (
-                      {units[line.unit]})
-                      <input
-                        aria-label={
-                          line.serviceName +
-                          " " +
-                          line.productName +
-                          " yeni miktar"
-                        }
-                        inputMode="decimal"
-                        disabled={busy}
-                        value={values[line.movementId] ?? line.quantity}
-                        maxLength={16}
-                        onChange={(event) =>
-                          setValues((old) => ({
-                            ...old,
-                            [line.movementId]: event.target.value,
-                          }))
-                        }
-                      />
-                      {line.originalQuantity !== line.quantity && (
-                        <small>İlk sarf: {line.originalQuantity}</small>
-                      )}
+                    <label className={styles.line} key={line.movementId}>
+                      <span>
+                        <strong>
+                          {line.productName}
+                          {line.colorCode ? " · " + line.colorCode : ""}
+                        </strong>
+                        <small>{line.serviceName}</small>
+                        {line.originalQuantity !== line.quantity && (
+                          <small>
+                            İlk sarf: {line.originalQuantity} {units[line.unit]}
+                          </small>
+                        )}
+                      </span>
+                      <span className={styles.quantity}>
+                        <input
+                          aria-label={
+                            line.serviceName +
+                            " " +
+                            line.productName +
+                            " yeni miktar"
+                          }
+                          inputMode="decimal"
+                          disabled={busy}
+                          value={values[line.movementId] ?? line.quantity}
+                          maxLength={16}
+                          onChange={(event) =>
+                            setValues((old) => ({
+                              ...old,
+                              [line.movementId]: event.target.value,
+                            }))
+                          }
+                        />
+                        <span>{units[line.unit]}</span>
+                      </span>
                     </label>
                   ))}
-                  <label>
+                  <label className={styles.reason}>
                     Düzeltme gerekçesi
                     <input
                       value={reason}
@@ -261,6 +301,7 @@ export function MaterialCorrectionPanel({
                 <p>İlk fişte düzeltilecek ürün yok.</p>
               )}
               <button
+                className={styles.secondary}
                 type="button"
                 disabled={busy}
                 onClick={() => {
@@ -275,25 +316,34 @@ export function MaterialCorrectionPanel({
             </>
           )}
           {state.history.length > 0 && (
-            <details>
+            <details className={styles.history}>
               <summary>Düzeltme geçmişi ({state.revision})</summary>
               {state.history.map((entry) => (
-                <div key={entry.operationId}>
+                <div className={styles.entry} key={entry.operationId}>
                   <p>
                     {new Date(entry.createdAt).toLocaleString("tr-TR")} ·{" "}
                     {entry.reason}
                   </p>
                   <ul>
-                    {entry.lines.map((line) => (
-                      <li key={line.movementId}>
-                        {
-                          state.items.find(
-                            (item) => item.movementId === line.movementId,
-                          )?.productName
-                        }{" "}
-                        · {line.before} → {line.after} {units[line.unit]}
-                      </li>
-                    ))}
+                    {entry.lines.map((line) => {
+                      const item = state.items.find(
+                        (item) => item.movementId === line.movementId,
+                      );
+                      return (
+                        <li className={styles.line} key={line.movementId}>
+                          <span>
+                            <strong>
+                              {item?.productName}
+                              {item?.colorCode ? " · " + item.colorCode : ""}
+                            </strong>
+                            <small>{item?.serviceName}</small>
+                          </span>
+                          <strong className={styles.amount}>
+                            {line.before} → {line.after} {units[line.unit]}
+                          </strong>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               ))}

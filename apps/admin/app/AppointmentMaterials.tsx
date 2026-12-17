@@ -387,7 +387,16 @@ export function AppointmentMaterials({
                 appointmentId={appointmentId}
                 busy={busy}
                 run={run}
-                onUpdated={load}
+                onUpdated={async () => {
+                  const stored = await readAppointmentMaterials(
+                    api,
+                    businessId,
+                    appointmentId,
+                  );
+                  if (!stored)
+                    throw new Error("Güncel sarf fişi doğrulanamadı.");
+                  setReceipt(stored);
+                }}
               />
             )}
         </div>
