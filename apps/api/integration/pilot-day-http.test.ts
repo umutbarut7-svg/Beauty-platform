@@ -1060,6 +1060,119 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         where: { businessId, productId: packId },
       }),
     ).toBe(1);
+    // A late conflict on a second expert must roll back the first expert's
+    // actual PostgreSQL hours AND audit row. Existing matching hours untouched.
+    const batchStaff = await Promise.all(
+      ["a", "b", "c"].map((letter) =>
+        db.staff.create({
+          data: {
+            id: "batch-" + letter + "-" + key,
+            businessId,
+            firstName: "Synthetic",
+            lastName: letter,
+            displayName: "Batch " + letter,
+          },
+        }),
+      ),
+    );
+    const [first, second, existing] = batchStaff;
+    const tomorrow = day
+      .plus({ days: 1 })
+      .set({ hour: 10, minute: 0, second: 0, millisecond: 0 });
+    const weekDay = [
+      "MONDAY",
+      "TUESDAY",
+      "WEDNESDAY",
+      "THURSDAY",
+      "FRIDAY",
+      "SATURDAY",
+      "SUNDAY",
+    ][tomorrow.weekday - 1] as DayOfWeek;
+    const scheduleHour = {
+      dayOfWeek: weekDay,
+      startTime: "12:00",
+      endTime: "20:00",
+      isActive: true,
+    };
+    const unchanged = await db.staffWorkingHour.create({
+      data: { ...scheduleHour, businessId, staffId: existing!.id },
+    });
+    const blocking = await db.appointment.create({
+      data: {
+        businessId,
+        businessCustomerId: profileId,
+        serviceId: service.id,
+        staffId: second!.id,
+        startsAt: tomorrow.toJSDate(),
+        endsAt: tomorrow.plus({ minutes: 30 }).toJSDate(),
+        status: "CONFIRMED",
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    const batchPath = base + "/staff-schedule/import/confirm";
+    const entries = await Promise.all(
+      batchStaff.map(async (staff) => ({
+        staffId: staff.id,
+        expectedRevision: (
+          await client.request<{ revision: string }>(
+            base + "/staff/" + staff.id + "/schedule/confirmed",
+          )
+        ).revision,
+        hours: [scheduleHour],
+      })),
+    );
+    const hoursCount = () =>
+      db.staffWorkingHour.count({
+        where: { businessId, staffId: { in: [first!.id, second!.id] } },
+      });
+    const auditCount = () =>
+      db.auditLog.count({
+        where: {
+          businessId,
+          action: "STAFF_HOURS_CONFIRMED",
+          resourceId: { in: [first!.id, second!.id, existing!.id] },
+        },
+      });
+    const batchCommand = { expectedCount: 2, entries };
+    await expect(
+      vendor.request(batchPath, "POST", batchCommand),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      client.request(batchPath, "POST", batchCommand),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await hoursCount()).toBe(0);
+    expect(await auditCount()).toBe(0);
+    await db.appointment.delete({ where: { id: blocking.id } });
+    expect(await client.request(batchPath, "POST", batchCommand)).toMatchObject(
+      {
+        businessId,
+        count: 2,
+        schedules: expect.arrayContaining([
+          expect.objectContaining({
+            staffId: first!.id,
+            hours: [expect.objectContaining(scheduleHour)],
+          }),
+          expect.objectContaining({
+            staffId: second!.id,
+            hours: [expect.objectContaining(scheduleHour)],
+          }),
+          expect.objectContaining({
+            staffId: existing!.id,
+            hours: [
+              expect.objectContaining({ id: unchanged.id, ...scheduleHour }),
+            ],
+          }),
+        ]),
+      },
+    );
+    expect(await hoursCount()).toBe(2);
+    expect(await auditCount()).toBe(2);
+    await expect(
+      client.request(batchPath, "POST", batchCommand),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await hoursCount()).toBe(2);
+    expect(await auditCount()).toBe(2);
   } finally {
     await app?.close();
     vi.unstubAllEnvs();

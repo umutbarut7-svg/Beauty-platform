@@ -32,7 +32,7 @@ export function guidance(sheet: Sheet) {
     Personel:
       "Rezervasyon kabulü için EVET veya HAYIR yazın. Personel eklemek hesap yetkisi vermez.",
     Vardiyalar:
-      "Her uzman için haftanın tüm vardiyalarını birlikte girin (Pazartesi, 09:00, 18:00). Vardiyalar kişi kişi kaydedilir.",
+      "Her uzman için haftanın tüm vardiyalarını birlikte girin (Pazartesi, 09:00, 18:00). Birden fazla uzmanın vardiyaları tek işlemde kaydedilir.",
     Müşteriler:
       "En az bir iletişim bilgisi girin. Telefon veya e-posta boşsa sütununu koruyun. Türkiye numaraları +90 biçimine çevrilir. Aktarım pazarlama izni oluşturmaz.",
     Komisyonlar:
@@ -437,34 +437,59 @@ export async function apply(api: Api, b: string, plan: Preview) {
     )
       throw new Error("Önizlemeyi yenileyin.");
     for (const { hours } of shifts) schedule.validateHours(hours);
-    // A single employee already has a server-side revision guard. With a
-    // multi-employee import, check every reviewed revision before any write
-    // including matching existing plans. No writes if any reviewed weekly
-    // schedule is already stale, including a row that would be skipped.
     if (shifts.length > 1) {
-      const current = await Promise.all(
-        shifts.map(({ snapshot }) =>
-          schedule.readSchedule(api, b, snapshot.staffId, snapshot.timezone),
-        ),
-      );
+      // Never fall back to sequential writes after an ambiguous batch response.
+      const response = await api.request<{
+        businessId: string;
+        count: number;
+        schedules: unknown[];
+      }>(endpoint(b) + "/staff-schedule/import/confirm", "POST", {
+        expectedCount: plan.count,
+        entries: shifts.map(({ snapshot, hours }) => ({
+          staffId: snapshot.staffId,
+          expectedRevision: snapshot.revision,
+          hours: schedule
+            .validateHours(hours)
+            .map(({ dayOfWeek, startTime, endTime, isActive }) => ({
+              dayOfWeek,
+              startTime,
+              endTime,
+              isActive,
+            })),
+        })),
+      });
       if (
-        current.some(
-          (row, index) =>
-            row.revision !== shifts[index]?.snapshot.revision ||
-            row.legacyHours ||
-            hoursIdentity(row.hours) !==
-              hoursIdentity(shifts[index]!.snapshot.hours),
-        )
+        response.businessId !== b ||
+        response.count !== plan.count ||
+        !Array.isArray(response.schedules) ||
+        response.schedules.length !== shifts.length
       )
-        throw new Error(
-          "Vardiyalar değişti. Aktarımdan önce yeniden önizleyin.",
+        throw new Error("Aktarım sonucu doğrulanamadı; yeniden önizleyin.");
+      const verified = new Set<string>();
+      for (const raw of response.schedules) {
+        const staffId = (raw as { staffId?: unknown } | null)?.staffId;
+        const reviewed = shifts.find(
+          ({ snapshot }) => snapshot.staffId === staffId,
         );
-    }
-    // The per-employee server revision checks remain required: a concurrent
-    // change after preflight or an ambiguous network return still requires
-    // a fresh preview, never an automatic retry.
-    for (const { snapshot, hours } of pending)
+        if (!reviewed || verified.has(reviewed.snapshot.staffId))
+          throw new Error("Aktarım sonucu doğrulanamadı; yeniden önizleyin.");
+        const next = schedule.parseSchedule(
+          raw,
+          b,
+          reviewed.snapshot.staffId,
+          reviewed.snapshot.timezone,
+        );
+        if (
+          next.legacyHours ||
+          hoursIdentity(next.hours) !== hoursIdentity(reviewed.hours)
+        )
+          throw new Error("Aktarım sonucu doğrulanamadı; yeniden önizleyin.");
+        verified.add(next.staffId);
+      }
+    } else {
+      const { snapshot, hours } = pending[0]!;
       await schedule.writeHours(api, b, snapshot, hours);
+    }
     return;
   }
   const r = await api.request<{

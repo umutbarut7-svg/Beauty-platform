@@ -228,20 +228,48 @@ it("preflights all three pilot experts before any assignment and refreshes parti
       async (
         url: string,
         method?: string,
-        body?: { hours: Hour[]; expectedRevision: string },
+        body?: {
+          expectedCount: number;
+          entries: {
+            staffId: string;
+            hours: Hour[];
+            expectedRevision: string;
+          }[];
+        },
       ) => {
         if (url === "/businesses/b") return { id: businessId, timezone };
         if (url === "/businesses/b/staff") return staff;
-        const id = url.split("/")[4]!;
-        const snapshot = records.get(id)!;
-        if (method === "PUT") {
-          writes.push(id);
-          expect(body?.expectedRevision).toBe(snapshot.revision);
-          const next = saved(snapshot, body!.hours);
-          records.set(id, next);
-          return next;
+        if (
+          url === "/businesses/b/staff-schedule/import/confirm" &&
+          method === "POST"
+        ) {
+          const entries = body!.entries;
+          // Simulate the new atomic server contract: no changes on any stale row.
+          if (
+            entries.some(
+              (e) => records.get(e.staffId)?.revision !== e.expectedRevision,
+            )
+          )
+            throw new Error("yeniden önizleyin");
+          const pending = entries.filter(
+            (e) => !records.get(e.staffId)!.hours.length,
+          );
+          expect(pending.reduce((sum, e) => sum + e.hours.length, 0)).toBe(
+            body!.expectedCount,
+          );
+          for (const e of pending) {
+            writes.push(e.staffId);
+            records.set(e.staffId, saved(records.get(e.staffId)!, e.hours));
+          }
+          return {
+            businessId,
+            count: body!.expectedCount,
+            schedules: entries.map((e) => records.get(e.staffId)!),
+          };
         }
-        return snapshot;
+        if (method && method !== "GET")
+          throw new Error("Sequential write disallowed");
+        return records.get(url.split("/")[4]!);
       },
     );
   const plan = await preview({ request }, businessId, "Vardiyalar", input);
@@ -275,6 +303,19 @@ it("preflights all three pilot experts before any assignment and refreshes parti
   const reviewed = await preview({ request }, businessId, "Vardiyalar", input);
   expect(reviewed.count).toBe(12);
   await apply({ request }, businessId, reviewed);
+  expect(request).toHaveBeenLastCalledWith(
+    "/businesses/b/staff-schedule/import/confirm",
+    "POST",
+    expect.objectContaining({
+      expectedCount: 12,
+      entries: expect.arrayContaining([
+        expect.objectContaining({
+          staffId: "s3",
+          expectedRevision: "d".repeat(64),
+        }),
+      ]),
+    }),
+  );
   expect(writes).toEqual(["s1", "s2"]);
   expect([...records.values()].map((row) => row.hours.length)).toEqual([
     6, 6, 6,

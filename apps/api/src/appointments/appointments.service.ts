@@ -29,6 +29,7 @@ import type {
   CancelAppointmentDto,
   ConfirmedRescheduleDto,
   ConfirmedStaffHoursDto,
+  ConfirmedStaffHoursImportDto,
   ConfirmedStaffTimeOffDto,
   ManagerBookingSlotsDto,
   ManagerBookingCreateDto,
@@ -1839,12 +1840,7 @@ export class AppointmentsService {
       },
     });
   }
-  async confirmedHours(
-    user: AuthenticatedUser,
-    businessId: string,
-    staffId: string,
-    dto: ConfirmedStaffHoursDto,
-  ) {
+  private validateConfirmedHours(input: ConfirmedStaffHoursDto["hours"]) {
     const days = [
       "MONDAY",
       "TUESDAY",
@@ -1854,7 +1850,7 @@ export class AppointmentsService {
       "SATURDAY",
       "SUNDAY",
     ];
-    const hours = dto.hours.map((h) => ({
+    const hours = input.map((h) => ({
       dayOfWeek: h.dayOfWeek,
       startTime: h.startTime,
       endTime: h.endTime,
@@ -1879,74 +1875,213 @@ export class AppointmentsService {
       )
         throw new BadRequestException("Working hours overlap");
     }
+    return { days, hours };
+  }
+  private async writeConfirmedHours(
+    tx: PrismaService,
+    state: Awaited<ReturnType<AppointmentsService["scheduleState"]>>,
+    user: AuthenticatedUser,
+    businessId: string,
+    staffId: string,
+    { days, hours }: ReturnType<AppointmentsService["validateConfirmedHours"]>,
+  ) {
+    if (state.snapshot.legacyHours)
+      throw new ConflictException(
+        "Legacy member hours require migration before editing",
+      );
+    const appointments = await this.scheduleAppointments(
+      tx,
+      businessId,
+      staffId,
+      state.memberId,
+    );
+    for (const a of appointments) {
+      const start = DateTime.fromMillis(a.start, {
+          zone: state.snapshot.timezone,
+        }),
+        end = DateTime.fromMillis(a.end, { zone: state.snapshot.timezone });
+      if (
+        !start.isValid ||
+        !end.isValid ||
+        start.toISODate() !== end.toISODate() ||
+        !hours.some((h) => {
+          if (!h.isActive || h.dayOfWeek !== days[start.weekday - 1])
+            return false;
+          const from = DateTime.fromISO(start.toISODate() + "T" + h.startTime, {
+            zone: state.snapshot.timezone,
+          });
+          const to = DateTime.fromISO(start.toISODate() + "T" + h.endTime, {
+            zone: state.snapshot.timezone,
+          });
+          return (
+            from.isValid &&
+            to.isValid &&
+            from.toMillis() <= a.start &&
+            to.toMillis() >= a.end
+          );
+        })
+      )
+        throw new ConflictException(
+          "Working hours would conflict with an active appointment",
+        );
+    }
+    await tx.staffWorkingHour.deleteMany({
+      where: { businessId, staffId },
+    });
+    if (hours.length)
+      await tx.staffWorkingHour.createMany({
+        data: hours.map((h) => ({
+          ...h,
+          businessId,
+          staffId,
+          businessMemberId: null,
+        })),
+      });
+    await this.scheduleAudit(
+      tx,
+      user,
+      businessId,
+      staffId,
+      "STAFF_HOURS_CONFIRMED",
+    );
+  }
+  async confirmedHours(
+    user: AuthenticatedUser,
+    businessId: string,
+    staffId: string,
+    dto: ConfirmedStaffHoursDto,
+  ) {
+    const plan = this.validateConfirmedHours(dto.hours);
     return this.scheduleWrite(
       user,
       businessId,
       staffId,
       dto.expectedRevision,
-      async (tx, state) => {
-        if (state.snapshot.legacyHours)
-          throw new ConflictException(
-            "Legacy member hours require migration before editing",
-          );
-        const appointments = await this.scheduleAppointments(
-          tx,
-          businessId,
-          staffId,
-          state.memberId,
-        );
-        for (const a of appointments) {
-          const start = DateTime.fromMillis(a.start, {
-              zone: state.snapshot.timezone,
-            }),
-            end = DateTime.fromMillis(a.end, { zone: state.snapshot.timezone });
-          if (
-            !start.isValid ||
-            !end.isValid ||
-            start.toISODate() !== end.toISODate() ||
-            !hours.some((h) => {
-              if (!h.isActive || h.dayOfWeek !== days[start.weekday - 1])
-                return false;
-              const from = DateTime.fromISO(
-                start.toISODate() + "T" + h.startTime,
-                { zone: state.snapshot.timezone },
-              );
-              const to = DateTime.fromISO(start.toISODate() + "T" + h.endTime, {
-                zone: state.snapshot.timezone,
-              });
-              return (
-                from.isValid &&
-                to.isValid &&
-                from.toMillis() <= a.start &&
-                to.toMillis() >= a.end
-              );
-            })
-          )
-            throw new ConflictException(
-              "Working hours would conflict with an active appointment",
-            );
-        }
-        await tx.staffWorkingHour.deleteMany({
-          where: { businessId, staffId },
-        });
-        if (hours.length)
-          await tx.staffWorkingHour.createMany({
-            data: hours.map((h) => ({
-              ...h,
-              businessId,
-              staffId,
-              businessMemberId: null,
-            })),
-          });
-        await this.scheduleAudit(
-          tx,
-          user,
-          businessId,
-          staffId,
-          "STAFF_HOURS_CONFIRMED",
-        );
-      },
+      (tx, state) =>
+        this.writeConfirmedHours(tx, state, user, businessId, staffId, plan),
     );
+  }
+  // Import is additive only. Review every expert (including matching existing
+  // hours), lock in a stable order, and commit all writes or none.
+  async confirmedHoursImport(
+    user: AuthenticatedUser,
+    businessId: string,
+    dto: ConfirmedStaffHoursImportDto,
+  ) {
+    const entries = dto.entries;
+    if (
+      !Array.isArray(entries) ||
+      entries.length < 2 ||
+      entries.length > 50 ||
+      entries.some(
+        (e) =>
+          !/^[A-Za-z0-9_-]{1,64}$/.test(e.staffId) ||
+          !/^[a-f0-9]{64}$/.test(e.expectedRevision) ||
+          !Array.isArray(e.hours) ||
+          !e.hours.length ||
+          e.hours.length > 35 ||
+          e.hours.some((h) => h.isActive === false),
+      ) ||
+      new Set(entries.map((e) => e.staffId)).size !== entries.length ||
+      entries.reduce((sum, e) => sum + e.hours.length, 0) > 50 ||
+      !Number.isInteger(dto.expectedCount) ||
+      dto.expectedCount < 1 ||
+      dto.expectedCount > 50
+    )
+      throw new BadRequestException("Invalid staff hours import");
+    const reviewed = entries
+      .map((e) => ({ ...e, plan: this.validateConfirmedHours(e.hours) }))
+      .sort((a, b) => a.staffId.localeCompare(b.staffId));
+    const identity = (
+      hours: readonly {
+        dayOfWeek: string;
+        startTime: string;
+        endTime: string;
+        isActive: boolean;
+      }[],
+    ) =>
+      hours
+        .map((h) => [h.dayOfWeek, h.startTime, h.endTime, h.isActive].join("/"))
+        .sort()
+        .join("|");
+    try {
+      return await this.prisma.$transaction(
+        async (tx: PrismaService) => {
+          await this.permissions.assertBusinessAccess(
+            user,
+            businessId,
+            "staff_schedule:manage",
+            tx,
+          );
+          // Same advisory lock namespaces as individual schedule/booking writes.
+          for (const { staffId } of reviewed)
+            await tx.$queryRawUnsafe(
+              APPOINTMENT_LOCK_SQL,
+              `${businessId}:${staffId}`,
+            );
+          const states = [];
+          for (const entry of reviewed) {
+            const state = await this.scheduleState(
+              user,
+              businessId,
+              entry.staffId,
+              tx,
+            );
+            if (state.memberId)
+              await tx.$queryRawUnsafe(
+                APPOINTMENT_LOCK_SQL,
+                `${businessId}:time-off:${state.memberId}`,
+              );
+            await tx.$queryRawUnsafe(
+              APPOINTMENT_LOCK_SQL,
+              `${businessId}:time-off:${entry.staffId}`,
+            );
+            const { snapshot } = state;
+            if (
+              snapshot.revision !== entry.expectedRevision ||
+              snapshot.legacyHours ||
+              (snapshot.hours.length > 0 &&
+                identity(snapshot.hours) !== identity(entry.plan.hours))
+            )
+              throw new ConflictException(
+                "Schedule changed; reload before confirming",
+              );
+            states.push({ entry, state });
+          }
+          const count = states.reduce(
+            (sum, { entry, state }) =>
+              sum + (state.snapshot.hours.length ? 0 : entry.plan.hours.length),
+            0,
+          );
+          if (count !== dto.expectedCount)
+            throw new ConflictException(
+              "Import count changed; reload before confirming",
+            );
+          for (const { entry, state } of states)
+            if (!state.snapshot.hours.length)
+              await this.writeConfirmedHours(
+                tx,
+                state,
+                user,
+                businessId,
+                entry.staffId,
+                entry.plan,
+              );
+          const schedules = [];
+          for (const { entry } of states)
+            schedules.push(
+              (await this.scheduleState(user, businessId, entry.staffId, tx))
+                .snapshot,
+            );
+          return { businessId, count, schedules };
+        },
+        { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
+      );
+    } catch (error) {
+      if (this.isOverlapError(error))
+        throw new ConflictException("Schedule changed concurrently");
+      throw error;
+    }
   }
   async confirmedTimeOff(
     user: AuthenticatedUser,

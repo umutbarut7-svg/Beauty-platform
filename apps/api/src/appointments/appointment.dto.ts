@@ -4,6 +4,7 @@ import {
   Min,
   Max,
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -226,6 +227,19 @@ export class ScheduleRevisionDto {
 }
 export class ConfirmedStaffHoursDto extends ReplaceStaffWorkingHoursDto {
   @IsString() @Matches(/^[a-f0-9]{64}$/) expectedRevision!: string;
+}
+export class ImportStaffHoursDto extends ConfirmedStaffHoursDto {
+  @IsString() @Matches(ID) staffId!: string;
+}
+export class ConfirmedStaffHoursImportDto {
+  @IsInt() @Min(1) @Max(50) expectedCount!: number;
+  @IsArray()
+  @ArrayMinSize(2)
+  @ArrayMaxSize(50)
+  @ArrayUnique((entry: ImportStaffHoursDto) => entry.staffId)
+  @ValidateNested({ each: true })
+  @Type(() => ImportStaffHoursDto)
+  entries!: ImportStaffHoursDto[];
 }
 export class ConfirmedStaffTimeOffDto extends CreateStaffTimeOffDto {
   @IsString() @Matches(/^[a-f0-9]{64}$/) expectedRevision!: string;

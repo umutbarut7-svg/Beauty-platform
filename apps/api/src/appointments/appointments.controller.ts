@@ -21,6 +21,7 @@ import {
   ConfirmedRescheduleDto,
   ScheduleRevisionDto,
   ConfirmedStaffHoursDto,
+  ConfirmedStaffHoursImportDto,
   ConfirmedStaffTimeOffDto,
   ManagerBookingSearchDto,
   ManagerBookingSlotsDto,
@@ -77,6 +78,14 @@ export class AppointmentsController {
     @Param("businessId", ResourceIdPipe) businessId: string,
   ) {
     return this.appointments.scheduleOptions(user, businessId);
+  }
+  @Post("staff-schedule/import/confirm")
+  confirmStaffHoursImport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: ConfirmedStaffHoursImportDto,
+  ) {
+    return this.appointments.confirmedHoursImport(user, businessId, dto);
   }
   @Get("appointments/manager-customers") managerCustomers(
     @CurrentUser() user: AuthenticatedUser,
