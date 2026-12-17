@@ -1,3 +1,4 @@
+import { withUploadConsent } from "./visual-upload-consent";
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
 import { ReportPhoto } from "./ReportPhoto";
 import type { ReactNode } from "react";
@@ -610,7 +611,7 @@ export function VisualJourney({
     setMessage("");
     setUploadMessage("");
     let cleanup: (() => void) | undefined;
-    let newConsentId: string | undefined;
+    let withdrawalUnconfirmed = false;
     try {
       const result = await pickVisualPhoto(
         ImagePicker,
@@ -665,59 +666,53 @@ export function VisualJourney({
         );
         return;
       }
-      newConsentId = consent.id;
-      const withdrawNew = () =>
-        api.request(`/mvp/v1/photos/consents/${consent.id}/withdraw`, "POST");
-      if (!current()) {
-        await withdrawNew();
-        return;
-      }
-      setConsentId(consent.id);
-      setUploadMessage("Fotoğraf yükleniyor…");
-      if (!current()) {
-        await withdrawNew();
-        return;
-      }
-      const photo = await api.request<{
-        id: string;
-        area: VisualArea;
-      }>(`/mvp/v1/photos/upload/${consent.id}?area=${area}`, "POST", form, {
-        multipart: true,
-        timeoutMs: 45000,
-      });
-      if (!current()) {
-        await withdrawNew();
-        return;
-      }
-      if (!scopedVisualPhoto(photo, area)) {
-        await withdrawNew();
-        denyReport();
-        return;
-      }
-      const next = await api.request<MvpVisualSession>(
-        "/mvp/v1/visual/sessions",
-        "POST",
-        { area, photoId: photo.id, intent, target },
+      const next = await withUploadConsent(
+        async () => {
+          if (!current()) return null;
+          setConsentId(consent.id);
+          setUploadMessage("Fotoğraf yükleniyor…");
+          const photo = await api.request<{
+            id: string;
+            area: VisualArea;
+          }>(`/mvp/v1/photos/upload/${consent.id}?area=${area}`, "POST", form, {
+            multipart: true,
+            timeoutMs: 45000,
+          });
+          if (!current() || !scopedVisualPhoto(photo, area)) return null;
+          const next = await api.request<MvpVisualSession>(
+            "/mvp/v1/visual/sessions",
+            "POST",
+            { area, photoId: photo.id, intent, target },
+          );
+          return current() && scopedVisualPhoto(next, area) ? next : null;
+        },
+        () =>
+          api.request(`/mvp/v1/photos/consents/${consent.id}/withdraw`, "POST"),
+        () => {
+          if (current()) setConsentId("");
+        },
+        () => {
+          withdrawalUnconfirmed = true;
+        },
       );
-      if (!current()) {
-        await withdrawNew();
-        return;
-      }
-      if (next.area !== area) {
-        await withdrawNew();
+      if (!current()) return;
+      if (!next) {
+        setUploadMessage(
+          withdrawalUnconfirmed
+            ? "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın."
+            : "",
+        );
         denyReport();
         return;
       }
       setSession(next);
       setUploadMessage("Fotoğraf kaydedildi. Analizi başlatabilirsiniz.");
     } catch (error) {
-      if (!current()) {
-        if (newConsentId)
-          await api
-            .request(`/mvp/v1/photos/consents/${newConsentId}/withdraw`, "POST")
-            .catch(() => {});
-        return;
-      }
+      if (!current()) return;
+      if (withdrawalUnconfirmed)
+        setMessage(
+          "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın.",
+        );
       setUploadMessage(
         error instanceof PhotoPreparationError
           ? error.message
