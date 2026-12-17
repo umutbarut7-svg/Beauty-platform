@@ -1005,16 +1005,16 @@ export function VisualJourney({
                   </Text>
                 </Pressable>
               )}
-              {area !== "HAIR" && (
-                <PlanDiscovery
-                  key={session.id + ":" + session.attempts}
-                  api={api}
-                  area={area === "SKIN" ? "skin" : "nail"}
-                  goal={intent}
-                  busy={busy}
-                  browse={browse}
-                />
-              )}
+              <PlanDiscovery
+                key={session.id + ":" + session.attempts + ":" + area}
+                api={api}
+                area={
+                  area === "HAIR" ? "hair" : area === "SKIN" ? "skin" : "nail"
+                }
+                goal={intent}
+                busy={busy || withdrawing}
+                browse={browse}
+              />
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
@@ -1047,18 +1047,18 @@ export function VisualJourney({
                 button("Kayıtlı arama durumunu yenile", () =>
                   restoreMatches(session.id, generation.current),
                 )}
-              {matchingState === "checking" && (
+              {area === "HAIR" && matchingState === "checking" && (
                 <Text accessibilityLiveRegion="polite">
                   Eşleştirme durumu kontrol ediliyor…
                 </Text>
               )}
-              {matchingState === "unavailable" && (
+              {area === "HAIR" && matchingState === "unavailable" && (
                 <Text accessibilityLiveRegion="polite">
-                  Planına göre profesyonel arama şu anda kullanılamıyor. Planını
-                  inceleyebilir veya Keşfet’ten hizmet ve randevu seçebilirsin.
+                  AI destekli profesyonel arama şu anda kapalı. Yukarıdaki
+                  katalog seçimiyle hizmet ve uzman keşfedebilirsin.
                 </Text>
               )}
-              {matchingState === "error" && (
+              {area === "HAIR" && matchingState === "error" && (
                 <Text accessibilityRole="alert">
                   Eşleştirme durumu kontrol edilemedi. Planın bu ekranda
                   duruyor; yeniden deneyebilirsin.

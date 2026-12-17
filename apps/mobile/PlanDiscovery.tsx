@@ -2,11 +2,14 @@ import { useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import type { MvpApiClient, discoveryCategories } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
+import { StudioIcon } from "./StudioIcon";
 import { planCategories } from "./care-catalog";
 import type { Area } from "./care-plan";
+
 export type BrowsePlan = (
   filter?: discoveryCategories.DiscoveryCategoryFilter,
 ) => void;
+const areaLabels = { hair: "Saç", skin: "Cilt", nail: "Tırnak" } as const;
 export function PlanDiscovery({
   api,
   area,
@@ -24,6 +27,7 @@ export function PlanDiscovery({
   const [term, set] = useState(goal);
   const [open, show] = useState(false);
   const [loading, wait] = useState(false);
+  const [editing, edit] = useState(false);
   const [options, display] = useState<ReturnType<typeof planCategories>>();
   const [failed, fail] = useState(false);
   const lock = useRef(false);
@@ -35,8 +39,11 @@ export function PlanDiscovery({
     fail(false);
     display(undefined);
     try {
+      // Only the public catalogue is requested. The goal stays on this device.
       const catalog = await api.request<unknown>("/categories/discovery");
-      display(planCategories(catalog, area, term));
+      const matches = planCategories(catalog, area, term);
+      display(matches);
+      edit(matches.length === 0);
     } catch {
       fail(true);
     } finally {
@@ -44,10 +51,12 @@ export function PlanDiscovery({
       wait(false);
     }
   }
+  const disabled = loading || busy;
   const action = (title: string, onPress: () => void) => (
     <Pressable
-      disabled={loading || busy}
+      disabled={disabled}
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
       style={{ minHeight: 44, justifyContent: "center" }}
       onPress={onPress}
     >
@@ -55,23 +64,72 @@ export function PlanDiscovery({
     </Pressable>
   );
   return (
-    <View style={{ paddingHorizontal: 10 }}>
-      {action(
-        open
-          ? "Eşleştirmeyi kapat"
-          : { hair: "Saç", skin: "Cilt", nail: "Tırnak" }[area] +
-              " hedefimle hizmet bul ›",
-        () => (open ? show(false) : void lookup()),
-      )}
+    <View
+      style={{
+        backgroundColor: p.surface,
+        borderColor: p.border,
+        borderWidth: 1,
+        borderRadius: 16,
+        padding: 12,
+        marginVertical: 4,
+        gap: 6,
+      }}
+    >
+      <Pressable
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open, disabled }}
+        accessibilityLabel={
+          open
+            ? "Eşleştirmeyi kapat"
+            : areaLabels[area] + " hedefimle hizmet bul"
+        }
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          minHeight: 44,
+        }}
+        onPress={() => (open ? show(false) : void lookup())}
+      >
+        <View
+          style={{
+            alignItems: "center",
+            justifyContent: "center",
+            width: 36,
+            height: 36,
+            borderRadius: 12,
+            backgroundColor: p.raised,
+          }}
+        >
+          <StudioIcon name="discover" size={18} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontWeight: "700" }}>
+            {areaLabels[area]} hedefimle hizmet bul
+          </Text>
+          <Text style={{ color: p.muted, fontSize: 12 }}>
+            {open ? "Eşleştirmeyi kapat" : "Yayımlanmış katalogdan seç"}
+          </Text>
+        </View>
+        <Text style={{ color: p.lavender }}>{open ? "−" : "›"}</Text>
+      </Pressable>
       {open && (
         <>
           <Text style={{ color: p.muted, fontSize: 13 }}>
-            Hedefin cihazında karşılaştırılır. Seçtiğin kategoriyle arama
-            yapılır. Fotoğrafın ve bakım notların gönderilmez.
+            Hedefin cihazında karşılaştırılır. Fotoğrafın ve bakım notların
+            gönderilmez.
           </Text>
-          {loading && <Text>Katalog kontrol ediliyor…</Text>}
+          {loading && (
+            <Text accessibilityLiveRegion="polite">
+              Katalog kontrol ediliyor…
+            </Text>
+          )}
           {failed && (
-            <Text accessibilityRole="alert">Katalog doğrulanamadı.</Text>
+            <>
+              <Text accessibilityRole="alert">Katalog doğrulanamadı.</Text>
+              {action("Kataloğu yeniden kontrol et", () => void lookup())}
+            </>
           )}
           {options?.length === 0 && (
             <Text>
@@ -80,32 +138,60 @@ export function PlanDiscovery({
             </Text>
           )}
           {!!options?.length && (
-            <Text>Yazdığın hizmet adı katalogda bulundu.</Text>
+            <Text style={{ fontSize: 13, fontWeight: "600" }}>
+              Yazdığın hizmet adı katalogda bulundu.
+            </Text>
           )}
           {options?.map((item) => (
-            <View key={item.id}>
-              {action(item.label + " ›", () => browse(item))}
-            </View>
+            <Pressable
+              key={item.id}
+              disabled={disabled}
+              accessibilityRole="button"
+              accessibilityState={{ disabled }}
+              accessibilityLabel={item.label + " hizmetini keşfet"}
+              onPress={() => browse(item)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                minHeight: 48,
+                padding: 10,
+                borderRadius: 12,
+                backgroundColor: p.raised,
+              }}
+            >
+              <StudioIcon name="service" size={17} />
+              <Text style={{ flex: 1, fontWeight: "600" }}>{item.label}</Text>
+              <Text style={{ color: p.lavender }}>›</Text>
+            </Pressable>
           ))}
-          <TextInput
-            accessibilityLabel="Aradığım hizmet"
-            style={{
-              minHeight: 44,
-              padding: 10,
-              borderRadius: 12,
-              color: p.text,
-              backgroundColor: p.field,
-            }}
-            editable={!loading && !busy}
-            maxLength={120}
-            value={term}
-            onChangeText={(v) => {
-              set(v);
-              display(undefined);
-              fail(false);
-            }}
-          />
-          {action("Hizmet adını eşleştir", () => void lookup())}
+          {!loading &&
+            !editing &&
+            !failed &&
+            action("Farklı hizmet ara", () => edit(true))}
+          {!loading && editing && (
+            <>
+              <TextInput
+                accessibilityLabel="Aradığım hizmet"
+                style={{
+                  minHeight: 44,
+                  padding: 10,
+                  borderRadius: 12,
+                  color: p.text,
+                  backgroundColor: p.field,
+                }}
+                editable={!disabled}
+                maxLength={120}
+                value={term}
+                onChangeText={(v) => {
+                  set(v);
+                  display(undefined);
+                  fail(false);
+                }}
+              />
+              {action("Hizmet adını eşleştir", () => void lookup())}
+            </>
+          )}
           {action("Tüm kategorileri keşfet ›", () => browse())}
         </>
       )}
