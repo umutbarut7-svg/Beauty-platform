@@ -80,9 +80,15 @@ export function places<
 }
 
 type Point = NonNullable<Storefront["point"]>;
-export function directions(point: Point) {
+export function directions(
+  point: Point,
+  provider: "google" | "apple" = "google",
+) {
   const safe = storefront(point).point;
   if (!safe) return null;
+  if (provider === "apple")
+    return `https://maps.apple.com/?daddr=${safe.latitude}%2C${safe.longitude}`;
+  if (provider !== "google") return null;
   return `https://www.google.com/maps/dir/?api=1&destination=${safe.latitude}%2C${safe.longitude}`;
 }
 

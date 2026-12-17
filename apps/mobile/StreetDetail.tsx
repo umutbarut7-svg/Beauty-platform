@@ -1,3 +1,4 @@
+import { Directions } from "./Directions";
 import { streetGroups, streetDeadline } from "./street-interaction";
 import { useState, useEffect } from "react";
 import {
@@ -17,6 +18,7 @@ type Point = NonNullable<storefront.Storefront["point"]>;
 type Marker = storefront.Storefront & { businessId: string; name: string };
 export function StreetDetail({
   point,
+  busy,
   name,
   businessId,
   expanded,
@@ -25,6 +27,7 @@ export function StreetDetail({
   select,
 }: {
   point: Point;
+  busy: boolean;
   name: string;
   businessId: string;
   expanded: boolean;
@@ -81,7 +84,7 @@ export function StreetDetail({
             expanded ? "Sokakları kapat" : "Sokakları göster · OpenStreetMap",
             toggle,
           )}
-        {action("Yol tarifi", () => visit(route), false, true)}
+        <Directions point={point} businessId={businessId} busy={busy} />
       </View>
       {expanded && (
         <>

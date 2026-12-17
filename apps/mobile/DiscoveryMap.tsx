@@ -260,6 +260,7 @@ export function DiscoveryMap({
       {otherResults}
       {active.row.point && (
         <StreetDetail
+          busy={busy}
           key={scope}
           point={active.row.point}
           name={active.row.name}

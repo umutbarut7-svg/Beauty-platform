@@ -1,12 +1,13 @@
+import { Directions } from "./Directions";
 import { PublishedCover } from "./PublishedCover";
 import { catalogueCover } from "./published-cover";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import {
   customerPanel,
   googlePlaces,
   portfolio,
-  storefront,
+  type storefront,
   type MvpCatalog,
   type MvpApiClient,
 } from "@beauty-platform/types";
@@ -49,7 +50,7 @@ export function StorefrontHeader({
   const [panel, setPanel] = useState<
     "team" | "portfolio" | "reviews" | "about" | null
   >(null);
-  const [failed, setFailed] = useState(false);
+
   const [published, setPublished] = useState<MvpCatalog["staff"]>();
   const [portfolioError, setPortfolioError] = useState(false);
   const portfolioEpoch = useRef(0);
@@ -65,7 +66,7 @@ export function StorefrontHeader({
     [...new Set(catalog.locations.map((l) => l.city).filter(Boolean))].join(
       " · ",
     );
-  const route = match?.point ? storefront.directions(match.point) : null;
+
   const cover = catalogueCover(catalog);
   const description = catalog.description?.trim() || match?.description;
   const orzell = orzellScore(match?.rating);
@@ -185,27 +186,14 @@ export function StorefrontHeader({
         {!!catalog.staff.length && tab("team", "Uzmanlar", "customers")}
         {!!portfolios.length && tab("portfolio", "Portföy", "passport")}
         {(orzell || google || reviews) && tab("reviews", "Puanlar", "insights")}
-        {route && (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel="Google Haritalar’da yol tarifi"
-            disabled={busy}
-            onPress={() => {
-              setFailed(false);
-              void Linking.openURL(route).catch(() => setFailed(true));
-            }}
-            style={action}
-          >
-            <StudioIcon name="discover" size={18} />
-            <Text style={{ fontSize: 13 }}>Yol tarifi ↗</Text>
-          </Pressable>
+        {match?.point && (
+          <Directions
+            point={match.point}
+            businessId={match.businessId}
+            busy={busy}
+          />
         )}
       </View>
-      {failed && (
-        <Text accessibilityRole="alert" style={small}>
-          Yol tarifi açılamadı. Tekrar deneyebilirsin.
-        </Text>
-      )}
       {!!description && (
         <Pressable
           accessibilityRole="button"
