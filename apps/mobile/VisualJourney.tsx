@@ -28,6 +28,7 @@ import {
 } from "./visual-matching-view";
 import {
   areaCapability,
+  unchangedPhotoPolicy,
   areaReadinessMessage,
   closedAreaReadiness,
   readAreaReadiness,
@@ -758,6 +759,23 @@ export function VisualJourney({
         appendDevicePhoto(form, photo);
       }
       if (!current()) return;
+      setUploadMessage("Fotoğraf izni kontrol ediliyor…");
+      const fresh = areaCapability(
+        await api.request("/mvp/v1/photos/policy?area=" + area),
+        area,
+      );
+      if (!current()) return;
+      if (!unchangedPhotoPolicy(policy, fresh, area)) {
+        setAccepted(false);
+        setCapability(fresh);
+        setUploadMessage("");
+        setMessage(
+          fresh.available
+            ? "İzin koşulları değişti. Fotoğraf gönderilmedi. Yeni metni inceleyip yeniden izin verin."
+            : "Fotoğraf gönderilmedi. " + areaReadinessMessage(fresh),
+        );
+        return;
+      }
       setSession(null);
       setConsultations(null);
       clearMatches();

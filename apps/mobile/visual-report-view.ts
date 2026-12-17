@@ -181,3 +181,18 @@ export function reportPreviewUri(
     return null;
   return "data:image/jpeg;base64," + preview.jpeg;
 }
+
+// The picker can stay open while the published consent or area availability changes.
+export function unchangedPhotoPolicy(
+  accepted: NonNullable<PhotoCapability["policy"]>,
+  fresh: PhotoCapability,
+  area: VisualArea,
+) {
+  const { policy } = areaCapability(fresh, area);
+  return (
+    !!policy &&
+    policy.version === accepted.version &&
+    policy.notice === accepted.notice &&
+    policy.retentionHours === accepted.retentionHours
+  );
+}

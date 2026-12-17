@@ -1,7 +1,7 @@
 import { checkoutSummary } from "./checkout-summary";
 import { StudioIcon } from "./StudioIcon";
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { AppState, Pressable, View } from "react-native";
 import { productOrders, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, formatPrice, useOrzellPalette } from "./ui";
 import type { PickupRecovery } from "./pickup-recovery";
@@ -43,26 +43,42 @@ export function CheckoutInbox({
   const [failed, fail] = useState(false);
   const [loading, wait] = useState(true);
   useEffect(() => {
-    let current = true;
-    wait(true);
-    productOrders
-      .readCheckoutReceipts(api)
-      .then(
-        (result) => {
-          if (!current) return;
-          for (const receipt of result.items) recovery.confirm(owner, receipt);
-          set(result);
-          fail(false);
-        },
-        () => {
-          if (current) fail(true);
-        },
-      )
-      .finally(() => {
-        if (current) wait(false);
-      });
+    // Ignore transient "inactive" events (permission prompts, control centre).
+    // Invalidate the read immediately, even if React batches background and return.
+    let background = AppState.currentState === "background";
+    let generation = 0;
+    async function read() {
+      const request = ++generation;
+      wait(true);
+      set(undefined);
+      fail(false);
+      try {
+        const result = await productOrders.readCheckoutReceipts(api);
+        if (request !== generation) return;
+        for (const receipt of result.items) recovery.confirm(owner, receipt);
+        set(result);
+      } catch {
+        if (request === generation) fail(true);
+      } finally {
+        if (request === generation) wait(false);
+      }
+    }
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") {
+        background = true;
+        generation++;
+        wait(true);
+        set(undefined);
+        expand(undefined);
+      } else if (state === "active" && background) {
+        background = false;
+        void read();
+      }
+    });
+    if (!background) void read();
     return () => {
-      current = false;
+      generation++;
+      subscription.remove();
     };
   }, [api, owner, recovery, revision, refresh]);
   const item = page?.items[0];
@@ -73,7 +89,10 @@ export function CheckoutInbox({
     <Pressable
       accessibilityRole="button"
       disabled={busy || loading}
-      onPress={() => void run(fn)}
+      accessibilityState={{ disabled: busy || loading, busy: loading }}
+      onPress={() => {
+        if (!busy && !loading) void run(fn);
+      }}
       style={{
         minHeight: 44,
         paddingHorizontal: 12,
