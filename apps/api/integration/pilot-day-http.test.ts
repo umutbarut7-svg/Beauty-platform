@@ -39,15 +39,20 @@ afterAll(() => db.$disconnect());
 
 it(
   "reconciles one salon day through discovery, booking, consumption, split payment, staff earnings and B2B delivery",
-  () => salonDay(false),
+  () => salonDay("day"),
   30_000,
 );
 it(
   "reconciles mixed booking and mobile pickup after a lost receipt, competing delivery and refund",
-  () => salonDay(true),
+  () => salonDay("cart"),
   30_000,
 );
-async function salonDay(cartOnly: boolean) {
+it(
+  "opens private supplies once and rolls back the whole batch on duplicate SKU",
+  () => salonDay("supplies"),
+  30_000,
+);
+async function salonDay(scenario: "day" | "cart" | "supplies") {
   // Keep the disposable tenant within business hours even on midnight CI runs.
   // No overrides of the database clock or system time.
   const now = DateTime.utc();
@@ -233,7 +238,87 @@ async function salonDay(cartOnly: boolean) {
     // From here on all state changes go through the authenticated application.
     const base = "/businesses/" + businessId;
     const financial = base + "/financial";
-    if (cartOnly) {
+    if (scenario === "supplies") {
+      const input = "UNIT-A\tBrush\t4\t12,75\tADET\nNET-B\tPowder\t3\t25\t37,5";
+      const key = randomUUID();
+      const command = businessInventory.prepareProductImport(
+        businessId,
+        key,
+        input,
+        "supplies",
+      );
+      const submit = (api: MvpApiClient) =>
+        businessInventory.postProductImport(api, businessId, command);
+      await expect(submit(vendor)).rejects.toMatchObject({ status: 403 });
+      expect(await db.catalogProduct.count({ where: { businessId } })).toBe(0);
+      const [one, two] = await Promise.all([submit(client), submit(client)]);
+      expect(two).toEqual(one);
+      expect(one).toHaveLength(2);
+      await expect(
+        businessInventory.postProductImport(
+          client,
+          businessId,
+          businessInventory.prepareProductImport(
+            businessId,
+            key,
+            input.replace("37,5", "40"),
+            "supplies",
+          ),
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      const retryWithDuplicate = businessInventory.prepareProductImport(
+        businessId,
+        randomUUID(),
+        input.replace("UNIT-A", "NEW"),
+        "supplies",
+      );
+      await expect(
+        businessInventory.postProductImport(
+          client,
+          businessId,
+          retryWithDuplicate,
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      const rows = await db.catalogProduct.findMany({
+        where: { businessId },
+        orderBy: { sku: "asc" },
+      });
+      expect(
+        rows.map((p) => [
+          p.sku,
+          p.unit,
+          p.packageNetQuantity?.toString() ?? null,
+          p.stockQuantity.toString(),
+          p.unitCost?.toString(),
+          p.isPublic,
+          p.b2bAvailable,
+        ]),
+      ).toEqual([
+        ["NET-B", "G", "37.5", "112.5", "0.666667", false, false],
+        ["UNIT-A", "UNIT", null, "4", "12.75", false, false],
+      ]);
+      expect(
+        await db.inventoryMovement.count({
+          where: { businessId, direction: "IN" },
+        }),
+      ).toBe(2);
+      expect(
+        await db.auditLog.count({
+          where: { businessId, action: "INVENTORY_OPENING_IMPORT" },
+        }),
+      ).toBe(1);
+      const catalogPath = "/mvp/v1/catalog/" + businessId + "/products";
+      expect(await visitor.request(catalogPath)).toMatchObject({ items: [] });
+      expect(
+        await visitor.request(
+          catalogPath +
+            "/selection?ids=" +
+            one.map((item) => item.id).join(","),
+        ),
+      ).toMatchObject({ items: [] });
+      return;
+    }
+    if (scenario === "cart") {
       const other = await db.user.create({
         data: {
           email: `other-${key}@example.test`,
