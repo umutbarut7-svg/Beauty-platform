@@ -3515,30 +3515,14 @@ export default function App() {
                                     clearDiscoveryResults();
                                     setDiscoveryQuery(query);
                                   }}
-                                  choose={async (business, serviceId) => {
-                                    if (!serviceId) return;
-                                    const value = await api.request<MvpCatalog>(
-                                      "/mvp/v1/catalog/" +
-                                        encodeURIComponent(business.id),
-                                    );
-                                    if (
-                                      !canBookSharedSelection(value, {
-                                        businessId: business.id,
-                                        serviceId,
-                                      })
-                                    ) {
-                                      setNotice(
-                                        "Hizmet veya uzman artık uygun değil. Keşfet’ten başka bir seçenek seçebilirsin.",
-                                      );
-                                      return;
-                                    }
-                                    await choose(
-                                      business,
+                                  choose={(catalog, serviceId) =>
+                                    choose(
+                                      catalog,
                                       serviceId,
                                       undefined,
-                                      value,
-                                    );
-                                  }}
+                                      catalog,
+                                    )
+                                  }
                                   restoreContext={(
                                     restoredIntent,
                                     restoredTarget,

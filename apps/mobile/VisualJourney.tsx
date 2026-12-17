@@ -7,7 +7,7 @@ import {
 import { activeConsultations, activePhotoConsents } from "./visual-history";
 import { withUploadConsent } from "./visual-upload-consent";
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
-import { withCurrentPlan } from "./report-action";
+import { withCurrentPlan, withMatchedService } from "./report-action";
 import { reportServiceTerm } from "./care-catalog";
 import { ReportPhoto } from "./ReportPhoto";
 import type { ReactNode } from "react";
@@ -55,6 +55,7 @@ import {
 } from "./photo-upload";
 import type {
   MvpApiClient,
+  MvpCatalog,
   MvpVisualSession,
   MvpVisualSessionSummary,
   PhotoCapability,
@@ -227,14 +228,7 @@ export function VisualJourney({
   restoreContext: (intent: string, target: string) => void;
   run: (action: () => Promise<void>) => Promise<void>;
   report: (error: unknown) => void;
-  choose: (
-    business: {
-      id: string;
-      name: string;
-      isVerified: boolean;
-    },
-    serviceId?: string,
-  ) => Promise<void>;
+  choose: (catalog: MvpCatalog, serviceId: string) => Promise<void>;
 }) {
   const detail = areaDetails[area];
   const query = area === "HAIR" ? "" : "?area=" + area;
@@ -1455,15 +1449,26 @@ export function VisualJourney({
                     </Text>
                     {button(
                       `${match.serviceName} için uzman ve randevu seç`,
-                      () =>
-                        choose(
-                          {
-                            id: match.businessId,
-                            name: match.businessName,
-                            isVerified: false,
+                      async () => {
+                        const epoch = generation.current,
+                          visibility = reportVisibility.current;
+                        await withMatchedService(
+                          api,
+                          session,
+                          match,
+                          () =>
+                            epoch === generation.current &&
+                            visibility === reportVisibility.current &&
+                            (!AppState.currentState ||
+                              AppState.currentState === "active"),
+                          denyReport,
+                          choose,
+                          () => {
+                            setMatches(null);
+                            setMatchRead("error");
                           },
-                          match.serviceId,
-                        ),
+                        );
+                      },
                     )}
                   </View>
                 ))}
