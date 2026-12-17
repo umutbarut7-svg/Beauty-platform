@@ -64,6 +64,7 @@ export function CustomerHome({
     [cards, setCards] = useState<Picked[]>([]),
     [error, setError] = useState(false),
     [retry, setRetry] = useState(0);
+  const [heroPhoto, setHeroPhoto] = useState({ width: 130, height: 142 });
   useEffect(() => {
     let live = true;
     setVisits(undefined);
@@ -150,9 +151,11 @@ export function CustomerHome({
                 accessible={false}
                 style={{
                   position: "absolute",
-                  top: 0,
+                  // The source is a three-square contact sheet. Keep the
+                  // original aspect ratio and crop each square, not stretch it.
+                  top: "-22.5%",
                   width: "300%",
-                  height: "100%",
+                  height: "145%",
                   left: i === 0 ? "0%" : i === 1 ? "-100%" : "-200%",
                 }}
               />
@@ -252,13 +255,38 @@ export function CustomerHome({
             <Text style={s.consultationActionText}>Danışmanlığı aç ›</Text>
           </View>
         </View>
-        <View style={{ width: 106, overflow: "hidden" }} accessible={false}>
+        <View
+          onLayout={({ nativeEvent }) => {
+            const { width, height } = nativeEvent.layout;
+            if (width > 0 && height > 0)
+              setHeroPhoto((previous) =>
+                previous.width === width && previous.height === height
+                  ? previous
+                  : { width, height },
+              );
+          }}
+          style={{ width: "38%", maxWidth: 156, overflow: "hidden" }}
+          accessible={false}
+        >
           <Image
             // eslint-disable-next-line @typescript-eslint/no-require-imports
             source={require("./assets/sectors.jpg")}
             accessible={false}
-            resizeMode="stretch"
-            style={{ width: 318, height: "100%" }}
+            resizeMode="contain"
+            style={{
+              position: "absolute",
+              width: Math.max(heroPhoto.width, heroPhoto.height) * 3,
+              height: Math.max(heroPhoto.width, heroPhoto.height),
+              // Show only the beauty square, centered within the image panel.
+              top:
+                (heroPhoto.height -
+                  Math.max(heroPhoto.width, heroPhoto.height)) /
+                2,
+              left:
+                (heroPhoto.width -
+                  Math.max(heroPhoto.width, heroPhoto.height)) /
+                2,
+            }}
           />
         </View>
       </Pressable>

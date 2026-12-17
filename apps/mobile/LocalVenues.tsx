@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { AppText as Text, useOrzellPalette } from "./ui";
+import { StudioIcon } from "./StudioIcon";
 import { region, orzellScore } from "./discovery-view";
 import type { LocalPage, LocalVenue } from "./local-venues";
 
@@ -22,15 +23,21 @@ function VenueCard({
       accessibilityRole="button"
       accessibilityLabel={item.name + " · " + region(item) + " · Vitrini aç"}
       onPress={() => open(item)}
-      style={{
-        width: 214,
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        width: 306,
+        maxWidth: "100%",
+        minHeight: 110,
+        padding: 6,
         marginRight: 10,
-        borderRadius: 18,
+        gap: 11,
+        borderRadius: 17,
         borderWidth: 1,
         borderColor: p.border,
         backgroundColor: p.surface,
-        overflow: "hidden",
-      }}
+        opacity: pressed ? 0.8 : 1,
+      })}
     >
       {item.cover && failed !== item.cover ? (
         <Image
@@ -38,43 +45,50 @@ function VenueCard({
           source={{ uri: item.cover }}
           resizeMode="cover"
           onError={() => setFailed(item.cover!)}
-          style={{ width: "100%", height: 108 }}
+          style={{ width: 112, height: 96, borderRadius: 12 }}
         />
       ) : (
         <View
           style={{
-            height: 108,
+            width: 112,
+            height: 96,
+            borderRadius: 12,
             alignItems: "center",
             justifyContent: "center",
+            gap: 5,
             backgroundColor: p.raised,
           }}
+          accessible={false}
         >
-          <Text style={{ color: p.lavender, fontSize: 28, fontWeight: "700" }}>
+          <StudioIcon name="workspace" size={25} />
+          <Text style={{ color: p.lavender, fontSize: 16, fontWeight: "700" }}>
             {item.name.trim().slice(0, 2).toLocaleUpperCase("tr")}
           </Text>
         </View>
       )}
-      <View style={{ padding: 12 }}>
-        <Text numberOfLines={1} style={{ fontWeight: "700", fontSize: 16 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+        <Text numberOfLines={2} style={{ fontWeight: "700", fontSize: 15 }}>
           {item.name}
         </Text>
-        <Text
-          numberOfLines={1}
-          style={{ color: p.muted, fontSize: 13, marginVertical: 4 }}
-        >
+        <Text numberOfLines={1} style={{ color: p.muted, fontSize: 12 }}>
           {region(item)}
         </Text>
-        <Text style={{ color: p.lavender, fontWeight: "600" }}>
-          {score
-            ? "★ " +
+        {score && (
+          <Text style={{ color: p.lavender, fontWeight: "600", fontSize: 12 }}>
+            {"★ " +
               score.average.toFixed(1).replace(".", ",") +
               " (" +
               score.count +
-              ")   "
-            : ""}
-          Vitrini aç ›
+              ")"}
+          </Text>
+        )}
+        <Text style={{ color: p.lavender, fontWeight: "600", fontSize: 12 }}>
+          Vitrini aç
         </Text>
       </View>
+      <Text style={{ color: p.lavender, fontSize: 20, paddingRight: 4 }}>
+        ›
+      </Text>
     </Pressable>
   );
 }
@@ -93,21 +107,25 @@ export function LocalVenues({
   const p = useOrzellPalette();
   const [city, setCity] = useState(page?.city ?? "");
   const [district, setDistrict] = useState(page?.district ?? "");
-  const current =
-    page && page.city === city.trim() && page.district === district.trim()
-      ? page
-      : undefined;
+  const [editing, setEditing] = useState(false);
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    if (!busy) setSearching(false);
+  }, [busy]);
   const disabled = busy || !city.trim();
   const submit = () => {
-    if (!disabled) find(city.trim(), district.trim());
+    if (!disabled && editing) {
+      setSearching(true);
+      find(city.trim(), district.trim());
+      setEditing(false);
+    }
   };
   const field = {
     minHeight: 46,
     flex: 1,
     minWidth: 0,
     paddingHorizontal: 10,
-    marginRight: 6,
-    borderRadius: 14,
+    borderRadius: 13,
     borderColor: p.border,
     borderWidth: 1,
     backgroundColor: p.field,
@@ -115,74 +133,152 @@ export function LocalVenues({
     fontSize: 15,
   };
   return (
-    <View style={{ marginVertical: 10 }}>
-      <Text style={{ fontWeight: "700", fontSize: 19, marginBottom: 10 }}>
-        Bölgendeki işletmeler
-      </Text>
-      <View style={{ flexDirection: "row" }}>
-        <TextInput
-          accessibilityLabel="İşletme şehri"
-          placeholder="Şehir"
-          placeholderTextColor={p.muted}
-          autoCorrect={false}
-          maxLength={100}
-          editable={!busy}
-          value={city}
-          onChangeText={setCity}
-          onSubmitEditing={submit}
-          style={field}
-        />
-        <TextInput
-          accessibilityLabel="İlçe (isteğe bağlı)"
-          placeholder="İlçe"
-          placeholderTextColor={p.muted}
-          autoCorrect={false}
-          maxLength={100}
-          editable={!busy}
-          value={district}
-          onChangeText={setDistrict}
-          onSubmitEditing={submit}
-          style={field}
-        />
+    <View style={{ marginTop: 4, marginBottom: 10, gap: 9 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Text
+          accessibilityRole="header"
+          style={{ flex: 1, fontWeight: "700", fontSize: 18 }}
+        >
+          {page ? "Bölgendeki işletmeler" : "İşletmeleri keşfet"}
+        </Text>
+        {(page || editing) && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              editing
+                ? "Bölge seçimini kapat"
+                : page
+                  ? "Bölgeyi değiştir"
+                  : "Bölge seç"
+            }
+            accessibilityState={{ expanded: editing }}
+            disabled={busy}
+            onPress={() => {
+              if (!editing) {
+                setCity(page?.city ?? city);
+                setDistrict(page?.district ?? district);
+              }
+              setEditing(!editing);
+            }}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: 5,
+            }}
+          >
+            <Text
+              style={{ color: p.lavender, fontWeight: "600", fontSize: 13 }}
+            >
+              {editing ? "Kapat" : page ? "Değiştir" : "Bölge seç ›"}
+            </Text>
+          </Pressable>
+        )}
+      </View>
+      {editing ? (
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          <TextInput
+            accessibilityLabel="İşletme şehri"
+            placeholder="Şehir"
+            placeholderTextColor={p.muted}
+            autoCorrect={false}
+            maxLength={100}
+            editable={!busy}
+            value={city}
+            onChangeText={setCity}
+            onSubmitEditing={submit}
+            style={field}
+          />
+          <TextInput
+            accessibilityLabel="İlçe (isteğe bağlı)"
+            placeholder="İlçe"
+            placeholderTextColor={p.muted}
+            autoCorrect={false}
+            maxLength={100}
+            editable={!busy}
+            value={district}
+            onChangeText={setDistrict}
+            onSubmitEditing={submit}
+            style={field}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Bölgedeki işletmeleri bul"
+            disabled={disabled}
+            onPress={submit}
+            style={{
+              minWidth: 54,
+              borderRadius: 13,
+              backgroundColor: p.primary,
+              opacity: disabled ? 0.6 : 1,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: "#fff", fontWeight: "700" }}>Bul</Text>
+          </Pressable>
+        </View>
+      ) : !page && !searching ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Bölgedeki işletmeleri bul"
-          disabled={disabled}
-          onPress={submit}
+          accessibilityLabel="İl veya ilçe seçerek işletme keşfet"
+          disabled={busy}
+          onPress={() => setEditing(true)}
           style={{
-            minWidth: 54,
-            borderRadius: 14,
-            backgroundColor: p.primary,
-            opacity: disabled ? 0.6 : 1,
+            minHeight: 66,
+            flexDirection: "row",
             alignItems: "center",
-            justifyContent: "center",
+            gap: 12,
+            padding: 12,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: p.border,
+            backgroundColor: p.surface,
           }}
         >
-          <Text style={{ color: "#fff", fontWeight: "700" }}>Bul</Text>
+          <StudioIcon name="discover" size={24} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ fontWeight: "600", fontSize: 15 }}>
+              İl veya ilçe seç
+            </Text>
+            <Text style={{ color: p.muted, fontSize: 12 }}>
+              Konum izni gerekmez
+            </Text>
+          </View>
+          <Text style={{ color: p.lavender, fontSize: 20 }}>›</Text>
         </Pressable>
-      </View>
-      {current &&
-        (current.items.length ? (
-          <ScrollView
-            key={JSON.stringify([city, district])}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ marginTop: 12 }}
-          >
-            {current.items.map((item) => (
-              <VenueCard
-                key={item.businessId}
-                item={item}
-                busy={busy}
-                open={open}
-              />
-            ))}
-          </ScrollView>
-        ) : (
-          <Text style={{ marginTop: 8, color: p.muted }}>
-            Bu bölgede işletme bulunamadı. Başka bir bölge dene.
+      ) : null}
+      {page && (
+        <>
+          <Text style={{ color: p.muted, fontSize: 12 }}>
+            {[page.district, page.city].filter(Boolean).join(" · ")}
           </Text>
-        ))}
+          {page.items.length ? (
+            <ScrollView
+              key={JSON.stringify([page.city, page.district])}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+            >
+              {page.items.map((item) => (
+                <VenueCard
+                  key={item.businessId}
+                  item={item}
+                  busy={busy}
+                  open={open}
+                />
+              ))}
+            </ScrollView>
+          ) : (
+            <Text style={{ color: p.muted }}>
+              Bu bölgede işletme bulunamadı. Başka bir bölge dene.
+            </Text>
+          )}
+        </>
+      )}
+      {searching && busy && !page && !editing && (
+        <Text accessibilityLiveRegion="polite" style={{ color: p.muted }}>
+          İşletmeler yükleniyor…
+        </Text>
+      )}
     </View>
   );
 }
