@@ -1,10 +1,8 @@
+import { checkoutSummary } from "./checkout-summary";
+import { StudioIcon } from "./StudioIcon";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
-import {
-  productOrders,
-  bookingBasket,
-  type MvpApiClient,
-} from "@beauty-platform/types";
+import { productOrders, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, formatPrice, useOrzellPalette } from "./ui";
 import type { PickupRecovery } from "./pickup-recovery";
 
@@ -25,6 +23,7 @@ export function CheckoutInbox({
   owner,
   recovery,
   revision,
+  showCheck,
   busy,
   run,
 }: {
@@ -32,10 +31,12 @@ export function CheckoutInbox({
   owner: string;
   recovery: PickupRecovery;
   revision: number;
+  showCheck: boolean;
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
 }) {
   const p = useOrzellPalette();
+  const [expanded, expand] = useState<string>();
   const [refresh, reload] = useState(0);
   const [page, set] =
     useState<Awaited<ReturnType<typeof productOrders.readCheckoutReceipts>>>();
@@ -65,7 +66,9 @@ export function CheckoutInbox({
     };
   }, [api, owner, recovery, revision, refresh]);
   const item = page?.items[0];
-  if (!item && !failed) return null;
+  const summary = item ? checkoutSummary(item) : undefined;
+  const open = !!summary && summary.reference === expanded;
+  if (!item && !failed && !showCheck) return null;
   const action = (title: string, fn: () => Promise<void>) => (
     <Pressable
       accessibilityRole="button"
@@ -73,15 +76,38 @@ export function CheckoutInbox({
       onPress={() => void run(fn)}
       style={{
         minHeight: 44,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
         justifyContent: "center",
         alignItems: "center",
         borderRadius: 14,
         backgroundColor: p.raised,
       }}
     >
-      <Text style={{ color: p.lavender, fontWeight: "600" }}>{title}</Text>
+      <Text
+        style={{ color: p.lavender, fontWeight: "600", textAlign: "center" }}
+      >
+        {title}
+      </Text>
     </Pressable>
   );
+  if (!item && !failed)
+    return (
+      <View style={{ gap: 6 }}>
+        {refresh > 0 && !loading && (
+          <Text accessibilityLiveRegion="polite" style={{ color: p.muted }}>
+            Görülmemiş kayıt bulunamadı. İşlemin sürüyorsa biraz sonra tekrar
+            kontrol et.
+          </Text>
+        )}
+        {action(
+          loading
+            ? "Kayıtlar kontrol ediliyor…"
+            : "Bekleyen kayıtları kontrol et",
+          async () => reload((n) => n + 1),
+        )}
+      </View>
+    );
   return (
     <View
       style={{
@@ -101,16 +127,24 @@ export function CheckoutInbox({
             reload((n) => n + 1),
           )}
         </>
-      ) : item ? (
+      ) : item && summary ? (
         <>
-          <Text
-            accessibilityRole="header"
-            style={{ fontSize: 18, fontWeight: "600" }}
-          >
-            {item.kind === "pickup" ? "Ürün siparişi" : "Randevu"} ·{" "}
-            {labels[item.status]}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <StudioIcon
+              name={item.kind === "booking" ? "bookings" : "inventory"}
+              size={17}
+            />
+            <Text
+              accessibilityRole="header"
+              style={{ flex: 1, fontSize: 17, fontWeight: "600" }}
+            >
+              {item.kind === "pickup" ? "Ürün siparişi" : "Randevu"} ·{" "}
+              {labels[item.status]}
+            </Text>
+          </View>
+          <Text style={{ fontWeight: "600", fontSize: 19 }}>
+            {item.businessName}
           </Text>
-          <Text style={{ fontWeight: "600" }}>{item.businessName}</Text>
           {item.kind === "booking" && (
             <>
               <Text>
@@ -128,15 +162,17 @@ export function CheckoutInbox({
                 })}{" "}
                 · {item.timezone}
               </Text>
-              <Text>
-                Hizmet · {formatPrice(item.servicePrice, item.currency)}
-              </Text>
+              {item.products.length > 0 && (
+                <Text>
+                  Hizmet · {formatPrice(item.servicePrice, item.currency)}
+                </Text>
+              )}
             </>
           )}
           {item.kind === "pickup" && (
             <Text>{new Date(item.createdAt).toLocaleString("tr-TR")}</Text>
           )}
-          {item.products.map((line) => (
+          {item.products.slice(0, open ? undefined : 2).map((line) => (
             <Text key={line.productId}>
               {line.name} · {line.quantity} ×{" "}
               {formatPrice(line.price, item.currency)}
@@ -145,23 +181,46 @@ export function CheckoutInbox({
                 : ""}
             </Text>
           ))}
-          {item.products.length > 0 && (
-            <Text>
-              Ürünler ·{" "}
-              {formatPrice(
-                item.kind === "pickup"
-                  ? item.total
-                  : bookingBasket.total(item.products, item.currency),
-                item.currency,
-              )}
-            </Text>
+          {item.products.length > 2 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open }}
+              onPress={() => expand(open ? undefined : summary.reference)}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text style={{ color: p.lavender, fontWeight: "600" }}>
+                {open
+                  ? "Daha az göster"
+                  : "Tüm ürünleri gör · " + summary.units + " adet"}
+              </Text>
+            </Pressable>
           )}
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 6,
+            }}
+          >
+            <Text style={{ color: p.muted }}>{summary.title}</Text>
+            <Text
+              style={{
+                fontSize: 19,
+                fontWeight: "600",
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {formatPrice(summary.amount, item.currency)}
+            </Text>
+          </View>
           <Text selectable style={{ fontSize: 12, color: p.muted }}>
             Kayıt {item.id}
           </Text>
           <Text style={{ lineHeight: 20, color: p.muted }}>
-            Bu kayıt sunucuda doğrulandı. Bildirimi kapatmak siparişi, randevuyu
-            veya ödemeyi değiştirmez.
+            Bu tutar ödeme durumunu göstermez. Bildirimi kapattığında kaydın
+            korunur.
           </Text>
           {action(
             page.items.length > 1 || page.more

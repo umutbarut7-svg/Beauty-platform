@@ -1547,6 +1547,7 @@ export default function App() {
                 api={api}
                 recovery={pickupRecovery}
                 revision={checkoutRevision}
+                showCheck={screen === "bookings"}
                 busy={busy}
                 run={run}
               />
