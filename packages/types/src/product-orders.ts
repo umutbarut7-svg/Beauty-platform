@@ -218,6 +218,29 @@ function checked(row: Order, businessId?: string) {
     throw new Error("Invalid total");
   return row;
 }
+// A request key identifies a retry, but only the original contents prove
+// that its receipt belongs to the cart we are about to clear.
+function matchesCart(order: Order, cart: RequestedProduct[]) {
+  return (
+    order.products.length === cart.length &&
+    cart.every((line) =>
+      order.products.some(
+        (product) =>
+          product.productId === line.productId &&
+          product.quantity === line.quantity &&
+          order.currency === line.currency &&
+          total(
+            [{ price: product.price, currency: order.currency }],
+            order.currency,
+          ) ===
+            total(
+              [{ price: line.price, currency: line.currency }],
+              line.currency,
+            ),
+      ),
+    )
+  );
+}
 function append<T extends { id: string }>(
   prior: ProductPage<T> | undefined,
   page: ProductPage<T>,
@@ -267,7 +290,10 @@ export function cards(
       pending &&
       props.mode === "shop" &&
       next.items.find(
-        (o) => o.businessId === props.businessId && o.requestId === pending,
+        (o) =>
+          o.businessId === props.businessId &&
+          o.requestId === pending &&
+          matchesCart(o, cart),
       );
     change({
       orders: next,
@@ -483,7 +509,7 @@ export function cards(
             }),
             businessId,
           );
-          if (order.requestId !== requestId)
+          if (order.requestId !== requestId || !matchesCart(order, cart))
             throw new Error("Unexpected order");
           set({
             cart: [],

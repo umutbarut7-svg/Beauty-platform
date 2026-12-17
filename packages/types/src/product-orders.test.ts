@@ -217,3 +217,38 @@ it.each([
     expect(h.labels()).not.toContain("Siparişi incele");
   },
 );
+
+it.each([
+  { productId: "different" },
+  { quantity: 1, price: "25.00" },
+  { quantity: 4, price: "6.25" },
+])(
+  "keeps the retry key on a mismatched receipt and history row %j",
+  async (patch) => {
+    const h = harness();
+    const wrong = { ...order, products: [{ ...order.products[0]!, ...patch }] };
+    h.request
+      .mockResolvedValueOnce({ items: [item], nextCursor: null })
+      .mockResolvedValueOnce(wrong)
+      .mockResolvedValueOnce({ items: [wrong], nextCursor: null })
+      .mockResolvedValueOnce({
+        ...order,
+        products: [{ ...order.products[0]!, price: "12.5" }],
+      });
+    for (const step of [
+      "Randevusuz ürün siparişi",
+      "Sepete ekle",
+      "Bir adet daha ekle",
+      "Siparişi incele",
+      "İşletmeden teslimi onayla",
+      "Siparişleri göster",
+    ])
+      await h.click(step);
+    expect(h.state().pending).toBe("request_1");
+    expect(h.state().cart).toMatchObject([{ productId: item.id, quantity: 2 }]);
+    await h.click("Aynı siparişi tekrar sorgula ve gönder");
+    expect(h.request.mock.calls[3]).toEqual(h.request.mock.calls[1]);
+    expect(h.state().cart).toEqual([]);
+    expect(h.state().pending).toBeUndefined();
+  },
+);

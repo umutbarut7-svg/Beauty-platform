@@ -9,6 +9,7 @@ import { DateTime } from "luxon";
 import { PrismaClient, type DayOfWeek } from "@prisma/client";
 import {
   businessInventory,
+  productOrders,
   businessWeek,
   salonImport,
   MvpApiClient,
@@ -36,7 +37,17 @@ if (
 const db = new PrismaClient({ datasourceUrl: databaseUrl });
 afterAll(() => db.$disconnect());
 
-it("reconciles one salon day through discovery, booking, consumption, split payment, staff earnings and B2B delivery", async () => {
+it(
+  "reconciles one salon day through discovery, booking, consumption, split payment, staff earnings and B2B delivery",
+  () => salonDay(false),
+  30_000,
+);
+it(
+  "reconciles mixed booking and mobile pickup after a lost receipt, competing delivery and refund",
+  () => salonDay(true),
+  30_000,
+);
+async function salonDay(cartOnly: boolean) {
   // Keep the disposable tenant within business hours even on midnight CI runs.
   // No overrides of the database clock or system time.
   const now = DateTime.utc();
@@ -222,6 +233,231 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     // From here on all state changes go through the authenticated application.
     const base = "/businesses/" + businessId;
     const financial = base + "/financial";
+    if (cartOnly) {
+      const other = await db.user.create({
+        data: {
+          email: `other-${key}@example.test`,
+          passwordHash,
+          role: "CUSTOMER",
+          customer: { create: {} },
+        },
+      });
+      const second = new MvpApiClient(await app.getUrl());
+      await second.signIn("login", other.email, password);
+      const product = await db.catalogProduct.create({
+        data: {
+          businessId,
+          sku: "LAST",
+          name: "Mask",
+          currency: "TRY",
+          unit: "UNIT",
+          price: "10",
+          stockQuantity: "1",
+          isPublic: true,
+        },
+      });
+      const stockLeft = async () =>
+        (
+          await db.catalogProduct.findUniqueOrThrow({
+            where: { id: product.id },
+          })
+        ).stockQuantity.toString();
+      const path = base + "/product-orders";
+      const selection = { serviceId, staffMemberId: staffId, locationId };
+      const slots = await visitor.request<
+        {
+          startsAt: string;
+          endsAt: string;
+          quote: { price: string; currency: string };
+        }[]
+      >(base + "/availability?" + new URLSearchParams({ ...selection, date }));
+      const slot = slots.find(
+        (s) => Date.parse(s.startsAt) > Date.now() + 600000,
+      )!;
+      const reserve = (price: string, quantity = 1) =>
+        visitor.request<{ id: string }>(base + "/appointments", "POST", {
+          ...selection,
+          startsAt: slot.startsAt,
+          bookForSelf: true,
+          confirmedQuote: { ...slot.quote, endsAt: slot.endsAt },
+          requestedProducts: [{ productId: product.id, quantity, price }],
+        });
+      // Drive the same actions as ProductOrders. Drop a successful response only
+      // after the HTTP server has committed the order.
+      let drop = false;
+      const mobile = new MvpApiClient(await app.getUrl(), async (url, init) => {
+        const response = await fetch(url, init);
+        if (
+          drop &&
+          response.ok &&
+          init?.method === "POST" &&
+          String(url).endsWith(path)
+        ) {
+          drop = false;
+          await response.arrayBuffer();
+          throw new Error("Lost receipt");
+        }
+        return response;
+      });
+      await mobile.signIn("login", customer.email, password);
+      let state: productOrders.State = { cart: [] };
+      let action: Promise<void> | undefined;
+      const view = () =>
+        productOrders
+          .cards(
+            {
+              api: mobile,
+              mode: "shop",
+              businessId,
+              busy: false,
+              run: (fn) => (action = fn()),
+            },
+            state,
+            (next) => {
+              state = next;
+            },
+            () => randomUUID(),
+          )
+          .flatMap((c) => c.actions);
+      async function click(label: string) {
+        action = undefined;
+        const button = view().find((a) => a.label === label);
+        if (!button) throw new Error("Missing " + label);
+        button.click();
+        await action;
+      }
+      await click("Randevusuz ürün siparişi");
+      await click("Sepete ekle");
+      const old = state.cart[0]!;
+      // Simulate a concurrent catalogue edit by the seller.
+      await db.catalogProduct.update({
+        where: { id: product.id },
+        data: { price: "12.5", revision: { increment: 1 } },
+      });
+      await expect(reserve(old.price)).rejects.toMatchObject({ status: 409 });
+      const review = await productOrders.refreshSelection(visitor, businessId, [
+        old,
+      ]);
+      expect(productOrders.productChange(old, review)).toMatchObject({
+        id: product.id,
+      });
+      await click("Siparişi incele");
+      await click("İşletmeden teslimi onayla");
+      expect(view().some((a) => a.label === "Siparişi incele")).toBe(false);
+      const price = review[0]!.price;
+      await expect(reserve(price, 2)).rejects.toMatchObject({ status: 409 });
+      const mixed = await reserve(price);
+      expect(
+        await db.appointment.findUniqueOrThrow({ where: { id: mixed.id } }),
+      ).toMatchObject({
+        businessId,
+        serviceId,
+        staffId,
+        locationId,
+        startsAt: new Date(slot.startsAt),
+        requestedProducts: [
+          { productId: product.id, price: "12.50", quantity: 1 },
+        ],
+      });
+      expect(state.cart[0]!.price).toBe(old.price);
+      await click("Yeni fiyatı kabul et");
+      await click("Siparişi incele");
+      drop = true;
+      await click("İşletmeden teslimi onayla");
+      expect(drop).toBe(false);
+      const requestId = state.pending!;
+      expect(requestId).toBeTruthy();
+      await click("Aynı siparişi tekrar sorgula ve gönder");
+      expect(state.cart).toEqual([]);
+      const first = state.orders!.items[0]!;
+      expect(await db.productOrder.count({ where: { businessId } })).toBe(1);
+      const payload = {
+        requestId,
+        currency: "TRY",
+        products: [{ productId: product.id, price, quantity: 1 }],
+      };
+      await expect(
+        visitor.request(path, "POST", {
+          ...payload,
+          products: [{ ...payload.products[0], quantity: 2 }],
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await second.request("/product-orders")).toMatchObject({
+        items: [],
+      });
+      await expect(
+        second.request(path + "/" + first.id + "/cancel", "POST"),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(vendor.request(path)).rejects.toMatchObject({ status: 403 });
+      const rival = await second.request<{ id: string }>(path, "POST", {
+        ...payload,
+        requestId: randomUUID(),
+      });
+      expect(await stockLeft()).toBe("1");
+      await client.request(financial + "/cash-shift", "POST", {
+        amountMinor: "5000",
+        currency: "TRY",
+        requestId: randomUUID(),
+      });
+      const deliver = (id: string) =>
+        client.request<{ ticketId: string }>(
+          path + "/" + id + "/deliver",
+          "POST",
+        );
+      const race = await Promise.allSettled([
+        deliver(first.id),
+        deliver(rival.id),
+      ]);
+      expect(race.filter((r) => r.status === "rejected")).toMatchObject([
+        { reason: { status: 409 } },
+      ]);
+      const winner = race.find((r) => r.status === "fulfilled")!;
+      const { ticketId } = winner.value;
+      expect(ticketId).toBeTruthy();
+      expect(await stockLeft()).toBe("0");
+      const losing = race[0]!.status === "rejected" ? first : rival;
+      expect(
+        await client.request(path + "/" + losing.id + "/cancel", "POST"),
+      ).toMatchObject({ status: "CANCELLED" });
+      expect(await stockLeft()).toBe("0");
+      expect(
+        await productOrders.refreshSelection(visitor, businessId, [old]),
+      ).toMatchObject([{ availability: "OUT_OF_STOCK" }]);
+      await expect(
+        visitor.request(path, "POST", { ...payload, requestId: randomUUID() }),
+      ).rejects.toMatchObject({ status: 409 });
+      const pay = {
+        method: "POS",
+        amountMinor: "1250",
+        requestId: randomUUID(),
+      };
+      const collect = () =>
+        client.request<{ id: string }>(
+          financial + "/retail-tickets/" + ticketId + "/collection",
+          "POST",
+          pay,
+        );
+      const entry = await collect();
+      expect((await collect()).id).toBe(entry.id);
+      const refund = {
+        requestId: randomUUID(),
+        quantity: 1,
+        restock: true,
+        reason: "Synthetic return",
+        allocations: [{ originalEntryId: entry.id, amountMinor: "1250" }],
+      };
+      const restore = () =>
+        client.request<{ id: string }>(
+          financial + "/tickets/" + ticketId + "/lines/1/returns",
+          "POST",
+          refund,
+        );
+      const receipt = await restore();
+      expect(receipt).toMatchObject({ restocked: true, waivedMinor: "0" });
+      expect((await restore()).id).toBe(receipt.id);
+      expect(await stockLeft()).toBe("1");
+      return;
+    }
     const originalWeek = await businessWeek.read(client, businessId);
     const proposed = businessWeek.edit(originalWeek, day.weekday - 1, {
       closeTime: "20:00",
@@ -1899,4 +2135,4 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     await app?.close();
     vi.unstubAllEnvs();
   }
-}, 30_000);
+}
