@@ -1,3 +1,4 @@
+import { activeWindow } from "./visual-window";
 import type {
   MvpVisualSession,
   PhotoCapability,
@@ -114,7 +115,8 @@ export function visibleVisualReport(
     !session.model.trim() ||
     !Number.isSafeInteger(session.attempts) ||
     session.attempts < 1 ||
-    !(Date.parse(session.expiresAt) > now)
+    session.attempts > 3 ||
+    !activeWindow(session.expiresAt, now)
   )
     return null;
   const out = session.output;
@@ -169,7 +171,7 @@ export function reportPreviewUri(
     preview?.area !== session.area ||
     preview?.sessionId !== session.id ||
     preview.attempts !== session.attempts ||
-    !(Date.parse(preview.expiresAt) > now) ||
+    !activeWindow(preview.expiresAt, now) ||
     Date.parse(preview.expiresAt) > Date.parse(session.expiresAt) ||
     typeof preview.jpeg !== "string" ||
     preview.jpeg.length > 8000000 ||

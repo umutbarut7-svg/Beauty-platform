@@ -1,13 +1,9 @@
 import type { MvpVisualSession, VisualArea } from "@beauty-platform/types";
+import { visibleVisualReport } from "./visual-report-view";
 import { scopedVisualPhoto } from "./visual-photo-picker";
 
-export function activeWindow(expiresAt: unknown, now = Date.now()) {
-  return (
-    typeof expiresAt === "string" &&
-    /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(expiresAt) &&
-    Date.parse(expiresAt) > now
-  );
-}
+import { activeWindow } from "./visual-window";
+export { activeWindow };
 
 export function validSession(
   session: MvpVisualSession,
@@ -28,6 +24,41 @@ export function validSession(
         session.attempts < previous.attempts))
   )
     return false;
+  if (previous) {
+    // The API commits the result once per attempt. Never carry draft answers
+    // or service matches over to different questions or a different plan.
+    if (previous.status === "PLAN" && session.attempts !== previous.attempts)
+      return false;
+    if (
+      previous.attempts === session.attempts &&
+      previous.status !== "RUNNING"
+    ) {
+      if (previous.status !== session.status) return false;
+      if (session.status === "PLAN" || session.status === "NEEDS_INFORMATION") {
+        const before = visibleVisualReport(previous, now, area);
+        const after = visibleVisualReport(session, now, area);
+        if (
+          !before ||
+          !after ||
+          previous.model !== session.model ||
+          before.searchQuery !== after.searchQuery
+        )
+          return false;
+        for (const key of [
+          "steps",
+          "observations",
+          "limitations",
+          "questions",
+        ] as const) {
+          if (
+            before[key].length !== after[key].length ||
+            before[key].some((value, index) => value !== after[key][index])
+          )
+            return false;
+        }
+      }
+    }
+  }
   if (session.status === "CREATED")
     return (
       session.attempts === 0 &&
@@ -58,4 +89,21 @@ export function canAnalyze(
     answers.length === questions.length &&
     questions.every((_, i) => !!answers[i]?.trim() && answers[i]!.length <= 500)
   );
+}
+
+// Native and web timers can fire immediately above the signed 32-bit limit.
+// Check wall time again after each bounded interval, including after suspension.
+export function scheduleVisualExpiry(expiresAt: string, expire: () => void) {
+  const deadline = Date.parse(expiresAt);
+  let timer: ReturnType<typeof setTimeout>;
+  function arm() {
+    const remaining = deadline - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      expire();
+      return;
+    }
+    timer = setTimeout(arm, Math.min(remaining, 2147483647));
+  }
+  arm();
+  return () => clearTimeout(timer);
 }

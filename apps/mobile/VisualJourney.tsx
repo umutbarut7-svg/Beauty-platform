@@ -1,4 +1,9 @@
-import { activeWindow, validSession, canAnalyze } from "./visual-session-guard";
+import {
+  activeWindow,
+  validSession,
+  canAnalyze,
+  scheduleVisualExpiry,
+} from "./visual-session-guard";
 import { activeConsultations, activePhotoConsents } from "./visual-history";
 import { withUploadConsent } from "./visual-upload-consent";
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
@@ -323,25 +328,18 @@ export function VisualJourney({
   }, []);
   useEffect(() => {
     if (!session) return;
-    const expiry = Date.parse(session.expiresAt);
-    if (!Number.isFinite(expiry)) return;
-    const timer = setTimeout(
-      () => {
-        generation.current++;
-        setSession(null);
-        setAnswers([]);
-        clearMatches();
-        setConsultations(
-          (current) =>
-            current?.filter((item) => item.id !== session.id) ?? null,
-        );
-        setMessage(
-          "Danışmanlığın süresi doldu. Kayıtlı analiz ve öneriler artık gösterilmiyor.",
-        );
-      },
-      Math.max(0, expiry - Date.now()),
-    );
-    return () => clearTimeout(timer);
+    return scheduleVisualExpiry(session.expiresAt, () => {
+      generation.current++;
+      setSession(null);
+      setAnswers([]);
+      clearMatches();
+      setConsultations(
+        (current) => current?.filter((item) => item.id !== session.id) ?? null,
+      );
+      setMessage(
+        "Danışmanlığın süresi doldu. Kayıtlı analiz ve öneriler artık gösterilmiyor.",
+      );
+    });
   }, [session?.id, session?.expiresAt, clearMatches]);
   const reportCapabilityError = useEffectEvent((error: unknown) => {
     if (error instanceof ApiError && error.status === 401) report(error);
@@ -619,6 +617,7 @@ export function VisualJourney({
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     // Only while visible, verify continued access without starting another analysis.
+    const snapshot = session;
     async function check(id: string, attempts: number, status: string) {
       try {
         const fresh = await api.request<MvpVisualSession>(
@@ -626,10 +625,10 @@ export function VisualJourney({
         );
         if (!live || generation.current !== epoch) return;
         if (
-          fresh.id !== id ||
+          !validSession(fresh, area, snapshot) ||
           fresh.attempts !== attempts ||
           fresh.status !== status ||
-          !visibleVisualReport(fresh, Date.now(), area)
+          Date.parse(fresh.expiresAt) !== Date.parse(snapshot.expiresAt)
         ) {
           closeDenied();
           return;
