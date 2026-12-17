@@ -299,11 +299,8 @@
   height: 256px;
   max-width: none;
 }
-.oz-street-map::after {
-  content: "";
+.oz-street-marker {
   position: absolute;
-  left: 50%;
-  top: 50%;
   transform: translate(-50%, -50%);
   width: 18px;
   height: 18px;
@@ -596,4 +593,17 @@
   .oz-map-controls {
     gap: 0.3rem;
   }
+}
+
+.oz-street-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  text-align: center;
+  background: var(--raised);
+  color: var(--muted);
 }
