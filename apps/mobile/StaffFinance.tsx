@@ -1,7 +1,11 @@
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  ApiError,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitStaffRecovery } from "./sales-recovery";
@@ -383,7 +387,8 @@ function Details({
         try {
           const page = await readEarnings(api, businessId, staffId);
           if (current === epoch.current) setHistory(page);
-        } catch {
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) throw error;
           if (current === epoch.current)
             setMessage(
               "Kayıt doğrulandı. Geçmiş yüklenemedi. İşlemi tekrarlamadan hakedişleri yenileyin.",
@@ -391,6 +396,7 @@ function Details({
         }
       }
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
       if (current === epoch.current) {
         recovery?.invalidate();
         setMessage(

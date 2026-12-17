@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  ApiError,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   readCashDesk,
@@ -229,7 +233,8 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       try {
         await reload(current);
         if (current === epoch.current) setMessage(verified);
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) throw error;
         if (current !== epoch.current) return;
         setData(null);
         setChecked(false);
@@ -239,6 +244,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
         );
       }
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
       if (current === epoch.current) {
         setDraft(null);
         setRecovery(null);

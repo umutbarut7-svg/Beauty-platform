@@ -3,6 +3,7 @@ import { useState, useRef } from "react";
 import {
   cashRecovery as r,
   financialCash as c,
+  ApiError,
   formatMinorUnits,
   type MvpApiClient,
 } from "@beauty-platform/types";
@@ -148,7 +149,8 @@ export function BusinessCashDesk({
       try {
         await load();
         setNotice(success);
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) throw error;
         setJournal(null);
         setData(null);
         setNotice(

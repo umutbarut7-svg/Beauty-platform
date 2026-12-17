@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import {
   salesTicket,
+  ApiError,
   formatMinorUnits,
   type bookingBasket,
   type MvpApiClient,
@@ -268,6 +269,7 @@ function Panel({
         await onSaved?.();
       }
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
       if (current === epoch.current) {
         invalidateRecovery?.();
         setMessage("Kurtarma kayıtlarını kontrol edin; yeni adisyon açmayın.");

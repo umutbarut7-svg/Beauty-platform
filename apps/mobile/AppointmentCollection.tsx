@@ -148,7 +148,7 @@ function Panel({
       locked.current = false;
     };
   }, [api, initialData, pendingStore, scopeKey]);
-  async function refresh() {
+  async function refresh(verified = "") {
     if (locked.current) return;
     locked.current = true;
     const current = ++epoch.current;
@@ -160,8 +160,16 @@ function Panel({
       const next = await readAppointmentCollection(api, scope);
       if (current === epoch.current) {
         setData(next);
-        setMessage("");
+        setMessage(verified);
       }
+    } catch (error) {
+      if (!verified || (error instanceof ApiError && error.status === 401))
+        throw error;
+      if (current === epoch.current)
+        setMessage(
+          verified +
+            " Güncel bakiye yüklenemedi. İşlemi tekrarlamadan adisyon ve tahsilatı yenileyin.",
+        );
     } finally {
       if (current === epoch.current) locked.current = false;
     }
@@ -237,7 +245,8 @@ function Panel({
           setMessage(
             "Tahsilat kaydı doğrulandı. Güncel bakiye yüklenemedi. Ödemeyi tekrarlamayın. Adisyon ve tahsilatı yenileyin.",
           );
-          throw error;
+          if (error instanceof ApiError && error.status === 401) throw error;
+          return;
         }
         invalidateRecovery?.();
         setMessage(
@@ -297,7 +306,11 @@ function Panel({
                 pendingStore={ticketStore}
                 busy={busy}
                 run={run}
-                onSaved={refresh}
+                onSaved={() =>
+                  refresh(
+                    "Adisyon kaydı doğrulandı. Tahsilat ayrıca kaydedilir.",
+                  )
+                }
               />
             )}
           {data.ticket?.discountPercent && (
@@ -331,7 +344,7 @@ function Panel({
                 onPendingChange={() => setReturnRevision((n) => n + 1)}
                 busy={busy}
                 run={run}
-                onSaved={refresh}
+                onSaved={() => refresh("İade kaydı doğrulandı.")}
               />
             )}
           {data.ticket && data.currency === "TRY" && (
@@ -482,7 +495,7 @@ function Correction({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   writable: boolean;
-  refresh: () => Promise<void>;
+  refresh: (verified?: string) => Promise<void>;
 }) {
   const palette = useOrzellPalette();
   const [reason, setReason] = useState("");
@@ -524,7 +537,7 @@ function Correction({
           await refresh();
         throw error;
       }
-      await refresh();
+      await refresh("Tahsilat yöntemi düzeltildi.");
     }).finally(() => {
       locked.current = false;
     });
