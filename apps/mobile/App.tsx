@@ -2131,7 +2131,6 @@ export default function App() {
                                               },
                                             ],
                                       );
-                                      setPendingSlot(null);
                                     }
                                   : undefined
                               }
@@ -2379,9 +2378,9 @@ export default function App() {
                                   >
                                     <ProductPicture
                                       value={p.publicThumbnail}
-                                      size={40}
+                                      size={48}
                                     />
-                                    <View style={{ flex: 1 }}>
+                                    <View style={{ flex: 1, marginLeft: 8 }}>
                                       <Text style={{ fontWeight: "600" }}>
                                         {p.name}
                                       </Text>
@@ -2440,7 +2439,6 @@ export default function App() {
                                                 )
                                                 .filter((x) => x.quantity > 0),
                                             );
-                                            setPendingSlot(null);
                                           }}
                                         >
                                           <Text
@@ -2906,6 +2904,26 @@ export default function App() {
                                 </View>
                               </View>
                             )}
+                          {productConflict && selectedService && (
+                            <View style={styles.confirmCard}>
+                              <Text
+                                accessibilityRole="alert"
+                                style={styles.body}
+                              >
+                                Sepette fiyat veya stok değişti. Devam etmek
+                                için ürünleri kontrol et.
+                              </Text>
+                              {button(
+                                "Sepete dön",
+                                async () =>
+                                  workspaceScroll.current?.scrollTo({
+                                    y: 0,
+                                    animated: true,
+                                  }),
+                                true,
+                              )}
+                            </View>
+                          )}
                           {pendingSlot &&
                             selectedService &&
                             !productConflict && (

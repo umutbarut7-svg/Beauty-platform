@@ -3,11 +3,12 @@ import { formatPrice } from "./ui";
 import { useState } from "react";
 import { randomUUID } from "expo-crypto";
 import { View, Pressable } from "react-native";
-import { productOrders } from "@beauty-platform/types";
+import { productOrders, b2bPicture } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function ProductOrders(props: productOrders.Props) {
   const [state, set] = useState<productOrders.State>({ cart: [] });
+  const [expanded, expand] = useState<string>();
   const palette = useOrzellPalette();
   return (
     <View style={{ gap: 12 }}>
@@ -18,20 +19,57 @@ export function ProductOrders(props: productOrders.Props) {
         <View
           key={card.key}
           style={{
-            borderWidth: 1,
+            borderWidth: card.key === "catalog" ? 0 : 1,
             borderColor: palette.border,
             backgroundColor: palette.field,
             borderRadius: 18,
-            padding: 16,
+            padding: card.key === "catalog" ? 0 : 12,
             gap: 10,
+            marginBottom: 8,
           }}
         >
           {card.product ? (
             <View
-              style={{ flexDirection: "row", gap: 12, alignItems: "center" }}
+              style={{
+                flexDirection:
+                  expanded === card.key &&
+                  b2bPicture(card.product.publicThumbnail)
+                    ? "column"
+                    : "row",
+                alignItems: "center",
+                marginBottom: 6,
+              }}
             >
-              <ProductPicture value={card.product.publicThumbnail} />
-              <View style={{ flex: 1, gap: 3 }}>
+              {b2bPicture(card.product.publicThumbnail) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    card.title +
+                    (expanded === card.key
+                      ? " · fotoğrafı küçült"
+                      : " · fotoğrafı büyüt")
+                  }
+                  accessibilityState={{ expanded: expanded === card.key }}
+                  onPress={() =>
+                    expand((old) => (old === card.key ? undefined : card.key))
+                  }
+                >
+                  <ProductPicture
+                    value={card.product.publicThumbnail}
+                    size={expanded === card.key ? 192 : 90}
+                  />
+                </Pressable>
+              ) : (
+                <ProductPicture size={48} />
+              )}
+              <View
+                style={
+                  expanded === card.key &&
+                  b2bPicture(card.product.publicThumbnail)
+                    ? { alignSelf: "stretch", marginTop: 10, gap: 4 }
+                    : { flex: 1, marginLeft: 12, gap: 4 }
+                }
+              >
                 <Text style={{ fontSize: 16, fontWeight: "600" }}>
                   {card.title}
                 </Text>
@@ -59,7 +97,7 @@ export function ProductOrders(props: productOrders.Props) {
             ? [card.product.description].filter(Boolean)
             : card.lines
           ).map((line, i) => (
-            <Text key={i} style={{ color: palette.muted }}>
+            <Text key={i} style={{ color: palette.muted, marginBottom: 6 }}>
               {line}
             </Text>
           ))}
@@ -77,6 +115,7 @@ export function ProductOrders(props: productOrders.Props) {
                 onPress={a.click}
                 style={{
                   flexGrow: 1,
+                  marginHorizontal: 2,
                   minHeight: 44,
                   justifyContent: "center",
                   paddingHorizontal: 10,
