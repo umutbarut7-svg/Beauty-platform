@@ -2,6 +2,7 @@ import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
+  ApiError,
   bookingBasket,
   businessWeek as weekPlan,
   salonImport as setup,
@@ -908,10 +909,12 @@ function SetupImport({
   const [input, edit] = useState("");
   const [notice, notify] = useState("");
   const [plan, set] = useState<Awaited<ReturnType<typeof setup.preview>>>();
+  const [pendingReceipt, setPendingReceipt] = useState<setup.ImportReceipt>();
   const reset = (value: string) => {
     expand(undefined);
     edit(value);
     set(undefined);
+    setPendingReceipt(undefined);
     notify("");
   };
   async function action() {
@@ -932,10 +935,58 @@ function SetupImport({
       return;
     }
     set(undefined);
-    notify("Sonuç kesinleşmedi. Kayıtları yeniden önizleyin.");
-    await setup.apply(api, businessId, plan);
+    if (plan.digest && plan.sheet !== "Vardiyalar") {
+      setPendingReceipt({
+        businessId: plan.businessId,
+        sheet: plan.sheet,
+        digest: plan.digest,
+        count: plan.count,
+      });
+      notify(
+        "Sonuç kesinleşmedi. Aktarım sonucunu doğrulayın; yeniden onaylamayın.",
+      );
+    } else {
+      notify("Sonuç kesinleşmedi. Tüm vardiyaları yeniden önizleyin.");
+    }
+    try {
+      await setup.apply(api, businessId, plan);
+    } catch (error) {
+      // Preserve the global session-expiry behavior, but avoid presenting
+      // an unrelated payment/stock warning for an ambiguous setup response.
+      if (!plan.digest || (error instanceof ApiError && error.status === 401))
+        throw error;
+      if (error instanceof ApiError && error.status === 403)
+        notify("Bu aktarım için yetki doğrulanamadı. Yeniden onaylamayın.");
+      return;
+    }
+    setPendingReceipt(undefined);
     edit("");
     notify(plan.count + " satır aktarıldı.");
+    await reload();
+  }
+  async function verifyReceipt() {
+    if (!pendingReceipt) return;
+    let confirmed: boolean;
+    try {
+      confirmed = await setup.reconcile(api, businessId, pendingReceipt);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      notify(
+        error instanceof ApiError && error.status === 403
+          ? "Doğrulama için gerekli yetki yok."
+          : "Aktarım doğrulanamadı. Yazma isteği tekrarlanmadı; doğrulamayı yeniden deneyin.",
+      );
+      return;
+    }
+    setPendingReceipt(undefined);
+    if (!confirmed) {
+      notify(
+        "Başarı doğrulanamadı. Yeniden onaylamadan güncel kayıtları önizleyin.",
+      );
+      return;
+    }
+    edit("");
+    notify(pendingReceipt.count + " satırın aktarımı doğrulandı.");
     await reload();
   }
   const title = plan ? "Aktarımı onayla" : "Önizle";
@@ -943,6 +994,7 @@ function SetupImport({
 
   const [shown, toggle] = useState(false);
   const styles = useStyles();
+  const p = useOrzellPalette();
   return (
     <View style={styles.container}>
       <Pressable
@@ -956,76 +1008,104 @@ function SetupImport({
           Toplu salon aktarımı {shown ? "−" : "+"}
         </Text>
       </Pressable>
-      {shown && (
-        <>
-          <Text>{hint}</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {setup.sheets.map((x) => (
-              <Pressable
-                key={x}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityState={{ selected: x === sheet }}
-                onPress={() => {
-                  if (x !== sheet) {
-                    choose(x);
-                    reset("");
-                  }
-                }}
-                style={styles.button}
-              >
-                <Text style={styles.white}>
-                  {sheet === x ? "✓ " : ""}
-                  {x}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text>{setup.formats[sheet]}</Text>
-          {sheet === "Hizmetler" && (
-            <Text style={styles.modelHint}>{setup.modelHint}</Text>
-          )}
-          <TextInput
-            multiline
-            accessibilityLabel={sheet + " aktarım satırları"}
-            style={[styles.input, { minHeight: 100 }]}
-            editable={!busy}
-            autoCorrect={false}
-            value={input}
-            onChangeText={reset}
-          />
-          {plan?.groups
-            ? plan.groups.map((group, i) => (
-                <View key={i} style={styles.container}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: expanded === i }}
-                    style={styles.button}
-                    onPress={() => expand(expanded === i ? undefined : i)}
-                  >
-                    <Text style={styles.white}>
-                      {group.title}
-                      {expanded === i ? " −" : " +"}
-                    </Text>
-                  </Pressable>
-                  {expanded === i &&
-                    group.items.map((item, j) => <Text key={j}>{item}</Text>)}
-                </View>
-              ))
-            : plan?.labels.map((x, i) => <Text key={i}>{x}</Text>)}
-          {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
-          {input.trim() !== "" && plan?.count !== 0 && (
+      {shown &&
+        (pendingReceipt ? (
+          <View
+            style={{
+              padding: 14,
+              gap: 12,
+              borderRadius: 16,
+              backgroundColor: p.raised,
+              borderWidth: 1,
+              borderColor: p.border,
+            }}
+          >
+            <Text accessibilityRole="header" style={styles.heading}>
+              Aktarım sonucu
+            </Text>
+            <Text style={{ color: p.muted }}>
+              {pendingReceipt.sheet} · {pendingReceipt.count} yeni satır
+            </Text>
+            {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
             <Pressable
               accessibilityRole="button"
               disabled={busy}
               style={styles.button}
-              onPress={() => void run(action)}
+              onPress={() => void run(verifyReceipt)}
             >
-              <Text style={styles.white}>{title}</Text>
+              <Text style={styles.white}>Aktarım sonucunu doğrula</Text>
             </Pressable>
-          )}
-        </>
-      )}
+          </View>
+        ) : (
+          <>
+            <Text>{hint}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {setup.sheets.map((x) => (
+                <Pressable
+                  key={x}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: x === sheet }}
+                  onPress={() => {
+                    if (x !== sheet) {
+                      choose(x);
+                      reset("");
+                    }
+                  }}
+                  style={styles.button}
+                >
+                  <Text style={styles.white}>
+                    {sheet === x ? "✓ " : ""}
+                    {x}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text>{setup.formats[sheet]}</Text>
+            {sheet === "Hizmetler" && (
+              <Text style={styles.modelHint}>{setup.modelHint}</Text>
+            )}
+            <TextInput
+              multiline
+              accessibilityLabel={sheet + " aktarım satırları"}
+              style={[styles.input, { minHeight: 100 }]}
+              editable={!busy}
+              autoCorrect={false}
+              value={input}
+              onChangeText={reset}
+            />
+            {plan?.groups
+              ? plan.groups.map((group, i) => (
+                  <View key={i} style={styles.container}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: expanded === i }}
+                      style={styles.button}
+                      onPress={() => expand(expanded === i ? undefined : i)}
+                    >
+                      <Text style={styles.white}>
+                        {group.title}
+                        {expanded === i ? " −" : " +"}
+                      </Text>
+                    </Pressable>
+                    {expanded === i &&
+                      group.items.map((item, j) => <Text key={j}>{item}</Text>)}
+                  </View>
+                ))
+              : plan?.labels.map((x, i) => <Text key={i}>{x}</Text>)}
+            {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
+            {input.trim() !== "" && plan?.count !== 0 && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                style={styles.button}
+                onPress={() => void run(action)}
+              >
+                <Text style={styles.white}>{title}</Text>
+              </Pressable>
+            )}
+          </>
+        ))}
     </View>
   );
 }

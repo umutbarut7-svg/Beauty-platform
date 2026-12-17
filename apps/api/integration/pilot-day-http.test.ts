@@ -753,7 +753,41 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
         "Different\tClient\t+905550000101\t",
       ),
     ).rejects.toThrow(/çakışma/);
+    // Recovery verifies the exact atomic audit receipt. Before confirmation
+    // there is no success proof, and other actors/tenants cannot claim it.
+    expect(await salonImport.reconcile(client, businessId, contacts)).toBe(
+      false,
+    );
+    await expect(
+      salonImport.reconcile(visitor, businessId, contacts),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      await salonImport.reconcile(vendor, supplier.businessId, {
+        ...contacts,
+        businessId: supplier.businessId,
+      }),
+    ).toBe(false);
     await salonImport.apply(client, businessId, contacts);
+    expect(await salonImport.reconcile(client, businessId, contacts)).toBe(
+      true,
+    );
+    expect(
+      await salonImport.reconcile(vendor, supplier.businessId, {
+        ...contacts,
+        businessId: supplier.businessId,
+      }),
+    ).toBe(false);
+    expect(
+      await db.auditLog.count({
+        where: {
+          businessId,
+          actorId: buyer.owner.id,
+          action: "salon.setup_import",
+          correlationId: "salon-setup:" + contacts.digest,
+          result: "SUCCEEDED",
+        },
+      }),
+    ).toBe(1);
     expect(
       await db.businessCustomer.findFirstOrThrow({
         where: { businessId, email },

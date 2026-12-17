@@ -41,11 +41,16 @@ class Draft {
   @IsString() @IsIn(Object.keys(permissions)) sheet!: keyof typeof permissions;
   @IsString() @MaxLength(30000) input!: string;
 }
+class ReceiptQuery {
+  @IsString() @IsIn(Object.keys(permissions)) sheet!: keyof typeof permissions;
+  @IsString() @Matches(/^[a-f0-9]{64}$/) digest!: string;
+}
 class Approval extends Draft {
   @IsString() @Matches(/^[a-f0-9]{64}$/) digest!: string;
 }
 const hash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const receiptId = (digest: string) => "salon-setup:" + digest;
 const slug = (name: string) =>
   normalizeSlug(name).slice(0, 58).replace(/-+$/, "") +
   "-" +
@@ -81,6 +86,53 @@ export class SalonImportController {
     @Body() dto: Approval,
   ) {
     return this.execute(u, b, dto, dto.digest);
+  }
+  // Read-only recovery of an ambiguous confirmation. A missing receipt
+  // never proves that a write failed and must not trigger an automatic retry.
+  @Post("receipt")
+  @Header("Cache-Control", "private, no-store")
+  async receipt(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() { sheet, digest }: ReceiptQuery,
+  ) {
+    if (!Object.hasOwn(permissions, sheet) || !/^[a-f0-9]{64}$/.test(digest))
+      throw new BadRequestException();
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      for (const permission of permissions[sheet])
+        await this.access.assertBusinessAccess(u, businessId, permission, tx);
+      if (u.role === "STAFF") throw new ForbiddenException();
+      const rows = await tx.auditLog.findMany({
+        where: {
+          businessId,
+          actorId: u.id,
+          actorType: "USER",
+          action: "salon.setup_import",
+          resourceType: "Business",
+          resourceId: businessId,
+          result: "SUCCEEDED",
+          correlationId: receiptId(digest),
+        },
+        select: { metadata: true },
+        take: 2,
+      });
+      const metadata = rows.length === 1 ? rows[0]?.metadata : null;
+      const count =
+        metadata &&
+        typeof metadata === "object" &&
+        !Array.isArray(metadata) &&
+        metadata.sheet === sheet
+          ? metadata.count
+          : null;
+      if (
+        typeof count === "number" &&
+        Number.isInteger(count) &&
+        count > 0 &&
+        count <= (sheet === "Uzmanlık" ? 100 : 50)
+      )
+        return { businessId, sheet, digest, state: "CONFIRMED", count };
+      return { businessId, sheet, digest, state: "UNVERIFIED" };
+    });
   }
   private async execute(
     u: AuthenticatedUser,
@@ -475,6 +527,7 @@ export class SalonImportController {
             resourceType: "Business",
             resourceId: businessId,
             result: "SUCCEEDED",
+            correlationId: receiptId(digest),
             metadata: { sheet, count },
           },
         });

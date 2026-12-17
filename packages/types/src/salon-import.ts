@@ -479,3 +479,43 @@ export async function apply(api: Api, b: string, plan: Preview) {
   if (r.businessId !== b || r.digest !== plan.digest || r.count !== plan.count)
     throw new Error("Aktarım sonucu doğrulanamadı.");
 }
+
+// Recovery is tied to the exact reviewed actor/tenant operation on the
+// server. It never carries the original import rows or retries a write.
+export type ImportReceipt = Pick<
+  Preview,
+  "businessId" | "sheet" | "digest" | "count"
+>;
+
+export async function reconcile(api: Api, b: string, plan: ImportReceipt) {
+  if (
+    plan.businessId !== b ||
+    plan.sheet === "Vardiyalar" ||
+    !sheets.includes(plan.sheet) ||
+    !plan.digest ||
+    !/^[a-f0-9]{64}$/.test(plan.digest) ||
+    !Number.isInteger(plan.count) ||
+    plan.count < 1 ||
+    plan.count > limit(plan.sheet)
+  )
+    throw new Error("Aktarım doğrulaması için önizleme gerekli.");
+  const response = await api.request<{
+    businessId: string;
+    sheet: Sheet;
+    digest: string;
+    state: "CONFIRMED" | "UNVERIFIED";
+    count?: number;
+  }>(endpoint(b) + "/setup-import/receipt", "POST", {
+    sheet: plan.sheet,
+    digest: plan.digest,
+  });
+  if (
+    response.businessId !== b ||
+    response.sheet !== plan.sheet ||
+    response.digest !== plan.digest ||
+    (response.state !== "CONFIRMED" && response.state !== "UNVERIFIED") ||
+    (response.state === "CONFIRMED" && response.count !== plan.count)
+  )
+    throw new Error("Aktarım doğrulaması eşleşmedi.");
+  return response.state === "CONFIRMED";
+}

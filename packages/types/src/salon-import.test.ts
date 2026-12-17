@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { apply, preview, parse } from "./salon-import.js";
+import { apply, preview, parse, reconcile } from "./salon-import.js";
 import type { Hour, Schedule } from "./business-schedule.js";
 const team = "Test\tKişi\tİsim\tMerkez\tEVET";
 it("rejects ambiguous personnel and invalid or duplicate service rows before a request", () => {
@@ -282,4 +282,66 @@ it("preflights all three pilot experts before any assignment and refreshes parti
   expect(
     (await preview({ request }, businessId, "Vardiyalar", input)).count,
   ).toBe(0);
+});
+
+it("reconciles only through the receipt endpoint and never resends raw import rows", async () => {
+  const digest = "a".repeat(64);
+  const plan = {
+    businessId: "b",
+    sheet: "Müşteriler",
+    digest,
+    count: 2,
+    input: "private rows",
+  } as const;
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({
+      businessId: "b",
+      sheet: plan.sheet,
+      digest,
+      state: "CONFIRMED",
+      count: 2,
+    })
+    .mockResolvedValueOnce({
+      businessId: "b",
+      sheet: plan.sheet,
+      digest,
+      state: "UNVERIFIED",
+    });
+  await expect(reconcile({ request }, "b", plan)).resolves.toBe(true);
+  await expect(reconcile({ request }, "b", plan)).resolves.toBe(false);
+  expect(request.mock.calls).toEqual(
+    Array(2).fill([
+      "/businesses/b/setup-import/receipt",
+      "POST",
+      { sheet: plan.sheet, digest },
+    ]),
+  );
+  await expect(reconcile({ request }, "other", plan)).rejects.toThrow();
+  await expect(
+    reconcile({ request }, "b", { ...plan, sheet: "Vardiyalar" }),
+  ).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+it("rejects a receipt with a mismatched tenant, sheet, digest or committed count", async () => {
+  const digest = "a".repeat(64);
+  const plan = {
+    businessId: "b",
+    sheet: "Personel",
+    digest,
+    count: 1,
+  } as const;
+  const result = { ...plan, state: "CONFIRMED" };
+  for (const mismatch of [
+    { businessId: "other" },
+    { sheet: "Hizmetler" },
+    { digest: "b".repeat(64) },
+    { count: 2 },
+    { state: "UNKNOWN" },
+  ]) {
+    const request = vi.fn().mockResolvedValue({ ...result, ...mismatch });
+    await expect(reconcile({ request }, "b", plan)).rejects.toThrow(
+      "Aktarım doğrulaması eşleşmedi.",
+    );
+  }
 });
