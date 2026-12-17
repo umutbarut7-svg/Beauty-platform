@@ -236,6 +236,15 @@ export class VisualService {
               : "RUNTIME_PROBE_REQUIRED",
     };
   }
+  capabilities() {
+    // This only reads configuration and provider admission readiness. It never
+    // starts a provider request, accesses a photo, creates consent or incurs cost.
+    return {
+      items: (["HAIR", "SKIN", "NAIL"] as const).map((area) =>
+        this.capability(area),
+      ),
+    };
+  }
   private enabled(area: VisualArea = "HAIR") {
     assertMvpEnabled();
     const policy = photoPolicy(area);

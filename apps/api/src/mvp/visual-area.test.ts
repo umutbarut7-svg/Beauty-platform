@@ -84,6 +84,14 @@ it("rejects unsupported policy queries and checks current owner, area and notice
     area: "HAIR",
     available: true,
   });
+  expect(service.capabilities()).toMatchObject({
+    items: [
+      { area: "HAIR", available: true },
+      { area: "SKIN", available: false, policy: null },
+      { area: "NAIL", available: false, policy: null },
+    ],
+  });
+  expect(findFirst).not.toHaveBeenCalled();
   await expect(
     service.assertUploadConsent(
       { id: "owner", role: "CUSTOMER", email: "owner@example.test" },

@@ -144,7 +144,7 @@ import type { TicketDraft } from "./sales-ticket";
 import type { CollectionCommand } from "./appointment-collection";
 import { parsePassportPage, appendPassportPage } from "./passport-page";
 import { PassportAssistant } from "./PassportAssistant";
-import { VisualJourney } from "./VisualJourney";
+import { VisualJourney, VisualReadiness } from "./VisualJourney";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
 import {
   AppText as Text,
@@ -2953,179 +2953,193 @@ export default function App() {
                       />
                     </>
                   }
-                  visual={[...areas]
-                    .filter((area) => included(choice, area))
-                    .sort(
-                      (a, b) =>
-                        Number(b === reportFocused) -
-                        Number(a === reportFocused),
-                    )
-                    .map((area) => {
-                      const details = {
-                        hair: {
-                          api: "HAIR",
-                          label: "Saç",
-                          title: "Saçına özel bakım",
-                        },
-                        skin: {
-                          api: "SKIN",
-                          label: "Cilt",
-                          title: "Cildine özel bakım",
-                        },
-                        nail: {
-                          api: "NAIL",
-                          label: "Tırnak",
-                          title: "Tırnaklarına özel bakım",
-                        },
-                      } as const;
-                      const detail = details[area];
-                      const values = visualInputs[area] ?? {
-                        intent: "",
-                        target: "",
-                      };
-                      const updateInput = (
-                        key: "intent" | "target",
-                        value: string,
-                      ) =>
-                        setVisualInputs((prev) => ({
-                          ...prev,
-                          [area]: {
-                            ...(prev[area] ?? { intent: "", target: "" }),
-                            [key]: value,
-                          },
-                        }));
-                      return (
-                        <View
-                          key={area}
-                          style={[styles.card, { marginBottom: 10 }]}
-                        >
-                          <VisualJourney
-                            key={user.id + ":" + area}
-                            area={detail.api}
-                            fields={
-                              <>
-                                {input(
-                                  detail.label + " isteğin",
-                                  values.intent,
-                                  (value) => updateInput("intent", value),
-                                )}
-                                {input(
-                                  detail.label + " hedefin",
-                                  values.target,
-                                  (value) => updateInput("target", value),
-                                )}
-                              </>
-                            }
-                            api={api}
-                            intent={values.intent}
-                            target={values.target}
-                            busy={busy}
-                            run={run}
-                            report={report}
-                            focusReport={() => {
-                              setReportFocused(area);
-                              setPlanFirst(false);
-                              workspaceScroll.current?.scrollTo({
-                                y: 0,
-                                animated: false,
-                              });
-                            }}
-                            onReportClosed={() => {
-                              setReportFocused((current) =>
-                                current === area ? null : current,
-                              );
-                              planEditor.current?.revoke(area);
-                            }}
-                            onPlan={(step) => {
-                              if (!planEditor.current?.suggest(step, area)) {
-                                setNotice(
-                                  "Önce açık düzenlemeyi bitir veya takvimi yeniden yükle.",
-                                );
-                                return;
-                              }
-                              setReportFocused(null);
-                              setPlanFirst(true);
-                              workspaceScroll.current?.scrollTo({
-                                y: 0,
-                                animated: false,
-                              });
-                            }}
-                            browse={browsePlan}
-                            onCategories={() => {
-                              openDock("discover");
-                              setDiscoveryQuery("");
-                              setDiscoveryCategory(null);
-                              setDiscoveryMode("service");
-                              clearDiscoveryResults();
-                            }}
-                            onPassport={(section) => {
-                              openDock("passport");
-                              setPassportStart(section);
-                              setPassportArea(detail.api);
-                            }}
-                            onExplore={(query) => {
-                              openDock("discover");
-                              setDiscoveryMode("service");
-                              setDiscoveryCategory(null);
-                              clearDiscoveryResults();
-                              setDiscoveryQuery(query);
-                            }}
-                            choose={async (business, serviceId) => {
-                              if (!serviceId) return;
-                              const value = await api.request<MvpCatalog>(
-                                "/mvp/v1/catalog/" +
-                                  encodeURIComponent(business.id),
-                              );
-                              if (
-                                !canBookSharedSelection(value, {
-                                  businessId: business.id,
-                                  serviceId,
-                                })
-                              ) {
-                                setNotice(
-                                  "Hizmet veya uzman artık uygun değil. Keşfet’ten başka bir seçenek seçebilirsin.",
-                                );
-                                return;
-                              }
-                              await choose(
-                                business,
-                                serviceId,
-                                undefined,
-                                value,
-                              );
-                            }}
-                            restoreContext={(
-                              restoredIntent,
-                              restoredTarget,
-                            ) => {
+                  visual={
+                    <VisualReadiness
+                      key={user.id}
+                      api={api}
+                      busy={busy}
+                      run={run}
+                    >
+                      {(readiness) =>
+                        [...areas]
+                          .filter((area) => included(choice, area))
+                          .sort(
+                            (a, b) =>
+                              Number(b === reportFocused) -
+                              Number(a === reportFocused),
+                          )
+                          .map((area) => {
+                            const details = {
+                              hair: {
+                                api: "HAIR",
+                                label: "Saç",
+                                title: "Saçına özel bakım",
+                              },
+                              skin: {
+                                api: "SKIN",
+                                label: "Cilt",
+                                title: "Cildine özel bakım",
+                              },
+                              nail: {
+                                api: "NAIL",
+                                label: "Tırnak",
+                                title: "Tırnaklarına özel bakım",
+                              },
+                            } as const;
+                            const detail = details[area];
+                            const values = visualInputs[area] ?? {
+                              intent: "",
+                              target: "",
+                            };
+                            const updateInput = (
+                              key: "intent" | "target",
+                              value: string,
+                            ) =>
                               setVisualInputs((prev) => ({
                                 ...prev,
                                 [area]: {
-                                  intent: restoredIntent,
-                                  target: restoredTarget,
+                                  ...(prev[area] ?? { intent: "", target: "" }),
+                                  [key]: value,
                                 },
                               }));
-                            }}
-                          >
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                gap: 9,
-                                alignItems: "center",
-                              }}
-                            >
-                              <StudioIcon name="spark" size={20} />
-                              <Text
-                                accessibilityRole="header"
-                                style={styles.heading}
+                            return (
+                              <View
+                                key={area}
+                                style={[styles.card, { marginBottom: 10 }]}
                               >
-                                {detail.title}
-                              </Text>
-                            </View>
-                          </VisualJourney>
-                        </View>
-                      );
-                    })}
+                                <VisualJourney
+                                  key={user.id + ":" + area}
+                                  area={detail.api}
+                                  readiness={readiness}
+                                  fields={
+                                    <>
+                                      {input(
+                                        detail.label + " isteğin",
+                                        values.intent,
+                                        (value) => updateInput("intent", value),
+                                      )}
+                                      {input(
+                                        detail.label + " hedefin",
+                                        values.target,
+                                        (value) => updateInput("target", value),
+                                      )}
+                                    </>
+                                  }
+                                  api={api}
+                                  intent={values.intent}
+                                  target={values.target}
+                                  busy={busy}
+                                  run={run}
+                                  report={report}
+                                  focusReport={() => {
+                                    setReportFocused(area);
+                                    setPlanFirst(false);
+                                    workspaceScroll.current?.scrollTo({
+                                      y: 0,
+                                      animated: false,
+                                    });
+                                  }}
+                                  onReportClosed={() => {
+                                    setReportFocused((current) =>
+                                      current === area ? null : current,
+                                    );
+                                    planEditor.current?.revoke(area);
+                                  }}
+                                  onPlan={(step) => {
+                                    if (
+                                      !planEditor.current?.suggest(step, area)
+                                    ) {
+                                      setNotice(
+                                        "Önce açık düzenlemeyi bitir veya takvimi yeniden yükle.",
+                                      );
+                                      return;
+                                    }
+                                    setReportFocused(null);
+                                    setPlanFirst(true);
+                                    workspaceScroll.current?.scrollTo({
+                                      y: 0,
+                                      animated: false,
+                                    });
+                                  }}
+                                  browse={browsePlan}
+                                  onCategories={() => {
+                                    openDock("discover");
+                                    setDiscoveryQuery("");
+                                    setDiscoveryCategory(null);
+                                    setDiscoveryMode("service");
+                                    clearDiscoveryResults();
+                                  }}
+                                  onPassport={(section) => {
+                                    openDock("passport");
+                                    setPassportStart(section);
+                                    setPassportArea(detail.api);
+                                  }}
+                                  onExplore={(query) => {
+                                    openDock("discover");
+                                    setDiscoveryMode("service");
+                                    setDiscoveryCategory(null);
+                                    clearDiscoveryResults();
+                                    setDiscoveryQuery(query);
+                                  }}
+                                  choose={async (business, serviceId) => {
+                                    if (!serviceId) return;
+                                    const value = await api.request<MvpCatalog>(
+                                      "/mvp/v1/catalog/" +
+                                        encodeURIComponent(business.id),
+                                    );
+                                    if (
+                                      !canBookSharedSelection(value, {
+                                        businessId: business.id,
+                                        serviceId,
+                                      })
+                                    ) {
+                                      setNotice(
+                                        "Hizmet veya uzman artık uygun değil. Keşfet’ten başka bir seçenek seçebilirsin.",
+                                      );
+                                      return;
+                                    }
+                                    await choose(
+                                      business,
+                                      serviceId,
+                                      undefined,
+                                      value,
+                                    );
+                                  }}
+                                  restoreContext={(
+                                    restoredIntent,
+                                    restoredTarget,
+                                  ) => {
+                                    setVisualInputs((prev) => ({
+                                      ...prev,
+                                      [area]: {
+                                        intent: restoredIntent,
+                                        target: restoredTarget,
+                                      },
+                                    }));
+                                  }}
+                                >
+                                  <View
+                                    style={{
+                                      flexDirection: "row",
+                                      gap: 9,
+                                      alignItems: "center",
+                                    }}
+                                  >
+                                    <StudioIcon name="spark" size={20} />
+                                    <Text
+                                      accessibilityRole="header"
+                                      style={styles.heading}
+                                    >
+                                      {detail.title}
+                                    </Text>
+                                  </View>
+                                </VisualJourney>
+                              </View>
+                            );
+                          })
+                      }
+                    </VisualReadiness>
+                  }
                 />
               </>
             )}

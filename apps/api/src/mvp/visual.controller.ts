@@ -84,6 +84,11 @@ export class VisualController {
   ) {
     return this.visual.capability(area);
   }
+  @Get("photos/policies")
+  @Header("Cache-Control", "private, no-store")
+  policies() {
+    return this.visual.capabilities();
+  }
   @Post("photos/consents") consent(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: PhotoConsentDto,

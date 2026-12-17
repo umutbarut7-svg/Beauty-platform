@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { MvpVisualSession } from "@beauty-platform/types";
-import { visibleVisualReport } from "./visual-report-view";
+import { readAreaReadiness, visibleVisualReport } from "./visual-report-view";
 const report: NonNullable<MvpVisualSession["output"]> = {
   status: "PLAN",
   observations: ["Görsel gözlem"],
@@ -35,4 +35,27 @@ it("displays the actual report and limitations only for the current matching, un
   expect(
     visibleVisualReport({ ...session, expiresAt: "invalid" }, now),
   ).toBeNull();
+});
+
+it("reads all three independent policy states in one non-writing request and fails closed", async () => {
+  const hair = {
+    area: "HAIR",
+    available: true,
+    policy: { version: "reviewed", notice: "İzin", retentionHours: 1 },
+  };
+  const skin = { area: "SKIN", available: false, policy: null };
+  const nail = { area: "NAIL", available: true, policy: null };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ items: [nail, hair, skin] })
+    .mockResolvedValueOnce({ items: [hair, hair, skin] })
+    .mockResolvedValueOnce({ items: [hair, skin] });
+  expect(await readAreaReadiness({ request })).toMatchObject({
+    HAIR: { available: true, policy: { version: "reviewed" } },
+    SKIN: { available: false, policy: null },
+    NAIL: { available: false, policy: null },
+  });
+  expect(request.mock.calls[0]).toEqual(["/mvp/v1/photos/policies"]);
+  await expect(readAreaReadiness({ request })).rejects.toThrow();
+  await expect(readAreaReadiness({ request })).rejects.toThrow();
 });

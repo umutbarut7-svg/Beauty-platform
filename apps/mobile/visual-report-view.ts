@@ -2,6 +2,7 @@ import type {
   MvpVisualSession,
   PhotoCapability,
   VisualArea,
+  MvpApiClient,
 } from "@beauty-platform/types";
 
 // A readiness response is useful only for the explicitly requested area.
@@ -26,6 +27,34 @@ export function areaCapability(raw: unknown, expected: VisualArea) {
     policy: null,
     reason: "AREA_READINESS_REQUIRED",
   };
+}
+
+const visualAreas = ["HAIR", "SKIN", "NAIL"] as const;
+export type AreaReadiness = Record<VisualArea, PhotoCapability>;
+export function closedAreaReadiness(): AreaReadiness {
+  return {
+    HAIR: areaCapability(null, "HAIR"),
+    SKIN: areaCapability(null, "SKIN"),
+    NAIL: areaCapability(null, "NAIL"),
+  };
+}
+export async function readAreaReadiness(
+  api: Pick<MvpApiClient, "request">,
+): Promise<AreaReadiness> {
+  const raw: unknown = await api.request("/mvp/v1/photos/policies");
+  const items = (raw as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items) || items.length !== 3)
+    throw new Error("Analiz alanlarının durumu doğrulanamadı.");
+  const result = closedAreaReadiness();
+  for (const area of visualAreas) {
+    const rows = items.filter(
+      (row: unknown) => (row as PhotoCapability | null)?.area === area,
+    );
+    if (rows.length !== 1)
+      throw new Error("Analiz alanlarının durumu doğrulanamadı.");
+    result[area] = areaCapability(rows[0], area);
+  }
+  return result;
 }
 
 // The server owns consent and attribution. Reject incomplete or stale responses

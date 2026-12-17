@@ -11,7 +11,13 @@ import {
 } from "react";
 import { ApiError } from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
-import { areaCapability, visibleVisualReport } from "./visual-report-view";
+import {
+  areaCapability,
+  closedAreaReadiness,
+  readAreaReadiness,
+  visibleVisualReport,
+  type AreaReadiness,
+} from "./visual-report-view";
 import {
   AppState,
   Platform,
@@ -53,8 +59,65 @@ const areaDetails = {
       "Yalnızca tırnaklarını ve yakın çevresini, eşit gün ışığında ve filtresiz kadraja al.",
   },
 } as const;
+type ReadinessSnapshot = { checking: boolean; areas: AreaReadiness };
+export function VisualReadiness({
+  api,
+  busy,
+  run,
+  children,
+}: {
+  api: MvpApiClient;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  children: (readiness: ReadinessSnapshot | null) => ReactNode;
+}) {
+  const [snapshot, setSnapshot] = useState<ReadinessSnapshot | null>(null);
+  const revision = useRef(0);
+  const styles = useStyles();
+  useEffect(
+    () => () => {
+      revision.current++;
+    },
+    [],
+  );
+  async function refresh() {
+    const request = ++revision.current;
+    // Invalidate old admission notices and acknowledgements while fetching.
+    setSnapshot({ checking: true, areas: closedAreaReadiness() });
+    try {
+      const areas = await readAreaReadiness(api);
+      if (request === revision.current) setSnapshot({ checking: false, areas });
+    } catch (error) {
+      if (request === revision.current) {
+        setSnapshot({ checking: false, areas: closedAreaReadiness() });
+        throw error;
+      }
+    }
+  }
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() => void run(refresh)}
+        style={styles.button}
+      >
+        <Text style={styles.white}>
+          {snapshot?.checking
+            ? "Analiz durumları kontrol ediliyor…"
+            : snapshot
+              ? "Üç alanın durumunu yenile"
+              : "Saç, cilt ve tırnak durumunu kontrol et"}
+        </Text>
+      </Pressable>
+      {children(snapshot)}
+    </>
+  );
+}
+
 export function VisualJourney({
   area = "HAIR",
+  readiness,
   fields,
   api,
   intent,
@@ -75,6 +138,7 @@ export function VisualJourney({
 }: {
   children?: ReactNode;
   area?: VisualArea;
+  readiness?: ReadinessSnapshot | null;
   fields?: ReactNode;
   onReportClosed: () => void;
   onPlan: (step: string) => void;
@@ -106,6 +170,15 @@ export function VisualJourney({
   const palette = useOrzellPalette();
   const [capability, setCapability] = useState<PhotoCapability | null>(null);
   const [accepted, setAccepted] = useState(false);
+  const capabilityRequest = useRef(0);
+  useEffect(() => {
+    if (!readiness) return;
+    capabilityRequest.current++;
+    setAccepted(false);
+    setCapability(
+      readiness.checking ? null : areaCapability(readiness.areas[area], area),
+    );
+  }, [readiness, area]);
   const [consentId, setConsentId] = useState("");
   const [session, setSession] = useState<MvpVisualSession | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -464,11 +537,13 @@ export function VisualJourney({
           {button(
             detail.label + " · Analiz durumunu kontrol et",
             async () => {
+              const request = ++capabilityRequest.current;
               setAccepted(false);
               setCapability(null);
               const value = await api.request<PhotoCapability>(
                 "/mvp/v1/photos/policy?area=" + area,
               );
+              if (request !== capabilityRequest.current) return;
               setCapability(areaCapability(value, area));
               setAccepted(false);
             },
