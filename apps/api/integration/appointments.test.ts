@@ -497,6 +497,201 @@ it("delivers a standalone order once and links payment, cancellation and restock
       status: "RETURNED",
       products: [{ returnedQuantity: 2 }],
     });
+
+    // Orders record intent. Only one of two different receipts can take the last unit.
+    await db.catalogProduct.update({
+      where: { id: productId },
+      data: { stockQuantity: 1, revision: { increment: 1 } },
+    });
+    const last = () =>
+      orders.place(buyer, businessId, {
+        ...input,
+        requestId: randomUUID(),
+        products: [{ productId, quantity: 1, price: "12.55" }],
+      });
+    const competing = [await last(), await last()];
+    const attempts = await Promise.allSettled(
+      competing.map((row) => orders.deliver(owner, businessId, row.id)),
+    );
+    expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((a) => a.status === "rejected")).toMatchObject([
+      { reason: { status: 409 } },
+    ]);
+    expect(await stock()).toBe("0");
+    const rows = await db.productOrder.findMany({
+      where: { businessId, id: { in: competing.map((o) => o.id) } },
+    });
+    expect(
+      rows.filter((row) => row.status === "DELIVERED" && row.ticketId),
+    ).toHaveLength(1);
+    expect(
+      rows.filter((row) => row.status === "PENDING" && !row.ticketId),
+    ).toHaveLength(1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("validates a mixed self-booking atomically and preserves its product request across a lost response", async () => {
+  const key = randomUUID();
+  const owner = {
+    id: `booking-owner-${key}`,
+    email: `booking-owner-${key}@example.test`,
+    role: "BUSINESS_OWNER" as const,
+  };
+  const customer = {
+    id: `booking-customer-${key}`,
+    email: `booking-customer-${key}@example.test`,
+    role: "CUSTOMER" as const,
+  };
+  const businessId = `booking-${key}`;
+  const monday = DateTime.utc().plus({ weeks: 1 }).startOf("week");
+  const startsAt = monday.set({ hour: 10 }).toJSDate();
+
+  await db.user.createMany({
+    data: [owner, customer].map((user) => ({
+      ...user,
+      passwordHash: "integration-not-a-credential",
+    })),
+  });
+  await db.customer.create({ data: { userId: customer.id } });
+  await db.business.create({
+    data: {
+      id: businessId,
+      name: "Booking test",
+      slug: businessId,
+      timezone: "UTC",
+      isPublic: true,
+      status: "ACTIVE",
+    },
+  });
+  await db.businessMember.create({
+    data: { businessId, userId: owner.id, role: "BUSINESS_OWNER" },
+  });
+  await db.businessSettings.create({ data: { businessId } });
+  await db.workingHour.create({
+    data: {
+      businessId,
+      dayOfWeek: "MONDAY",
+      openTime: "09:00",
+      closeTime: "12:00",
+    },
+  });
+  const category = await db.serviceCategory.create({
+    data: { businessId, name: "Test", slug: "test" },
+  });
+  const service = await db.service.create({
+    data: {
+      businessId,
+      categoryId: category.id,
+      name: "Test",
+      slug: "test",
+      price: "100",
+      durationMinutes: 30,
+    },
+  });
+  const location = await db.location.create({
+    data: { businessId, name: "Test", address: "CI only", city: "Test" },
+  });
+  const staff = await db.staff.create({
+    data: {
+      businessId,
+      firstName: "Test",
+      lastName: "Staff",
+      displayName: "Test Staff",
+    },
+  });
+  await db.staffLocation.create({
+    data: { businessId, staffId: staff.id, locationId: location.id },
+  });
+  await db.staffProfileService.create({
+    data: { businessId, staffId: staff.id, serviceId: service.id },
+  });
+  await db.staffWorkingHour.create({
+    data: {
+      businessId,
+      staffId: staff.id,
+      dayOfWeek: "MONDAY",
+      startTime: "09:00",
+      endTime: "12:00",
+    },
+  });
+
+  const extra = await db.service.create({
+    data: {
+      businessId,
+      categoryId: category.id,
+      name: "Extra",
+      slug: "extra",
+      durationMinutes: 15,
+      price: "25",
+      currency: service.currency,
+    },
+  });
+  await db.staffProfileService.create({
+    data: { businessId, staffId: staff.id, serviceId: extra.id },
+  });
+  const product = await db.catalogProduct.create({
+    data: {
+      businessId,
+      name: "Mask",
+      sku: "mixed",
+      price: "12.55",
+      currency: service.currency,
+      unit: "UNIT",
+      isPublic: true,
+      stockQuantity: 1,
+    },
+  });
+  const request = {
+    bookForSelf: true,
+    staffMemberId: staff.id,
+    locationId: location.id,
+    serviceId: service.id,
+    additionalServiceIds: [extra.id],
+    startsAt: startsAt.toISOString(),
+    confirmedQuote: {
+      price: "125.00",
+      currency: service.currency,
+      endsAt: new Date(startsAt.getTime() + 45 * 60000).toISOString(),
+    },
+  };
+  const book = (quantity = 1, price = "12.55") =>
+    appointments.create(customer, businessId, {
+      ...request,
+      requestedProducts: [{ productId: product.id, quantity, price }],
+    });
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  try {
+    await expect(book(2)).rejects.toMatchObject({ status: 409 });
+    await expect(book(1, "9.00")).rejects.toMatchObject({ status: 409 });
+    expect(await db.appointment.count({ where: { businessId } })).toBe(0);
+    const attempts = await Promise.allSettled([book(), book()]);
+    expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter((a) => a.status === "rejected")).toMatchObject([
+      { reason: { status: 409 } },
+    ]);
+    await expect(book()).rejects.toMatchObject({ status: 409 });
+    const rows = await db.appointment.findMany({ where: { businessId } });
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(row.price.toFixed(2)).toBe("125.00");
+    expect(row.endsAt.toISOString()).toBe(request.confirmedQuote.endsAt);
+    expect(row).toMatchObject({
+      staffId: staff.id,
+      additionalServiceIds: [extra.id],
+      requestedProducts: [
+        { productId: product.id, quantity: 1, price: "12.55" },
+      ],
+      bookedServiceLines: [{ serviceId: service.id }, { serviceId: extra.id }],
+    });
+    await appointments.cancel(customer, businessId, row.id, {});
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: product.id } })
+      ).stockQuantity.toString(),
+    ).toBe("1");
+    expect(await db.inventoryMovement.count({ where: { businessId } })).toBe(0);
   } finally {
     vi.unstubAllEnvs();
   }
