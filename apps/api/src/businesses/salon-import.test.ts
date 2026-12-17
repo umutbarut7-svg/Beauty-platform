@@ -101,7 +101,7 @@ it("recovers only a matching committed receipt without repeating an import", asy
   expect(tx.auditLog.create).toHaveBeenCalledWith({
     data: expect.objectContaining({
       correlationId: "salon-setup:" + digest,
-      metadata: { sheet: dto.sheet, count: 1 },
+      metadata: { sheet: dto.sheet, count: 1, reviewed: 1 },
     }),
   });
   tx.auditLog.findMany.mockResolvedValueOnce([
