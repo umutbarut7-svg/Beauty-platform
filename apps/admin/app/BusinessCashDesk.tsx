@@ -75,6 +75,7 @@ export function BusinessCashDesk({
     setMoveReason("");
     setNotice("");
   }
+  const openingReview = c.openingCountReview(data, amount);
   const writable =
     !!data &&
     data.currency === "TRY" &&
@@ -270,6 +271,7 @@ export function BusinessCashDesk({
               onChange={(e) => setAmount(e.target.value)}
             />
           </label>
+          {openingReview && <p role="status">{openingReview}</p>}
           {data.current && (
             <>
               <label>
@@ -355,6 +357,9 @@ export function BusinessCashDesk({
       {draft && writable && (
         <article>
           <p>{describe(draft.command)}</p>
+          {draft.command.kind === "open" && openingReview && (
+            <p role="status">{openingReview}</p>
+          )}
           <p>
             Tutarı ve fiziksel sayımı kontrol edin. İlk onay yalnızca sunucuda
             kalıcı hazırlık kaydı oluşturur.

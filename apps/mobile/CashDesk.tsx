@@ -3,6 +3,7 @@ import { Pressable, TextInput, View } from "react-native";
 import {
   ApiError,
   formatMinorUnits,
+  financialCash,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -324,7 +325,7 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
   const preview =
     data?.current && data.currency === "TRY"
       ? closingPreview(amount, data.current.expectedClosingMinor)
-      : null;
+      : financialCash.openingCountReview(data, amount);
   const describe = (c: RecoveryCommand) =>
     c.kind === "open"
       ? "Kasa açılışı · " + money(c.amountMinor, "TRY")
@@ -534,6 +535,9 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       {draft && checked && (
         <>
           <Text>{describe(draft.command)}</Text>
+          {draft.command.kind !== "movement" && preview && (
+            <Text accessibilityLiveRegion="polite">{preview}</Text>
+          )}
           <Text>Tutarı ve gerçekleşen fiziksel işlemi kontrol edin.</Text>
           {link("Onayla ve kaydet", () => void run(() => act("confirm")))}
           {link("Vazgeç", () => setDraft(null))}
