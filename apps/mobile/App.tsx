@@ -68,6 +68,7 @@ import {
 } from "@beauty-platform/types";
 import {
   additionalServices,
+  basketServiceLabel,
   canBookSharedSelection,
   hasUnknownStaffLocations,
   initialBookingSelection,
@@ -2171,7 +2172,8 @@ export default function App() {
                                 {serviceBasket.map((s) => (
                                   <View key={s.id}>
                                     <Text style={styles.body}>
-                                      {s.name} · {s.durationMinutes} dk ·{" "}
+                                      {basketServiceLabel(s)} ·{" "}
+                                      {s.durationMinutes} dk ·{" "}
                                       {formatPrice(s.price, s.currency)}
                                     </Text>
                                     {bookingBasket.perUnit(s.measure) && (
@@ -2193,7 +2195,8 @@ export default function App() {
                                     )}
                                     {s.id !== serviceId &&
                                       button(
-                                        s.name + " hizmetini çıkar",
+                                        basketServiceLabel(s) +
+                                          " hizmetini çıkar",
                                         async () => {
                                           setServiceCounts((old) => ({
                                             ...old,
@@ -2686,7 +2689,7 @@ export default function App() {
                                 {serviceBasket
                                   .map(
                                     (s) =>
-                                      s.name +
+                                      basketServiceLabel(s) +
                                       (bookingBasket.perUnit(s.measure)
                                         ? " × " + unitText(s)
                                         : ""),
