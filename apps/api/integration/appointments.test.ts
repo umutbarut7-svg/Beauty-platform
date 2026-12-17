@@ -635,7 +635,7 @@ it("validates a mixed self-booking atomically and preserves its product request 
     data: {
       businessId,
       name: "Mask",
-      sku: "mixed",
+      sku: "MIXED",
       price: "12.55",
       currency: service.currency,
       unit: "UNIT",
