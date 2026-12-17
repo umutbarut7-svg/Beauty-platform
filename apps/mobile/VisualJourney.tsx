@@ -1,3 +1,4 @@
+import { activeWindow, validSession, canAnalyze } from "./visual-session-guard";
 import { activeConsultations, activePhotoConsents } from "./visual-history";
 import { withUploadConsent } from "./visual-upload-consent";
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
@@ -247,6 +248,7 @@ export function VisualJourney({
   }, [readiness, area]);
   const [consentId, setConsentId] = useState("");
   const [session, setSession] = useState<MvpVisualSession | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<string>();
   const [reportOpen, setReportOpen] = useState(false);
   const [answers, setAnswers] = useState<string[]>([]);
   const [consultations, setConsultations] = useState<
@@ -482,21 +484,51 @@ export function VisualJourney({
     </Pressable>
   );
   async function analyze() {
-    if (!session) return;
+    if (!session || unconfirmed === session.id) return;
+    if (
+      !canAnalyze(session, area, answers) ||
+      (session.status === "NEEDS_INFORMATION" && !currentReport)
+    ) {
+      setMessage("Tüm soruları yanıtla veya analiz durumunu yenile.");
+      return;
+    }
     const epoch = generation.current;
     const visibility = reportVisibility.current;
-    const next = await api.request<MvpVisualSession>(
-      `/mvp/v1/visual/sessions/${session.id}/analyze`,
-      "POST",
-      {
-        answers: session.status === "NEEDS_INFORMATION" ? answers : [],
-        area,
-        expectedAttempt: session.attempts,
-      },
-      { timeoutMs: 45000 },
-    );
+    let next: MvpVisualSession;
+    try {
+      next = await api.request<MvpVisualSession>(
+        `/mvp/v1/visual/sessions/${session.id}/analyze`,
+        "POST",
+        {
+          answers:
+            session.status === "NEEDS_INFORMATION"
+              ? answers.map((answer) => answer.trim())
+              : [],
+          area,
+          expectedAttempt: session.attempts,
+        },
+        { timeoutMs: 45000 },
+      );
+    } catch (error) {
+      if (generation.current !== epoch) return;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        denyReport();
+        throw error;
+      }
+      if (error instanceof ApiError && [400, 422, 429].includes(error.status))
+        throw error;
+      // A timed out POST may already have started a billable analysis.
+      // Require an authenticated read before enabling another attempt.
+      setUnconfirmed(session.id);
+      setReportOpen(false);
+      clearMatches();
+      return;
+    }
     if (generation.current !== epoch) return;
-    if (next.id !== session.id || next.area !== area) {
+    if (
+      !validSession(next, area, session) ||
+      next.attempts <= session.attempts
+    ) {
       denyReport();
       return;
     }
@@ -518,12 +550,13 @@ export function VisualJourney({
         `/mvp/v1/visual/sessions/${session.id}${query}`,
       );
       if (epoch !== generation.current) return;
-      if (next.id !== session.id || next.area !== area) {
+      if (!validSession(next, area, session)) {
         setSession(null);
         setAnswers([]);
         clearMatches();
         throw new Error("Danışmanlık kaydı doğrulanamadı.");
       }
+      setUnconfirmed(undefined);
       setSession(next);
       if (
         next.attempts !== session.attempts ||
@@ -677,6 +710,7 @@ export function VisualJourney({
       const consent = await api.request<{
         id: string;
         area?: string;
+        expiresAt: string;
         policyVersion?: string;
       }>("/mvp/v1/photos/consents", "POST", {
         policyVersion: policy.version,
@@ -693,21 +727,34 @@ export function VisualJourney({
         async () => {
           if (!current()) return null;
           setConsentId(consent.id);
+          if (!activeWindow(consent.expiresAt)) return null;
           setUploadMessage("Fotoğraf yükleniyor…");
           const photo = await api.request<{
             id: string;
             area: VisualArea;
+            expiresAt: string;
           }>(`/mvp/v1/photos/upload/${consent.id}?area=${area}`, "POST", form, {
             multipart: true,
             timeoutMs: 45000,
           });
-          if (!current() || !scopedVisualPhoto(photo, area)) return null;
+          if (
+            !current() ||
+            !scopedVisualPhoto(photo, area) ||
+            !activeWindow(photo.expiresAt) ||
+            Date.parse(photo.expiresAt) > Date.parse(consent.expiresAt)
+          )
+            return null;
           const next = await api.request<MvpVisualSession>(
             "/mvp/v1/visual/sessions",
             "POST",
             { area, photoId: photo.id, intent, target },
           );
-          return current() && scopedVisualPhoto(next, area) ? next : null;
+          return current() &&
+            validSession(next, area) &&
+            next.status === "CREATED" &&
+            Date.parse(next.expiresAt) <= Date.parse(photo.expiresAt)
+            ? next
+            : null;
         },
         () =>
           api.request(`/mvp/v1/photos/consents/${consent.id}/withdraw`, "POST"),
@@ -836,14 +883,15 @@ export function VisualJourney({
                 if (epoch !== generation.current) return;
                 if (
                   restored.id !== item.id ||
-                  restored.area !== area ||
-                  !(Date.parse(restored.expiresAt) > Date.now())
+                  !validSession(restored, area) ||
+                  Date.parse(restored.expiresAt) > Date.parse(item.expiresAt)
                 ) {
                   denyReport();
                   return;
                 }
                 restoreContext(item.intent, item.target);
                 setConsentId(item.consentId);
+                setUnconfirmed(undefined);
                 setSession(restored);
                 setReportOpen(
                   restored.status === "NEEDS_INFORMATION" &&
@@ -1015,7 +1063,21 @@ export function VisualJourney({
             (reportOpen
               ? button("Raporu gizle", async () => setReportOpen(false))
               : button("Raporu gör", () => refreshSession(true)))}
-          {["CREATED", "FAILED"].includes(session.status) &&
+          {unconfirmed === session.id && (
+            <Text accessibilityRole="alert">
+              Analiz sonucu henüz doğrulanamadı. Yeni bir istek göndermeden önce
+              analiz durumunu yenile.
+            </Text>
+          )}
+          {session.attempts >= 3 &&
+            ["FAILED", "NEEDS_INFORMATION"].includes(session.status) && (
+              <Text accessibilityRole="alert">
+                Bu fotoğraf için analiz hakkın doldu.
+              </Text>
+            )}
+          {unconfirmed !== session.id &&
+            session.attempts < 3 &&
+            ["CREATED", "FAILED"].includes(session.status) &&
             button("Görsel analizi başlat", analyze)}
           {currentReport && (
             <View style={{ flexDirection: "row", gap: 8 }}>
@@ -1092,31 +1154,35 @@ export function VisualJourney({
                 Güncel rapor doğrulanamadı. Analiz durumunu yenile.
               </Text>
             )}
-          {session.status === "NEEDS_INFORMATION" && currentReport && (
-            <>
-              {currentReport.questions.map((question, i) => (
-                <View key={`${session.attempts}-${i}`}>
-                  <Text>{question}</Text>
-                  <TextInput
-                    placeholderTextColor={palette.muted}
-                    accessibilityLabel={`Danışmanlık yanıtı ${i + 1}`}
-                    value={answers[i] ?? ""}
-                    maxLength={500}
-                    editable={!busy && !withdrawing}
-                    style={styles.input}
-                    onChangeText={(text) =>
-                      setAnswers((current) => {
-                        const next = [...current];
-                        next[i] = text;
-                        return next;
-                      })
-                    }
-                  />
-                </View>
-              ))}
-              {button("Yanıtlarla analizi sürdür", analyze)}
-            </>
-          )}
+          {session.status === "NEEDS_INFORMATION" &&
+            session.attempts < 3 &&
+            currentReport && (
+              <>
+                {currentReport.questions.map((question, i) => (
+                  <View key={`${session.attempts}-${i}`}>
+                    <Text>{question}</Text>
+                    <TextInput
+                      placeholderTextColor={palette.muted}
+                      accessibilityLabel={`Danışmanlık yanıtı ${i + 1}`}
+                      value={answers[i] ?? ""}
+                      maxLength={500}
+                      editable={!busy && !withdrawing}
+                      style={styles.input}
+                      onChangeText={(text) =>
+                        setAnswers((current) => {
+                          const next = [...current];
+                          next[i] = text;
+                          return next;
+                        })
+                      }
+                    />
+                  </View>
+                ))}
+                {session.attempts < 3 &&
+                  unconfirmed !== session.id &&
+                  button("Yanıtlarla analizi sürdür", analyze)}
+              </>
+            )}
           {session.status === "PLAN" && currentReport && (
             <>
               <View style={styles.reportCard}>
