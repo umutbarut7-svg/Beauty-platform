@@ -171,6 +171,7 @@ type Business = {
   canManageTicketOperators?: boolean;
   canManageSchedule?: boolean;
   canManageAppointments?: boolean;
+  canManageInventory?: boolean;
   id: string;
   name: string;
   isVerified: boolean;
@@ -3551,6 +3552,7 @@ export default function App() {
                   <View style={styles.card}>
                     <BusinessSetup
                       canManageSchedule={business.canManageSchedule === true}
+                      canManageInventory={business.canManageInventory === true}
                       key={business.id}
                       api={api}
                       businessId={business.id}

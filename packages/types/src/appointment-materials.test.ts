@@ -6,6 +6,8 @@ import {
   validMaterialDraft,
   appendMaterialSuggestions,
   readMaterialSuggestions,
+  readMaterialRecipe,
+  saveMaterialRecipe,
   type MaterialProduct,
 } from "./appointment-materials.js";
 
@@ -304,4 +306,72 @@ it("reads only the selected visit and service's average recipe without writing s
       true,
     ),
   ).resolves.toEqual([]);
+});
+
+it("saves an explicitly reviewed recipe revision and detects changed variants or mismatched responses", async () => {
+  const item = {
+    productId: "product-a",
+    productName: "Test tint",
+    sku: "TINT-01",
+    brand: "Test",
+    colorCode: "5.1",
+    unit: "G" as const,
+    quantity: "50",
+    variantAvailable: true,
+  };
+  const scope = { businessId: "business-a", serviceId: "service-a" };
+  const api = {
+    request: vi
+      .fn()
+      .mockResolvedValueOnce({ ...scope, revision: 1, items: [item] })
+      .mockResolvedValueOnce({
+        ...scope,
+        revision: 2,
+        items: [{ ...item, quantity: "45" }],
+      }),
+  };
+  const read = await readMaterialRecipe(api, "business-a", "service-a");
+  expect(read.revision).toBe(1);
+  const next = { ...read, items: [{ ...item, quantity: "45" }] };
+  expect(
+    await saveMaterialRecipe(api, "business-a", "service-a", next),
+  ).toEqual({ revision: 2, items: [{ ...item, quantity: "45" }] });
+  expect(api.request).toHaveBeenLastCalledWith(
+    "/businesses/business-a/products/service-material-recipes/service-a",
+    "PUT",
+    {
+      expectedRevision: 1,
+      items: [
+        {
+          productId: "product-a",
+          quantity: "45",
+          expectedVariant: JSON.stringify(["TINT-01", "G", "Test", "5.1"]),
+        },
+      ],
+    },
+  );
+  await expect(
+    saveMaterialRecipe(api, "business-a", "service-a", {
+      ...next,
+      items: [{ ...item, variantAvailable: false }],
+    }),
+  ).rejects.toThrow();
+  expect(api.request).toHaveBeenCalledTimes(2);
+  api.request.mockResolvedValueOnce({
+    ...scope,
+    revision: 2,
+    items: [{ ...item, quantity: "46" }],
+  });
+  await expect(
+    saveMaterialRecipe(api, "business-a", "service-a", next),
+  ).rejects.toThrow();
+  api.request.mockResolvedValueOnce({
+    ...scope,
+    serviceId: "other",
+    revision: 1,
+    items: [item],
+  });
+  await expect(
+    readMaterialRecipe(api, "business-a", "service-a"),
+  ).rejects.toThrow();
 });

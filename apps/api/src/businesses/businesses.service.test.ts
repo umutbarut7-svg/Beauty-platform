@@ -233,6 +233,7 @@ it("derives dashboard controls from each membership without returning membership
       canManageTicketOperators: true,
       canManageSchedule: true,
       canManageAppointments: true,
+      canManageInventory: true,
     },
     {
       id: "1",
@@ -241,6 +242,7 @@ it("derives dashboard controls from each membership without returning membership
       canManageTicketOperators: false,
       canManageSchedule: true,
       canManageAppointments: true,
+      canManageInventory: true,
     },
     {
       id: "2",
@@ -249,6 +251,7 @@ it("derives dashboard controls from each membership without returning membership
       canManageTicketOperators: false,
       canManageSchedule: false,
       canManageAppointments: false,
+      canManageInventory: false,
     },
   ]);
 });

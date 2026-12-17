@@ -403,9 +403,15 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     const materials = base + "/appointments/" + appointmentId + "/materials";
     const operatorMaterials = materials + "/operator";
     const recipePath = base + "/products/service-material-recipes/" + model.id;
+    const expectedVariant = JSON.stringify([
+      "CARE",
+      "G",
+      "Test dye brand",
+      "T-01",
+    ]);
     const recipeDraft = {
       expectedRevision: 0,
-      items: [{ productId: local.id, quantity: "55" }],
+      items: [{ productId: local.id, quantity: "55", expectedVariant }],
     };
     expect(await client.request(recipePath)).toMatchObject({
       revision: 0,
@@ -417,7 +423,7 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     await expect(
       client.request(recipePath, "PUT", {
         ...recipeDraft,
-        items: [{ productId: source.id, quantity: "50" }],
+        items: [{ productId: source.id, quantity: "50", expectedVariant }],
       }),
     ).rejects.toMatchObject({ status: 404 });
     expect(await client.request(recipePath, "PUT", recipeDraft)).toMatchObject({
@@ -425,16 +431,31 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
       serviceId: model.id,
       revision: 1,
       items: [
-        { productId: local.id, quantity: "55", colorCode: "T-01", unit: "G" },
+        {
+          productId: local.id,
+          quantity: "55",
+          colorCode: "T-01",
+          unit: "G",
+          variantAvailable: true,
+          productName: "Day mask",
+        },
       ],
     });
     await expect(
       client.request(recipePath, "PUT", recipeDraft),
     ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      client.request(recipePath, "PUT", {
+        expectedRevision: 1,
+        items: [
+          { productId: local.id, quantity: "50", expectedVariant: "stale" },
+        ],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     expect(
       await client.request(recipePath, "PUT", {
         expectedRevision: 1,
-        items: [{ productId: local.id, quantity: "50" }],
+        items: [{ productId: local.id, quantity: "50", expectedVariant }],
       }),
     ).toMatchObject({
       revision: 2,

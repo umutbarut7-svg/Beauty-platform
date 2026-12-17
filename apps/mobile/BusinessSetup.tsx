@@ -14,6 +14,7 @@ import { StaffPortraitEditor } from "./StaffPortraitEditor";
 import { ServiceShare } from "./ServiceShare";
 import { PersonnelSchedule } from "./PersonnelSchedule";
 import { ManagementServiceList } from "./ManagementServiceList";
+import { ServiceMaterialRecipeEditor } from "./ServiceMaterialRecipeEditor";
 import { NavigationPane } from "./WorkspaceNavigation";
 
 const setupSections = [
@@ -25,12 +26,14 @@ const setupSections = [
 ] as const;
 export function BusinessSetup({
   canManageSchedule,
+  canManageInventory = false,
   api,
   businessId,
   busy,
   run,
 }: {
   canManageSchedule: boolean;
+  canManageInventory?: boolean;
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
@@ -482,6 +485,16 @@ export function BusinessSetup({
                     },
                   )}
                 </>
+              )}
+              {selectedService?.isActive && canManageInventory && (
+                <ServiceMaterialRecipeEditor
+                  key={`${businessId}:${selectedService.id}`}
+                  api={api}
+                  businessId={businessId}
+                  serviceId={selectedService.id}
+                  busy={busy}
+                  run={run}
+                />
               )}
               {selectedStaff &&
                 selectedService &&

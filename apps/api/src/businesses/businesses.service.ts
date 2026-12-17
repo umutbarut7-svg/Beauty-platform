@@ -111,6 +111,7 @@ export class BusinessesService {
           role === "BUSINESS_OWNER" || role === "SUPER_ADMIN",
         canManageSchedule: allowed("staff_schedule:manage"),
         canManageAppointments: allowed("appointment:manage"),
+        canManageInventory: allowed("inventory:manage"),
       };
     });
   }

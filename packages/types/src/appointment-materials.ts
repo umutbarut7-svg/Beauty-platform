@@ -164,6 +164,142 @@ export type MaterialDraftLine = {
   quantity: string;
 };
 
+export type MaterialRecipeLine = {
+  productId: string;
+  productName: string;
+  sku: string;
+  brand: string | null;
+  colorCode: string | null;
+  unit: InventoryUnit;
+  quantity: string;
+  variantAvailable: boolean;
+};
+export type MaterialRecipe = { revision: number; items: MaterialRecipeLine[] };
+function recipeEndpoint(businessId: string, serviceId: string) {
+  if (!resourceId(businessId) || !resourceId(serviceId))
+    throw new Error("Sarf reçetesi kapsamı doğrulanamadı.");
+  return `/businesses/${businessId}/products/service-material-recipes/${serviceId}`;
+}
+function variantKey(line: MaterialRecipeLine) {
+  return JSON.stringify([line.sku, line.unit, line.brand, line.colorCode]);
+}
+function parseRecipe(
+  input: unknown,
+  businessId: string,
+  serviceId: string,
+): MaterialRecipe {
+  const row = object(input);
+  if (
+    row.businessId !== businessId ||
+    row.serviceId !== serviceId ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    row.revision < 0 ||
+    row.revision > 2147483647 ||
+    !Array.isArray(row.items) ||
+    row.items.length > 50 ||
+    (!row.revision && row.items.length)
+  )
+    throw new Error("Sarf reçetesi doğrulanamadı.");
+  const items = row.items.map((item: unknown) => {
+    const line = object(item);
+    if (
+      !resourceId(line.productId) ||
+      typeof line.productName !== "string" ||
+      !line.productName ||
+      line.productName.length > 120 ||
+      typeof line.sku !== "string" ||
+      !line.sku ||
+      line.sku.length > 64 ||
+      !(
+        line.brand === null ||
+        (typeof line.brand === "string" && line.brand.length <= 120)
+      ) ||
+      !(line.colorCode === null || validColorCode(line.colorCode)) ||
+      !(line.unit === "UNIT" || line.unit === "G" || line.unit === "ML") ||
+      typeof line.variantAvailable !== "boolean" ||
+      typeof line.quantity !== "string" ||
+      !validMaterialQuantity(line.quantity, line.unit)
+    )
+      throw new Error("Sarf reçetesi ürünü doğrulanamadı.");
+    return {
+      productId: line.productId,
+      productName: line.productName,
+      sku: line.sku,
+      brand: line.brand,
+      colorCode: line.colorCode,
+      unit: line.unit as InventoryUnit,
+      quantity: line.quantity,
+      variantAvailable: line.variantAvailable,
+    };
+  });
+  if (new Set(items.map((line) => line.productId)).size !== items.length)
+    throw new Error("Yinelenen reçete ürünü.");
+  return { revision: row.revision, items };
+}
+export async function readMaterialRecipe(
+  api: Api,
+  businessId: string,
+  serviceId: string,
+) {
+  return parseRecipe(
+    await api.request<unknown>(recipeEndpoint(businessId, serviceId)),
+    businessId,
+    serviceId,
+  );
+}
+export async function saveMaterialRecipe(
+  api: Api,
+  businessId: string,
+  serviceId: string,
+  recipe: MaterialRecipe,
+) {
+  if (
+    !Number.isSafeInteger(recipe.revision) ||
+    recipe.revision < 0 ||
+    recipe.revision >= 2147483647 ||
+    recipe.items.length > 50 ||
+    new Set(recipe.items.map((item) => item.productId)).size !==
+      recipe.items.length
+  )
+    throw new Error("Sarf reçetesini kontrol et.");
+  const items = recipe.items.map((item) => {
+    const quantity = validMaterialQuantity(item.quantity, item.unit);
+    if (!resourceId(item.productId) || !quantity || !item.variantAvailable)
+      throw new Error("Geçerli ürün varyantı ve pozitif miktar seç.");
+    return {
+      productId: item.productId,
+      quantity,
+      expectedVariant: variantKey(item),
+    };
+  });
+  const saved = parseRecipe(
+    await api.request<unknown>(recipeEndpoint(businessId, serviceId), "PUT", {
+      expectedRevision: recipe.revision,
+      items,
+    }),
+    businessId,
+    serviceId,
+  );
+  if (
+    saved.revision !== recipe.revision + 1 ||
+    saved.items.length !== items.length ||
+    items.some(
+      (expected) =>
+        !saved.items.some(
+          (actual) =>
+            actual.productId === expected.productId &&
+            actual.variantAvailable &&
+            variantKey(actual) === expected.expectedVariant &&
+            materialTotal([actual.quantity]) ===
+              materialTotal([expected.quantity]),
+        ),
+    )
+  )
+    throw new Error("Sarf reçetesi kaydı doğrulanamadı. Güncel kaydı yükle.");
+  return saved;
+}
+
 export async function readMaterialSuggestions(
   api: Api,
   businessId: string,

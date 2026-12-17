@@ -135,6 +135,7 @@ export class AppointmentConsumptionDto {
 export class MaterialRecipeItemDto {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
   @IsString() @Matches(QUANTITY) quantity!: string;
+  @IsString() @MinLength(1) @MaxLength(1024) expectedVariant!: string;
 }
 
 export class MaterialRecipeDto {

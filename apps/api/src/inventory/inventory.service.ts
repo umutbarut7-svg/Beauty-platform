@@ -862,6 +862,16 @@ export class InventoryService {
             sku: true,
             brand: true,
             colorCode: true,
+            product: {
+              select: {
+                name: true,
+                isActive: true,
+                sku: true,
+                unit: true,
+                brand: true,
+                colorCode: true,
+              },
+            },
           },
           orderBy: { productId: "asc" },
         },
@@ -871,7 +881,16 @@ export class InventoryService {
       businessId,
       serviceId,
       revision: recipe?.revision ?? 0,
-      items: recipe?.items ?? [],
+      items: (recipe?.items ?? []).map(({ product, ...item }) => ({
+        ...item,
+        productName: product.name,
+        variantAvailable:
+          product.isActive &&
+          product.sku === item.sku &&
+          product.unit === item.unit &&
+          product.brand === item.brand &&
+          product.colorCode === item.colorCode,
+      })),
     };
   }
   async materialRecipe(
@@ -936,6 +955,18 @@ export class InventoryService {
             const product = products.find((p) => p.id === item.productId);
             if (!product)
               throw new NotFoundException("Active recipe product not found");
+            if (
+              item.expectedVariant !==
+              JSON.stringify([
+                product.sku,
+                product.unit,
+                product.brand,
+                product.colorCode,
+              ])
+            )
+              throw new ConflictException(
+                "Recipe product variant changed; reload before saving",
+              );
             const quantity = this.quantity(item.quantity, product.unit);
             if (!quantity.gt(0))
               throw new BadRequestException("Recipe quantity must be positive");
