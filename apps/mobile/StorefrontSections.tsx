@@ -27,8 +27,6 @@ export function StorefrontSections({
             gap: 4,
             padding: 4,
             borderRadius: 14,
-            borderWidth: 1,
-            borderColor: p.border,
             backgroundColor: p.field,
           }}
         >
@@ -52,9 +50,7 @@ export function StorefrontSections({
                   justifyContent: "center",
                   minHeight: 44,
                   borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: selected ? p.lavender : "transparent",
-                  backgroundColor: selected ? p.raised : p.field,
+                  backgroundColor: selected ? p.surface : p.field,
                 }}
               >
                 <Text

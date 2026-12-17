@@ -552,7 +552,10 @@ export function cards(
       }
       result.push({
         key: "checkout",
-        title: "Ürün toplamı · " + money(total(cart, "TRY")),
+        title:
+          conflict && !pending
+            ? "Ürünleri kontrol et"
+            : "Ürün toplamı · " + money(total(cart, "TRY")),
         lines: [
           "Ödeme ve teslim işletmede. Sipariş stok ayırmaz, randevu oluşturmaz.",
           ...(pending

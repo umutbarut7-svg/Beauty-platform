@@ -213,6 +213,9 @@ it.each([
     ]);
     expect(h.request).toHaveBeenCalledTimes(3);
     expect(h.state().pending).toBeUndefined();
+    expect(h.view().find((c) => c.key === "checkout")?.title).toBe(
+      "Ürünleri kontrol et",
+    );
     expect(h.labels()).toContain(label);
     expect(h.labels()).not.toContain("Siparişi incele");
   },

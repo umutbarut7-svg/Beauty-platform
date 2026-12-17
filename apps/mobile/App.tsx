@@ -2321,22 +2321,79 @@ export default function App() {
                                   return (
                                     <View
                                       key={"change-" + line.productId}
-                                      style={{ marginVertical: 6 }}
+                                      style={{
+                                        marginVertical: 6,
+                                        padding: 14,
+                                        borderRadius: 16,
+                                        gap: 8,
+                                        backgroundColor: palette.raised,
+                                      }}
                                     >
-                                      <Text style={styles.body}>
-                                        {line.name} ·{" "}
+                                      <Text
+                                        accessibilityRole="alert"
+                                        style={{
+                                          color: palette.lavender,
+                                          fontWeight: "600",
+                                        }}
+                                      >
                                         {changed === "unavailable"
-                                          ? "Artık satışta değil"
-                                          : formatPrice(
+                                          ? "Ürün alınamıyor"
+                                          : "Birim fiyatı değişti"}
+                                      </Text>
+                                      <Text style={styles.body}>
+                                        {line.name}
+                                      </Text>
+                                      {changed !== "unavailable" && (
+                                        <View
+                                          style={{
+                                            flexDirection: "row",
+                                            alignItems: "center",
+                                            flexWrap: "wrap",
+                                            gap: 10,
+                                          }}
+                                        >
+                                          <Text
+                                            style={{
+                                              color: palette.muted,
+                                              textDecorationLine:
+                                                "line-through",
+                                            }}
+                                          >
+                                            {formatPrice(
                                               line.price,
                                               line.currency,
-                                            ) +
-                                            " → " +
-                                            formatPrice(
+                                            )}
+                                          </Text>
+                                          <Text
+                                            style={{
+                                              fontSize: 19,
+                                              fontWeight: "600",
+                                            }}
+                                          >
+                                            {formatPrice(
                                               changed.price,
                                               changed.currency,
                                             )}
-                                      </Text>
+                                          </Text>
+                                          {line.quantity > 1 && (
+                                            <Text style={styles.small}>
+                                              {line.quantity} adet ·{" "}
+                                              {formatPrice(
+                                                bookingBasket.total(
+                                                  [
+                                                    {
+                                                      ...line,
+                                                      price: changed.price,
+                                                    },
+                                                  ],
+                                                  line.currency,
+                                                ),
+                                                line.currency,
+                                              )}
+                                            </Text>
+                                          )}
+                                        </View>
+                                      )}
                                       {button(
                                         changed === "unavailable"
                                           ? "Ürünü çıkar"
@@ -2460,26 +2517,28 @@ export default function App() {
                                     ))}
                                   </View>
                                 ))}
-                                {products.length > 0 && !invalidUnits && (
-                                  <Text style={styles.small}>
-                                    Hizmetler{" "}
-                                    {formatPrice(
-                                      bookingBasket.total(
-                                        catalogLines,
+                                {products.length > 0 &&
+                                  !invalidUnits &&
+                                  !productConflict && (
+                                    <Text style={styles.small}>
+                                      Hizmetler{" "}
+                                      {formatPrice(
+                                        bookingBasket.total(
+                                          catalogLines,
+                                          selectedService.currency,
+                                        ),
                                         selectedService.currency,
-                                      ),
-                                      selectedService.currency,
-                                    )}{" "}
-                                    · Ürünler{" "}
-                                    {formatPrice(
-                                      bookingBasket.total(
-                                        products,
+                                      )}{" "}
+                                      · Ürünler{" "}
+                                      {formatPrice(
+                                        bookingBasket.total(
+                                          products,
+                                          selectedService.currency,
+                                        ),
                                         selectedService.currency,
-                                      ),
-                                      selectedService.currency,
-                                    )}
-                                  </Text>
-                                )}
+                                      )}
+                                    </Text>
+                                  )}
                                 <View
                                   style={{
                                     flexDirection: "row",
@@ -2491,19 +2550,25 @@ export default function App() {
                                   }}
                                 >
                                   <Text style={styles.body}>
-                                    Katalog toplamı
+                                    {productConflict
+                                      ? "Sepet güncellenmeli"
+                                      : "Katalog toplamı"}
                                   </Text>
                                   <Text style={styles.price}>
-                                    {invalidUnits
-                                      ? "Adet veya tutarı kontrol et"
-                                      : formatPrice(
-                                          bookingBasket.total(
-                                            [...catalogLines, ...products],
-                                            selectedService.currency,
-                                          ),
-                                          selectedService.currency,
-                                        )}{" "}
-                                    ·{" "}
+                                    {!productConflict && (
+                                      <>
+                                        {invalidUnits
+                                          ? "Adet veya tutarı kontrol et"
+                                          : formatPrice(
+                                              bookingBasket.total(
+                                                [...catalogLines, ...products],
+                                                selectedService.currency,
+                                              ),
+                                              selectedService.currency,
+                                            )}{" "}
+                                        ·{" "}
+                                      </>
+                                    )}
                                     {serviceBasket.reduce(
                                       (n, s) => n + s.durationMinutes,
                                       0,

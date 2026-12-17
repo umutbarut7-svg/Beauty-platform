@@ -1,3 +1,4 @@
+import { StudioIcon } from "./StudioIcon";
 import { ProductPicture } from "./ProductPicture";
 import { formatPrice } from "./ui";
 import { useState, useEffect } from "react";
@@ -25,11 +26,12 @@ export function ProductOrders(props: productOrders.Props) {
         <View
           key={card.key}
           style={{
-            borderWidth: card.key === "catalog" ? 0 : 1,
-            borderColor: palette.border,
-            backgroundColor: palette.field,
+            backgroundColor:
+              card.product || card.key === "catalog"
+                ? "transparent"
+                : palette.field,
             borderRadius: 18,
-            padding: card.key === "catalog" ? 0 : 12,
+            padding: card.product || card.key === "catalog" ? 0 : 14,
             gap: 10,
             marginBottom: 8,
           }}
@@ -62,7 +64,7 @@ export function ProductOrders(props: productOrders.Props) {
                 >
                   <ProductPicture
                     value={card.product.publicThumbnail}
-                    size={expanded === card.key ? 192 : 90}
+                    size={expanded === card.key ? 192 : 108}
                   />
                 </Pressable>
               ) : (
@@ -76,7 +78,9 @@ export function ProductOrders(props: productOrders.Props) {
                     : { flex: 1, marginLeft: 12, gap: 4 }
                 }
               >
-                <Text style={{ fontSize: 16, fontWeight: "600" }}>
+                <Text
+                  style={{ fontSize: 17, lineHeight: 22, fontWeight: "600" }}
+                >
                   {card.title}
                 </Text>
                 {(card.product.brand || card.product.colorCode) && (
@@ -86,7 +90,13 @@ export function ProductOrders(props: productOrders.Props) {
                       .join(" · ")}
                   </Text>
                 )}
-                <Text style={{ color: palette.lavender, fontWeight: "600" }}>
+                <Text
+                  style={{
+                    color: palette.lavender,
+                    fontSize: 17,
+                    fontWeight: "600",
+                  }}
+                >
                   {formatPrice(card.product.price, card.product.currency)}
                   {card.product.availability === "OUT_OF_STOCK"
                     ? " · Tükendi"
@@ -103,7 +113,10 @@ export function ProductOrders(props: productOrders.Props) {
             ? [card.product.description].filter(Boolean)
             : card.lines
           ).map((line, i) => (
-            <Text key={i} style={{ color: palette.muted, marginBottom: 6 }}>
+            <Text
+              key={i}
+              style={{ color: palette.muted, lineHeight: 21, marginBottom: 4 }}
+            >
               {line}
             </Text>
           ))}
@@ -126,13 +139,28 @@ export function ProductOrders(props: productOrders.Props) {
                   justifyContent: "center",
                   paddingHorizontal: 10,
                   borderRadius: 14,
-                  backgroundColor: palette.raised,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  backgroundColor:
+                    a.label === "Yeni fiyatı kabul et" ||
+                    a.label === "İşletmeden teslimi onayla"
+                      ? palette.primary
+                      : palette.raised,
                 }}
               >
+                {card.product && a.label === "Sepete ekle" && (
+                  <StudioIcon name="plus" size={15} />
+                )}
                 <Text
                   style={{
+                    flexShrink: 1,
                     textAlign: "center",
-                    color: palette.lavender,
+                    color:
+                      a.label === "Yeni fiyatı kabul et" ||
+                      a.label === "İşletmeden teslimi onayla"
+                        ? "#fff"
+                        : palette.lavender,
                     fontWeight: "600",
                   }}
                 >
