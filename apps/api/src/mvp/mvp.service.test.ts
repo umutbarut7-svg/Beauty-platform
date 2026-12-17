@@ -66,9 +66,11 @@ it("projects approved portfolio links into the public catalogue without exposing
     },
   ]);
   findFirst.mockResolvedValueOnce({ id: "b", isVerified: false, staff });
+  const unverifiedCatalog = await service.catalog("b");
+  expect(unverifiedCatalog.staff).toHaveLength(staff.length);
   expect(
-    (await service.catalog("b")).staff.every(
-      (person) => !person.publicAvatarUrl,
+    unverifiedCatalog.staff.every(
+      (person: { publicAvatarUrl?: string }) => !("publicAvatarUrl" in person),
     ),
   ).toBe(true);
   expect(findFirst.mock.calls[0]?.[0].where).toEqual({
