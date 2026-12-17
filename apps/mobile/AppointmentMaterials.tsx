@@ -112,15 +112,25 @@ export function AppointmentMaterials({
     onDraftChange?.(draftBlocked);
     return () => onDraftChange?.(false);
   }, [draftBlocked, onDraftChange]);
-  const button = (label: string, action: () => Promise<void>) => (
+  const button = (
+    label: string,
+    action: () => Promise<void>,
+    secondary = false,
+  ) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={busy}
       onPress={() => void run(action)}
-      style={[styles.button, busy && styles.disabled]}
+      style={[
+        styles.button,
+        secondary && styles.secondaryButton,
+        busy && styles.disabled,
+      ]}
     >
-      <Text style={styles.buttonText}>{label}</Text>
+      <Text style={[styles.buttonText, secondary && styles.secondaryText]}>
+        {label}
+      </Text>
     </Pressable>
   );
   async function read() {
@@ -359,18 +369,22 @@ export function AppointmentMaterials({
   return (
     <View style={styles.panel}>
       <Text style={styles.heading}>Randevuda kullanılan ürünler</Text>
-      <Text style={styles.body}>Stok yalnız onayda güncellenir.</Text>
+      {!review && (
+        <Text style={styles.body}>Stok yalnız onayda güncellenir.</Text>
+      )}
       {!!message && (
         <Text accessibilityRole="alert" style={styles.body}>
           {message}
         </Text>
       )}
-      {button(
-        loaded
-          ? "Randevu sarf kaydını yenile"
-          : "Sarf ve stok seçeneklerini aç",
-        read,
-      )}
+      {(!review || pending !== null) &&
+        button(
+          loaded
+            ? "Randevu sarf kaydını yenile"
+            : "Sarf ve stok seçeneklerini aç",
+          read,
+          loaded,
+        )}
       {loaded && receipt && (
         <View style={styles.card}>
           <Text style={styles.heading}>
@@ -463,7 +477,8 @@ export function AppointmentMaterials({
       )}
       {loaded && !receipt && !pending && (
         <>
-          {button("Sarf ürünlerini yenile", () => loadProducts())}
+          {!review &&
+            button("Sarf ürünlerini yenile", () => loadProducts(), true)}
           {!review &&
             !lines.length &&
             button("Ürün kullanılmadı", async () => {
@@ -732,16 +747,20 @@ export function AppointmentMaterials({
                     )}
                 </View>
               ))}
-              <TextInput
-                accessibilityLabel="Sarf kaydı açıklaması"
-                placeholder="Sarf kaydı açıklaması"
-                placeholderTextColor={palette.muted}
-                style={styles.input}
-                value={reason}
-                editable={!busy && !review}
-                maxLength={200}
-                onChangeText={setReason}
-              />
+              {review ? (
+                <Text style={styles.body}>Açıklama: {reason.trim()}</Text>
+              ) : (
+                <TextInput
+                  accessibilityLabel="Sarf kaydı açıklaması"
+                  placeholder="Sarf kaydı açıklaması"
+                  placeholderTextColor={palette.muted}
+                  style={styles.input}
+                  value={reason}
+                  editable={!busy && !review}
+                  maxLength={200}
+                  onChangeText={setReason}
+                />
+              )}
               {!review ? (
                 button("Sarf listesini önizle", async () => {
                   if (!validMaterialDraft(lines)) {
@@ -857,8 +876,7 @@ export function AppointmentMaterials({
                     </View>
                   )}
                   <Text style={styles.body}>
-                    Bu liste randevuya kalıcı olarak bağlanacak ve tüm miktarlar
-                    birlikte stoktan düşecek.
+                    Onayda ürünler birlikte stoktan düşer.
                   </Text>
                   {button("Sarfı onayla ve stoktan düş", async () => {
                     if (!validMaterialDraft(lines)) {
@@ -884,8 +902,13 @@ export function AppointmentMaterials({
                       })),
                     });
                   })}
-                  {button("Sarf listesini düzenle", async () =>
-                    setReview(false),
+                  {button(
+                    "Sarf listesini düzenle",
+                    async () => {
+                      setReview(false);
+                      setPreview(undefined);
+                    },
+                    true,
                   )}
                 </>
               )}
@@ -923,7 +946,18 @@ const useStyles = createThemedStyles((palette) =>
       minHeight: 48,
       alignItems: "center",
     },
-    buttonText: { color: "#fff", fontSize: 14, textAlign: "center" },
+    buttonText: {
+      color: "#fff",
+      fontSize: 14,
+      textAlign: "center",
+      fontWeight: "600",
+    },
+    secondaryButton: {
+      backgroundColor: palette.surface,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    secondaryText: { color: palette.lavender },
     input: {
       color: palette.text,
       padding: 14,

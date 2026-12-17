@@ -25,12 +25,23 @@ export function ServiceContribution({
   const palette = useOrzellPalette();
   return (
     <View style={{ gap: 8 }}>
-      <Text accessibilityRole="header">Hizmet katkısı</Text>
-      <Text>
-        Tamamlanan hizmetler · tahsilat, iade, sarf ve prim. Genel giderler
-        hariç.
+      <Text
+        accessibilityRole="header"
+        style={{ fontSize: 18, fontWeight: "700", marginBottom: 4 }}
+      >
+        Hizmet katkısı
       </Text>
-      <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
+      <Text style={{ fontSize: 12, color: palette.muted, marginBottom: 10 }}>
+        Tamamlanan hizmetler · Genel giderler hariç
+      </Text>
+      <View
+        style={{
+          flexDirection: "row",
+          gap: 4,
+          flexWrap: "wrap",
+          marginBottom: 12,
+        }}
+      >
         {businessInventory.contributionPeriods.map(({ days, label }) => (
           <Pressable
             key={days}
@@ -90,19 +101,47 @@ export function ServiceContribution({
       )}
       {report &&
         businessInventory.contributionTotals(report).map((group) => (
-          <Text key={"summary-" + group.currency}>
-            {group.currency} · {group.completed} işlem ·{" "}
-            {group.contribution === null
-              ? group.incomplete + " hizmet grubunda eksik kayıt var."
-              : "Toplam doğrudan katkı " +
-                (group.minorUnit === null
+          <View
+            key={"summary-" + group.currency}
+            style={{
+              backgroundColor: palette.raised,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: palette.border,
+              padding: 14,
+              marginBottom: 12,
+            }}
+          >
+            <Text
+              style={{ fontSize: 12, color: palette.muted, fontWeight: "600" }}
+            >
+              Toplam doğrudan katkı · {group.currency}
+            </Text>
+            <Text
+              style={{
+                fontSize: group.contribution === null ? 16 : 26,
+                fontWeight: "700",
+                marginVertical: 5,
+                color: palette.text,
+              }}
+            >
+              {group.contribution === null
+                ? "Hesaplanamadı"
+                : group.minorUnit === null
                   ? group.contribution + " alt birim"
                   : formatMinorUnits(
                       group.contribution,
                       group.currency,
                       group.minorUnit,
-                    ))}
-          </Text>
+                    )}
+            </Text>
+            <Text style={{ fontSize: 12, color: palette.muted }}>
+              {group.completed} işlem
+              {group.contribution === null
+                ? " · " + group.incomplete + " hizmet grubunda eksik kayıt"
+                : ""}
+            </Text>
+          </View>
         ))}
       {report?.items.map((row) => {
         const money = (value: string | null) =>
@@ -111,30 +150,95 @@ export function ServiceContribution({
             : row.minorUnit === null
               ? `${value} ${row.currency} alt birim`
               : formatMinorUnits(value, row.currency, row.minorUnit);
+        const metricPairs = [
+          [
+            ["Brüt", row.gross],
+            ["İndirim", row.discount],
+          ],
+          [
+            ["Tahsilat", row.collected],
+            ["İade", row.refunded],
+          ],
+          [
+            ["Sarf", row.materials],
+            ["Komisyon", row.commission],
+          ],
+        ] as const;
         return (
-          <View key={row.serviceId + ":" + row.currency} style={{ gap: 3 }}>
-            <Text accessibilityRole="header">
-              {row.serviceName} · {row.completed} hizmet
+          <View
+            key={row.serviceId + ":" + row.currency}
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: palette.border,
+              paddingTop: 12,
+              marginBottom: 14,
+            }}
+          >
+            <Text
+              accessibilityRole="header"
+              style={{ fontWeight: "700", fontSize: 16 }}
+            >
+              {row.serviceName}
             </Text>
-            <Text>
-              Brüt {money(row.gross)} · İndirim {money(row.discount)}
+            <Text
+              style={{ fontSize: 12, color: palette.muted, marginBottom: 10 }}
+            >
+              {row.completed} hizmet · {row.currency}
             </Text>
+            {metricPairs.map((pair) => (
+              <View
+                key={pair[0][0]}
+                style={{ flexDirection: "row", marginBottom: 8 }}
+              >
+                {pair.map(([label, amount]) => (
+                  <View
+                    key={label}
+                    style={{ flex: 1, minWidth: 0, paddingRight: 8 }}
+                  >
+                    <Text style={{ fontSize: 12, color: palette.muted }}>
+                      {label}
+                    </Text>
+                    <Text style={{ fontWeight: "600", fontSize: 15 }}>
+                      {money(amount)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ))}
             {row.usage.map((x) => (
-              <Text key={x.productId + ":" + x.unit}>
+              <Text
+                key={x.productId + ":" + x.unit}
+                style={{ fontSize: 12, color: palette.muted, marginTop: 3 }}
+              >
                 {x.productName} · {x.quantity.replace(".", ",")} {x.unit}
               </Text>
             ))}
-            <Text>
-              Tahsilat {money(row.collected)} · İade {money(row.refunded)}
-            </Text>
-            <Text>
-              Sarf {money(row.materials)} · Komisyon {money(row.commission)}
-            </Text>
-            <Text>
-              Hizmet kârı (sabit giderler hariç) {money(row.contribution)}
-            </Text>
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: palette.border,
+                paddingTop: 10,
+                marginTop: 10,
+              }}
+            >
+              <Text style={{ color: palette.muted, fontSize: 12 }}>
+                Hizmet katkısı (genel giderler hariç)
+              </Text>
+              <Text
+                style={{
+                  fontWeight: "700",
+                  fontSize: 19,
+                  color: palette.text,
+                  marginTop: 3,
+                }}
+              >
+                {money(row.contribution)}
+              </Text>
+            </View>
             {row.contribution === null && (
-              <Text>
+              <Text
+                style={{ fontSize: 12, color: palette.muted, marginTop: 4 }}
+              >
                 İncelenecek kayıtlar · Tahsilat {row.missingCollection} · Sarf{" "}
                 {row.missingMaterials} · Komisyon {row.missingCommission}
               </Text>
