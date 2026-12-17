@@ -1,7 +1,7 @@
 import { customerImportReview } from "./customer-import-review";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
-import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
   bookingBasket,
@@ -926,7 +926,29 @@ function SetupImport({
   const [pendingReceipt, setPendingReceipt] = useState<setup.ImportReceipt>();
   const [history, showHistory] =
     useState<Awaited<ReturnType<typeof setup.readImportHistory>>>();
+  const draftVersion = useRef(0);
+  const [obscured, obscure] = useState(false);
+  const hasPrivateDraft = !!input && !pendingReceipt;
+  useEffect(() => {
+    if (sheet !== "Müşteriler") return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      obscure(state !== "active");
+      if (state !== "background") return;
+      // Never let a late preview repopulate the cleared personal draft.
+      // A pending confirmation keeps only its non-contact receipt.
+      draftVersion.current++;
+      showHistory(undefined);
+      edit("");
+      set(undefined);
+      if (hasPrivateDraft)
+        notify(
+          "Gizliliğiniz için müşteri satırları temizlendi. Yeniden yapıştırıp önizleyin.",
+        );
+    });
+    return () => subscription.remove();
+  }, [sheet, hasPrivateDraft]);
   const reset = (value: string) => {
+    draftVersion.current++;
     showHistory(undefined);
     expand(undefined);
     edit(value);
@@ -938,7 +960,9 @@ function SetupImport({
     showHistory(undefined);
     notify("");
     try {
-      showHistory(await setup.readImportHistory(api, businessId, sheet));
+      const version = draftVersion.current;
+      const history = await setup.readImportHistory(api, businessId, sheet);
+      if (version === draftVersion.current) showHistory(history);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;
       notify(
@@ -952,8 +976,10 @@ function SetupImport({
     showHistory(undefined);
     notify("");
     if (!plan) {
+      const version = draftVersion.current;
       try {
         const next = await setup.preview(api, businessId, sheet, input);
+        if (version !== draftVersion.current) return;
         if (sheet === "Müşteriler") {
           next.labels = customerImportReview(input, next.labels);
         }
@@ -964,6 +990,11 @@ function SetupImport({
             : "Tüm satırlar kayıtlı.",
         );
       } catch (error) {
+        if (
+          version !== draftVersion.current &&
+          !(error instanceof ApiError && error.status === 401)
+        )
+          return;
         notify(error instanceof Error ? error.message : "Önizleme alınamadı.");
         throw error;
       }
@@ -1070,6 +1101,7 @@ function SetupImport({
         </Text>
       </Pressable>
       {shown &&
+        !(sheet === "Müşteriler" && obscured) &&
         (pendingReceipt ? (
           <View
             style={{
@@ -1101,6 +1133,12 @@ function SetupImport({
         ) : (
           <>
             <Text>{hint}</Text>
+            {sheet === "Müşteriler" && !plan && (
+              <Text style={{ color: p.muted }}>
+                Uygulama arka plana geçtiğinde müşteri satırları temizlenir.
+                Aktarım başladıysa sonucu işlem koduyla kontrol edin.
+              </Text>
+            )}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               {setup.sheets.map((x) => (
                 <Pressable
@@ -1223,6 +1261,10 @@ function SetupImport({
               <TextInput
                 multiline
                 accessibilityLabel={sheet + " aktarım satırları"}
+                autoComplete="off"
+                importantForAutofill="no"
+                autoCapitalize="none"
+                spellCheck={false}
                 style={[styles.input, { minHeight: 100 }]}
                 editable={!busy}
                 autoCorrect={false}
