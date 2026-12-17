@@ -36,6 +36,14 @@ describe("web business scope", () => {
       b,
     ]);
   });
+  it("retains a read capability separately without inferring write permissions", () => {
+    expect(
+      parseBusinesses([
+        { ...b, canReadInventory: true, canManageInventory: false },
+      ]),
+    ).toEqual([{ ...b, canReadInventory: true, canManageInventory: false }]);
+    expect(parseBusinesses([{ ...b, canReadInventory: "true" }])).toEqual([b]);
+  });
   it("uses only the authenticated membership list endpoint", async () => {
     const request = vi.fn().mockResolvedValue([b]);
     await expect(readBusinesses({ request })).resolves.toEqual([b]);

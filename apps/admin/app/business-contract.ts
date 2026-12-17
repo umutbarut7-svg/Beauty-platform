@@ -10,6 +10,7 @@ export type Business = {
   canManageSchedule?: boolean;
   canManageAppointments?: boolean;
   canManageInventory?: boolean;
+  canReadInventory?: boolean;
   id: string;
   name: string;
   currency: string;
@@ -64,6 +65,9 @@ export function parseBusinesses(value: unknown): Business[] {
         : {}),
       ...(typeof b.canManageInventory === "boolean"
         ? { canManageInventory: b.canManageInventory }
+        : {}),
+      ...(typeof b.canReadInventory === "boolean"
+        ? { canReadInventory: b.canReadInventory }
         : {}),
       name: b.name,
       currency: financialCash.currencyCode(b.currency),

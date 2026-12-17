@@ -172,6 +172,7 @@ type Business = {
   canManageSchedule?: boolean;
   canManageAppointments?: boolean;
   canManageInventory?: boolean;
+  canReadInventory?: boolean;
   id: string;
   name: string;
   isVerified: boolean;
@@ -3441,6 +3442,7 @@ export default function App() {
                     key={JSON.stringify([user.id, business.id])}
                     api={api}
                     businessId={business.id}
+                    canReadInventory={business.canReadInventory === true}
                     authScopeKey={user.id}
                     initialCustomerId={
                       crmEntry?.businessId === business.id

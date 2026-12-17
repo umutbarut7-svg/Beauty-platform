@@ -3,12 +3,15 @@ import { useFirstRead, Glyph } from "./DailyBoard";
 import { useEffect, useRef, useState } from "react";
 import {
   businessCustomers as crm,
+  readCustomerFormulas,
+  type CustomerFormulaPage,
   type MvpApiClient,
 } from "@beauty-platform/types";
 type Props = {
   api: MvpApiClient;
   businessId: string;
   timezone: string;
+  canReadInventory?: boolean;
   entry?: { customerId: string; revision: number };
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -88,10 +91,110 @@ function describe(item: crm.CustomerActivityItem, zone: string) {
     time(item.startsAt, zone)
   );
 }
+
+function CustomerFormulaHistory({
+  api,
+  businessId,
+  customerId,
+  timezone,
+  busy,
+  run,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  customerId: string;
+  timezone: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const [formulas, setFormulas] = useState<CustomerFormulaPage>();
+  const units = { G: "g", ML: "ml", UNIT: "adet" } as const;
+  async function load(more = false) {
+    if (more && !formulas?.nextCursor) return;
+    const result = await readCustomerFormulas(
+      api,
+      businessId,
+      customerId,
+      more ? (formulas?.nextCursor ?? undefined) : undefined,
+    );
+    setFormulas((current) =>
+      more && current
+        ? {
+            ...result,
+            items: [
+              ...current.items,
+              ...result.items.filter(
+                (row) =>
+                  !current.items.some(
+                    (visit) => visit.appointmentId === row.appointmentId,
+                  ),
+              ),
+            ],
+          }
+        : result,
+    );
+  }
+  return (
+    <section aria-label="Müşteri boya formülü geçmişi">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void run(() => load())}
+      >
+        {formulas ? "Boya formüllerini yenile" : "Geçmiş boya formülleri"}
+      </button>
+      {formulas && (
+        <>
+          {!formulas.items.length && (
+            <p>Bu sayfada renk koduyla onaylanmış formül yok.</p>
+          )}
+          {formulas.items.map((visit) => (
+            <article key={visit.appointmentId}>
+              <h4>
+                {time(visit.startsAt, timezone)} · {status(visit.status)}
+              </h4>
+              {visit.staffName && <p>Uzman: {visit.staffName}</p>}
+              {visit.services.map((group) => (
+                <div key={group.serviceId}>
+                  <h5>{group.serviceName}</h5>
+                  <ul>
+                    {group.items.map((line) => (
+                      <li key={line.productId}>
+                        {[
+                          line.productName,
+                          line.brand,
+                          line.colorCode ? "Renk " + line.colorCode : undefined,
+                          line.sku,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}{" "}
+                        · {line.quantity} {units[line.unit]}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </article>
+          ))}
+          {!!formulas.nextCursor && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(() => load(true))}
+            >
+              Daha eski formüller
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 export function BusinessCrm({
   api,
   businessId,
   timezone,
+  canReadInventory = false,
   entry,
   busy: parentBusy,
   run,
@@ -708,6 +811,17 @@ export function BusinessCrm({
             </p>
           )}
           {detail.customer.notes && <p>Profil notu: {detail.customer.notes}</p>}
+          {canReadInventory && (
+            <CustomerFormulaHistory
+              key={`${businessId}:${detail.customer.id}`}
+              api={api}
+              businessId={businessId}
+              customerId={detail.customer.id}
+              timezone={timezone}
+              busy={busy}
+              run={run}
+            />
+          )}
           {detail.summary.completedValuesByCurrency?.map((v) => (
             <p key={v.currency}>
               Tamamlanan randevu değeri (tahsilat değil):{" "}

@@ -415,6 +415,7 @@ function CustomerCard({
   back,
   activityAvailable,
   retailAvailable,
+  canReadInventory,
   refreshProfile,
   authScopeKey,
   pendingNotes,
@@ -426,6 +427,7 @@ function CustomerCard({
   back: () => void;
   activityAvailable: boolean;
   retailAvailable: boolean;
+  canReadInventory: boolean;
   refreshProfile: () => Promise<void>;
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
@@ -661,13 +663,15 @@ function CustomerCard({
         button={button}
         refresh={refreshProfile}
       />
-      <CustomerFormulaHistory
-        key={businessId + ":" + customer.id}
-        api={api}
-        businessId={businessId}
-        customerId={customer.id}
-        button={button}
-      />
+      {canReadInventory && (
+        <CustomerFormulaHistory
+          key={businessId + ":" + customer.id}
+          api={api}
+          businessId={businessId}
+          customerId={customer.id}
+          button={button}
+        />
+      )}
       {!!customer.tags?.length && (
         <Text>
           Etiketler: {customer.tags.map(({ tag }) => tag.name).join(", ")}
@@ -862,6 +866,7 @@ export type CustomerCreate = Extract<
 export function BusinessCustomers({
   api,
   businessId,
+  canReadInventory = false,
   authScopeKey,
   pendingNotes,
   pendingCustomers,
@@ -871,6 +876,7 @@ export function BusinessCustomers({
 }: {
   api: MvpApiClient;
   businessId: string;
+  canReadInventory?: boolean;
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
   pendingCustomers: Map<string, CustomerCreate>;
@@ -1011,6 +1017,7 @@ export function BusinessCustomers({
         pendingNotes={pendingNotes}
         activityAvailable={activityAvailable}
         retailAvailable={result?.retailActivityVersion === 1}
+        canReadInventory={canReadInventory}
         button={button}
         back={() => setDetail(null)}
       />

@@ -577,6 +577,7 @@ export default function HomePage() {
                     }
                     api={api}
                     businessId={selected.id}
+                    canReadInventory={selected.canReadInventory === true}
                     timezone={selected.timezone}
                     busy={busy}
                     run={run}

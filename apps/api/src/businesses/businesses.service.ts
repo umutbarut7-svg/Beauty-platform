@@ -112,6 +112,7 @@ export class BusinessesService {
         canManageSchedule: allowed("staff_schedule:manage"),
         canManageAppointments: allowed("appointment:manage"),
         canManageInventory: allowed("inventory:manage"),
+        canReadInventory: allowed("inventory:read"),
       };
     });
   }
