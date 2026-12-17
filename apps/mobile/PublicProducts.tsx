@@ -9,6 +9,7 @@ export function PublicProducts({
   businessId,
   add,
   currency,
+  onProducts,
   busy,
   run,
 }: {
@@ -16,6 +17,7 @@ export function PublicProducts({
   businessId: string;
   add?: (item: PublicProduct) => void;
   currency?: string;
+  onProducts?: (items: PublicProduct[]) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -56,6 +58,7 @@ export function PublicProducts({
         busy={busy}
         catalogView={{
           query,
+          onProducts,
           appointmentCurrency: currency,
           addToAppointment: add,
         }}

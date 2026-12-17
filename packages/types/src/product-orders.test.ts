@@ -145,3 +145,47 @@ it("cancels a pending order from the customer's own history", async () => {
   ]);
   expect(h.labels()).not.toContain("Siparişi iptal et");
 });
+it("requires a new decision for a changed product even after paging or refreshing", async () => {
+  const h = harness();
+  h.request
+    .mockResolvedValueOnce({ items: [item], nextCursor: null })
+    .mockResolvedValueOnce({
+      items: [{ ...item, price: "15.00" }],
+      nextCursor: null,
+    })
+    .mockResolvedValueOnce({ items: [], nextCursor: null });
+  for (const label of [
+    "Randevusuz ürün siparişi",
+    "Sepete ekle",
+    "Siparişi incele",
+    "Ürünleri yenile",
+    "Ürünleri yenile",
+  ])
+    await h.click(label);
+  expect(h.labels()).not.toContain("İşletmeden teslimi onayla");
+  expect(h.labels()).not.toContain("Siparişi incele");
+  expect(h.state().cart[0]?.price).toBe("12.50");
+  await h.click("Yeni fiyatı kabul et");
+  expect(h.state().cart[0]?.price).toBe("15.00");
+  expect(h.labels()).toContain("Siparişi incele");
+  expect(h.request.mock.calls.every((c) => c.length === 1)).toBe(true);
+});
+it("blocks checkout when refreshed stock is empty and removes all units together", async () => {
+  const h = harness();
+  h.request
+    .mockResolvedValueOnce({ items: [item], nextCursor: null })
+    .mockResolvedValueOnce({
+      items: [{ ...item, availability: "OUT_OF_STOCK" }],
+      nextCursor: null,
+    });
+  for (const label of [
+    "Randevusuz ürün siparişi",
+    "Sepete ekle",
+    "Bir adet daha ekle",
+    "Ürünleri yenile",
+  ])
+    await h.click(label);
+  expect(h.labels()).not.toContain("Siparişi incele");
+  await h.click("Ürünü çıkar");
+  expect(h.state().cart).toEqual([]);
+});

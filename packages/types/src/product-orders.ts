@@ -39,6 +39,7 @@ export type Props = {
       businessId: string;
       catalogView?: {
         query: string;
+        onProducts?: (items: PublicProduct[]) => void;
         appointmentCurrency?: string;
         addToAppointment?: (item: PublicProduct) => void;
       };
@@ -50,7 +51,42 @@ export type Props = {
       openTicket: (id: string) => Promise<void>;
     }
 );
+
+// A different search or a partial page must not clear a known price or stock conflict.
+export function reviewProducts(
+  cart: readonly RequestedProduct[],
+  prior: readonly PublicProduct[],
+  page: readonly PublicProduct[],
+) {
+  const ids = new Set(cart.map((p) => p.productId));
+  const items = new Map<string, PublicProduct>();
+  for (const p of [...prior, ...page]) if (ids.has(p.id)) items.set(p.id, p);
+  return [...items.values()];
+}
+export function productChange(
+  line: RequestedProduct,
+  rows: readonly PublicProduct[],
+) {
+  const current = rows.find((p) => p.id === line.productId);
+  if (!current) return null;
+  if (
+    current.unit !== "UNIT" ||
+    current.currency !== line.currency ||
+    current.availability !== "IN_STOCK" ||
+    typeof current.price !== "string" ||
+    !/^\d{1,10}(?:\.\d{1,2})?$/.test(current.price) ||
+    Number(current.price) <= 0
+  )
+    return "unavailable";
+  return total(
+    [{ price: current.price, currency: current.currency }],
+    current.currency,
+  ) !== total([{ price: line.price, currency: line.currency }], line.currency)
+    ? current
+    : null;
+}
 export type State = {
+  review?: PublicProduct[];
   goods?: ProductPage<PublicProduct>;
   goodsQuery?: string;
   orders?: ProductPage<Order>;
@@ -198,8 +234,11 @@ export function cards(
           "/products" +
           (encoded ? "?" + encoded : ""),
       );
+      const next = append(more ? currentGoods : undefined, page);
+      catalogView?.onProducts?.(page.items);
       change({
-        goods: append(more ? currentGoods : undefined, page),
+        review: reviewProducts(cart, state.review ?? [], page.items),
+        goods: next,
         goodsQuery: term,
       });
     };
@@ -237,7 +276,10 @@ export function cards(
     const adjust = (item: RequestedProduct, quantity: number) => {
       const next = cart.filter((l) => l.productId !== item.productId);
       if (quantity) next.push({ ...item, quantity });
-      change({ cart: productSelection(next).requestedProducts ?? [] });
+      change({
+        cart: productSelection(next).requestedProducts ?? [],
+        review: reviewProducts(next, state.review ?? [], []),
+      });
     };
     for (const p of products) {
       const current = cart.find((l) => l.productId === p.id);
@@ -280,6 +322,7 @@ export function cards(
           ...(addToAppointment &&
           p.unit === "UNIT" &&
           p.currency === catalogView?.appointmentCurrency &&
+          Number(p.price) > 0 &&
           p.availability === "IN_STOCK"
             ? [local("Randevuya ekle · " + p.name, () => addToAppointment(p))]
             : []),
@@ -294,20 +337,56 @@ export function cards(
         actions: [act("Diğer ürünler", () => catalog(true))],
       });
     if (cart.length) {
-      for (const item of cart)
+      const conflict = cart.some((line) =>
+        productChange(line, state.review ?? []),
+      );
+      for (const item of cart) {
+        const changed = pending
+          ? null
+          : productChange(item, state.review ?? []);
         result.push({
           key: "line" + item.productId,
           title: item.name,
-          lines: [item.quantity + " × " + money(item.price)],
+          lines: [
+            item.quantity + " × " + money(item.price),
+            ...(changed
+              ? [
+                  changed === "unavailable"
+                    ? "Ürün artık alınamıyor. Sepetten çıkar."
+                    : "Yeni birim fiyatı · " + money(changed.price),
+                ]
+              : []),
+          ],
           actions: pending
             ? []
             : [
-                local(item.quantity === 1 ? "Kaldır" : "Bir azalt", () =>
-                  adjust(item, item.quantity - 1),
+                ...(changed && changed !== "unavailable"
+                  ? [
+                      local("Yeni fiyatı kabul et", () =>
+                        adjust(
+                          { ...item, price: changed.price, name: changed.name },
+                          item.quantity,
+                        ),
+                      ),
+                    ]
+                  : []),
+                local(
+                  changed === "unavailable"
+                    ? "Ürünü çıkar"
+                    : item.quantity === 1
+                      ? "Kaldır"
+                      : "Bir azalt",
+                  () =>
+                    adjust(
+                      item,
+                      changed === "unavailable" ? 0 : item.quantity - 1,
+                    ),
                 ),
               ],
         });
+      }
       async function place() {
+        if (!pending && conflict) return;
         const requestId = pending ?? newId();
         change({ pending: requestId });
         try {
@@ -360,15 +439,17 @@ export function cards(
         ],
         actions: pending
           ? [act("Aynı siparişi tekrar sorgula ve gönder", place)]
-          : [
-              ...confirm(
-                "place",
-                "Siparişi incele",
-                "İşletmeden teslimi onayla",
-                place,
-              ),
-              local("Sepeti temizle", () => change({ cart: [] })),
-            ],
+          : conflict
+            ? []
+            : [
+                ...confirm(
+                  "place",
+                  "Siparişi incele",
+                  "İşletmeden teslimi onayla",
+                  place,
+                ),
+                local("Sepeti temizle", () => change({ cart: [], review: [] })),
+              ],
       });
     }
   }

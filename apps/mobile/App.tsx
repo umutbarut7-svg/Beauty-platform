@@ -61,6 +61,8 @@ import {
   customerPanel,
   discoveryCategories,
   bookingBasket,
+  productOrders,
+  type PublicProduct,
   storefront,
   serviceMatch,
   type MvpBooking,
@@ -362,6 +364,10 @@ export default function App() {
   const [products, setProducts] = useState<
     (bookingBasket.RequestedProduct & { publicThumbnail?: string | null })[]
   >([]);
+  const [productReview, setProductReview] = useState<PublicProduct[]>([]);
+  const productConflict = products.some((p) =>
+    productOrders.productChange(p, productReview),
+  );
   const [adding, setAdding] = useState(false);
   const [serviceCounts, setServiceCounts] = useState<Record<string, string>>(
     {},
@@ -370,6 +376,7 @@ export default function App() {
     setServiceCounts({});
     setExtraIds([]);
     setProducts([]);
+    setProductReview([]);
     setAdding(false);
   }
   const [serviceId, setServiceId] = useState("");
@@ -2071,6 +2078,15 @@ export default function App() {
                         catalog.inventoryAvailable ? (
                           <View style={styles.card}>
                             <PublicProducts
+                              onProducts={(items) => {
+                                setProductReview((old) =>
+                                  productOrders.reviewProducts(
+                                    products,
+                                    old,
+                                    items,
+                                  ),
+                                );
+                              }}
                               currency={selectedService?.currency}
                               add={
                                 selectedService
@@ -2089,6 +2105,9 @@ export default function App() {
                                         );
                                         return;
                                       }
+                                      setProductReview((old) =>
+                                        old.filter((p) => p.id !== item.id),
+                                      );
                                       setProducts(
                                         current
                                           ? products.map((p) =>
@@ -2288,6 +2307,64 @@ export default function App() {
                                     )}
                                   </View>
                                 ))}
+                                {products.map((line) => {
+                                  const changed = productOrders.productChange(
+                                    line,
+                                    productReview,
+                                  );
+                                  if (!changed) return null;
+                                  return (
+                                    <View
+                                      key={"change-" + line.productId}
+                                      style={{ marginVertical: 6 }}
+                                    >
+                                      <Text style={styles.body}>
+                                        {line.name} ·{" "}
+                                        {changed === "unavailable"
+                                          ? "Artık satışta değil"
+                                          : formatPrice(
+                                              line.price,
+                                              line.currency,
+                                            ) +
+                                            " → " +
+                                            formatPrice(
+                                              changed.price,
+                                              changed.currency,
+                                            )}
+                                      </Text>
+                                      {button(
+                                        changed === "unavailable"
+                                          ? "Ürünü çıkar"
+                                          : "Yeni fiyatı kabul et",
+                                        async () => {
+                                          setProducts((old) =>
+                                            old.flatMap((p) =>
+                                              p.productId !== line.productId
+                                                ? [p]
+                                                : changed === "unavailable"
+                                                  ? []
+                                                  : [
+                                                      {
+                                                        ...p,
+                                                        name: changed.name,
+                                                        price: changed.price,
+                                                        publicThumbnail:
+                                                          changed.publicThumbnail,
+                                                      },
+                                                    ],
+                                            ),
+                                          );
+                                          setProductReview((old) =>
+                                            old.filter(
+                                              (p) => p.id !== line.productId,
+                                            ),
+                                          );
+                                        },
+                                        true,
+                                      )}
+                                    </View>
+                                  );
+                                })}
                                 {products.map((p) => (
                                   <View
                                     key={p.productId}
@@ -2334,7 +2411,12 @@ export default function App() {
                                           }
                                           disabled={
                                             busy ||
-                                            (delta === 1 && p.quantity === 99)
+                                            (delta === 1 &&
+                                              (p.quantity === 99 ||
+                                                !!productOrders.productChange(
+                                                  p,
+                                                  productReview,
+                                                )))
                                           }
                                           style={{
                                             width: 44,
@@ -2748,6 +2830,7 @@ export default function App() {
                                   },
                                 )}
                                 {!invalidUnits &&
+                                  !productConflict &&
                                   button("Müsait saatleri bul", () =>
                                     loadQuotedSlots(catalog, {
                                       serviceId,
@@ -2823,152 +2906,155 @@ export default function App() {
                                 </View>
                               </View>
                             )}
-                          {pendingSlot && selectedService && (
-                            <View style={styles.confirmCard}>
-                              <Text
-                                accessibilityRole="header"
-                                style={styles.heading}
-                              >
-                                Randevunu kontrol et
-                              </Text>
-                              <Text style={styles.body}>
-                                {serviceBasket
-                                  .map(
-                                    (s) =>
-                                      basketServiceLabel(s) +
-                                      (bookingBasket.perUnit(s.measure)
-                                        ? " × " + unitText(s)
-                                        : ""),
-                                  )
-                                  .join(" + ")}{" "}
-                                · {catalog.name}
-                              </Text>
-                              <Text style={styles.body}>
-                                {catalog.staff.find(
-                                  (staff) => staff.id === pendingSlot.staffId,
-                                )?.displayName ??
-                                  "Profesyonel bilgisi işletme tarafından doğrulanır"}
-                              </Text>
-                              <Text style={styles.fieldLabel}>
-                                {dateLabel(
-                                  pendingSlot.startsAt,
-                                  catalog.timezone,
-                                )}{" "}
-                                ·{" "}
-                                {(Date.parse(pendingSlot.endsAt) -
-                                  Date.parse(pendingSlot.startsAt)) /
-                                  60000}{" "}
-                                dakika
-                              </Text>
-                              <Text style={styles.price}>
-                                {formatPrice(
-                                  pendingSlot.quote.price,
-                                  pendingSlot.quote.currency,
-                                )}
-                              </Text>
-                              <Text style={styles.small}>
-                                {products.length > 0 &&
-                                  "Ürün talebi · " +
-                                    products
-                                      .map((p) => p.name + " × " + p.quantity)
-                                      .join(", ") +
-                                    " · Teslimde ayrıca " +
-                                    formatPrice(
-                                      bookingBasket.total(
-                                        products,
-                                        pendingSlot.quote.currency,
-                                      ),
-                                      pendingSlot.quote.currency,
-                                    ) +
-                                    ". "}
-                                Şimdi ödeme alınmaz.
-                              </Text>
-                              {products.length > 0 && (
+                          {pendingSlot &&
+                            selectedService &&
+                            !productConflict && (
+                              <View style={styles.confirmCard}>
+                                <Text
+                                  accessibilityRole="header"
+                                  style={styles.heading}
+                                >
+                                  Randevunu kontrol et
+                                </Text>
+                                <Text style={styles.body}>
+                                  {serviceBasket
+                                    .map(
+                                      (s) =>
+                                        basketServiceLabel(s) +
+                                        (bookingBasket.perUnit(s.measure)
+                                          ? " × " + unitText(s)
+                                          : ""),
+                                    )
+                                    .join(" + ")}{" "}
+                                  · {catalog.name}
+                                </Text>
+                                <Text style={styles.body}>
+                                  {catalog.staff.find(
+                                    (staff) => staff.id === pendingSlot.staffId,
+                                  )?.displayName ??
+                                    "Profesyonel bilgisi işletme tarafından doğrulanır"}
+                                </Text>
+                                <Text style={styles.fieldLabel}>
+                                  {dateLabel(
+                                    pendingSlot.startsAt,
+                                    catalog.timezone,
+                                  )}{" "}
+                                  ·{" "}
+                                  {(Date.parse(pendingSlot.endsAt) -
+                                    Date.parse(pendingSlot.startsAt)) /
+                                    60000}{" "}
+                                  dakika
+                                </Text>
                                 <Text style={styles.price}>
-                                  Tahmini toplam ·{" "}
                                   {formatPrice(
-                                    bookingBasket.total(
-                                      [
-                                        {
-                                          price: pendingSlot.quote.price,
-                                          currency: pendingSlot.quote.currency,
-                                        },
-                                        ...products,
-                                      ],
-                                      pendingSlot.quote.currency,
-                                    ),
+                                    pendingSlot.quote.price,
                                     pendingSlot.quote.currency,
                                   )}
                                 </Text>
-                              )}
-                              {button("Randevuyu onayla", async () => {
-                                let created: MvpBooking;
-                                try {
-                                  created = await api.request<MvpBooking>(
-                                    `/businesses/${catalog.id}/appointments`,
-                                    "POST",
-                                    {
-                                      locationId,
-                                      serviceId,
-                                      staffMemberId: pendingSlot.staffId,
-                                      ...(serviceQuantities
-                                        ? { serviceQuantities }
-                                        : {}),
-                                      ...(extraIds.length
-                                        ? { additionalServiceIds: extraIds }
-                                        : {}),
-                                      ...(products.length
-                                        ? {
-                                            requestedProducts: products.map(
-                                              ({
-                                                productId,
-                                                quantity,
-                                                price,
-                                              }) => ({
-                                                productId,
-                                                quantity,
-                                                price,
-                                              }),
-                                            ),
-                                          }
-                                        : {}),
-                                      bookForSelf: true,
-                                      startsAt: pendingSlot.startsAt,
-                                      confirmedQuote: {
-                                        ...pendingSlot.quote,
-                                        endsAt: pendingSlot.endsAt,
+                                <Text style={styles.small}>
+                                  {products.length > 0 &&
+                                    "Ürün talebi · " +
+                                      products
+                                        .map((p) => p.name + " × " + p.quantity)
+                                        .join(", ") +
+                                      " · Teslimde ayrıca " +
+                                      formatPrice(
+                                        bookingBasket.total(
+                                          products,
+                                          pendingSlot.quote.currency,
+                                        ),
+                                        pendingSlot.quote.currency,
+                                      ) +
+                                      ". "}
+                                  Şimdi ödeme alınmaz.
+                                </Text>
+                                {products.length > 0 && (
+                                  <Text style={styles.price}>
+                                    Tahmini toplam ·{" "}
+                                    {formatPrice(
+                                      bookingBasket.total(
+                                        [
+                                          {
+                                            price: pendingSlot.quote.price,
+                                            currency:
+                                              pendingSlot.quote.currency,
+                                          },
+                                          ...products,
+                                        ],
+                                        pendingSlot.quote.currency,
+                                      ),
+                                      pendingSlot.quote.currency,
+                                    )}
+                                  </Text>
+                                )}
+                                {button("Randevuyu onayla", async () => {
+                                  let created: MvpBooking;
+                                  try {
+                                    created = await api.request<MvpBooking>(
+                                      `/businesses/${catalog.id}/appointments`,
+                                      "POST",
+                                      {
+                                        locationId,
+                                        serviceId,
+                                        staffMemberId: pendingSlot.staffId,
+                                        ...(serviceQuantities
+                                          ? { serviceQuantities }
+                                          : {}),
+                                        ...(extraIds.length
+                                          ? { additionalServiceIds: extraIds }
+                                          : {}),
+                                        ...(products.length
+                                          ? {
+                                              requestedProducts: products.map(
+                                                ({
+                                                  productId,
+                                                  quantity,
+                                                  price,
+                                                }) => ({
+                                                  productId,
+                                                  quantity,
+                                                  price,
+                                                }),
+                                              ),
+                                            }
+                                          : {}),
+                                        bookForSelf: true,
+                                        startsAt: pendingSlot.startsAt,
+                                        confirmedQuote: {
+                                          ...pendingSlot.quote,
+                                          endsAt: pendingSlot.endsAt,
+                                        },
                                       },
-                                    },
-                                  );
-                                } catch (error) {
-                                  if (
-                                    !(error instanceof ApiError) ||
-                                    error.status !== 409
-                                  )
-                                    throw error;
-                                  setPendingSlot(null);
+                                    );
+                                  } catch (error) {
+                                    if (
+                                      !(error instanceof ApiError) ||
+                                      error.status !== 409
+                                    )
+                                      throw error;
+                                    setPendingSlot(null);
+                                    setSlots([]);
+                                    setAvailabilityNotice(
+                                      products.length
+                                        ? "Saat, fiyat veya stok değişmiş olabilir. Ürünleri yenileyip sepeti ve saati tekrar onayla."
+                                        : "Saat, fiyat veya süre değişti. Güncel seçenekleri yeniden açıp onayla.",
+                                    );
+                                    return;
+                                  }
+                                  setAvailabilityNotice("");
                                   setSlots([]);
-                                  setAvailabilityNotice(
-                                    products.length
-                                      ? "Saat, fiyat veya stok değişmiş olabilir. Ürünleri yenileyip sepeti ve saati tekrar onayla."
-                                      : "Saat, fiyat veya süre değişti. Güncel seçenekleri yeniden açıp onayla.",
+                                  setPendingSlot(null);
+                                  setSelected(created);
+                                  setResult(null);
+                                  setResultRead("idle");
+                                  setSummary("");
+                                  setScreen("bookings");
+                                  setNotice(
+                                    "Randevun kaydedildi. İşletmenin yanıtını Randevular ekranından takip edebilirsin.",
                                   );
-                                  return;
-                                }
-                                setAvailabilityNotice("");
-                                setSlots([]);
-                                setPendingSlot(null);
-                                setSelected(created);
-                                setResult(null);
-                                setResultRead("idle");
-                                setSummary("");
-                                setScreen("bookings");
-                                setNotice(
-                                  "Randevun kaydedildi. İşletmenin yanıtını Randevular ekranından takip edebilirsin.",
-                                );
-                              })}
-                            </View>
-                          )}
+                                })}
+                              </View>
+                            )}
                         </>
                       }
                     />
