@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   businessCustomers as crm,
   readCustomerFormulas,
+  formulaQuantityLabel,
   type CustomerFormulaPage,
   type MvpApiClient,
 } from "@beauty-platform/types";
@@ -108,7 +109,7 @@ function CustomerFormulaHistory({
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
   const [formulas, setFormulas] = useState<CustomerFormulaPage>();
-  const units = { G: "g", ML: "ml", UNIT: "adet" } as const;
+
   async function load(more = false) {
     if (more && !formulas?.nextCursor) return;
     const result = await readCustomerFormulas(
@@ -154,6 +155,9 @@ function CustomerFormulaHistory({
                 {time(visit.startsAt, timezone)} · {status(visit.status)}
               </h4>
               {visit.staffName && <p>Uzman: {visit.staffName}</p>}
+              {visit.correctedAt && (
+                <p>Düzeltilmiş formül · {time(visit.correctedAt, timezone)}</p>
+              )}
               {visit.services.map((group) => (
                 <div key={group.serviceId}>
                   <h5>{group.serviceName}</h5>
@@ -168,7 +172,7 @@ function CustomerFormulaHistory({
                         ]
                           .filter(Boolean)
                           .join(" · ")}{" "}
-                        · {line.quantity} {units[line.unit]}
+                        · {formulaQuantityLabel(line)}
                       </li>
                     ))}
                   </ul>

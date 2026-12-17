@@ -40,7 +40,11 @@ export async function readCustomerFormulas(
     throw new Error("Müşteri formül kapsamı doğrulanamadı.");
   return parseFormulaPage(row, after);
 }
-function parseFormulaPage(row: Record<string, unknown>, after?: string) {
+function parseFormulaPage(
+  row: Record<string, unknown>,
+  after?: string,
+  copyable = false,
+) {
   if (
     !Array.isArray(row.items) ||
     row.items.length > 20 ||
@@ -82,7 +86,7 @@ function parseFormulaPage(row: Record<string, unknown>, after?: string) {
           !(line.unit === "G" || line.unit === "ML" || line.unit === "UNIT") ||
           typeof line.quantity !== "string" ||
           (!validMaterialQuantity(line.quantity, line.unit) &&
-            !(corrected && line.quantity === "0")) ||
+            !(corrected && !copyable && line.quantity === "0")) ||
           (corrected &&
             (typeof line.originalQuantity !== "string" ||
               !validMaterialQuantity(line.originalQuantity, line.unit))) ||
@@ -172,7 +176,7 @@ export async function readAppointmentFormulas(
   );
   if (row.businessId !== businessId || row.appointmentId !== appointmentId)
     throw new Error("Formül randevusu doğrulanamadı.");
-  return parseFormulaPage(row, after);
+  return parseFormulaPage(row, after, true);
 }
 export async function readFormulaDraft(
   api: Pick<MvpApiClient, "request">,
@@ -223,4 +227,30 @@ export async function readFormulaDraft(
   )
     throw new Error("Formül ürünleri doğrulanamadı.");
   return lines;
+}
+
+// Preserve both captured and effective quantities in the private CRM timeline.
+// A zero correction is a historical row, not a reusable color formula.
+export function formulaQuantityLabel(line: {
+  unit: InventoryUnit;
+  quantity: string;
+  originalQuantity?: string;
+}) {
+  const unit = line.unit === "G" ? "g" : line.unit === "ML" ? "ml" : "adet";
+  const current = line.quantity + " " + unit;
+  if (
+    line.originalQuantity === undefined ||
+    Number(line.originalQuantity) === Number(line.quantity)
+  )
+    return current;
+  if (Number(line.quantity) === 0)
+    return (
+      current +
+      " · İlk kayıt " +
+      line.originalQuantity +
+      " " +
+      unit +
+      " (kullanım iptal)"
+    );
+  return current + " · İlk kayıt " + line.originalQuantity + " " + unit;
 }

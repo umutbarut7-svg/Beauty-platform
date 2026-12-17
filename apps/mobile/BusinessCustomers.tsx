@@ -5,6 +5,7 @@ import {
   ApiError,
   businessCustomers as crm,
   readCustomerFormulas,
+  formulaQuantityLabel,
   type CustomerFormulaPage,
   type MvpApiClient,
   type MvpBooking,
@@ -165,6 +166,17 @@ function CustomerFormulaHistory({
                   Uzman: {visit.staffName}
                 </Text>
               )}
+              {visit.correctedAt && (
+                <Text
+                  style={{
+                    color: palette.lavender,
+                    fontWeight: "600",
+                    fontSize: 12,
+                  }}
+                >
+                  Düzeltilmiş formül · {date(visit.correctedAt)}
+                </Text>
+              )}
               {visit.services.map((group) => (
                 <View key={group.serviceId} style={{ gap: 5 }}>
                   <Text style={{ fontWeight: "700", color: palette.lavender }}>
@@ -180,12 +192,7 @@ function CustomerFormulaHistory({
                       ]
                         .filter(Boolean)
                         .join(" · ")}{" "}
-                      · {line.quantity}{" "}
-                      {line.unit === "G"
-                        ? "g"
-                        : line.unit === "ML"
-                          ? "ml"
-                          : "adet"}
+                      · {formulaQuantityLabel(line)}
                     </Text>
                   ))}
                 </View>
