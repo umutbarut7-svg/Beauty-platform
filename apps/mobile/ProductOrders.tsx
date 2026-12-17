@@ -212,19 +212,26 @@ export function ProductOrders(
               <Pressable
                 accessibilityRole="button"
                 disabled={props.busy}
+                accessibilityState={{ disabled: props.busy }}
                 key={
                   card.product && a.label.startsWith("Randevuya ekle · ")
                     ? "Randevuya ekle"
                     : a.label
                 }
                 accessibilityLabel={
-                  card.product && !a.label.startsWith("Randevuya ekle · ")
-                    ? card.title + " · " + a.label
-                    : a.label
+                  card.orderId
+                    ? [card.title, "Sipariş " + card.orderId, a.label].join(
+                        " · ",
+                      )
+                    : card.product && !a.label.startsWith("Randevuya ekle · ")
+                      ? card.title + " · " + a.label
+                      : a.label
                 }
                 onPress={a.click}
                 style={{
                   flexGrow: 1,
+                  maxWidth: "100%",
+                  flexShrink: 1,
                   marginHorizontal: 2,
                   minHeight: 44,
                   justifyContent: "center",

@@ -180,6 +180,7 @@ export function syncReviewedProducts(state: State, updates: Review[]): State {
 }
 type Action = { label: string; click: () => void };
 type Card = {
+  orderId?: string;
   product?: PublicProduct;
   basketSummary?: string;
   key: string;
@@ -356,7 +357,28 @@ export function cards(
     const page = await api.request<ProductPage<Order>>(
       path + query(more ? orders?.nextCursor : null),
     );
-    page.items.forEach((o) => checked(o, staff ? props.businessId : undefined));
+    // The API reads 31 rows and emits at most 30, with the last visible
+    // order as its continuation. Never silently merge a crossed receipt.
+    if (
+      !Array.isArray(page?.items) ||
+      page.items.length > 30 ||
+      (page.nextCursor !== null &&
+        (page.items.length !== 30 ||
+          typeof page.nextCursor !== "string" ||
+          page.nextCursor !== page.items.at(-1)?.id))
+    )
+      throw new Error("Invalid order page");
+    const seen = new Set(more ? orders?.items.map((o) => o.id) : []);
+    for (const o of page.items) {
+      checked(o, staff ? props.businessId : undefined);
+      if (
+        seen.has(o.id) ||
+        typeof o.businessName !== "string" ||
+        !o.businessName.trim()
+      )
+        throw new Error("Ambiguous order history");
+      seen.add(o.id);
+    }
     const next = append(more ? orders : undefined, page);
     const found =
       pending &&
@@ -669,14 +691,30 @@ export function cards(
       });
     }
   }
+  const readHistory = async (more = false) => {
+    try {
+      await loadOrders(more);
+    } catch (error) {
+      if (props.mode === "history")
+        change({
+          orders: undefined,
+          message:
+            "Siparişler doğrulanamadı. Devam etmek için geçmişi yeniden yükle.",
+        });
+      throw error;
+    }
+  };
   result.push({
     key: "history",
     title: staff ? "Ürün siparişleri" : "Ürün siparişlerim",
     lines: orders && !orders.items.length ? ["Henüz sipariş yok."] : [],
     actions: [
       act(orders ? "Siparişleri yenile" : "Siparişleri göster", () =>
-        loadOrders(),
+        readHistory(),
       ),
+      ...(props.mode === "history" && orders
+        ? [local("Geçmişi kapat", () => change({ orders: undefined }))]
+        : []),
     ],
   });
   for (const o of orders?.items ?? []) {
@@ -735,6 +773,7 @@ export function cards(
       actions.push(act("Tahsilat ve iade", () => props.openTicket(ticket)));
     result.push({
       key: "o" + o.id,
+      orderId: o.id,
       title: o.businessName + " · " + labels[o.status],
       lines: [
         "Sipariş " + o.id,
@@ -748,7 +787,16 @@ export function cards(
             money(l.price) +
             (l.returnedQuantity ? " · İade " + l.returnedQuantity : ""),
         ),
-        "Sipariş tutarı · " + money(o.total),
+        (o.status === "CANCELLED" ||
+        o.status === "RETURNED" ||
+        o.status === "PARTIALLY_RETURNED"
+          ? "İlk sipariş tutarı · "
+          : "Sipariş tutarı · ") + money(o.total),
+        ...(o.status === "RETURNED" || o.status === "PARTIALLY_RETURNED"
+          ? [
+              "İade adetleri ürün satırlarında gösterilir. Para iadesi durumunu işletmeden doğrula.",
+            ]
+          : []),
         ...(staff && o.status === "PENDING"
           ? [
               "Teslimden önce müşteriyle sipariş numarasını doğrula. Tahsilatı ayrıca kaydet.",
@@ -763,7 +811,7 @@ export function cards(
       key: "older",
       title: "",
       lines: [],
-      actions: [act("Daha eski siparişler", () => loadOrders(true))],
+      actions: [act("Daha eski siparişler", () => readHistory(true))],
     });
   return result;
 }

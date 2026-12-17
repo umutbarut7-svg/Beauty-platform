@@ -1,5 +1,6 @@
 import { visitTime, visitContext } from "./visit-label";
 import { randomUUID as checkoutUUID } from "expo-crypto";
+import { ProductOrders } from "./ProductOrders";
 import { CheckoutInbox } from "./CheckoutInbox";
 import { ProductPicture } from "./ProductPicture";
 import { ServicePhoto } from "./ServicePhoto";
@@ -4450,6 +4451,15 @@ export default function App() {
                       : "Randevuları takip et, işlem ve sonuçlarını yönet."}
                   </Text>
                 </View>
+                {mode === "customer" && user.role === "CUSTOMER" && (
+                  <ProductOrders
+                    key={user.id}
+                    api={api}
+                    mode="history"
+                    run={run}
+                    busy={busy}
+                  />
+                )}
                 {readFailure !== screen &&
                   !loading &&
                   (mode === "customer" || (business && !business.timezone)) &&

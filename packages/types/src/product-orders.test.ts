@@ -369,3 +369,80 @@ it("clears cancellation confirmation on a lost response and reconciles by readin
     h.request.mock.calls.filter((call) => call[1] === "POST"),
   ).toHaveLength(1);
 });
+it("closes standalone history without a write and forgets the pending cancel decision", async () => {
+  const h = harness("history");
+  h.request.mockResolvedValue({ items: [order], nextCursor: null });
+  await h.click("Siparişleri göster");
+  expect(h.view().find((c) => c.orderId === "order")?.title).toContain("Pilot");
+  await h.click("Siparişi iptal et");
+  await h.click("Geçmişi kapat");
+  expect(h.state().orders).toBeUndefined();
+  expect(h.state().confirm).toBeUndefined();
+  await h.click("Siparişleri göster");
+  expect(h.labels()).not.toContain("İptali onayla");
+  expect(h.request.mock.calls).toEqual([
+    ["/product-orders"],
+    ["/product-orders"],
+  ]);
+});
+it("hides stale history and cancellation after a failed refresh", async () => {
+  const h = harness("history");
+  h.request
+    .mockResolvedValueOnce({ items: [order], nextCursor: null })
+    .mockRejectedValueOnce(Error("offline"));
+  await h.click("Siparişleri göster");
+  await h.click("Siparişi iptal et");
+  await expect(h.click("Siparişleri yenile")).rejects.toThrow();
+  expect(h.labels()).toEqual(["Siparişleri göster"]);
+  expect(h.state().message).toContain("doğrulanamadı");
+});
+it("labels partial return totals as historical, without claiming a refund", async () => {
+  const h = harness("history");
+  h.request.mockResolvedValue({
+    items: [
+      {
+        ...order,
+        status: "PARTIALLY_RETURNED",
+        ticketId: "t",
+        products: [{ ...order.products[0], returnedQuantity: 1 }],
+      },
+    ],
+    nextCursor: null,
+  });
+  await h.click("Siparişleri göster");
+  const lines = h
+    .view()
+    .find((c) => c.orderId === "order")
+    ?.lines.join(" ");
+  expect(lines).toContain("İlk sipariş tutarı");
+  expect(lines).toContain("İade 1");
+  expect(lines).toContain("Para iadesi durumunu");
+});
+it("validates personal history cursors and refuses duplicate or crossed orders", async () => {
+  const page = Array.from({ length: 30 }, (_, n) => ({
+    ...order,
+    id: "item" + n,
+  }));
+  for (const invalid of [
+    { items: [order, order], nextCursor: null },
+    { items: page, nextCursor: "item15" },
+    { items: [...page, order], nextCursor: null },
+    { items: [{ ...order, businessName: "" }], nextCursor: null },
+  ]) {
+    const h = harness("history");
+    h.request.mockResolvedValueOnce(invalid);
+    await expect(h.click("Siparişleri göster")).rejects.toThrow();
+    expect(h.state().orders).toBeUndefined();
+  }
+  const h = harness("history");
+  h.request
+    .mockResolvedValueOnce({ items: page, nextCursor: "item29" })
+    .mockResolvedValueOnce({
+      items: [{ ...page[5], businessId: "other" }],
+      nextCursor: null,
+    });
+  await h.click("Siparişleri göster");
+  await expect(h.click("Daha eski siparişler")).rejects.toThrow();
+  expect(h.request.mock.calls[1]).toEqual(["/product-orders?after=item29"]);
+  expect(h.state().orders).toBeUndefined();
+});
