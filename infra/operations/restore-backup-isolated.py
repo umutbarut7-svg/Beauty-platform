@@ -38,6 +38,29 @@ DOMAIN_PRESERVED = "SELECT COALESCE(jsonb_agg(value ORDER BY value::text COLLATE
                   "Appointment", "AppointmentStatusHistory", "CatalogProduct", "InventoryOperation", "InventoryMovement",
                   "SupplierProfile", "B2BQuoteRequest")
 ) + "\n) preserved;\n"
+# Older approved recovery schemas predate some ledgers. Only literal statements
+# below can run. Do not interpolate identifiers or commands from the dump.
+PILOT_LEDGERS = (
+    "AppointmentTicket", "AppointmentTicketLine", "ProductOrder", "TicketLineReturn",
+    "CashShift", "CashDrawerMovement", "CashRecoveryOperation", "ExternalTenderLink",
+    "TenderCorrection", "OperatingExpense", "FinancialLedgerEntry", "RefundRecord",
+    "StaffCommissionRate", "StaffEarning", "StaffEarningPayment",
+    "AppointmentMaterialCorrection", "ServiceMaterialRecipe", "ServiceMaterialRecipeItem",
+)
+# Preserve multiplicity, including identical rows, without writing customer or
+# financial fields into the comparison files. The schema fingerprint remains mandatory.
+LEDGER_CHECK = "BEGIN READ ONLY;\nSET LOCAL search_path = pg_catalog;\n" + "".join(
+    rf"""SELECT to_regclass('public."{table}"') IS NOT NULL AS present
+\gset
+\if :present
+SELECT '{table}', count(*), encode(sha256(convert_to(coalesce(string_agg(digest, '' ORDER BY digest COLLATE "C"), ''), 'UTF8')), 'hex')
+FROM (SELECT encode(sha256(convert_to(to_jsonb(r)::text, 'UTF8')), 'hex') AS digest FROM public."{table}" AS r) AS hashes;
+\else
+SELECT '{table}', 'absent';
+\endif
+""" for table in PILOT_LEDGERS
+) + "COMMIT;\n"
+
 PRESERVED = r'''
 SELECT COALESCE(jsonb_agg(value ORDER BY value::text COLLATE "C"), '[]'::jsonb)::text FROM (
   SELECT jsonb_build_array('user', id, email, role, "createdAt") AS value FROM public."User"
@@ -105,6 +128,9 @@ ORZELL_REPLAY
 cat > /work/domain-check.sql <<'ORZELL_DOMAIN_CHECK'
 @@DOMAIN_CHECK@@
 ORZELL_DOMAIN_CHECK
+cat > /work/ledger-check.sql <<'ORZELL_LEDGER_CHECK'
+@@LEDGER_CHECK@@
+ORZELL_LEDGER_CHECK
 cat > /work/domain-preserved.sql <<'ORZELL_DOMAIN_PRESERVED'
 @@DOMAIN_PRESERVED@@
 ORZELL_DOMAIN_PRESERVED
@@ -116,10 +142,13 @@ test "$(fingerprint)" = '@@EXPECTED@@'
 stage=domain
 test "$(domain_check)" = t
 query /work/domain-preserved.sql /work/domain-before.json
+query /work/ledger-check.sql /work/ledger-before.txt
 query /work/preserved.sql /work/preserved-before.json
 stage=quarantine
 psql -X -q -h /work -d restored -v ON_ERROR_STOP=1 --file=/work/quarantine.sql >/dev/null 2>&1
 stage=check
+query /work/ledger-check.sql /work/ledger-first.txt
+cmp -s /work/ledger-before.txt /work/ledger-first.txt
 test "$(psql -X -qAt -h /work -d restored -v ON_ERROR_STOP=1 <<'ORZELL_CHECK'
 @@CHECK@@
 ORZELL_CHECK
@@ -128,6 +157,8 @@ query /work/replay.sql /work/replay-before.json
 stage=replay
 psql -X -q -h /work -d restored -v ON_ERROR_STOP=1 --file=/work/quarantine.sql >/dev/null 2>&1
 query /work/replay.sql /work/replay-after.json
+query /work/ledger-check.sql /work/ledger-after.txt
+cmp -s /work/ledger-before.txt /work/ledger-after.txt
 cmp -s /work/replay-before.json /work/replay-after.json
 query /work/preserved.sql /work/preserved-after.json
 cmp -s /work/preserved-before.json /work/preserved-after.json
@@ -143,7 +174,7 @@ printf 'ORZELL_OFFLINE_RESTORE_QUARANTINED\n'
 '''
     for name, value in {"CATALOG": CATALOG, "QUARANTINE": QUARANTINE, "CHECK": CHECK,
                         "PRESERVED": PRESERVED, "REPLAY": REPLAY, "DOMAIN_CHECK": DOMAIN_CHECK,
-                        "DOMAIN_PRESERVED": DOMAIN_PRESERVED, "EXPECTED": expected}.items():
+                        "DOMAIN_PRESERVED": DOMAIN_PRESERVED, "LEDGER_CHECK": LEDGER_CHECK, "EXPECTED": expected}.items():
         body = body.replace("@@" + name + "@@", value)
     return body
 
