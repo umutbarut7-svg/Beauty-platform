@@ -5,6 +5,7 @@ import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   readDailyClose,
+  validDay,
   dailyTenderBreakdown,
   type DailyReport,
 } from "./daily-close";
@@ -34,6 +35,7 @@ export function DailyClose(props: Props) {
 function Panel({ api, businessId, busy, run }: Props) {
   const palette = useOrzellPalette();
   const [day, setDay] = useState("");
+  const [dateOpen, setDateOpen] = useState(false);
   const [report, setReport] = useState<DailyReport | null>(null);
   const [failed, setFailed] = useState(false);
   const [reading, setReading] = useState(false);
@@ -70,6 +72,7 @@ function Panel({ api, businessId, busy, run }: Props) {
     setReport(null);
     setFailed(false);
     setDay("");
+    setDateOpen(false);
     setDetails(false);
     void Promise.resolve().then(() => {
       if (active) void load().catch(() => {});
@@ -81,51 +84,181 @@ function Panel({ api, businessId, busy, run }: Props) {
     };
   }, [load]);
   const reportDay = report?.day ?? day.trim();
+  // Calendar arithmetic starts with the server-confirmed business day, never
+  // the device's local date or a UTC conversion of a user's wall-clock time.
+  const previous = report ? new Date(report.day + "T00:00:00.000Z") : null;
+  if (previous) previous.setUTCDate(previous.getUTCDate() - 1);
+  const previousDay = previous?.toISOString().slice(0, 10);
+  const disabled = busy || reading;
+  const quickDay = (requested?: string) => {
+    if (locked.current || disabled) return;
+    setDay(requested ?? "");
+    setDetails(false);
+    setDateOpen(false);
+    void run(() => load(requested));
+  };
   return (
     <View style={{ gap: 10 }}>
-      <Text style={{ fontSize: 18, fontWeight: "600" }}>
-        Gün sonu mutabakatı
-      </Text>
-      <Text>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <Text
+          accessibilityRole="header"
+          style={{ fontSize: 18, fontWeight: "600", flex: 1 }}
+        >
+          Gün sonu mutabakatı
+        </Text>
+        <Pressable
+          style={{
+            minHeight: 44,
+            justifyContent: "center",
+            paddingHorizontal: 5,
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={
+            report ? "Gün sonu raporunu yenile" : "Gün sonu raporunu yükle"
+          }
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={() => void run(() => load(day.trim() || undefined))}
+        >
+          <Text
+            style={{ color: palette.lavender, fontWeight: "600", fontSize: 13 }}
+          >
+            {reading ? "Yükleniyor…" : report ? "Yenile" : "Yükle"}
+          </Text>
+        </Pressable>
+      </View>
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Bugünün raporunu getir"
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            justifyContent: "center",
+            alignItems: "center",
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: palette.border,
+            backgroundColor:
+              report && !day.trim() ? palette.raised : palette.surface,
+          }}
+          onPress={() => quickDay()}
+        >
+          <Text
+            style={{ color: palette.lavender, fontWeight: "600", fontSize: 13 }}
+          >
+            Bugün
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Önceki günün raporunu getir"
+          accessibilityState={{ disabled: disabled || !validDay(previousDay) }}
+          disabled={disabled || !validDay(previousDay)}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            justifyContent: "center",
+            alignItems: "center",
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: palette.border,
+            opacity: validDay(previousDay) ? 1 : 0.5,
+          }}
+          onPress={() => {
+            if (validDay(previousDay)) quickDay(previousDay);
+          }}
+        >
+          <Text style={{ fontSize: 13 }}>Önceki gün</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            dateOpen ? "Tarih seçimini kapat" : "Rapor tarihi seç"
+          }
+          accessibilityState={{ expanded: dateOpen, disabled }}
+          disabled={disabled}
+          onPress={() => setDateOpen((open) => !open)}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            justifyContent: "center",
+            alignItems: "center",
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: palette.border,
+            backgroundColor: dateOpen ? palette.raised : palette.surface,
+          }}
+        >
+          <Text style={{ fontSize: 13 }}>
+            {dateOpen ? "Kapat" : "Tarih seç"}
+          </Text>
+        </Pressable>
+      </View>
+      {dateOpen && (
+        <View style={{ gap: 5 }}>
+          <TextInput
+            accessibilityLabel="Rapor tarihi"
+            placeholder="YYYY-AA-GG (boş: bugün)"
+            placeholderTextColor={palette.muted}
+            value={day}
+            onChangeText={(v) => {
+              if (!locked.current) {
+                setDay(v);
+                setReport(null);
+                setFailed(false);
+                setDetails(false);
+              }
+            }}
+            editable={!disabled}
+            maxLength={10}
+            style={{
+              color: palette.text,
+              borderWidth: 1,
+              borderColor: palette.border,
+              borderRadius: 12,
+              padding: 10,
+              minHeight: 48,
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Seçilen tarihin raporunu yükle"
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            style={{
+              minHeight: 44,
+              justifyContent: "center",
+              alignItems: "center",
+              backgroundColor: palette.raised,
+              borderRadius: 12,
+            }}
+            onPress={() =>
+              void run(async () => {
+                await load(day.trim() || undefined);
+                setDateOpen(false);
+              })
+            }
+          >
+            <Text style={{ color: palette.lavender, fontWeight: "600" }}>
+              Raporu getir
+            </Text>
+          </Pressable>
+        </View>
+      )}
+      <Text style={{ color: palette.muted, fontSize: 12 }}>
         İşletme saat dilimine göre kayıtlı tahsilatlar, iadeler ve kasa
         sonuçları.
       </Text>
-      <TextInput
-        accessibilityLabel="Rapor tarihi"
-        placeholder="YYYY-AA-GG (boş: bugün)"
-        value={day}
-        onChangeText={(v) => {
-          if (!locked.current) {
-            setDay(v);
-            setReport(null);
-            setFailed(false);
-            setDetails(false);
-          }
-        }}
-        editable={!busy && !reading}
-        maxLength={10}
-        style={{
-          color: palette.text,
-          borderWidth: 1,
-          borderColor: palette.border,
-          padding: 10,
-          minHeight: 48,
-        }}
-      />
-      <Pressable
-        style={{ minHeight: 48, justifyContent: "center" }}
-        accessibilityRole="button"
-        disabled={busy || reading}
-        onPress={() => void run(() => load(day.trim() || undefined))}
-      >
-        <Text style={{ color: palette.lavender }}>
-          {reading
-            ? "Günlük tahsilatlar yükleniyor…"
-            : report
-              ? "Gün sonu raporunu yenile"
-              : "Gün sonu raporunu yükle"}
-        </Text>
-      </Pressable>
       {failed && <Text accessibilityRole="alert">Rapor doğrulanamadı.</Text>}
       {report && (
         <>
@@ -345,7 +478,7 @@ function Panel({ api, businessId, busy, run }: Props) {
           )}
         </>
       )}
-      {!report && /^\d{4}-\d{2}-\d{2}$/.test(reportDay) && (
+      {!report && validDay(reportDay) && (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: details }}
@@ -360,7 +493,7 @@ function Panel({ api, businessId, busy, run }: Props) {
         </Pressable>
       )}
       {details &&
-        (/^\d{4}-\d{2}-\d{2}$/.test(reportDay) ? (
+        (validDay(reportDay) ? (
           <SignedTenderComparison
             key={reportDay}
             api={api}
