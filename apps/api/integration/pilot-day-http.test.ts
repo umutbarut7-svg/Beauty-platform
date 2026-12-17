@@ -832,9 +832,9 @@ it("reconciles one salon day through discovery, booking, consumption, split paym
     };
     const refundCash = () =>
       client.request<{ id: string }>(financial + "/refunds", "POST", refund);
-    const first = await refundCash();
-    expect(first.id).toBeTruthy();
-    expect((await refundCash()).id).toBe(first.id);
+    const firstRefund = await refundCash();
+    expect(firstRefund.id).toBeTruthy();
+    expect((await refundCash()).id).toBe(firstRefund.id);
     expect(await stock()).toBe("215");
     const closed = await client.request(
       financial + "/cash-shift/" + shift.id + "/close",
