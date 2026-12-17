@@ -39,20 +39,34 @@ function Destination({
   const [expanded, toggle] = useState(false);
   const [failed, fail] = useState(false);
   const opening = useRef(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const [selected, select] = useState<string | null>(null);
+  const lastSuccess = useRef(-Infinity);
+  const disabled = busy || pending !== null;
   async function open(url: string) {
-    if (opening.current || busy) return;
+    if (
+      opening.current ||
+      busy ||
+      performance.now() - lastSuccess.current < 500
+    )
+      return;
     opening.current = true;
+    setPending(url);
     fail(false);
     try {
       await Linking.openURL(url);
-      toggle(false);
+      lastSuccess.current = performance.now();
+      select(url);
     } catch {
       fail(true);
     } finally {
       opening.current = false;
+      setPending(null);
     }
   }
   function button(label: string, url: string | null) {
+    const chosen = !!apple && !!url && selected === url;
+    const loading = !!url && pending === url;
     return (
       <Pressable
         accessibilityRole={url ? "link" : "button"}
@@ -61,11 +75,14 @@ function Destination({
             ? "Google Haritalar’da yol tarifi"
             : label
         }
-        disabled={busy}
+        disabled={disabled}
         accessibilityState={
-          url ? { disabled: busy } : { disabled: busy, expanded }
+          url
+            ? { disabled, busy: loading, selected: chosen }
+            : { disabled, expanded }
         }
         onPress={() => {
+          if (disabled || opening.current) return;
           if (url) void open(url);
           else {
             fail(false);
@@ -80,7 +97,8 @@ function Destination({
           justifyContent: "center",
           alignItems: "center",
           borderRadius: 14,
-          backgroundColor: p.raised,
+          backgroundColor: chosen ? p.primary : p.raised,
+          opacity: disabled && !loading ? 0.65 : 1,
           flexDirection: "row",
           gap: 5,
         }}
@@ -88,14 +106,14 @@ function Destination({
         {label === "Yol tarifi" && <StudioIcon name="discover" size={16} />}
         <Text
           style={{
-            color: p.lavender,
+            color: chosen ? "#ffffff" : p.lavender,
             fontSize: 14,
             fontWeight: "600",
             flexShrink: 1,
             textAlign: "center",
           }}
         >
-          {label}
+          {loading ? "Açılıyor…" : label}
         </Text>
       </Pressable>
     );
@@ -112,6 +130,7 @@ function Destination({
       {failed && (
         <Text
           accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
           style={{ fontSize: 13, color: p.muted }}
         >
           Yol tarifi açılamadı.{" "}
