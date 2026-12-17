@@ -88,8 +88,19 @@ export async function measureConsultationFrames(input: AsyncIterable<Buffer>) {
   return {
     frames: seen.size,
     providerValidated: false,
+    // Coverage alone says nothing about sample size, error thresholds or model acceptance.
+    missingLabels: groups.flatMap((g) => [
+      ...(g.trueAccept + g.falseReject === 0
+        ? [{ area: g.area, source: g.source, expected: "ACCEPT" }]
+        : []),
+      ...(g.trueReject + g.falseAccept === 0
+        ? [{ area: g.area, source: g.source, expected: "REJECT" }]
+        : []),
+    ]),
     groups: groups.map((g) => ({
       ...g,
+      expectedAccept: g.trueAccept + g.falseReject,
+      expectedReject: g.trueReject + g.falseAccept,
       falseAcceptRate:
         g.trueReject + g.falseAccept
           ? g.falseAccept / (g.trueReject + g.falseAccept)

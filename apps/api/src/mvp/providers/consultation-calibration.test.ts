@@ -65,3 +65,40 @@ it("aborts on duplicate, missing or invalid data without counting it as a qualit
     await expect(run(input)).rejects.toThrow();
   }
 });
+it("lists missing reference labels separately from observed outcomes in all six groups", async () => {
+  const samples: string[] = [];
+  for (const area of ["HAIR", "SKIN", "NAIL"])
+    for (const source of ["CAMERA", "GALLERY"])
+      for (const expected of ["ACCEPT", "REJECT"]) {
+        // Flat, distinct test frames are always quality rejections, including
+        // where the reference label intentionally disagrees with the outcome.
+        samples.push(
+          (await frame(100 + samples.length, source, expected)).replace(
+            "NAIL",
+            area,
+          ),
+        );
+      }
+  const partial = await run(samples.slice(0, -1).join("\n"));
+  expect(partial.missingLabels).toEqual([
+    { area: "NAIL", source: "GALLERY", expected: "REJECT" },
+  ]);
+  expect(partial.groups[5]).toMatchObject({
+    expectedAccept: 1,
+    expectedReject: 0,
+    falseReject: 1,
+    falseAcceptRate: null,
+  });
+  const complete = await run(samples.join("\n"));
+  expect(complete.missingLabels).toEqual([]);
+  expect(complete.providerValidated).toBe(false);
+  expect(complete.groups).toHaveLength(6);
+  for (const g of complete.groups)
+    expect(g).toMatchObject({
+      expectedAccept: 1,
+      expectedReject: 1,
+      falseRejectRate: 1,
+      trueReject: 1,
+    });
+  expect(JSON.stringify(complete)).not.toMatch(/base64|image\/png|digest/);
+});
