@@ -28,7 +28,11 @@ function Group({
   const active = rows.find((row) => row.id === selected);
   const [expanded, setExpanded] = useState<boolean>();
   const [series, setSeries] = useState<string>();
-  const grouped = !!first.serviceGroup;
+  // A family with only one matching option must not require an extra
+  // accordion tap. The full published name still identifies that option.
+  const grouped = !!first.serviceGroup && rows.length > 1;
+  const [gridWidth, setGridWidth] = useState(0);
+  const twoColumns = gridWidth >= 282;
   const open = searching || (expanded ?? !!active);
   const labels = [...new Set(rows.map((row) => row.series || ""))];
   const current =
@@ -78,13 +82,43 @@ function Group({
         onPress={() => onSelect(row)}
         style={[
           card,
-          grouped && { flexBasis: 132, flexGrow: 1 },
+          grouped && {
+            width: twoColumns ? (gridWidth - 8) / 2 : "100%",
+            padding: 8,
+            gap: 7,
+          },
           chosen && accent,
           busy && { opacity: 0.6 },
         ]}
       >
-        {grouped && <ServicePhoto url={row.catalogPhotoUrl} name={row.name} />}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
+        {grouped && groupImage && (
+          <ServicePhoto
+            url={row.catalogPhotoUrl}
+            name={row.name}
+            fallback={
+              <View
+                accessible={false}
+                style={{
+                  width: "100%",
+                  height: 100,
+                  borderRadius: 12,
+                  backgroundColor: p.raised,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <StudioIcon name="service" size={25} />
+              </View>
+            }
+          />
+        )}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: grouped ? "flex-start" : "center",
+            gap: 9,
+          }}
+        >
           {!grouped && (
             <ServicePhoto
               thumbnail
@@ -108,7 +142,7 @@ function Group({
             />
           )}
           <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <Text style={{ fontWeight: "600" }}>
+            <Text style={{ fontWeight: "600", fontSize: 15 }}>
               {grouped &&
               row.modelName &&
               row.name.startsWith(first.serviceGroup + " · ")
@@ -126,10 +160,10 @@ function Group({
             {!!detail && <Text style={muted}>{detail}</Text>}
             <View
               style={{
-                flexDirection: "row",
+                flexDirection: grouped ? "column" : "row",
                 flexWrap: "wrap",
-                alignItems: "baseline",
-                gap: 5,
+                alignItems: grouped ? "flex-start" : "baseline",
+                gap: 3,
               }}
             >
               {!!duration && (
@@ -147,9 +181,23 @@ function Group({
               </Text>
             </View>
           </View>
-          <Text style={{ color: p.lavender, fontSize: 17 }}>
-            {chosen ? "✓" : "+"}
-          </Text>
+          <View
+            accessible={false}
+            style={{
+              width: 26,
+              height: 26,
+              borderRadius: 9,
+              backgroundColor: p.raised,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text
+              style={{ color: p.lavender, fontSize: 17, fontWeight: "600" }}
+            >
+              {chosen ? "✓" : "+"}
+            </Text>
+          </View>
         </View>
       </Pressable>
     );
@@ -243,7 +291,13 @@ function Group({
               ))}
             </View>
           )}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 7 }}>
+          <View
+            onLayout={(event) => {
+              const width = event.nativeEvent.layout.width;
+              if (width > 0) setGridWidth(width);
+            }}
+            style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+          >
             {options.map(choice)}
           </View>
         </>

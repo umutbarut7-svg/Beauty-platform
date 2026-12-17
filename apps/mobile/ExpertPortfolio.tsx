@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Image, Linking, Pressable, ScrollView, View } from "react-native";
+import { Image, Linking, Pressable, View } from "react-native";
 import { portfolio } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { PublishedPortrait } from "./PublishedPortrait";
@@ -18,7 +18,8 @@ export function ExpertPortfolio({
   refresh?: () => Promise<string[] | undefined>;
 }) {
   const colors = useOrzellPalette();
-  const [open, setOpen] = useState(initiallyOpen);
+  const [open, setOpen] = useState(initiallyOpen && !refresh);
+  const [gridWidth, setGridWidth] = useState(0);
   const [failed, setFailed] = useState(false);
   const [missing, markMissing] = useState<string[]>([]);
   const [confirmed, setConfirmed] =
@@ -32,6 +33,10 @@ export function ExpertPortfolio({
     },
     [],
   );
+  const photoHeight =
+    gridWidth >= 282
+      ? Math.round(((gridWidth - 8) / 2 - 14) * 1.25)
+      : Math.max(130, Math.round((gridWidth - 14) * 1.25));
   const samples = portfolio.samples(links);
   const visible = refresh ? (confirmed ?? []) : samples;
   if (!samples.length) return null;
@@ -74,7 +79,7 @@ export function ExpertPortfolio({
           gap: 10,
         }}
       >
-        <PublishedPortrait name={name} url={portraitUrl} />
+        <PublishedPortrait name={name} url={portraitUrl} size={60} />
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={{ fontWeight: "700" }}>{name}</Text>
           <Text style={{ color: colors.lavender }}>
@@ -101,19 +106,27 @@ export function ExpertPortfolio({
         </Text>
       )}
       {open && visible.length > 0 && (
-        <ScrollView horizontal contentContainerStyle={{ gap: 10 }}>
+        <View
+          onLayout={(event) => {
+            const width = event.nativeEvent.layout.width;
+            if (width > 0) setGridWidth(width);
+          }}
+          style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+        >
           {visible.map(({ url, kind }, i) => (
             <Pressable
               key={url}
               accessibilityRole="link"
+              accessibilityLabel={name + " · " + kind + " aç"}
               onPress={() => {
                 setFailed(false);
                 void Linking.openURL(url).catch(() => setFailed(true));
               }}
               style={{
-                padding: 8,
+                width: gridWidth >= 282 ? (gridWidth - 8) / 2 : "100%",
+                padding: 7,
                 gap: 6,
-                borderRadius: 16,
+                borderRadius: 14,
                 backgroundColor: colors.raised,
                 justifyContent: "center",
                 minHeight: 52,
@@ -123,8 +136,8 @@ export function ExpertPortfolio({
                 (missing.includes(url) ? (
                   <View
                     style={{
-                      height: 152,
-                      width: 128,
+                      width: "100%",
+                      height: photoHeight,
                       borderRadius: 12,
                       backgroundColor: colors.field,
                       alignItems: "center",
@@ -154,15 +167,19 @@ export function ExpertPortfolio({
                       )
                     }
                     resizeMode="cover"
-                    style={{ height: 152, width: 128, borderRadius: 12 }}
+                    style={{
+                      width: "100%",
+                      height: photoHeight,
+                      borderRadius: 12,
+                    }}
                   />
                 ))}
               <Text style={{ color: colors.lavender }}>
-                {kind} · {i + 1} ↗
+                {kind === "Fotoğraf" ? "Fotoğrafı aç" : kind} ↗
               </Text>
             </Pressable>
           ))}
-        </ScrollView>
+        </View>
       )}
       {open && failed && <Text>Bağlantı açılamadı.</Text>}
     </View>

@@ -299,6 +299,7 @@ export function StorefrontHeader({
                 <PublishedPortrait
                   name={person.displayName}
                   url={person.publicAvatarUrl}
+                  size={60}
                 />
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={{ fontWeight: "600" }}>

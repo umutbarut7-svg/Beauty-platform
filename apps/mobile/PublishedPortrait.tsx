@@ -6,9 +6,11 @@ import { AppText as Text, useOrzellPalette } from "./ui";
 export function PublishedPortrait({
   name,
   url,
+  size = 48,
 }: {
   name: string;
   url?: string | null;
+  size?: 48 | 60 | 64;
 }) {
   const p = useOrzellPalette();
   const [failed, fail] = useState<string>();
@@ -18,9 +20,9 @@ export function PublishedPortrait({
   return (
     <View
       style={{
-        width: 48,
-        height: 48,
-        borderRadius: 24,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
         marginRight: 8,
         backgroundColor: p.raised,
         borderColor: p.border,
