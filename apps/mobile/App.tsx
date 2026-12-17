@@ -1286,7 +1286,7 @@ export default function App() {
     : [];
   const basketPreference = staffId || (!locationId ? preferredStaffId : "");
   const extras =
-    adding && catalog
+    selectedService && catalog
       ? additionalServices(
           catalog.services,
           serviceBasket,
@@ -2245,29 +2245,45 @@ export default function App() {
                                     )}
                                   </View>
                                 ))}
-                                <Text style={styles.price}>
-                                  Katalog toplamı ·{" "}
-                                  {invalidUnits
-                                    ? "Adet veya tutarı kontrol et"
-                                    : formatPrice(
-                                        bookingBasket.total(
-                                          [...catalogLines, ...products],
+                                <View
+                                  style={{
+                                    flexDirection: "row",
+                                    flexWrap: "wrap",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    marginVertical: 8,
+                                  }}
+                                >
+                                  <Text style={styles.body}>
+                                    Katalog toplamı
+                                  </Text>
+                                  <Text style={styles.price}>
+                                    {invalidUnits
+                                      ? "Adet veya tutarı kontrol et"
+                                      : formatPrice(
+                                          bookingBasket.total(
+                                            [...catalogLines, ...products],
+                                            selectedService.currency,
+                                          ),
                                           selectedService.currency,
-                                        ),
-                                        selectedService.currency,
-                                      )}{" "}
-                                  ·{" "}
-                                  {serviceBasket.reduce(
-                                    (n, s) => n + s.durationMinutes,
-                                    0,
-                                  )}{" "}
-                                  dk
-                                </Text>
+                                        )}{" "}
+                                    ·{" "}
+                                    {serviceBasket.reduce(
+                                      (n, s) => n + s.durationMinutes,
+                                      0,
+                                    )}{" "}
+                                    dk
+                                  </Text>
+                                </View>
                                 <Text style={styles.small}>
-                                  Kesin hizmet bedeli ve süre uzman seçimiyle
-                                  güncellenir. Ürünler teslimde ayrıca ödenir.
+                                  Kesin tutar ve süre seçilen uzmana göre
+                                  değişebilir.
+                                  {products.length > 0
+                                    ? " Ürünler teslimde ayrıca ödenir."
+                                    : ""}
                                 </Text>
-                                {extraIds.length < 3 &&
+                                {(adding || extras.length > 0) &&
                                   button(
                                     adding
                                       ? "Eklemeden vazgeç"
@@ -2278,8 +2294,8 @@ export default function App() {
                                 {adding && (
                                   <Text style={styles.badge}>
                                     {extras.length
-                                      ? "Uygun ek hizmeti seç."
-                                      : "Bu seçim için uygun ek hizmet yok. Uzmanı veya şubeyi değiştirebilirsin."}
+                                      ? "Ek hizmet seç"
+                                      : "Bu uzman ve şube için başka hizmet yok."}
                                   </Text>
                                 )}
                                 {button(
