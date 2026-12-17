@@ -1,3 +1,4 @@
+import { VisualAdmission } from "./visual-admission";
 import {
   activeWindow,
   validSession,
@@ -477,6 +478,7 @@ export function VisualJourney({
       </Text>
     </Pressable>
   );
+  const [admission] = useState(() => new VisualAdmission());
   async function analyze() {
     if (!session || unconfirmed === session.id) return;
     if (
@@ -488,6 +490,45 @@ export function VisualJourney({
     }
     const epoch = generation.current;
     const visibility = reportVisibility.current;
+    const policyEpoch = capabilityRequest.current;
+    const current = () =>
+      generation.current === epoch &&
+      visibility === reportVisibility.current &&
+      policyEpoch === capabilityRequest.current &&
+      (!AppState.currentState || AppState.currentState === "active");
+    let submitted = false;
+    try {
+      const blocked = await admission.run(
+        api,
+        area,
+        session,
+        answers,
+        current,
+        async () => {
+          submitted = true;
+          await submitAnalysis(session, epoch, visibility);
+        },
+      );
+      if (blocked && current()) {
+        setReportOpen(false);
+        setMessage(blocked);
+      }
+    } catch (error) {
+      if (
+        !submitted &&
+        current() &&
+        error instanceof ApiError &&
+        [401, 403, 404].includes(error.status)
+      )
+        denyReport();
+      throw error;
+    }
+  }
+  async function submitAnalysis(
+    session: MvpVisualSession,
+    epoch: number,
+    visibility: number,
+  ) {
     let next: MvpVisualSession;
     try {
       next = await api.request<MvpVisualSession>(
@@ -521,7 +562,7 @@ export function VisualJourney({
     if (generation.current !== epoch) return;
     if (
       !validSession(next, area, session) ||
-      next.attempts <= session.attempts
+      next.attempts !== session.attempts + 1
     ) {
       denyReport();
       return;
