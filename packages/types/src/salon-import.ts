@@ -402,7 +402,49 @@ export async function apply(api: Api, b: string, plan: Preview) {
   if (plan.businessId !== b || !plan.count)
     throw new Error("Önizlemeyi yenileyin.");
   if (plan.shifts) {
-    for (const { snapshot, hours } of plan.shifts)
+    const shifts = plan.shifts;
+    if (
+      plan.sheet !== "Vardiyalar" ||
+      !shifts.length ||
+      new Set(shifts.map(({ snapshot }) => snapshot.staffId)).size !==
+        shifts.length ||
+      shifts.reduce((total, { hours }) => total + hours.length, 0) !==
+        plan.count ||
+      shifts.some(
+        ({ snapshot, hours }) =>
+          snapshot.businessId !== b ||
+          snapshot.legacyHours ||
+          snapshot.hours.length !== 0 ||
+          !hours.length,
+      )
+    )
+      throw new Error("Önizlemeyi yenileyin.");
+    for (const { hours } of shifts) schedule.validateHours(hours);
+    // A single employee already has a server-side revision guard. With a
+    // multi-employee import, check every reviewed revision before any write
+    // so an already-stale later employee cannot cause a known partial import.
+    if (shifts.length > 1) {
+      const current = await Promise.all(
+        shifts.map(({ snapshot }) =>
+          schedule.readSchedule(api, b, snapshot.staffId, snapshot.timezone),
+        ),
+      );
+      if (
+        current.some(
+          (row, index) =>
+            row.revision !== shifts[index]?.snapshot.revision ||
+            row.legacyHours ||
+            row.hours.length !== 0,
+        )
+      )
+        throw new Error(
+          "Vardiyalar değişti. Aktarımdan önce yeniden önizleyin.",
+        );
+    }
+    // The per-employee server revision checks remain required: a concurrent
+    // change after preflight or an ambiguous network return still requires
+    // a fresh preview, never an automatic retry.
+    for (const { snapshot, hours } of shifts)
       await schedule.writeHours(api, b, snapshot, hours);
     return;
   }

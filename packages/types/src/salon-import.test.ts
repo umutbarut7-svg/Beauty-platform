@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { apply, preview, parse } from "./salon-import.js";
+import type { Hour, Schedule } from "./business-schedule.js";
 const team = "Test\tKişi\tİsim\tMerkez\tEVET";
 it("rejects ambiguous personnel and invalid or duplicate service rows before a request", () => {
   expect(parse("Personel", team)[0]?.enabled).toBe(true);
@@ -153,4 +154,99 @@ it("normalizes Turkish phone variants and rejects repeated contact details", () 
     ),
   ).toThrow(/tekrarlanıyor/);
   expect(() => parse("Müşteriler", "Ad\tSoyad\t\t")).toThrow();
+});
+
+it("preflights all three pilot experts before any assignment and refreshes partial setup without duplicate writes", async () => {
+  const businessId = "b";
+  const timezone = "Europe/Istanbul";
+  const staff = ["s1", "s2", "s3"].map((id, i) => ({
+    id,
+    displayName: "Test " + (i + 1),
+    isActive: true,
+  }));
+  const weekdays = [
+    ["Pazartesi", "MONDAY"],
+    ["Çarşamba", "WEDNESDAY"],
+    ["Perşembe", "THURSDAY"],
+    ["Cuma", "FRIDAY"],
+    ["Cumartesi", "SATURDAY"],
+    ["Pazar", "SUNDAY"],
+  ] as const;
+  const input = staff
+    .flatMap((person) =>
+      weekdays.map(
+        ([day]) => person.displayName + "\t" + day + "\t09:00\t20:00",
+      ),
+    )
+    .join("\n");
+  const records = new Map<string, Schedule>(
+    staff.map(({ id }) => [
+      id,
+      {
+        businessId,
+        staffId: id,
+        timezone,
+        revision: "a".repeat(64),
+        hours: [],
+        legacyHours: false,
+        timeOff: [],
+      },
+    ]),
+  );
+  const hours: Hour[] = weekdays.map(([, dayOfWeek]) => ({
+    dayOfWeek,
+    startTime: "09:00",
+    endTime: "20:00",
+    isActive: true,
+  }));
+  const saved = (snapshot: Schedule, next: Hour[]): Schedule => ({
+    ...snapshot,
+    revision: "b".repeat(64),
+    hours: next.map((h, i) => ({
+      ...h,
+      id: snapshot.staffId + "-" + i,
+      legacy: false,
+    })),
+  });
+  const writes: string[] = [];
+  const request = vi
+    .fn()
+    .mockImplementation(
+      async (
+        url: string,
+        method?: string,
+        body?: { hours: Hour[]; expectedRevision: string },
+      ) => {
+        if (url === "/businesses/b") return { id: businessId, timezone };
+        if (url === "/businesses/b/staff") return staff;
+        const id = url.split("/")[4]!;
+        const snapshot = records.get(id)!;
+        if (method === "PUT") {
+          writes.push(id);
+          expect(body?.expectedRevision).toBe(snapshot.revision);
+          const next = saved(snapshot, body!.hours);
+          records.set(id, next);
+          return next;
+        }
+        return snapshot;
+      },
+    );
+  const plan = await preview({ request }, businessId, "Vardiyalar", input);
+  expect(plan.count).toBe(18);
+  // The last expert was configured independently after the preview.
+  records.set("s3", saved(records.get("s3")!, hours));
+  await expect(apply({ request }, businessId, plan)).rejects.toThrow(
+    /yeniden önizleyin/,
+  );
+  expect(writes).toEqual([]);
+  const refreshed = await preview({ request }, businessId, "Vardiyalar", input);
+  expect(refreshed.count).toBe(12);
+  await apply({ request }, businessId, refreshed);
+  expect(writes).toEqual(["s1", "s2"]);
+  expect([...records.values()].map((row) => row.hours.length)).toEqual([
+    6, 6, 6,
+  ]);
+  expect(
+    (await preview({ request }, businessId, "Vardiyalar", input)).count,
+  ).toBe(0);
 });
