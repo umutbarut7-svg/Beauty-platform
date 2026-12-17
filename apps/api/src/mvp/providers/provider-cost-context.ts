@@ -9,6 +9,39 @@ export type ProviderActor = {
   event?: { kind: "catalog" | "visual"; id: string };
 };
 const validId = (v: string) => /^[A-Za-z0-9_-]{1,128}$/.test(v);
+// A single ceiling is used for admission and the actual Responses request.
+export const VISION_MAX_OUTPUT_TOKENS = 2000;
+
+export function providerCostLimits(
+  resource: "embeddings" | "responses",
+  area: VisualArea,
+  scope: "TENANT" | "PUBLIC",
+) {
+  const key =
+    resource === "embeddings"
+      ? "EMBEDDING"
+      : area === "HAIR"
+        ? "VISION"
+        : area + "_VISION";
+  const configurationId =
+    process.env["MVP_AI_" + scope + "_" + key + "_COST_CONFIGURATION_ID"];
+  if (!configurationId || !validId(configurationId))
+    throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
+  const maxInputTokens = BigInt(
+    configuredInteger(
+      "MVP_AI_" + key + "_MAX_INPUT_TOKENS",
+      1,
+      resource === "embeddings" ? 8192 : 1000000,
+    ),
+  );
+  return {
+    configurationId,
+    maxInputTokens,
+    maxOutputTokens:
+      resource === "responses" ? BigInt(VISION_MAX_OUTPUT_TOKENS) : 0n,
+  };
+}
+
 // Internal identities only. Explicit pricing configuration and admission ceilings
 // are operator-controlled, not derived from client text or claimed token usage.
 // The configured vision ceiling is not a verified provider token bound: live
@@ -35,22 +68,10 @@ export function providerCostContext(
       (resource !== "responses" || actor.businessId !== undefined))
   )
     throw deny();
-  const key =
-    resource === "embeddings"
-      ? "EMBEDDING"
-      : area === "HAIR"
-        ? "VISION"
-        : area + "_VISION";
-  const scope = actor.businessId ? "TENANT" : "PUBLIC";
-  const configurationId =
-    process.env["MVP_AI_" + scope + "_" + key + "_COST_CONFIGURATION_ID"];
-  if (!configurationId || !validId(configurationId)) throw deny();
-  const maxInputTokens = BigInt(
-    configuredInteger(
-      "MVP_AI_" + key + "_MAX_INPUT_TOKENS",
-      1,
-      resource === "embeddings" ? 8192 : 1000000,
-    ),
+  const limits = providerCostLimits(
+    resource,
+    area,
+    actor.businessId ? "TENANT" : "PUBLIC",
   );
   const eventId = actor.event
     ? "mvp-" +
@@ -70,10 +91,8 @@ export function providerCostContext(
     eventId,
     actorId: actor.actorId,
     ...(actor.businessId ? { businessId: actor.businessId } : {}),
-    configurationId,
+    ...limits,
     provider: "OPENAI",
     model,
-    maxInputTokens,
-    maxOutputTokens: resource === "responses" ? 2000n : 0n,
   };
 }

@@ -13,6 +13,8 @@ import {
 } from "./provider-cost-call.js";
 import {
   providerCostContext,
+  providerCostLimits,
+  VISION_MAX_OUTPUT_TOKENS,
   type ProviderActor,
 } from "./provider-cost-context.js";
 import { MetricsService } from "../../infrastructure/metrics.service.js";
@@ -375,12 +377,29 @@ export class OpenAiBeautyProvider {
       throw new ServiceUnavailableException("VISION_PROVIDER_UNAVAILABLE");
     if (context && context.model !== requested)
       throw new ServiceUnavailableException("AI_COST_MODEL_MISMATCH");
+    // Even a manually supplied internal cost context must match this area's
+    // current pricing and ceilings. Never dispatch with a lower reservation
+    // or another area's pricing, even when both areas share the same model.
+    if (context) {
+      const limits = providerCostLimits(
+        "responses",
+        area,
+        context.businessId ? "TENANT" : "PUBLIC",
+      );
+      if (
+        context.provider !== "OPENAI" ||
+        context.configurationId !== limits.configurationId ||
+        context.maxInputTokens !== limits.maxInputTokens ||
+        context.maxOutputTokens !== limits.maxOutputTokens
+      )
+        throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
+    }
     const response = await this.post(
       "responses",
       {
         model: requested,
         store: false,
-        max_output_tokens: 2000,
+        max_output_tokens: VISION_MAX_OUTPUT_TOKENS,
         instructions: areaInstructions(area),
         input: [
           {

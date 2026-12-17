@@ -6,6 +6,7 @@ import {
   validateVisualPlan,
 } from "./openai-beauty.provider.js";
 import { photoPolicy } from "./provider-config.js";
+import { providerCostContext } from "./provider-cost-context.js";
 import sharp from "sharp";
 import { requireConsultationPhotoQuality } from "./consultation-photo-quality.js";
 import { PrivatePhotoStore } from "./private-photo-store.js";
@@ -243,3 +244,115 @@ it("rejects technically unsuitable images before storage or provider disclosure;
   ).resolves.toBeInstanceOf(Buffer);
   await expect(requireConsultationPhotoQuality(good)).resolves.toBeUndefined();
 });
+
+it.each(["HAIR", "SKIN", "NAIL"] as const)(
+  "rejects mismatched %s pricing and token reservations before any admission or dispatch",
+  async (area) => {
+    const key = area === "HAIR" ? "VISION" : area + "_VISION";
+    const model = "shared-fixture-model";
+    set({
+      NODE_ENV: "test",
+      MVP_AI_ENABLED: "true",
+      OPENAI_API_KEY: "synthetic",
+      OPENAI_VISION_MODEL: model,
+      OPENAI_SKIN_VISION_MODEL: model,
+      OPENAI_NAIL_VISION_MODEL: model,
+      MVP_VISUAL_SKIN_ENABLED: "true",
+      MVP_VISUAL_NAIL_ENABLED: "true",
+      MVP_AI_PUBLIC_VISION_COST_CONFIGURATION_ID: "hair-rate",
+      MVP_AI_PUBLIC_SKIN_VISION_COST_CONFIGURATION_ID: "skin-rate",
+      MVP_AI_PUBLIC_NAIL_VISION_COST_CONFIGURATION_ID: "nail-rate",
+      MVP_AI_VISION_MAX_INPUT_TOKENS: "1000",
+      MVP_AI_SKIN_VISION_MAX_INPUT_TOKENS: "2000",
+      MVP_AI_NAIL_VISION_MAX_INPUT_TOKENS: "3000",
+    });
+    const budget = {
+      reserve: vi.fn(async () => ({ provider: "OPENAI", id: "hold" })),
+      dispatch: vi.fn(async () => {}),
+      settle: vi.fn(async () => {}),
+      markUnknown: vi.fn(async () => {}),
+    };
+    const transport = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: "completed",
+          model,
+          output: [
+            {
+              type: "message",
+              role: "assistant",
+              status: "completed",
+              content: [
+                {
+                  type: "output_text",
+                  text: JSON.stringify(
+                    area === "HAIR" ? plan : { ...plan, area },
+                  ),
+                },
+              ],
+            },
+          ],
+          usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 },
+        }),
+      ),
+    );
+    const provider = new OpenAiBeautyProvider(
+      new MetricsService(),
+      transport,
+      budget as never,
+    );
+    const input = {
+      area,
+      jpeg: Buffer.from("synthetic"),
+      intent: "care",
+      target: "appearance",
+      answers: [],
+    };
+    const context = providerCostContext(
+      "responses",
+      model,
+      { actorId: "owner" },
+      area,
+    );
+    const other = providerCostContext(
+      "responses",
+      model,
+      { actorId: "owner" },
+      area === "HAIR" ? "SKIN" : "HAIR",
+    );
+    for (const forged of [
+      { ...context, configurationId: other.configurationId },
+      { ...context, maxInputTokens: context.maxInputTokens - 1n },
+      { ...context, maxOutputTokens: context.maxOutputTokens - 1n },
+      { ...context, maxOutputTokens: context.maxOutputTokens + 1n },
+    ]) {
+      await expect(provider.analyze(input, forged)).rejects.toThrow(
+        "AI_COST_ADMISSION_REQUIRED",
+      );
+    }
+    // Pricing or limits may also be changed between context construction and dispatch.
+    set({ ["MVP_AI_" + key + "_MAX_INPUT_TOKENS"]: "4000" });
+    await expect(provider.analyze(input, context)).rejects.toThrow(
+      "AI_COST_ADMISSION_REQUIRED",
+    );
+    expect(budget.reserve).not.toHaveBeenCalled();
+    expect(budget.dispatch).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+    const refreshed = providerCostContext(
+      "responses",
+      model,
+      { actorId: "owner" },
+      area,
+    );
+    await expect(provider.analyze(input, refreshed)).resolves.toMatchObject({
+      model,
+      plan,
+    });
+    expect(budget.reserve).toHaveBeenCalledWith(refreshed);
+    expect(JSON.parse(transport.mock.calls[0]![1].body).max_output_tokens).toBe(
+      Number(refreshed.maxOutputTokens),
+    );
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(budget.settle).toHaveBeenCalledWith("OPENAI", "hold", 12n, 8n);
+  },
+);
