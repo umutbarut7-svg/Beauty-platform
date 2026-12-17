@@ -15,6 +15,8 @@ export type Location = RecordId & LocationFields;
 export type StaffFields = {
   portfolioLinks?: string[];
   publicationApproved?: boolean;
+  publicAvatarUrl?: string | null;
+  avatarPublicationApproved?: boolean;
   firstName: string;
   lastName: string;
   displayName: string;

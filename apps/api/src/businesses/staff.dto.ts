@@ -36,6 +36,12 @@ export class CreateStaffDto {
 }
 
 export class UpdateStaffDto {
+  @ValidateIf((_o, v) => v !== undefined && v !== null)
+  @IsString()
+  @MaxLength(300)
+  publicAvatarUrl?: string | null;
+  @IsOptional() @IsBoolean() avatarPublicationApproved?: boolean;
+
   @ValidateIf((_o, v) => v !== undefined)
   @IsArray()
   @ArrayMaxSize(6)

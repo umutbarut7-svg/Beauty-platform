@@ -4,6 +4,7 @@ import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { useState } from "react";
 import {
   customerAssistant,
+  portfolio,
   sharedBookingEnabled,
   type MvpApiClient,
   type MvpCatalog,
@@ -41,7 +42,11 @@ export function CustomerBusinesses({
     const next = await api.request<MvpCatalog>(
       "/mvp/v1/catalog/" + encodeURIComponent(businessId),
     );
-    if (next.id !== businessId || !Array.isArray(next.services))
+    if (
+      next.id !== businessId ||
+      !Array.isArray(next.services) ||
+      !Array.isArray(next.staff)
+    )
       throw new Error("İşletme kataloğu doğrulanamadı.");
     setCatalog(next);
   }
@@ -75,6 +80,68 @@ export function CustomerBusinesses({
       {catalog && (
         <>
           <h3>{catalog.name}</h3>
+          {!!catalog.staff.length && (
+            <section aria-label="Uzmanlar">
+              <h4>Uzmanlar</h4>
+              <ul>
+                {catalog.staff.map((person) => {
+                  const photo =
+                    catalog.isVerified === true
+                      ? portfolio.sample(person.publicAvatarUrl)
+                      : null;
+                  return (
+                    <li
+                      key={person.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        marginBottom: 8,
+                      }}
+                    >
+                      {photo?.kind === "Fotoğraf" ? (
+                        <img
+                          src={photo.url}
+                          alt={
+                            person.displayName + " · yayınlı profil fotoğrafı"
+                          }
+                          width={48}
+                          height={48}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          style={{ borderRadius: "50%", objectFit: "cover" }}
+                          onError={(event) => {
+                            event.currentTarget.hidden = true;
+                          }}
+                        />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            display: "inline-grid",
+                            placeItems: "center",
+                            width: 48,
+                            height: 48,
+                            borderRadius: "50%",
+                            border: "1px solid currentColor",
+                          }}
+                        >
+                          {person.displayName
+                            .trim()
+                            .slice(0, 1)
+                            .toLocaleUpperCase("tr-TR")}
+                        </span>
+                      )}
+                      <span>
+                        {person.displayName}
+                        {person.title ? " · " + person.title : ""}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
           <WhatsappInboxConsent
             key={JSON.stringify([actorId, catalog.id])}
             api={api}

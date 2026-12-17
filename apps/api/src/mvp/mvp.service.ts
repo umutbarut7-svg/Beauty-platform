@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { googleRatingFor } from "../discovery/google-rating.js";
+import { publicAvatar } from "../businesses/staff-public-avatar.js";
 import { publicPortfolio } from "../discovery/public-portfolio.js";
 import { passportProducts } from "./passport-products.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
@@ -47,6 +48,9 @@ const publicStaffSelect = {
   portfolioLinks: true,
   portfolioApprovedAt: true,
   portfolioApprovedBy: true,
+  publicAvatarUrl: true,
+  publicAvatarApprovedAt: true,
+  publicAvatarApprovedBy: true,
   locations: { select: { locationId: true } },
   services: {
     where: { isActive: true },
@@ -153,14 +157,18 @@ export class MvpService {
     if (!business) throw new NotFoundException("Public business not found");
     return {
       ...business,
-      staff: business.staff.map((person: PublicStaffRow) => ({
-        id: person.id,
-        displayName: person.displayName,
-        title: person.title,
-        locations: person.locations,
-        services: person.services,
-        portfolioLinks: publicPortfolio(person),
-      })),
+      staff: business.staff.map((person: PublicStaffRow) => {
+        const portrait = publicAvatar(person, business.isVerified === true);
+        return {
+          id: person.id,
+          displayName: person.displayName,
+          title: person.title,
+          locations: person.locations,
+          services: person.services,
+          portfolioLinks: publicPortfolio(person),
+          ...(portrait ? { publicAvatarUrl: portrait } : {}),
+        };
+      }),
       inventoryAvailable: inventoryEnabled(),
     };
   }

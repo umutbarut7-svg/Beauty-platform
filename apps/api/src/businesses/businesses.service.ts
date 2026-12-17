@@ -20,6 +20,7 @@ import type { CreateBusinessDto, UpdateBusinessDto } from "./business.dto.js";
 import type { CreateLocationDto, UpdateLocationDto } from "./location.dto.js";
 import type { CreateStaffDto, UpdateStaffDto } from "./staff.dto.js";
 import type { CreateServiceDto, UpdateServiceDto } from "./service.dto.js";
+import { avatarPublication } from "./staff-public-avatar.js";
 import { normalizeSlug } from "./slug.js";
 
 const DAYS = [
@@ -243,12 +244,14 @@ export class BusinessesService {
     dto: UpdateStaffDto,
   ) {
     await this.authorize(user, businessId, "staff:update");
-    await this.getScoped("staff", businessId, id);
+    const previous = await this.getScoped("staff", businessId, id);
     const {
       locationIds,
       userId,
       portfolioLinks,
       publicationApproved,
+      publicAvatarUrl,
+      avatarPublicationApproved,
       ...data
     } = dto;
     if (
@@ -268,6 +271,19 @@ export class BusinessesService {
             portfolioApprovedAt: links.length ? new Date() : null,
             portfolioApprovedBy: links.length ? user.id : null,
           };
+    const portrait = avatarPublication(
+      publicAvatarUrl,
+      avatarPublicationApproved,
+      user.id,
+      userId !== undefined ||
+        data.isActive === false ||
+        previous.isActive === false ||
+        (data.firstName !== undefined &&
+          data.firstName !== previous.firstName) ||
+        (data.lastName !== undefined && data.lastName !== previous.lastName) ||
+        (data.displayName !== undefined &&
+          data.displayName !== previous.displayName),
+    );
     if (locationIds) await this.assertLocations(businessId, locationIds);
     if (userId) await this.assertStaffUser(businessId, userId);
     return this.prisma.$transaction(async (tx: PrismaService) => {
@@ -284,10 +300,12 @@ export class BusinessesService {
         });
       }
       return tx.staff.update({
-        where: { id },
+        // Do not publish a portrait against a profile changed concurrently.
+        where: { id, businessId, updatedAt: previous.updatedAt },
         data: {
           ...data,
           ...publication,
+          ...portrait,
           ...(userId !== undefined ? { userId } : {}),
         },
         include: { locations: true },

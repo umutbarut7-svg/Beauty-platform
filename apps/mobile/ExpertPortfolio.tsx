@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, View } from "react-native";
 import { portfolio } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
+import { PublishedPortrait } from "./PublishedPortrait";
 import { StudioIcon } from "./StudioIcon";
 export function ExpertPortfolio({
   links,
   name,
   initiallyOpen = false,
+  portraitUrl,
   refresh,
 }: {
   links?: string[];
   name: string;
   initiallyOpen?: boolean;
+  portraitUrl?: string;
   refresh?: () => Promise<string[] | undefined>;
 }) {
   const colors = useOrzellPalette();
@@ -71,20 +74,7 @@ export function ExpertPortfolio({
           gap: 10,
         }}
       >
-        <View
-          style={{
-            height: 42,
-            width: 42,
-            borderRadius: 21,
-            backgroundColor: colors.raised,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Text style={{ color: colors.lavender, fontSize: 18 }}>
-            {name.trim().slice(0, 1).toLocaleUpperCase("tr")}
-          </Text>
-        </View>
+        <PublishedPortrait name={name} url={portraitUrl} />
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={{ fontWeight: "700" }}>{name}</Text>
           <Text style={{ color: colors.lavender }}>

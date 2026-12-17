@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { StaffPortraitForm } from "./StaffPortraitForm";
 import {
   salonImport as setup,
   bookingBasket,
@@ -542,6 +543,29 @@ export function BusinessManagement({
             </button>
           </form>
 
+          {selectedStaff && (
+            <StaffPortraitForm
+              key={JSON.stringify([
+                businessId,
+                selectedStaff.id,
+                selectedStaff.publicAvatarUrl,
+              ])}
+              staff={selectedStaff}
+              busy={busy}
+              save={(changes) =>
+                run(() =>
+                  save(async () => {
+                    await m.patchStaff(
+                      api,
+                      businessId,
+                      selectedStaff.id,
+                      changes,
+                    );
+                  }),
+                )
+              }
+            />
+          )}
           {selectedStaff && (
             <form
               onSubmit={(e) => {

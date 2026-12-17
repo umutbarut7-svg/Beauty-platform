@@ -11,6 +11,7 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
+import { PublishedPortrait } from "./PublishedPortrait";
 import { ExpertPortfolio } from "./ExpertPortfolio";
 import { orzellScore } from "./discovery-view";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -74,11 +75,11 @@ export function StorefrontHeader({
     // result may contain links whose publication permission was withdrawn.
     return portfolio.samples(person.portfolioLinks).length ? [person] : [];
   });
-  async function openPortfolio() {
+  async function openExperts(target: "team" | "portfolio") {
     const id = ++portfolioEpoch.current;
     setPublished(undefined);
     setPortfolioError(false);
-    setPanel("portfolio");
+    setPanel(target);
     try {
       const current = await api.request<MvpCatalog>(
         "/mvp/v1/catalog/" + encodeURIComponent(catalog.id),
@@ -87,9 +88,11 @@ export function StorefrontHeader({
       if (current.id !== catalog.id || !Array.isArray(current.staff))
         throw new Error("Portfolio scope");
       setPublished(
-        current.staff.filter(
-          (person) => portfolio.samples(person.portfolioLinks).length,
-        ),
+        current.staff.map((person) => ({
+          ...person,
+          publicAvatarUrl:
+            current.isVerified === true ? person.publicAvatarUrl : undefined,
+        })),
       );
     } catch {
       if (id === portfolioEpoch.current) setPortfolioError(true);
@@ -121,7 +124,8 @@ export function StorefrontHeader({
         accessibilityState={{ expanded: active }}
         disabled={busy}
         onPress={() => {
-          if (key === "portfolio" && !active) return void openPortfolio();
+          if ((key === "portfolio" || key === "team") && !active)
+            return void openExperts(key);
           portfolioEpoch.current++;
           setPanel(active ? null : key);
         }}
@@ -200,7 +204,10 @@ export function StorefrontHeader({
           accessibilityRole="button"
           accessibilityState={{ expanded: panel === "about" }}
           disabled={busy}
-          onPress={() => setPanel(panel === "about" ? null : "about")}
+          onPress={() => {
+            portfolioEpoch.current++;
+            setPanel(panel === "about" ? null : "about");
+          }}
           style={{
             minHeight: 44,
             flexDirection: "row",
@@ -236,10 +243,12 @@ export function StorefrontHeader({
           {reviews}
         </View>
       )}
-      {panel === "portfolio" && portfolioError && (
+      {(panel === "portfolio" || panel === "team") && portfolioError && (
         <Pressable
           accessibilityRole="button"
-          onPress={() => void openPortfolio()}
+          onPress={() =>
+            void openExperts(panel === "team" ? "team" : "portfolio")
+          }
           disabled={busy}
           style={{ minHeight: 44, justifyContent: "center" }}
         >
@@ -248,23 +257,33 @@ export function StorefrontHeader({
           </Text>
         </Pressable>
       )}
-      {panel === "portfolio" && !portfolioError && !published && (
-        <Text style={small}>Yayınlı portföy kontrol ediliyor…</Text>
-      )}
-      {panel === "portfolio" && published?.length === 0 && (
-        <Text style={small}>Güncel yayınlı portföy bulunmuyor.</Text>
-      )}
+      {(panel === "portfolio" || panel === "team") &&
+        !portfolioError &&
+        !published && (
+          <Text style={small}>Güncel yayın izinleri kontrol ediliyor…</Text>
+        )}
       {panel === "portfolio" &&
-        published?.map((person) => (
-          <ExpertPortfolio
-            key={person.id}
-            name={person.displayName}
-            links={person.portfolioLinks}
-            initiallyOpen
-          />
-        ))}
+        published &&
+        !published.some(
+          (person) => portfolio.samples(person.portfolioLinks).length,
+        ) && <Text style={small}>Güncel yayınlı portföy bulunmuyor.</Text>}
+      {panel === "portfolio" &&
+        published
+          ?.filter((person) => portfolio.samples(person.portfolioLinks).length)
+          .map((person) => (
+            <ExpertPortfolio
+              key={person.id}
+              name={person.displayName}
+              links={person.portfolioLinks}
+              portraitUrl={person.publicAvatarUrl}
+              initiallyOpen
+            />
+          ))}
+      {panel === "team" && published?.length === 0 && (
+        <Text style={small}>Güncel uzman profili bulunmuyor.</Text>
+      )}
       {panel === "team" &&
-        catalog.staff.map((person) => {
+        published?.map((person) => {
           const expert = match?.professionals.find((x) => x.id === person.id);
           return (
             <View
@@ -276,15 +295,25 @@ export function StorefrontHeader({
                 backgroundColor: p.field,
               }}
             >
-              <Text style={{ fontWeight: "600" }}>{person.displayName}</Text>
-              {!!(person.title || expert?.title) && (
-                <Text style={small}>{person.title || expert?.title}</Text>
-              )}
-              {orzellScore(expert?.staffRating) && expert?.staffRating && (
-                <Text style={small}>
-                  {customerPanel.staffRatingLabel(expert.staffRating)}
-                </Text>
-              )}
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <PublishedPortrait
+                  name={person.displayName}
+                  url={person.publicAvatarUrl}
+                />
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={{ fontWeight: "600" }}>
+                    {person.displayName}
+                  </Text>
+                  {!!(person.title || expert?.title) && (
+                    <Text style={small}>{person.title || expert?.title}</Text>
+                  )}
+                  {orzellScore(expert?.staffRating) && expert?.staffRating && (
+                    <Text style={small}>
+                      {customerPanel.staffRatingLabel(expert.staffRating)}
+                    </Text>
+                  )}
+                </View>
+              </View>
               {onChooseExpert && person.services.length > 0 && (
                 <Pressable
                   accessibilityRole="button"

@@ -9,6 +9,7 @@ import {
   businessManagement as m,
   type MvpApiClient,
 } from "@beauty-platform/types";
+import { StaffPortraitEditor } from "./StaffPortraitEditor";
 import { ServiceShare } from "./ServiceShare";
 import { PersonnelSchedule } from "./PersonnelSchedule";
 import { ManagementServiceList } from "./ManagementServiceList";
@@ -357,6 +358,16 @@ export function BusinessSetup({
       })}
       {selectedStaff && (
         <>
+          <StaffPortraitEditor
+            key={JSON.stringify([
+              businessId,
+              selectedStaff.id,
+              selectedStaff.publicAvatarUrl,
+            ])}
+            staff={selectedStaff}
+            busy={busy}
+            save={(changes) => run(() => updateStaff(selectedStaff, changes))}
+          />
           <Text style={styles.heading}>
             {selectedStaff.displayName} · Portföy
           </Text>

@@ -1988,12 +1988,7 @@ export default function App() {
                           !selectedService
                             ? (id) =>
                                 void run(() =>
-                                  choose(
-                                    { id: catalog.id },
-                                    undefined,
-                                    id,
-                                    catalog,
-                                  ),
+                                  choose({ id: catalog.id }, undefined, id),
                                 )
                             : undefined
                         }

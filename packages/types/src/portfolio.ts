@@ -58,3 +58,14 @@ export function publication(input: string, approved: boolean) {
     ...(portfolioLinks.length ? { publicationApproved: true } : {}),
   };
 }
+
+/** Explicitly separate portrait publication from work samples. Empty means revoke. */
+export function portraitPublication(input: string, approved: boolean) {
+  const url = input.trim();
+  if (!url) return { publicAvatarUrl: null };
+  if (!approved || sample(url)?.kind !== "Fotoğraf")
+    throw new Error(
+      "Doğrudan HTTPS profil fotoğrafı ve ayrı yayın izni gerekli.",
+    );
+  return { publicAvatarUrl: url, avatarPublicationApproved: true };
+}

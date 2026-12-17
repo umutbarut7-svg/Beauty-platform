@@ -172,6 +172,7 @@ export interface MvpCatalog {
     displayName: string;
     title?: string | null;
     portfolioLinks?: string[];
+    publicAvatarUrl?: string;
     // Optional during rolling upgrades; absent assignments do not establish branch eligibility.
     locations?: Array<{ locationId: string }>;
     services: Array<{ serviceId: string }>;

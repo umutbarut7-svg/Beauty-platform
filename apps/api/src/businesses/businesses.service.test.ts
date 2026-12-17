@@ -90,11 +90,54 @@ function fixture() {
     service: model(services),
     staffProfileService: { upsert: async ({ create }: any) => create },
   };
+  prisma.$transaction = async (action: (db: any) => Promise<unknown>) =>
+    action(prisma);
   const permissions = new PermissionsService(prisma);
   return { service: new BusinessesService(prisma, permissions), permissions };
 }
 
 describe("business tenant authorization", () => {
+  it("keeps portrait publishing tenant-scoped and independent of private avatar", async () => {
+    const { service } = fixture();
+    const photo = "https://media.example.org/portrait.jpg";
+    const publication = {
+      publicAvatarUrl: photo,
+      avatarPublicationApproved: true,
+    };
+    await expect(
+      service.updateStaff(users.staff, "a", "staff-a", publication),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.updateStaff(users.owner, "a", "staff-b", publication),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.updateStaff(users.owner, "a", "staff-a", {
+        publicAvatarUrl: photo,
+      }),
+    ).rejects.toThrow("STAFF_AVATAR_PUBLICATION_APPROVAL_REQUIRED");
+    await expect(
+      service.updateStaff(users.owner, "a", "staff-a", publication),
+    ).resolves.toMatchObject({
+      publicAvatarUrl: photo,
+      publicAvatarApprovedBy: "owner",
+    });
+    await expect(
+      service.updateStaff(users.owner, "a", "staff-a", {
+        publicAvatarUrl: null,
+      }),
+    ).resolves.toMatchObject({
+      publicAvatarUrl: null,
+      publicAvatarApprovedBy: null,
+      publicAvatarApprovedAt: null,
+    });
+    await expect(
+      service.updateStaff(users.owner, "a", "staff-a", { isActive: false }),
+    ).resolves.toMatchObject({
+      publicAvatarUrl: null,
+      publicAvatarApprovedBy: null,
+    });
+  });
+
   it("scopes staff profiles by membership even when the account owns another salon", async () => {
     const db = {
       businessMember: { findUnique: async () => ({ id: "m", role: "STAFF" }) },

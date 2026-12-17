@@ -16,6 +16,10 @@ it("projects approved portfolio links into the public catalogue without exposing
       portfolioLinks: links,
       portfolioApprovedAt: new Date(),
       portfolioApprovedBy: "private-owner",
+      publicAvatarUrl: "https://media.example.org/portrait.jpg",
+      publicAvatarApprovedAt: new Date(),
+      publicAvatarApprovedBy: "private-portrait-approver",
+      avatarUrl: "https://media.example.org/private.jpg",
       locations: [{ locationId: "l" }],
       services: [{ serviceId: "s" }],
       email: "private@example.test",
@@ -27,11 +31,15 @@ it("projects approved portfolio links into the public catalogue without exposing
       portfolioLinks: links,
       portfolioApprovedAt: null,
       portfolioApprovedBy: null,
+      avatarUrl: "https://media.example.org/private-other.jpg",
+      publicAvatarUrl: "https://media.example.org/not-approved.jpg",
       locations: [],
       services: [],
     },
   ];
-  const findFirst = vi.fn().mockResolvedValue({ id: "b", staff });
+  const findFirst = vi
+    .fn()
+    .mockResolvedValue({ id: "b", isVerified: true, staff });
   const service = new MvpService(
     { business: { findFirst } } as never,
     {} as never,
@@ -46,6 +54,7 @@ it("projects approved portfolio links into the public catalogue without exposing
       locations: [{ locationId: "l" }],
       services: [{ serviceId: "s" }],
       portfolioLinks: links,
+      publicAvatarUrl: "https://media.example.org/portrait.jpg",
     },
     {
       id: "q",
@@ -56,6 +65,12 @@ it("projects approved portfolio links into the public catalogue without exposing
       portfolioLinks: [],
     },
   ]);
+  findFirst.mockResolvedValueOnce({ id: "b", isVerified: false, staff });
+  expect(
+    (await service.catalog("b")).staff.every(
+      (person) => !person.publicAvatarUrl,
+    ),
+  ).toBe(true);
   expect(findFirst.mock.calls[0]?.[0].where).toEqual({
     id: "b",
     status: "ACTIVE",

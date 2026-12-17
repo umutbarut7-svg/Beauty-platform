@@ -1320,6 +1320,9 @@ model Staff {
   email                  String?
   bio                    String?
   avatarUrl              String?
+  publicAvatarUrl        String?                             @db.VarChar(300)
+  publicAvatarApprovedAt DateTime?
+  publicAvatarApprovedBy String?
   isActive               Boolean                             @default(true)
   acceptsBookings        Boolean                             @default(true)
   sortOrder              Int                                 @default(0)
