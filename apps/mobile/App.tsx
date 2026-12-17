@@ -1,3 +1,4 @@
+import { visitTime, visitContext } from "./visit-label";
 import { randomUUID as checkoutUUID } from "expo-crypto";
 import { CheckoutInbox } from "./CheckoutInbox";
 import { ProductPicture } from "./ProductPicture";
@@ -4510,7 +4511,19 @@ export default function App() {
                     <Pressable
                       key={item.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`${item.service.name} · ${dateLabel(item.startsAt)} · ${statusLabels[item.status] ?? "Durum bilgisi alınamadı"}`}
+                      accessibilityLabel={[
+                        item.bookingLabel ?? item.service.name,
+                        visitContext(item, business).place,
+                        visitTime(item, business),
+                        statusLabels[item.status] ?? "Durum bilgisi alınamadı",
+                        formatPrice(item.price, item.currency),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      accessibilityState={{
+                        selected: selected?.id === item.id,
+                        disabled: busy,
+                      }}
                       disabled={busy}
                       style={[
                         styles.card,
@@ -4525,7 +4538,10 @@ export default function App() {
                         {item.bookingLabel ?? item.service.name}
                       </Text>
                       <Text style={styles.body}>
-                        {dateLabel(item.startsAt)}
+                        {visitContext(item, business).place
+                          ? visitContext(item, business).place + "\n"
+                          : ""}
+                        {visitTime(item, business)}
                       </Text>
                       <Text style={styles.price}>
                         {formatPrice(item.price, item.currency)}
@@ -4563,7 +4579,10 @@ export default function App() {
                       </Text>
                     ))}
                     <Text style={styles.body}>
-                      {dateLabel(selected.startsAt)} ·{" "}
+                      {visitContext(selected, business).place
+                        ? visitContext(selected, business).place + "\n"
+                        : ""}
+                      {visitTime(selected, business)} ·{" "}
                       {statusLabels[selected.status]}
                     </Text>
                     {mode === "business" && business && (
@@ -4580,7 +4599,8 @@ export default function App() {
                         )}
                         {selected.endsAt && (
                           <Text style={styles.body}>
-                            Bitiş: {dateLabel(selected.endsAt)}
+                            Bitiş:{" "}
+                            {visitTime(selected, business, selected.endsAt)}
                           </Text>
                         )}
                         <Text style={styles.price}>
@@ -4645,6 +4665,9 @@ export default function App() {
                         <>
                           <Text style={styles.body}>
                             Bu randevuyu iptal etmek istediğine emin misin?
+                            {"\n"}
+                            {visitContext(selected, business).place} ·{" "}
+                            {visitTime(selected, business)}
                           </Text>
                           {button("İptali onayla", cancelSelectedAppointment)}
                           {button(
@@ -4821,7 +4844,11 @@ export default function App() {
                                     {statusLabels[entry.toStatus]}
                                   </Text>
                                   <Text style={styles.small}>
-                                    {dateLabel(entry.changedAt)}
+                                    {visitTime(
+                                      selected,
+                                      business,
+                                      entry.changedAt,
+                                    )}
                                     {entry.reason ? " · " + entry.reason : ""}
                                   </Text>
                                 </View>
