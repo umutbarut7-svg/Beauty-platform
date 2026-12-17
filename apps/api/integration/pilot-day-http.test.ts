@@ -239,7 +239,8 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     const base = "/businesses/" + businessId;
     const financial = base + "/financial";
     if (scenario === "supplies") {
-      const input = "UNIT-A\tBrush\t4\t12,75\tADET\nNET-B\tPowder\t3\t25\t37,5";
+      const input =
+        "UNIT-A\tBrush\t4\t12,75\tADET\nNET-B\tPowder\t3\t25\t37,5\t8,125";
       const key = randomUUID();
       const command = businessInventory.prepareProductImport(
         businessId,
@@ -262,6 +263,18 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
             businessId,
             key,
             input.replace("37,5", "40"),
+            "supplies",
+          ),
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        businessInventory.postProductImport(
+          client,
+          businessId,
+          businessInventory.prepareProductImport(
+            businessId,
+            key,
+            input.replace("8,125", "8,126"),
             "supplies",
           ),
         ),
@@ -294,7 +307,7 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
           p.b2bAvailable,
         ]),
       ).toEqual([
-        ["NET-B", "G", "37.5", "112.5", "0.666667", false, false],
+        ["NET-B", "G", "37.5", "120.625", "0.666667", false, false],
         ["UNIT-A", "UNIT", null, "4", "12.75", false, false],
       ]);
       expect(

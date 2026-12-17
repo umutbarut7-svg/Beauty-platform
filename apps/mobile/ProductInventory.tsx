@@ -130,6 +130,7 @@ export function ProductInventory({
   const [supplies, setSupplies] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [supplyValue, setSupplyValue] = useState<{
+    looseGrams: Record<string, string>;
     purchase: string;
     converted: string;
   }>();
@@ -1130,10 +1131,11 @@ export function ProductInventory({
                 <Text style={styles.body}>
                   Her satıra ürün kodu, ad, tam paket veya adet sayısı, bir
                   paket ya da adet alış tutarı (TL) ve paket gramını gir. Tek
-                  tek kullanılan ürünlerde son sütuna ADET yaz. Açılmış
-                  ambalajları ayrıca say. Satışa kapalı kayıtlar için satış
-                  fiyatı ve eşik sıfırdır. Gram maliyeti altı ondalığa
-                  yuvarlanır.
+                  tek kullanılan ürünlerde beşinci sütuna ADET yaz. Gramla takip
+                  edilen ürünlerde altıncı sütuna tüm açık ambalajlarda kalan
+                  net gramı ekleyebilirsin. Açık paketleri tam paket sayısına
+                  dahil etme. Satışa kapalı kayıtlar için satış fiyatı ve eşik
+                  sıfırdır. Gram maliyeti altı ondalığa yuvarlanır.
                 </Text>
               ) : (
                 <Text style={styles.body}>
@@ -1161,10 +1163,10 @@ export function ProductInventory({
               {button("Ürün listesini önizle", async () => {
                 try {
                   if (supplies) {
-                    const { products, purchase, converted } =
+                    const { products, purchase, converted, looseGrams } =
                       businessInventory.previewSupplyOpening(paste);
                     setPreview(products);
-                    setSupplyValue({ purchase, converted });
+                    setSupplyValue({ purchase, converted, looseGrams });
                   } else setPreview(parseProductRows(paste));
                   setMessage("");
                 } catch (error) {
@@ -1184,14 +1186,26 @@ export function ProductInventory({
                   {supplies && supplyValue && (
                     <View style={{ gap: 6 }}>
                       <Text style={styles.body}>
-                        Alış toplamı · {supplyValue.purchase}
+                        {Object.keys(supplyValue.looseGrams).length
+                          ? "Tam paket ve adet alış toplamı"
+                          : "Alış toplamı"}{" "}
+                        · {supplyValue.purchase}
                       </Text>
-                      {supplyValue.purchase !== supplyValue.converted && (
-                        <Text accessibilityRole="alert" style={styles.body}>
-                          Gram maliyeti yuvarlandığında stok değeri{" "}
-                          {supplyValue.converted} olur. Kaydetmeden önce farkı
-                          kontrol et.
+                      {Object.keys(supplyValue.looseGrams).length ? (
+                        <Text style={styles.body}>
+                          Açık ambalajlar dahil stok değeri ·{" "}
+                          {supplyValue.converted}
+                          {"\n"}Açık gramlar aynı ürünün paket fiyatından
+                          hesaplanır. Bu tutar yeni bir alış değildir.
                         </Text>
+                      ) : (
+                        supplyValue.purchase !== supplyValue.converted && (
+                          <Text accessibilityRole="alert" style={styles.body}>
+                            Gram maliyeti yuvarlandığında stok değeri{" "}
+                            {supplyValue.converted} olur. Kaydetmeden önce farkı
+                            kontrol et.
+                          </Text>
+                        )
                       )}
                     </View>
                   )}
@@ -1204,7 +1218,13 @@ export function ProductInventory({
                           : "Adet"
                         : formatPrice(p.price, p.currency)}
                       {"\n"}Açılış {p.openingQuantity ?? "0"}{" "}
-                      {unitLabel[p.unit]} · Birim maliyet{" "}
+                      {unitLabel[p.unit]}
+                      {supplies && supplyValue?.looseGrams[p.sku]
+                        ? " (açık ambalajlardan " +
+                          supplyValue.looseGrams[p.sku] +
+                          " g dahil)"
+                        : ""}{" "}
+                      · Birim maliyet{" "}
                       {p.unitCost === undefined
                         ? "belirtilmedi"
                         : p.unitCost + " " + p.currency}

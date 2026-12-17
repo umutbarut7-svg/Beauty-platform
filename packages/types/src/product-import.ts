@@ -63,12 +63,13 @@ export function parseProductRows(text: string): ProductImportRow[] {
   });
 }
 
-// Internal supplies only. The last field is either an explicit piece marker
+// Internal supplies only. The fifth field is either an explicit piece marker
 // or grams per sealed package. Never infer packaging from a SKU or name.
 export function parseSupplyOpening(text: string): ProductImportRow[] {
   return previewSupplyOpening(text).products;
 }
 export function previewSupplyOpening(text: string) {
+  const looseGrams: Record<string, string> = Object.create(null);
   let purchase = 0n,
     converted = 0n;
   const lines = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
@@ -82,8 +83,12 @@ export function previewSupplyOpening(text: string) {
     const cost = rawCost.replace(",", ".");
     const pieces = measure.toLocaleUpperCase("tr-TR") === "ADET";
     const grams = measure.replace(",", ".");
+    const loose = (cells[5] ?? "").replace(",", ".");
     if (
-      cells.length !== 5 ||
+      cells.length < 5 ||
+      cells.length > 6 ||
+      (loose !== "" &&
+        (pieces || !/^(0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(loose))) ||
       !/^(0|[1-9]\d{0,11})$/.test(count) ||
       !/^\d{1,10}(?:\.\d{1,2})?$/.test(cost) ||
       (!pieces && !/^(0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(grams))
@@ -108,7 +113,11 @@ export function previewSupplyOpening(text: string) {
       return n / unit + "." + (n % unit).toString().padStart(digits, "0");
     };
     const net = pieces ? 1000n : scaled(grams, 3);
-    const amount = BigInt(count) * net;
+    // The optional last column is the measured total across open containers.
+    // Do not multiply it by the number of sealed packs or charge another pack.
+    const extra = scaled(loose || "0", 3);
+    if (extra) looseGrams[base.sku] = decimal(extra, 3);
+    const amount = BigInt(count) * net + extra;
     const cents = scaled(cost, 2);
     if (!net || !cents || amount > 999999999999999n)
       throw new Error(index + 1 + ". satırda geçersiz miktar veya maliyet.");
@@ -133,6 +142,7 @@ export function previewSupplyOpening(text: string) {
     " TL";
   return {
     products,
+    looseGrams,
     purchase: money(purchase),
     converted: money((converted + 5000000n) / 10000000n),
   };
