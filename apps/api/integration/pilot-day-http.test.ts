@@ -2100,7 +2100,66 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         businessId: supplier.businessId,
       }),
     ).toBe(false);
-    await salonImport.apply(client, businessId, contacts);
+    const beforeImport = await salonImport.readImportHistory(
+      client,
+      businessId,
+      "Müşteriler",
+    );
+    expect(beforeImport.items.some((x) => x.digest === contacts.digest)).toBe(
+      false,
+    );
+    // Commit, then discard the response. Start a fresh client without the rows or digest.
+    const lostImport = new MvpApiClient(
+      await app.getUrl(),
+      async (url, options) => {
+        const response = await fetch(url, options);
+        if (String(url).endsWith("/setup-import/confirm") && response.ok) {
+          await response.text();
+          throw new Error("Synthetic lost import response");
+        }
+        return response;
+      },
+    );
+    await lostImport.signIn("login", buyer.owner.email, password);
+    await expect(
+      salonImport.apply(lostImport, businessId, contacts),
+    ).rejects.toThrow("Synthetic lost import response");
+    lostImport.clear();
+    const freshImport = new MvpApiClient(await app.getUrl());
+    await freshImport.signIn("login", buyer.owner.email, password);
+    const received = await salonImport.readImportHistory(
+      freshImport,
+      businessId,
+      "Müşteriler",
+    );
+    expect(received.items[0]).toEqual({
+      digest: contacts.digest,
+      createdAt: expect.any(String),
+      count: 1,
+      reviewed: 2,
+    });
+    expect(JSON.stringify(received)).not.toContain(email);
+    expect(JSON.stringify(received)).not.toContain(phone);
+    await expect(
+      salonImport.readImportHistory(visitor, businessId, "Müşteriler"),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      (
+        await salonImport.readImportHistory(
+          vendor,
+          supplier.businessId,
+          "Müşteriler",
+        )
+      ).items,
+    ).toEqual([]);
+    expect(
+      await salonImport.reconcile(freshImport, businessId, {
+        businessId,
+        sheet: "Müşteriler",
+        digest: received.items[0]!.digest,
+        count: received.items[0]!.count,
+      }),
+    ).toBe(true);
     expect(await salonImport.reconcile(client, businessId, contacts)).toBe(
       true,
     );

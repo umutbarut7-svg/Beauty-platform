@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import {
   Body,
+  Get,
+  Query,
   Controller,
   Inject,
   Post,
@@ -40,6 +42,9 @@ const permissions = {
 class Draft {
   @IsString() @IsIn(Object.keys(permissions)) sheet!: keyof typeof permissions;
   @IsString() @MaxLength(30000) input!: string;
+}
+class HistoryQuery {
+  @IsString() @IsIn(Object.keys(permissions)) sheet!: keyof typeof permissions;
 }
 class ReceiptQuery {
   @IsString() @IsIn(Object.keys(permissions)) sheet!: keyof typeof permissions;
@@ -86,6 +91,72 @@ export class SalonImportController {
     @Body() dto: Approval,
   ) {
     return this.execute(u, b, dto, dto.digest);
+  }
+  // No draft, contacts or client-side persistence is required after sign-in.
+  @Get("receipts")
+  @Header("Cache-Control", "private, no-store")
+  async history(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() { sheet }: HistoryQuery,
+  ) {
+    if (!Object.hasOwn(permissions, sheet)) throw new BadRequestException();
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      for (const permission of permissions[sheet])
+        await this.access.assertBusinessAccess(u, businessId, permission, tx);
+      if (u.role === "STAFF") throw new ForbiddenException();
+      const rows = await tx.auditLog.findMany({
+        where: {
+          businessId,
+          actorId: u.id,
+          actorType: "USER",
+          action: "salon.setup_import",
+          resourceType: "Business",
+          resourceId: businessId,
+          result: "SUCCEEDED",
+          correlationId: { startsWith: "salon-setup:" },
+          metadata: { path: ["sheet"], equals: sheet },
+        },
+        select: { correlationId: true, createdAt: true, metadata: true },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 6,
+      });
+      const items = rows
+        .slice(0, 5)
+        .map(({ correlationId, createdAt, metadata }) => {
+          const digest = correlationId?.slice("salon-setup:".length);
+          const limit = sheet === "Uzmanlık" ? 100 : 50;
+          if (
+            !digest ||
+            !/^[a-f0-9]{64}$/.test(digest) ||
+            !metadata ||
+            typeof metadata !== "object" ||
+            Array.isArray(metadata) ||
+            metadata.sheet !== sheet ||
+            typeof metadata.count !== "number" ||
+            !Number.isInteger(metadata.count) ||
+            metadata.count < 1 ||
+            metadata.count > limit
+          )
+            throw new ConflictException("Invalid import evidence");
+          const reviewed = metadata.reviewed ?? null;
+          if (
+            reviewed !== null &&
+            (typeof reviewed !== "number" ||
+              !Number.isInteger(reviewed) ||
+              reviewed < metadata.count ||
+              reviewed > limit)
+          )
+            throw new ConflictException("Invalid import totals");
+          return {
+            digest,
+            createdAt: createdAt.toISOString(),
+            count: metadata.count,
+            reviewed,
+          };
+        });
+      return { businessId, sheet, items, more: rows.length > 5 };
+    });
   }
   // Read-only recovery of an ambiguous confirmation. A missing receipt
   // never proves that a write failed and must not trigger an automatic retry.
@@ -528,7 +599,7 @@ export class SalonImportController {
             resourceId: businessId,
             result: "SUCCEEDED",
             correlationId: receiptId(digest),
-            metadata: { sheet, count },
+            metadata: { sheet, count, reviewed: rows.length },
           },
         });
         return { businessId, digest, count };

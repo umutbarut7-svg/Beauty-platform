@@ -136,7 +136,12 @@ export function parse(sheet: Sheet, input: string) {
         (!c && !d)
       )
         fail("Ad, soyad ve en az bir iletişim bilgisi gerekli.");
-      const phone = c ? customerPhone(c) : "";
+      let phone = "";
+      try {
+        phone = c ? customerPhone(c) : "";
+      } catch {
+        fail("Telefonu Türkiye numarası veya +ülke kodu ile girin.");
+      }
       const email = d.toLowerCase();
       if (
         email &&
@@ -312,6 +317,7 @@ export async function preview(
     if (result.businessId !== businessId) throw new Error("İşletme eşleşmedi.");
     if (result.problem) throw new Error(result.problem);
     if (
+      typeof result.digest !== "string" ||
       !/^[a-f0-9]{64}$/.test(result.digest) ||
       !Array.isArray(result.add) ||
       result.add.length !== rows.length ||
@@ -543,4 +549,66 @@ export async function reconcile(api: Api, b: string, plan: ImportReceipt) {
   )
     throw new Error("Aktarım doğrulaması eşleşmedi.");
   return response.state === "CONFIRMED";
+}
+
+export type ImportHistoryEntry = {
+  digest: string;
+  createdAt: string;
+  count: number;
+  reviewed: number | null;
+};
+export async function readImportHistory(
+  api: Api,
+  businessId: string,
+  sheet: Sheet,
+) {
+  if (!sheets.includes(sheet) || sheet === "Vardiyalar")
+    throw new Error("Bu sayfa için güncel vardiyaları önizleyin.");
+  const page = await api.request<{
+    businessId: string;
+    sheet: Sheet;
+    items: ImportHistoryEntry[];
+    more: boolean;
+  }>(
+    endpoint(businessId) +
+      "/setup-import/receipts?sheet=" +
+      encodeURIComponent(sheet),
+  );
+  if (
+    page?.businessId !== businessId ||
+    page.sheet !== sheet ||
+    !Array.isArray(page.items) ||
+    page.items.length > 5 ||
+    typeof page.more !== "boolean" ||
+    (page.more && page.items.length !== 5)
+  )
+    throw new Error("Aktarım kapsamı doğrulanamadı.");
+  const seen = new Set<string>();
+  const items = page.items.map((item) => {
+    if (
+      !item ||
+      typeof item.digest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(item.digest) ||
+      seen.has(item.digest) ||
+      !Number.isInteger(item.count) ||
+      item.count < 1 ||
+      item.count > limit(sheet) ||
+      (item.reviewed !== null &&
+        (!Number.isInteger(item.reviewed) ||
+          item.reviewed < item.count ||
+          item.reviewed > limit(sheet))) ||
+      typeof item.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(item.createdAt)) ||
+      new Date(item.createdAt).toISOString() !== item.createdAt
+    )
+      throw new Error("Aktarım kaydı doğrulanamadı.");
+    seen.add(item.digest);
+    return {
+      digest: item.digest,
+      createdAt: item.createdAt,
+      count: item.count,
+      reviewed: item.reviewed,
+    };
+  });
+  return { items, more: page.more };
 }

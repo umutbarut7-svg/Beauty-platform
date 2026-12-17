@@ -924,14 +924,32 @@ function SetupImport({
   const [notice, notify] = useState("");
   const [plan, set] = useState<Awaited<ReturnType<typeof setup.preview>>>();
   const [pendingReceipt, setPendingReceipt] = useState<setup.ImportReceipt>();
+  const [history, showHistory] =
+    useState<Awaited<ReturnType<typeof setup.readImportHistory>>>();
   const reset = (value: string) => {
+    showHistory(undefined);
     expand(undefined);
     edit(value);
     set(undefined);
     setPendingReceipt(undefined);
     notify("");
   };
+  async function recent() {
+    showHistory(undefined);
+    notify("");
+    try {
+      showHistory(await setup.readImportHistory(api, businessId, sheet));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      notify(
+        error instanceof ApiError && error.status === 403
+          ? "Aktarım geçmişi için yetki yok."
+          : "Geçmiş okunamadı. Aktarımı tekrarlamadan yeniden kontrol edin.",
+      );
+    }
+  }
   async function action() {
+    showHistory(undefined);
     notify("");
     if (!plan) {
       try {
@@ -962,6 +980,8 @@ function SetupImport({
     }
     set(undefined);
     if (plan.digest && plan.sheet !== "Vardiyalar") {
+      // Only the receipt can be needed after a lost response.
+      if (sheet === "Müşteriler") edit("");
       setPendingReceipt({
         businessId: plan.businessId,
         sheet: plan.sheet,
@@ -1039,7 +1059,11 @@ function SetupImport({
         accessibilityState={{ expanded: shown }}
         disabled={busy}
         style={styles.button}
-        onPress={() => toggle(!shown)}
+        onPress={() => {
+          showHistory(undefined);
+          if (shown && sheet === "Müşteriler" && !pendingReceipt) reset("");
+          toggle(!shown);
+        }}
       >
         <Text style={styles.white}>
           Toplu salon aktarımı {shown ? "−" : "+"}
@@ -1061,7 +1085,8 @@ function SetupImport({
               Aktarım sonucu
             </Text>
             <Text style={{ color: p.muted }}>
-              {pendingReceipt.sheet} · {pendingReceipt.count} yeni satır
+              {pendingReceipt.sheet} · {pendingReceipt.count} yeni satır ·{" "}
+              {pendingReceipt.digest?.slice(0, 12)}
             </Text>
             {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
             <Pressable
@@ -1098,6 +1123,81 @@ function SetupImport({
                 </Pressable>
               ))}
             </View>
+            {sheet !== "Vardiyalar" && !plan && !input && (
+              <View style={{ gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  accessibilityState={{ disabled: busy, expanded: !!history }}
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                  onPress={() =>
+                    history ? showHistory(undefined) : void run(recent)
+                  }
+                >
+                  <Text style={{ fontWeight: "600", color: p.lavender }}>
+                    {history ? "Geçmişi kapat" : "Son aktarımlarımı kontrol et"}
+                  </Text>
+                </Pressable>
+                {history && (
+                  <View
+                    style={{
+                      backgroundColor: p.raised,
+                      borderRadius: 16,
+                      padding: 14,
+                      gap: 10,
+                    }}
+                  >
+                    <Text accessibilityRole="header" style={styles.heading}>
+                      {sheet} ·{" "}
+                      {history.more ? "Son 5 kayıt" : "Doğrulanan aktarımlar"}
+                    </Text>
+                    <Text style={{ color: p.muted }}>
+                      İşlem kodunu önizlemeyle karşılaştırın. Eşleşme yoksa
+                      aktarımı tekrarlamadan önce güncel kayıtları önizleyin.
+                    </Text>
+                    {!history.items.length && (
+                      <Text accessibilityLiveRegion="polite">
+                        Bu hesapta doğrulanmış aktarım bulunamadı.
+                      </Text>
+                    )}
+                    {history.items.map((item) => (
+                      <View
+                        key={item.digest}
+                        style={{
+                          borderTopWidth: 1,
+                          borderColor: p.border,
+                          paddingTop: 10,
+                          gap: 4,
+                        }}
+                      >
+                        <Text selectable style={{ fontWeight: "600" }}>
+                          {item.digest.slice(0, 12)} ·{" "}
+                          {new Date(item.createdAt).toLocaleString("tr-TR")}
+                        </Text>
+                        <Text>
+                          {item.count} yeni satır
+                          {item.reviewed !== null
+                            ? " · " +
+                              (item.reviewed - item.count) +
+                              " mevcut · " +
+                              item.reviewed +
+                              " toplam"
+                            : ""}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
+            {plan?.digest && plan.count > 0 && (
+              <Text selectable style={{ color: p.lavender, fontWeight: "600" }}>
+                İşlem kodu · {plan.digest.slice(0, 12)}
+                {"\n"}
+                {plan.labels.length} toplam · {plan.labels.length - plan.count}{" "}
+                mevcut
+              </Text>
+            )}
             <Text>{setup.formats[sheet]}</Text>
             {sheet === "Hizmetler" && (
               <Text style={styles.modelHint}>{setup.modelHint}</Text>
