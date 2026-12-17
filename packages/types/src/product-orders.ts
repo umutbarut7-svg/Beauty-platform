@@ -53,20 +53,78 @@ export type Props = {
 );
 
 // A different search or a partial page must not clear a known price or stock conflict.
+export type Review = Pick<
+  PublicProduct,
+  | "id"
+  | "price"
+  | "currency"
+  | "unit"
+  | "availability"
+  | "name"
+  | "publicThumbnail"
+>;
+
+// Only this complete, bounded lookup can distinguish a delisted item from a
+// product outside the current search page. Never retry a write here.
+export async function refreshSelection(
+  api: MvpApiClient,
+  businessId: string,
+  cart: readonly RequestedProduct[],
+): Promise<Review[]> {
+  const ids = cart.map((line) => line.productId);
+  if (
+    !ids.length ||
+    ids.length > 20 ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !/^[A-Za-z0-9_-]{1,64}$/.test(id))
+  )
+    throw new Error("Geçersiz ürün seçimi.");
+  const page = await api.request<ProductPage<PublicProduct>>(
+    "/mvp/v1/catalog/" +
+      encodeURIComponent(businessId) +
+      "/products/selection?ids=" +
+      ids.join(","),
+  );
+  if (
+    page.nextCursor !== null ||
+    !Array.isArray(page.items) ||
+    page.items.length > ids.length
+  )
+    throw new Error("Ürünler doğrulanamadı.");
+  const found = new Map<string, PublicProduct>();
+  for (const row of page.items) {
+    if (
+      !ids.includes(row.id) ||
+      found.has(row.id) ||
+      typeof row.name !== "string" ||
+      !row.name.trim()
+    )
+      throw new Error("Ürünler doğrulanamadı.");
+    found.set(row.id, row);
+  }
+  return cart.map(
+    (line) =>
+      found.get(line.productId) ?? {
+        id: line.productId,
+        price: line.price,
+        name: line.name,
+        currency: line.currency,
+        availability: "OUT_OF_STOCK" as const,
+        unit: "UNIT" as const,
+      },
+  );
+}
 export function reviewProducts(
   cart: readonly RequestedProduct[],
-  prior: readonly PublicProduct[],
-  page: readonly PublicProduct[],
+  prior: readonly Review[],
+  page: readonly Review[],
 ) {
   const ids = new Set(cart.map((p) => p.productId));
-  const items = new Map<string, PublicProduct>();
+  const items = new Map<string, Review>();
   for (const p of [...prior, ...page]) if (ids.has(p.id)) items.set(p.id, p);
   return [...items.values()];
 }
-export function productChange(
-  line: RequestedProduct,
-  rows: readonly PublicProduct[],
-) {
+export function productChange(line: RequestedProduct, rows: readonly Review[]) {
   const current = rows.find((p) => p.id === line.productId);
   if (!current) return null;
   if (
@@ -86,7 +144,7 @@ export function productChange(
     : null;
 }
 export type State = {
-  review?: PublicProduct[];
+  review?: Review[];
   goods?: ProductPage<PublicProduct>;
   goodsQuery?: string;
   orders?: ProductPage<Order>;
@@ -415,6 +473,22 @@ export function cards(
             error instanceof ApiError &&
             [400, 403, 404, 409, 422].includes(error.status)
           ) {
+            if (error.status === 409) {
+              const review = await refreshSelection(
+                api,
+                businessId,
+                cart,
+              ).catch(() => null);
+              if (review && cart.some((line) => productChange(line, review))) {
+                change({
+                  pending: undefined,
+                  review,
+                  goods: undefined,
+                  message: "Ürünler değişti. Sepetini kontrol et.",
+                });
+                return;
+              }
+            }
             change({
               pending: undefined,
               message:

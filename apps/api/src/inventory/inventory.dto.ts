@@ -37,6 +37,12 @@ export class MaterialProductPageDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) after?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) q?: string;
 }
+export class PublicSelectionDto {
+  @IsString()
+  @MaxLength(1299)
+  @Matches(/^[A-Za-z0-9_-]{1,64}(?:,[A-Za-z0-9_-]{1,64}){0,19}$/)
+  ids!: string;
+}
 export class PublicProductPageDto extends ProductPageDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(80) q?: string;
 }

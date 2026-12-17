@@ -62,7 +62,6 @@ import {
   discoveryCategories,
   bookingBasket,
   productOrders,
-  type PublicProduct,
   storefront,
   serviceMatch,
   type MvpBooking,
@@ -364,7 +363,9 @@ export default function App() {
   const [products, setProducts] = useState<
     (bookingBasket.RequestedProduct & { publicThumbnail?: string | null })[]
   >([]);
-  const [productReview, setProductReview] = useState<PublicProduct[]>([]);
+  const [productReview, setProductReview] = useState<productOrders.Review[]>(
+    [],
+  );
   const productConflict = products.some((p) =>
     productOrders.productChange(p, productReview),
   );
@@ -3050,6 +3051,30 @@ export default function App() {
                                       error.status !== 409
                                     )
                                       throw error;
+                                    if (products.length) {
+                                      const updated = await productOrders
+                                        .refreshSelection(
+                                          api,
+                                          catalog.id,
+                                          products,
+                                        )
+                                        .catch(() => null);
+                                      if (
+                                        updated &&
+                                        products.some((line) =>
+                                          productOrders.productChange(
+                                            line,
+                                            updated,
+                                          ),
+                                        )
+                                      ) {
+                                        setProductReview(updated);
+                                        setAvailabilityNotice(
+                                          "Ürünler değişti. Sepetini kontrol et.",
+                                        );
+                                        return;
+                                      }
+                                    }
                                     setPendingSlot(null);
                                     setSlots([]);
                                     setAvailabilityNotice(

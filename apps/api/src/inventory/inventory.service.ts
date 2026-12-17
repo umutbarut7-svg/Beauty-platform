@@ -257,8 +257,23 @@ export class InventoryService {
       hasMore: rows.length > 20,
     };
   }
-  async publicCatalog(businessId: string, after?: string, query?: string) {
+  async publicCatalog(
+    businessId: string,
+    after?: string,
+    query?: string,
+    ids?: string[],
+  ) {
     this.enabled();
+    if (
+      ids &&
+      (after !== undefined ||
+        query !== undefined ||
+        !ids.length ||
+        ids.length > 20 ||
+        new Set(ids).size !== ids.length ||
+        ids.some((id) => !/^[A-Za-z0-9_-]{1,64}$/.test(id)))
+    )
+      throw new BadRequestException("Invalid product selection");
     const term = query?.trim();
     if (
       query !== undefined &&
@@ -281,6 +296,7 @@ export class InventoryService {
         businessId,
         isActive: true,
         isPublic: true,
+        ...(ids ? { id: { in: ids } } : {}),
         ...(term && literal
           ? {
               OR: [

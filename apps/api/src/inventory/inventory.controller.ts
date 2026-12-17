@@ -24,6 +24,7 @@ import {
   MaterialCorrectionPreviewDto,
   ConfirmMaterialCorrectionDto,
   PublicProductPageDto,
+  PublicSelectionDto,
   ProductCostDto,
   StockMovementDto,
   UpdateProductDto,
@@ -152,6 +153,19 @@ export class InventoryController {
 }
 @Controller("mvp/v1/catalog/:businessId/products")
 export class PublicProductsController {
+  @Get("selection")
+  @Header("Cache-Control", "private, no-store")
+  selection(
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() page: PublicSelectionDto,
+  ) {
+    return this.inventory.publicCatalog(
+      businessId,
+      undefined,
+      undefined,
+      page.ids.split(","),
+    );
+  }
   constructor(private readonly inventory: InventoryService) {}
   @Get() list(
     @Param("businessId", ResourceIdPipe) businessId: string,

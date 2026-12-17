@@ -382,3 +382,39 @@ it("permits ticket-only material reads just for a currently granted completed un
   );
   expect(access.assertBusinessAccess).not.toHaveBeenCalled();
 });
+
+it("checks only the selected public products without disclosing remaining quantities", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  const findMany = vi
+    .fn()
+    .mockResolvedValue([{ id: "a", stockQuantity: new Prisma.Decimal(0) }]);
+  const service = new InventoryService(
+    {
+      business: { findFirst: vi.fn().mockResolvedValue({ id: "shop" }) },
+      catalogProduct: { findMany },
+    } as never,
+    {} as never,
+  );
+  const selection = (ids: string[]) =>
+    service.publicCatalog("shop", undefined, undefined, ids);
+  await expect(selection(["a", "b"])).resolves.toEqual({
+    items: [{ id: "a", availability: "OUT_OF_STOCK" }],
+    nextCursor: null,
+  });
+  expect(findMany.mock.calls[0]?.[0].where).toEqual({
+    businessId: "shop",
+    isActive: true,
+    isPublic: true,
+    id: { in: ["a", "b"] },
+  });
+  for (const invalid of [
+    [],
+    ["a", "a"],
+    ["%"],
+    Array.from({ length: 21 }, (_, i) => String(i)),
+  ])
+    await expect(selection(invalid)).rejects.toThrow(
+      "Invalid product selection",
+    );
+  expect(findMany).toHaveBeenCalledTimes(1);
+});

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { cards, type Props, type State } from "./product-orders.js";
-import type { MvpApiClient } from "./mvp-client.js";
+import { ApiError, type MvpApiClient } from "./mvp-client.js";
 const item = {
   name: "Bakım",
   unit: "UNIT",
@@ -189,3 +189,31 @@ it("blocks checkout when refreshed stock is empty and removes all units together
   await h.click("Ürünü çıkar");
   expect(h.state().cart).toEqual([]);
 });
+
+it.each([
+  [[], "Ürünü çıkar"],
+  [[{ ...item, price: "14.00" }], "Yeni fiyatı kabul et"],
+] as const)(
+  "rechecks selected products after a definitive 409 without repeating the order %j",
+  async (items, label) => {
+    const h = harness();
+    h.request
+      .mockResolvedValueOnce({ items: [item], nextCursor: null })
+      .mockRejectedValueOnce(new ApiError(409))
+      .mockResolvedValueOnce({ items, nextCursor: null });
+    for (const step of [
+      "Randevusuz ürün siparişi",
+      "Sepete ekle",
+      "Siparişi incele",
+      "İşletmeden teslimi onayla",
+    ])
+      await h.click(step);
+    expect(h.request.mock.calls[2]).toEqual([
+      "/mvp/v1/catalog/shop/products/selection?ids=product",
+    ]);
+    expect(h.request).toHaveBeenCalledTimes(3);
+    expect(h.state().pending).toBeUndefined();
+    expect(h.labels()).toContain(label);
+    expect(h.labels()).not.toContain("Siparişi incele");
+  },
+);
