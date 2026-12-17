@@ -113,6 +113,14 @@ export function parse(sheet: Sheet, input: string) {
   const groups = new Set<string>();
   return lines.map((line, i) => {
     const values = line.split("\t").map((v) => v.trim().normalize("NFC"));
+    // Excel time cells can be copied/exported with a seconds component.
+    // Normalize only exact minute values; never truncate non-zero seconds.
+    if (sheet === "Vardiyalar") {
+      for (const column of [2, 3]) {
+        if (values[column] !== undefined)
+          values[column] = values[column].replace(/^(\d{2}:\d{2}):00$/, "$1");
+      }
+    }
     const [a = "", b = "", c = "", d = "", e = ""] = values;
     const fail = (reason: string): never => {
       throw new Error(i + 1 + ". satır · " + reason);
@@ -280,6 +288,12 @@ function endpoint(b: string) {
   if (!resourceId(b)) throw new Error("İşletme seçin.");
   return "/businesses/" + b;
 }
+const hoursIdentity = (list: schedule.Hour[]) =>
+  list
+    .map((h) => [h.dayOfWeek, h.startTime, h.endTime, h.isActive].join("/"))
+    .sort()
+    .join("|");
+
 export async function preview(
   api: Api,
   businessId: string,
@@ -370,19 +384,17 @@ export async function preview(
       endTime: r.d,
       isActive: true,
     }));
-    const ids = (list: schedule.Hour[]) =>
-      list
-        .map((h) => [h.dayOfWeek, h.startTime, h.endTime, h.isActive].join("/"))
-        .sort()
-        .join("|");
     if (
       snapshot.legacyHours ||
-      (snapshot.hours.length && ids(snapshot.hours) !== ids(hours))
+      (snapshot.hours.length &&
+        hoursIdentity(snapshot.hours) !== hoursIdentity(hours))
     )
       throw new Error(
         m.displayName + " · Mevcut planı vardiya ekranından düzenleyin.",
       );
-    if (!snapshot.hours.length) shifts.push({ snapshot, hours });
+    // Keep matching existing schedules in the reviewed set as well. They
+    // are never rewritten, but may become stale before the actual import.
+    shifts.push({ snapshot, hours });
     labels.push(
       ...group.map(
         (r) => (snapshot.hours.length ? "Mevcut · " : "+ ") + r.label,
@@ -395,7 +407,10 @@ export async function preview(
     input,
     shifts,
     labels,
-    count: shifts.reduce((n, x) => n + x.hours.length, 0),
+    count: shifts.reduce(
+      (n, x) => n + (x.snapshot.hours.length ? 0 : x.hours.length),
+      0,
+    ),
   };
 }
 export async function apply(api: Api, b: string, plan: Preview) {
@@ -403,18 +418,20 @@ export async function apply(api: Api, b: string, plan: Preview) {
     throw new Error("Önizlemeyi yenileyin.");
   if (plan.shifts) {
     const shifts = plan.shifts;
+    const pending = shifts.filter(({ snapshot }) => !snapshot.hours.length);
     if (
       plan.sheet !== "Vardiyalar" ||
       !shifts.length ||
       new Set(shifts.map(({ snapshot }) => snapshot.staffId)).size !==
         shifts.length ||
-      shifts.reduce((total, { hours }) => total + hours.length, 0) !==
+      pending.reduce((total, { hours }) => total + hours.length, 0) !==
         plan.count ||
       shifts.some(
         ({ snapshot, hours }) =>
           snapshot.businessId !== b ||
           snapshot.legacyHours ||
-          snapshot.hours.length !== 0 ||
+          (snapshot.hours.length > 0 &&
+            hoursIdentity(snapshot.hours) !== hoursIdentity(hours)) ||
           !hours.length,
       )
     )
@@ -422,7 +439,8 @@ export async function apply(api: Api, b: string, plan: Preview) {
     for (const { hours } of shifts) schedule.validateHours(hours);
     // A single employee already has a server-side revision guard. With a
     // multi-employee import, check every reviewed revision before any write
-    // so an already-stale later employee cannot cause a known partial import.
+    // including matching existing plans. No writes if any reviewed weekly
+    // schedule is already stale, including a row that would be skipped.
     if (shifts.length > 1) {
       const current = await Promise.all(
         shifts.map(({ snapshot }) =>
@@ -434,7 +452,8 @@ export async function apply(api: Api, b: string, plan: Preview) {
           (row, index) =>
             row.revision !== shifts[index]?.snapshot.revision ||
             row.legacyHours ||
-            row.hours.length !== 0,
+            hoursIdentity(row.hours) !==
+              hoursIdentity(shifts[index]!.snapshot.hours),
         )
       )
         throw new Error(
@@ -444,7 +463,7 @@ export async function apply(api: Api, b: string, plan: Preview) {
     // The per-employee server revision checks remain required: a concurrent
     // change after preflight or an ambiguous network return still requires
     // a fresh preview, never an automatic retry.
-    for (const { snapshot, hours } of shifts)
+    for (const { snapshot, hours } of pending)
       await schedule.writeHours(api, b, snapshot, hours);
     return;
   }

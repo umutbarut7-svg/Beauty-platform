@@ -13,6 +13,19 @@ it("rejects ambiguous personnel and invalid or duplicate service rows before a r
     parse("Vardiyalar", "İsim\tPazar\t09:00\t11:00\nİsim\tPazar\t10:59\t12:00"),
   ).toThrow();
 });
+it("accepts exact minute Excel time cells without truncating non-zero seconds", () => {
+  const row = "Test\tPazartesi\t09:00:00\t20:00:00";
+  expect(parse("Vardiyalar", row)[0]).toMatchObject({ c: "09:00", d: "20:00" });
+  expect(() =>
+    parse("Vardiyalar", row.replace("09:00:00", "09:00:01")),
+  ).toThrow();
+  expect(() =>
+    parse("Vardiyalar", row.replace("20:00:00", "24:00:00")),
+  ).toThrow();
+  expect(() =>
+    parse("Vardiyalar", row + "\n" + "Test\tPazartesi\t09:00\t20:00"),
+  ).toThrow();
+});
 it("confirms exactly the previewed tenant and skips existing rows", async () => {
   const digest = "a".repeat(64);
   const request = vi
@@ -175,7 +188,7 @@ it("preflights all three pilot experts before any assignment and refreshes parti
   const input = staff
     .flatMap((person) =>
       weekdays.map(
-        ([day]) => person.displayName + "\t" + day + "\t09:00\t20:00",
+        ([day]) => person.displayName + "\t" + day + "\t09:00:00\t20:00:00",
       ),
     )
     .join("\n");
@@ -241,7 +254,27 @@ it("preflights all three pilot experts before any assignment and refreshes parti
   expect(writes).toEqual([]);
   const refreshed = await preview({ request }, businessId, "Vardiyalar", input);
   expect(refreshed.count).toBe(12);
-  await apply({ request }, businessId, refreshed);
+  // Even an already-matching expert, whom the import would otherwise skip,
+  // remains part of the reviewed pilot schedule. A later change must stop
+  // new writes rather than silently finish with unexpected existing hours.
+  records.set("s3", {
+    ...saved(
+      records.get("s3")!,
+      hours.map((h) => ({ ...h, endTime: "19:00" })),
+    ),
+    revision: "c".repeat(64),
+  });
+  await expect(apply({ request }, businessId, refreshed)).rejects.toThrow(
+    /yeniden önizleyin/,
+  );
+  expect(writes).toEqual([]);
+  records.set("s3", {
+    ...saved(records.get("s3")!, hours),
+    revision: "d".repeat(64),
+  });
+  const reviewed = await preview({ request }, businessId, "Vardiyalar", input);
+  expect(reviewed.count).toBe(12);
+  await apply({ request }, businessId, reviewed);
   expect(writes).toEqual(["s1", "s2"]);
   expect([...records.values()].map((row) => row.hours.length)).toEqual([
     6, 6, 6,
