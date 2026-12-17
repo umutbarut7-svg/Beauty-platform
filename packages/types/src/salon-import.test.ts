@@ -222,56 +222,54 @@ it("preflights all three pilot experts before any assignment and refreshes parti
     })),
   });
   const writes: string[] = [];
-  const request = vi
-    .fn()
-    .mockImplementation(
-      async (
-        url: string,
-        method?: string,
-        body?: {
-          expectedCount: number;
-          entries: {
-            staffId: string;
-            hours: Hour[];
-            expectedRevision: string;
-          }[];
-        },
-      ) => {
-        if (url === "/businesses/b") return { id: businessId, timezone };
-        if (url === "/businesses/b/staff") return staff;
-        if (
-          url === "/businesses/b/staff-schedule/import/confirm" &&
-          method === "POST"
-        ) {
-          const entries = body!.entries;
-          // Simulate the new atomic server contract: no changes on any stale row.
-          if (
-            entries.some(
-              (e) => records.get(e.staffId)?.revision !== e.expectedRevision,
-            )
-          )
-            throw new Error("yeniden önizleyin");
-          const pending = entries.filter(
-            (e) => !records.get(e.staffId)!.hours.length,
-          );
-          expect(pending.reduce((sum, e) => sum + e.hours.length, 0)).toBe(
-            body!.expectedCount,
-          );
-          for (const e of pending) {
-            writes.push(e.staffId);
-            records.set(e.staffId, saved(records.get(e.staffId)!, e.hours));
-          }
-          return {
-            businessId,
-            count: body!.expectedCount,
-            schedules: entries.map((e) => records.get(e.staffId)!),
-          };
-        }
-        if (method && method !== "GET")
-          throw new Error("Sequential write disallowed");
-        return records.get(url.split("/")[4]!);
+  const request = vi.fn().mockImplementation(
+    async (
+      url: string,
+      method?: string,
+      body?: {
+        expectedCount: number;
+        entries: {
+          staffId: string;
+          hours: Hour[];
+          expectedRevision: string;
+        }[];
       },
-    );
+    ) => {
+      if (url === "/businesses/b") return { id: businessId, timezone };
+      if (url === "/businesses/b/staff") return staff;
+      if (
+        url === "/businesses/b/staff-schedule/import/confirm" &&
+        method === "POST"
+      ) {
+        const entries = body!.entries;
+        // Simulate the new atomic server contract: no changes on any stale row.
+        if (
+          entries.some(
+            (e) => records.get(e.staffId)?.revision !== e.expectedRevision,
+          )
+        )
+          throw new Error("yeniden önizleyin");
+        const pending = entries.filter(
+          (e) => !records.get(e.staffId)!.hours.length,
+        );
+        expect(pending.reduce((sum, e) => sum + e.hours.length, 0)).toBe(
+          body!.expectedCount,
+        );
+        for (const e of pending) {
+          writes.push(e.staffId);
+          records.set(e.staffId, saved(records.get(e.staffId)!, e.hours));
+        }
+        return {
+          businessId,
+          count: body!.expectedCount,
+          schedules: entries.map((e) => records.get(e.staffId)!),
+        };
+      }
+      if (method && method !== "GET")
+        throw new Error("Sequential write disallowed");
+      return records.get(url.split("/")[4]!);
+    },
+  );
   const plan = await preview({ request }, businessId, "Vardiyalar", input);
   expect(plan.count).toBe(18);
   // The last expert was configured independently after the preview.
