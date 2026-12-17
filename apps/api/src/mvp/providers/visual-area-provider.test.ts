@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { MetricsService } from "../../infrastructure/metrics.service.js";
 import {
   OpenAiBeautyProvider,
+  validateAreaVisualPlan,
   validateVisualPlan,
 } from "./openai-beauty.provider.js";
 import { photoPolicy } from "./provider-config.js";
@@ -56,7 +57,12 @@ it.each(["SKIN", "NAIL"] as const)(
                 type: "message",
                 role: "assistant",
                 status: "completed",
-                content: [{ type: "output_text", text: JSON.stringify(plan) }],
+                content: [
+                  {
+                    type: "output_text",
+                    text: JSON.stringify({ ...plan, area }),
+                  },
+                ],
               },
             ],
             usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 },
@@ -121,13 +127,69 @@ it.each(["SKIN", "NAIL"] as const)(
       area === "SKIN" ? "cosmetic skin" : "cosmetic appearance of nails",
     );
     expect(body.instructions).toContain("Do not diagnose");
+    expect(body.text.format).toMatchObject({
+      name: "salon_" + area.toLowerCase() + "_visual_plan_v1",
+      strict: true,
+      schema: {
+        properties: { area: { type: "string", enum: [area] } },
+        required: expect.arrayContaining(["area"]),
+      },
+    });
     expect(budget.settle).toHaveBeenCalledWith("OPENAI", "hold", 12n, 8n);
+    // A completed, paid response with the right model but the wrong area
+    // must be settled yet never become a customer report.
+    transport.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "completed",
+          model,
+          output: [
+            {
+              type: "message",
+              role: "assistant",
+              status: "completed",
+              content: [
+                {
+                  type: "output_text",
+                  text: JSON.stringify({
+                    ...plan,
+                    area: area === "SKIN" ? "NAIL" : "SKIN",
+                  }),
+                },
+              ],
+            },
+          ],
+          usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 },
+        }),
+      ),
+    );
+    await expect(
+      provider.analyzeForActor(input, { actorId: "owner" }),
+    ).rejects.toThrow("VISUAL_AREA_UNVERIFIED");
+    expect(budget.settle).toHaveBeenCalledTimes(2);
     set({ NODE_ENV: "production" });
     expect(provider.canRequest("responses", area)).toBe(false);
     await expect(
       provider.analyzeForActor(input, { actorId: "owner" }),
     ).rejects.toThrow();
-    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledTimes(2);
+  },
+);
+
+it.each(["SKIN", "NAIL"] as const)(
+  "rejects missing or cross-area provider attribution for %s",
+  (area) => {
+    const other = area === "SKIN" ? "NAIL" : "SKIN";
+    expect(() => validateAreaVisualPlan(plan, area)).toThrow(
+      "VISUAL_AREA_UNVERIFIED",
+    );
+    expect(() =>
+      validateAreaVisualPlan({ ...plan, area: other }, area),
+    ).toThrow("VISUAL_AREA_UNVERIFIED");
+    expect(validateAreaVisualPlan({ ...plan, area }, area)).toEqual(plan);
+    expect(() =>
+      validateAreaVisualPlan({ ...plan, area, status: ["PLAN"] }, area),
+    ).toThrow("VISUAL_OUTPUT_INVALID");
   },
 );
 
