@@ -62,3 +62,78 @@ export function parseProductRows(text: string): ProductImportRow[] {
     };
   });
 }
+
+// Internal supplies only. The last field is either an explicit piece marker
+// or grams per sealed package. Never infer packaging from a SKU or name.
+export function parseSupplyOpening(text: string): ProductImportRow[] {
+  return previewSupplyOpening(text).products;
+}
+export function previewSupplyOpening(text: string) {
+  let purchase = 0n,
+    converted = 0n;
+  const lines = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
+  if (!text.trim() || text.length > 50000 || lines.length > 50)
+    throw new Error("Tek seferde 1–50 sarf ürünü ekleyebilirsin.");
+  const seen = new Set<string>();
+  const products = lines.map((line, index) => {
+    const cells = line.split("\t").map((s) => s.trim());
+    const [code = "", name = "", count = "", rawCost = "", measure = ""] =
+      cells;
+    const cost = rawCost.replace(",", ".");
+    const pieces = measure.toLocaleUpperCase("tr-TR") === "ADET";
+    const grams = measure.replace(",", ".");
+    if (
+      cells.length !== 5 ||
+      !/^(0|[1-9]\d{0,11})$/.test(count) ||
+      !/^\d{1,10}(?:\.\d{1,2})?$/.test(cost) ||
+      (!pieces && !/^(0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(grams))
+    )
+      throw new Error(
+        index +
+          1 +
+          ". satırda adet, alış tutarı ve ambalaj gramını kontrol et.",
+      );
+    const base = parseProductRows(
+      [code, name, "", "0", "TRY", pieces ? "UNIT" : "G", "0"].join("\t"),
+    )[0]!;
+    if (seen.has(base.sku))
+      throw new Error(index + 1 + ". satırdaki ürün kodu tekrar ediyor.");
+    seen.add(base.sku);
+    const scaled = (s: string, digits: number) => {
+      const [a, b = ""] = s.split(".");
+      return BigInt(a! + b.padEnd(digits, "0"));
+    };
+    const decimal = (n: bigint, digits: number) => {
+      const unit = 10n ** BigInt(digits);
+      return n / unit + "." + (n % unit).toString().padStart(digits, "0");
+    };
+    const net = pieces ? 1000n : scaled(grams, 3);
+    const amount = BigInt(count) * net;
+    const cents = scaled(cost, 2);
+    if (!net || !cents || amount > 999999999999999n)
+      throw new Error(index + 1 + ". satırda geçersiz miktar veya maliyet.");
+    // TRY per gram, rounded once to the six decimal places held by PostgreSQL.
+    const micros = (cents * 10000000n + net / 2n) / net;
+    if (!micros || micros > 9999999999999999n)
+      throw new Error(index + 1 + ". satırın birim maliyeti kaydedilemiyor.");
+    purchase += BigInt(count) * cents;
+    converted += micros * amount;
+    return {
+      ...base,
+      openingQuantity: pieces ? count : decimal(amount, 3),
+      unitCost: decimal(micros, 6),
+      ...(!pieces ? { packageNetQuantity: grams } : {}),
+    };
+  });
+
+  const money = (c: bigint) =>
+    (c / 100n).toLocaleString("tr-TR") +
+    "," +
+    (c % 100n).toString().padStart(2, "0") +
+    " TL";
+  return {
+    products,
+    purchase: money(purchase),
+    converted: money((converted + 5000000n) / 10000000n),
+  };
+}

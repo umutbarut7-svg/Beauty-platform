@@ -127,7 +127,12 @@ export function ProductInventory({
     currency: string;
   } | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [supplies, setSupplies] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [supplyValue, setSupplyValue] = useState<{
+    purchase: string;
+    converted: string;
+  }>();
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState<ProductImportRow[]>([]);
   const [selected, setSelected] =
@@ -1111,13 +1116,34 @@ export function ProductInventory({
           </Pressable>
           {importOpen && (
             <>
-              <Text style={styles.body}>
-                Başlıksız en fazla 50 satır yapıştır. Sütun sırası ürün kodu,
-                ad, marka, fiyat, para birimi, birim (UNIT / ML / G) ve eşik.
-                Sonuna açılış miktarı ve birim maliyet ekleyebilirsin. Maliyet
-                için finans yetkisi gerekir. Boş stok sıfır, boş maliyet
-                bilinmiyor kabul edilir.
-              </Text>
+              {button(
+                supplies
+                  ? "Standart ürün listesine geç"
+                  : "Adet ve gramla sarf açılışı",
+                async () => {
+                  setSupplies(!supplies);
+                  setPreview([]);
+                  setMessage("");
+                },
+              )}
+              {supplies ? (
+                <Text style={styles.body}>
+                  Her satıra ürün kodu, ad, tam paket veya adet sayısı, bir
+                  paket ya da adet alış tutarı (TL) ve paket gramını gir. Tek
+                  tek kullanılan ürünlerde son sütuna ADET yaz. Açılmış
+                  ambalajları ayrıca say. Satışa kapalı kayıtlar için satış
+                  fiyatı ve eşik sıfırdır. Gram maliyeti altı ondalığa
+                  yuvarlanır.
+                </Text>
+              ) : (
+                <Text style={styles.body}>
+                  Başlıksız en fazla 50 satır yapıştır. Sütun sırası ürün kodu,
+                  ad, marka, fiyat, para birimi, birim (UNIT / ML / G) ve eşik.
+                  Sonuna açılış miktarı ve birim maliyet ekleyebilirsin. Maliyet
+                  için finans yetkisi gerekir. Boş stok sıfır, boş maliyet
+                  bilinmiyor kabul edilir.
+                </Text>
+              )}
               <TextInput
                 accessibilityLabel="Toplu ürün satırları"
                 multiline
@@ -1134,7 +1160,12 @@ export function ProductInventory({
               />
               {button("Ürün listesini önizle", async () => {
                 try {
-                  setPreview(parseProductRows(paste));
+                  if (supplies) {
+                    const { products, purchase, converted } =
+                      businessInventory.previewSupplyOpening(paste);
+                    setPreview(products);
+                    setSupplyValue({ purchase, converted });
+                  } else setPreview(parseProductRows(paste));
                   setMessage("");
                 } catch (error) {
                   setPreview([]);
@@ -1150,9 +1181,28 @@ export function ProductInventory({
                   <Text style={styles.heading}>
                     {preview.length} ürün eklenmeye hazır
                   </Text>
+                  {supplies && supplyValue && (
+                    <View style={{ gap: 6 }}>
+                      <Text style={styles.body}>
+                        Alış toplamı · {supplyValue.purchase}
+                      </Text>
+                      {supplyValue.purchase !== supplyValue.converted && (
+                        <Text accessibilityRole="alert" style={styles.body}>
+                          Gram maliyeti yuvarlandığında stok değeri{" "}
+                          {supplyValue.converted} olur. Kaydetmeden önce farkı
+                          kontrol et.
+                        </Text>
+                      )}
+                    </View>
+                  )}
                   {preview.map((p) => (
                     <Text key={p.sku} style={styles.body}>
-                      {p.sku} · {p.name} · {formatPrice(p.price, p.currency)}
+                      {p.sku} · {p.name} ·{" "}
+                      {supplies
+                        ? p.packageNetQuantity
+                          ? p.packageNetQuantity + " g / paket"
+                          : "Adet"
+                        : formatPrice(p.price, p.currency)}
                       {"\n"}Açılış {p.openingQuantity ?? "0"}{" "}
                       {unitLabel[p.unit]} · Birim maliyet{" "}
                       {p.unitCost === undefined
@@ -1171,6 +1221,7 @@ export function ProductInventory({
                         businessId,
                         randomUUID(),
                         paste,
+                        supplies ? "supplies" : "catalog",
                       );
                     await submitImport(command);
                   })}

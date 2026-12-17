@@ -6,7 +6,7 @@ import type {
   ProductImportRow,
 } from "./mvp-inventory.js";
 import { object, resourceId, currencyCode } from "./finance/financial-cash.js";
-import { parseProductRows } from "./product-import.js";
+import { parseProductRows, parseSupplyOpening } from "./product-import.js";
 type Api = Pick<MvpApiClient, "request">;
 const decimal = (v: unknown): string => {
   if (typeof v !== "string" || !/^\d{1,16}(?:\.\d{1,3})?$/.test(v))
@@ -576,15 +576,22 @@ const importKey = (v: string) =>
   /^web-import:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
     v,
   );
+export { parseSupplyOpening, previewSupplyOpening } from "./product-import.js";
 export function prepareProductImport(
   businessId: string,
   requestId: string,
   paste: string,
+  mode: "catalog" | "supplies" = "catalog",
 ): ConfirmedProductImport {
   base(businessId);
   const idempotencyKey = "web-import:" + requestId;
   if (!importKey(idempotencyKey)) throw new Error("Invalid import request ID");
-  return { businessId, idempotencyKey, products: parseProductRows(paste) };
+  return {
+    businessId,
+    idempotencyKey,
+    products:
+      mode === "supplies" ? parseSupplyOpening(paste) : parseProductRows(paste),
+  };
 }
 export async function postProductImport(
   api: Api,
