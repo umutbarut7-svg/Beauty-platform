@@ -1,3 +1,5 @@
+import { randomUUID as checkoutUUID } from "expo-crypto";
+import { CheckoutInbox } from "./CheckoutInbox";
 import { ProductPicture } from "./ProductPicture";
 import { ServicePhoto } from "./ServicePhoto";
 import { PublishedCover } from "./PublishedCover";
@@ -469,6 +471,7 @@ export default function App() {
     useState<financialReconciliation.RevenueSummary | null>(null);
   const keys = useRef(new Map<string, string>());
   // Holds uncertain writes across screen changes within this signed-in session.
+  const [checkoutRevision, recheckCheckout] = useState(0);
   const [pickupRecovery, setPickupRecovery] = useState(
     () => new PickupRecovery(),
   );
@@ -1537,6 +1540,17 @@ export default function App() {
                 {notice}
               </Text>
             ) : null}
+            {user.role === "CUSTOMER" && mode === "customer" && (
+              <CheckoutInbox
+                key={user.id}
+                owner={user.id}
+                api={api}
+                recovery={pickupRecovery}
+                revision={checkoutRevision}
+                busy={busy}
+                run={run}
+              />
+            )}
             {readFailure === screen && !loading && (
               <View style={styles.card}>
                 <Text style={styles.heading}>Bilgiler güncellenemedi</Text>
@@ -2085,6 +2099,9 @@ export default function App() {
                         catalog.inventoryAvailable ? (
                           <View style={styles.card}>
                             <PublicProducts
+                              onCheckoutSettled={() =>
+                                recheckCheckout((n) => n + 1)
+                              }
                               recovery={pickupRecovery.forShop(
                                 user.id,
                                 catalog.id,
@@ -3162,6 +3179,11 @@ export default function App() {
                                               ),
                                             }
                                           : {}),
+                                        ...(user.role === "CUSTOMER"
+                                          ? {
+                                              checkoutRequestId: checkoutUUID(),
+                                            }
+                                          : {}),
                                         bookForSelf: true,
                                         startsAt: pendingSlot.startsAt,
                                         confirmedQuote: {
@@ -3171,6 +3193,7 @@ export default function App() {
                                       },
                                     );
                                   } catch (error) {
+                                    recheckCheckout((n) => n + 1);
                                     if (
                                       !(error instanceof ApiError) ||
                                       error.status !== 409
@@ -3198,6 +3221,25 @@ export default function App() {
                                         return;
                                       }
                                     }
+                                    if (user.role === "CUSTOMER") {
+                                      const unread = await productOrders
+                                        .readCheckoutReceipts(api)
+                                        .catch(() => null);
+                                      if (
+                                        !unread ||
+                                        unread.more ||
+                                        unread.items.some(
+                                          (item) =>
+                                            item.kind === "booking" &&
+                                            item.businessId === catalog.id,
+                                        )
+                                      ) {
+                                        setAvailabilityNotice(
+                                          "Seçimlerin korundu. Yeni randevu oluşturmadan önce son işlem kayıtlarını kontrol et.",
+                                        );
+                                        return;
+                                      }
+                                    }
                                     setPendingSlot(null);
                                     setSlots([]);
                                     setAvailabilityNotice(
@@ -3210,6 +3252,7 @@ export default function App() {
                                   setAvailabilityNotice("");
                                   setSlots([]);
                                   setPendingSlot(null);
+                                  recheckCheckout((n) => n + 1);
                                   setSelected(created);
                                   setResult(null);
                                   setResultRead("idle");

@@ -16,6 +16,25 @@ export function ProductOrders(
     () => recovery?.restore() ?? { cart: [] },
   );
   const commit = recovery?.writer(state, set) ?? set;
+  useEffect(
+    () =>
+      recovery?.observe((receipt) => {
+        if (receipt.kind !== "pickup") return;
+        set((old) =>
+          productOrders.matchesPending(receipt, old, receipt.businessId)
+            ? {
+                ...old,
+                cart: [],
+                pending: undefined,
+                confirm: undefined,
+                review: [],
+                message: "Sipariş kaydı bulundu · " + receipt.id,
+              }
+            : old,
+        );
+      }),
+    [recovery],
+  );
   const [expanded, expand] = useState<string>();
   const palette = useOrzellPalette();
   const reviewed =

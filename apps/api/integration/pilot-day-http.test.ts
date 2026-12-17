@@ -372,9 +372,11 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       const slot = slots.find(
         (s) => Date.parse(s.startsAt) > Date.now() + 600000,
       )!;
+      const checkoutRequestId = randomUUID();
       const reserve = (price: string, quantity = 1) =>
         visitor.request<{ id: string }>(base + "/appointments", "POST", {
           ...selection,
+          checkoutRequestId,
           startsAt: slot.startsAt,
           bookForSelf: true,
           confirmedQuote: { ...slot.quote, endsAt: slot.endsAt },
@@ -406,6 +408,7 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
             {
               api: mobile,
               mode: "shop",
+              onCheckoutSettled: () => {},
               businessId,
               busy: false,
               run: (fn) => (action = fn()),
@@ -465,6 +468,59 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       expect(drop).toBe(false);
       const requestId = state.pending!;
       expect(requestId).toBeTruthy();
+      // New installation: no cart, access token or request ID carried over.
+      const reopened = new MvpApiClient(await app.getUrl());
+      await reopened.signIn("login", customer.email, password);
+      const page = await productOrders.readCheckoutReceipts(reopened);
+      expect(page.items).toHaveLength(2);
+      const saved = page.items.find((x) => x.kind === "pickup")!;
+      const booking = page.items.find((x) => x.kind === "booking")!;
+      expect(saved).toMatchObject({
+        businessId,
+        requestId,
+        total: "12.50",
+        status: "PENDING",
+      });
+      expect(booking).toMatchObject({
+        id: mixed.id,
+        businessId,
+        staffId,
+        locationId,
+        serviceId,
+        products: [{ productId: product.id, price: "12.50", quantity: 1 }],
+      });
+      expect(Date.parse(booking.startsAt)).toBe(Date.parse(slot.startsAt));
+      expect(await productOrders.readCheckoutReceipts(second)).toEqual({
+        items: [],
+        more: false,
+      });
+      await expect(
+        productOrders.readCheckoutReceipts(vendor),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(await productOrders.acknowledgeCheckout(second, saved)).toBe(
+        false,
+      );
+      expect(
+        await productOrders.acknowledgeCheckout(reopened, {
+          ...saved,
+          businessId: supplier.businessId,
+        }),
+      ).toBe(false);
+      await expect(
+        reopened.request(path, "POST", {
+          currency: "TRY",
+          requestId: randomUUID(),
+          rememberReceipt: true,
+          products: [{ productId: product.id, price, quantity: 1 }],
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await stockLeft()).toBe("1");
+      expect(await productOrders.acknowledgeCheckout(reopened, booking)).toBe(
+        true,
+      );
+      expect(await productOrders.acknowledgeCheckout(reopened, booking)).toBe(
+        false,
+      );
       await click("Aynı siparişi tekrar sorgula ve gönder");
       expect(state.cart).toEqual([]);
       const first = state.orders!.items[0]!;
@@ -554,6 +610,28 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       expect(receipt).toMatchObject({ restocked: true, waivedMinor: "0" });
       expect((await restore()).id).toBe(receipt.id);
       expect(await stockLeft()).toBe("1");
+      expect(
+        (await productOrders.readCheckoutReceipts(reopened)).items,
+      ).toMatchObject([
+        {
+          id: first.id,
+          status: losing.id === first.id ? "CANCELLED" : "RETURNED",
+        },
+      ]);
+      expect(await productOrders.acknowledgeCheckout(reopened, saved)).toBe(
+        true,
+      );
+      expect(
+        await reopened.request(path, "POST", {
+          ...payload,
+          rememberReceipt: true,
+        }),
+      ).toMatchObject({ id: first.id });
+      expect(await productOrders.readCheckoutReceipts(reopened)).toEqual({
+        items: [],
+        more: false,
+      });
+      expect(await db.productOrder.count({ where: { businessId } })).toBe(2);
       return;
     }
     const originalWeek = await businessWeek.read(client, businessId);

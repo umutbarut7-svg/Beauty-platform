@@ -37,6 +37,7 @@ export type Props = {
   | {
       mode: "shop";
       businessId: string;
+      onCheckoutSettled?: () => void;
       catalogView?: {
         query: string;
         reviewed?: Review[];
@@ -583,6 +584,9 @@ export function cards(
           const order = checked(
             await api.request<Order>(path, "POST", {
               requestId,
+              ...(props.mode === "shop" && props.onCheckoutSettled
+                ? { rememberReceipt: true }
+                : {}),
               currency: "TRY",
               products: cart.map(({ productId, quantity, price }) => ({
                 productId,
@@ -631,6 +635,8 @@ export function cards(
           }
           change({ pending: requestId });
           if (error instanceof ApiError && error.status === 401) throw error;
+        } finally {
+          if (props.mode === "shop") props.onCheckoutSettled?.();
         }
       }
       result.push({
@@ -760,4 +766,123 @@ export function cards(
       actions: [act("Daha eski siparişler", () => loadOrders(true))],
     });
   return result;
+}
+
+type BookingReceipt = {
+  kind: "booking";
+  id: string;
+  businessId: string;
+  businessName: string;
+  service: string;
+  staff: string | null;
+  status: string;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  serviceId: string;
+  locationId: string | null;
+  staffId: string | null;
+  servicePrice: string;
+  currency: string;
+  products: RequestedProduct[];
+};
+export type CheckoutReceipt =
+  (Order & { kind: "pickup"; requestId: string }) | BookingReceipt;
+const validId = (s: unknown) => typeof s === "string" && idPattern.test(s);
+const titled = (s: unknown) =>
+  typeof s === "string" && !!s.trim() && s.length <= 1200;
+export function matchesPending(
+  receipt: CheckoutReceipt,
+  state: State,
+  businessId: string,
+) {
+  return (
+    receipt.kind === "pickup" &&
+    receipt.businessId === businessId &&
+    receipt.requestId === state.pending &&
+    matchesCart(receipt, state.cart)
+  );
+}
+export async function readCheckoutReceipts(api: Pick<MvpApiClient, "request">) {
+  const page = await api.request<{ items: CheckoutReceipt[]; more: boolean }>(
+    "/customer/checkout-receipts",
+  );
+  if (
+    !Array.isArray(page?.items) ||
+    page.items.length > 5 ||
+    typeof page.more !== "boolean" ||
+    (page.more && page.items.length !== 5)
+  )
+    throw new Error("Invalid checkout page");
+  const seen = new Set<string>();
+  for (const item of page.items) {
+    if (
+      !item ||
+      !validId(item.id) ||
+      !validId(item.businessId) ||
+      !titled(item.businessName)
+    )
+      throw new Error("Invalid checkout scope");
+    const key = item.businessId + ":" + item.kind;
+    if (seen.has(key)) throw new Error("Ambiguous checkout");
+    seen.add(key);
+    if (item.kind === "pickup") {
+      checked(item);
+      if (!validId(item.requestId)) throw new Error("Missing pickup request");
+      continue;
+    }
+    if (
+      item.kind !== "booking" ||
+      ![
+        "PENDING",
+        "CONFIRMED",
+        "CHECKED_IN",
+        "IN_PROGRESS",
+        "COMPLETED",
+        "CANCELLED",
+        "NO_SHOW",
+      ].includes(item.status) ||
+      !validId(item.serviceId) ||
+      (item.staffId !== null && !validId(item.staffId)) ||
+      (item.locationId !== null && !validId(item.locationId)) ||
+      !titled(item.service) ||
+      (item.staff !== null && !titled(item.staff)) ||
+      !titled(item.timezone) ||
+      typeof item.startsAt !== "string" ||
+      typeof item.endsAt !== "string" ||
+      !(Date.parse(item.endsAt) > Date.parse(item.startsAt)) ||
+      !Array.isArray(item.products) ||
+      typeof item.servicePrice !== "string" ||
+      !/^[A-Z]{3}$/.test(item.currency)
+    )
+      throw new Error("Invalid booking receipt");
+    new Intl.DateTimeFormat("tr-TR", { timeZone: item.timezone }).format(
+      new Date(item.startsAt),
+    );
+    const lines = productSelection(item.products).requestedProducts ?? [];
+    total(
+      [{ price: item.servicePrice, currency: item.currency }, ...lines],
+      item.currency,
+    );
+  }
+  return page;
+}
+export async function acknowledgeCheckout(
+  api: Pick<MvpApiClient, "request">,
+  item: CheckoutReceipt,
+) {
+  if (
+    !validId(item.businessId) ||
+    !validId(item.id) ||
+    !["pickup", "booking"].includes(item.kind)
+  )
+    throw new Error("Invalid checkout scope");
+  const response = await api.request<{ acknowledged: boolean }>(
+    "/businesses/" + item.businessId + "/checkout-receipts/seen",
+    "POST",
+    { id: item.id, kind: item.kind },
+  );
+  if (typeof response?.acknowledged !== "boolean")
+    throw new Error("Invalid acknowledgement");
+  return response.acknowledged;
 }

@@ -1,4 +1,4 @@
-import type { productOrders } from "@beauty-platform/types";
+import { productOrders } from "@beauty-platform/types";
 type State = productOrders.State;
 type Pending = { pending: string; cart: State["cart"] };
 
@@ -6,6 +6,22 @@ type Pending = { pending: string; cart: State["cart"] };
 // lines and request key, not catalogue photos, other receipts or UI decisions.
 export class PickupRecovery {
   private readonly entries = new Map<string, Pending>();
+  private readonly observers = new Map<
+    string,
+    (receipt: productOrders.CheckoutReceipt) => void
+  >();
+  confirm(customer: string, receipt: productOrders.CheckoutReceipt) {
+    if (receipt.kind !== "pickup") return;
+    const key = JSON.stringify([customer, receipt.businessId]);
+    const entry = this.entries.get(key);
+    if (
+      !entry ||
+      !productOrders.matchesPending(receipt, entry, receipt.businessId)
+    )
+      return;
+    this.entries.delete(key);
+    this.observers.get(key)?.(receipt);
+  }
   forShop(customer: string, business: string) {
     const key = JSON.stringify([customer, business]);
     const copy = (cart: State["cart"]) =>
@@ -17,6 +33,12 @@ export class PickupRecovery {
         currency,
       }));
     return {
+      observe: (listener: (receipt: productOrders.CheckoutReceipt) => void) => {
+        this.observers.set(key, listener);
+        return () => {
+          if (this.observers.get(key) === listener) this.observers.delete(key);
+        };
+      },
       restore: (): State => {
         const entry = this.entries.get(key);
         return entry

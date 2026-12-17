@@ -12,6 +12,7 @@ import { AppText as Text, useOrzellPalette } from "./ui";
 
 export function PublicProducts({
   recovery,
+  onCheckoutSettled,
   api,
   businessId,
   add,
@@ -23,6 +24,7 @@ export function PublicProducts({
   run,
 }: {
   recovery: PickupScope;
+  onCheckoutSettled: () => void;
   api: MvpApiClient;
   businessId: string;
   add?: (item: PublicProduct) => void;
@@ -66,6 +68,7 @@ export function PublicProducts({
         api={api}
         mode="shop"
         recovery={recovery}
+        onCheckoutSettled={onCheckoutSettled}
         businessId={businessId}
         run={run}
         busy={busy}

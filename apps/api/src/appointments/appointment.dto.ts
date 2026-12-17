@@ -67,6 +67,10 @@ export class RequestedProductDto {
 export class CreateAppointmentDto {
   @ValidateIf((_o, v) => v !== undefined)
   @IsString()
+  @Matches(/^[A-Za-z0-9_-]{8,64}$/)
+  checkoutRequestId?: string;
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
   @Matches(/^[1-9][0-9]{0,2}(?:,[1-9][0-9]{0,2}){0,3}$/)
   serviceQuantities?: string;
   @ValidateIf((_o, v) => v !== undefined)

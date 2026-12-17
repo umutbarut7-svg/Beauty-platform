@@ -20,6 +20,8 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
+  ValidateIf,
   IsIn,
   IsInt,
   IsString,
@@ -28,6 +30,11 @@ import {
   Min,
   ValidateNested,
 } from "class-validator";
+import {
+  rememberCheckout,
+  unreadCheckouts,
+  acknowledgeCheckout,
+} from "../checkout-receipts.js";
 import { productRequests } from "../appointments/booking-basket.js";
 import { CurrentUser } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -43,7 +50,14 @@ class ItemDto {
   @IsInt() @Min(1) @Max(99) quantity!: number;
   @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;
 }
+class SeenDto {
+  @IsIn(["pickup", "booking"]) kind!: "pickup" | "booking";
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) id!: string;
+}
 class OrderDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsBoolean()
+  rememberReceipt?: boolean;
   @IsString() @Matches(/^[A-Za-z0-9_-]{8,64}$/) requestId!: string;
   @IsIn(["TRY"]) currency!: string;
   @IsArray()
@@ -83,6 +97,24 @@ export class ProductOrdersService {
     private readonly permissions: PermissionsService,
     private readonly sales: MonetizationService,
   ) {}
+  async unread(user: AuthenticatedUser) {
+    const page = await unreadCheckouts(this.db, user);
+    const items = await Promise.all(
+      page.items.map(async (item) => {
+        if (item.kind === "booking") return item;
+        const row = await this.db.productOrder.findFirst({
+          where: { id: item.id, userId: user.id, businessId: item.businessId },
+          include,
+        });
+        if (!row) throw new NotFoundException("Order unavailable");
+        return { kind: item.kind, ...receipt(row, true) };
+      }),
+    );
+    return { items, more: page.more };
+  }
+  seen(user: AuthenticatedUser, businessId: string, dto: SeenDto) {
+    return acknowledgeCheckout(this.db, user, businessId, dto.kind, dto.id);
+  }
   async place(user: AuthenticatedUser, businessId: string, input: OrderDto) {
     if (user.role !== "CUSTOMER")
       throw new ForbiddenException("Customer account required");
@@ -129,6 +161,15 @@ export class ProductOrdersService {
           },
           include,
         });
+        if (input.rememberReceipt)
+          await rememberCheckout(
+            tx,
+            user,
+            businessId,
+            "pickup",
+            requestId,
+            row.id,
+          );
         await this.audit(tx, user, businessId, row.id, "place");
         return receipt(row, true);
       },
@@ -221,6 +262,20 @@ export class ProductOrdersService {
 @Controller()
 export class ProductOrdersController {
   constructor(private readonly orders: ProductOrdersService) {}
+  @Get("customer/checkout-receipts")
+  @Header("Cache-Control", "private, no-store")
+  unread(@CurrentUser() user: AuthenticatedUser) {
+    return this.orders.unread(user);
+  }
+  @Post("businesses/:businessId/checkout-receipts/seen")
+  @Header("Cache-Control", "private, no-store")
+  seen(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: SeenDto,
+  ) {
+    return this.orders.seen(user, businessId, dto);
+  }
   @Get("product-orders")
   @Header("Cache-Control", "private, no-store")
   mine(@CurrentUser() user: AuthenticatedUser, @Query("after") after?: string) {

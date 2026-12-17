@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import { rememberCheckout } from "../checkout-receipts.js";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
 import {
@@ -520,6 +521,15 @@ export class AppointmentsService {
       throw new ForbiddenException("Staff cannot create customer appointments");
     if (managerBooking && (!actor.manages || publicBooking || dto.bookForSelf))
       throw new ForbiddenException("Manager booking access denied");
+    if (
+      dto.checkoutRequestId !== undefined &&
+      (user.role !== "CUSTOMER" ||
+        !dto.bookForSelf ||
+        !dto.confirmedQuote ||
+        publicBooking ||
+        managerBooking)
+    )
+      throw new BadRequestException("Direct customer checkout required");
     const extras = dto.additionalServiceIds ?? [];
     const counts = quantities(dto.serviceQuantities, extras.length + 1);
     const multiplied = counts.some((n) => n !== 1);
@@ -924,6 +934,15 @@ export class AppointmentsService {
               },
             });
           }
+          if (dto.checkoutRequestId)
+            await rememberCheckout(
+              tx,
+              user,
+              businessId,
+              "booking",
+              dto.checkoutRequestId,
+              created.id,
+            );
           await publicBooking?.complete(tx, created.id);
           return created;
         },

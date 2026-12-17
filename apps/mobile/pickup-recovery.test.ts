@@ -90,3 +90,32 @@ it("does not allow a late receipt to overwrite a newer request", () => {
   expect(() => stale({ cart: [] })).toThrow();
   expect(shop.restore().pending).toBe("new");
 });
+it("clears only the recovered customer's exact submitted cart and notifies its mounted view once", () => {
+  const memory = new PickupRecovery();
+  const shop = memory.forShop("customer", "shop");
+  const update = vi.fn();
+  const stop = shop.observe(update);
+  const saved = {
+    ...receipt,
+    kind: "pickup" as const,
+    status: "PENDING" as const,
+  };
+  shop.writer(
+    { cart: [] },
+    vi.fn(),
+  )({ cart: [line], pending: saved.requestId });
+  memory.confirm("other", saved);
+  memory.confirm("customer", { ...saved, businessId: "elsewhere" });
+  memory.confirm("customer", { ...saved, requestId: "different" });
+  memory.confirm("customer", {
+    ...saved,
+    products: [{ ...saved.products[0]!, quantity: 1 }],
+  });
+  expect(shop.restore().pending).toBe(saved.requestId);
+  expect(update).not.toHaveBeenCalled();
+  memory.confirm("customer", saved);
+  memory.confirm("customer", saved);
+  expect(shop.restore()).toEqual({ cart: [] });
+  expect(update).toHaveBeenCalledTimes(1);
+  stop();
+});
