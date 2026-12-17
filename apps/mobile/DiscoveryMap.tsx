@@ -7,6 +7,7 @@ import { googlePlaces, storefront } from "@beauty-platform/types";
 import {
   mapResults,
   orzellScore,
+  streetScope,
   type DiscoveryPlace,
   type RatingSort,
 } from "./discovery-view";
@@ -135,6 +136,11 @@ export function DiscoveryMap({
     </View>
   );
   const active = points.find((x) => x.row.businessId === selected) ?? points[0];
+  const scope = streetScope(active?.row);
+  // A refreshed publication (even with the same business id) must not
+  // inherit an explicit street-map opening for different coordinates.
+  if (streetId && streetId !== scope) showStreet("");
+  const streetOpen = !!scope && streetId === scope;
   const orzell = orzellScore(active?.row.rating);
   const google = googlePlaces.parseGoogleRating(active?.row.googleRating);
   // Preserve the 2:1 projection. Adjacent pins share a single touch target.
@@ -177,16 +183,12 @@ export function DiscoveryMap({
       {header}
       {active.row.point && (
         <StreetDetail
-          key={active.row.businessId}
+          key={scope}
           point={active.row.point}
           name={active.row.name}
           businessId={active.row.businessId}
-          expanded={streetId === active.row.businessId}
-          toggle={() =>
-            showStreet((id) =>
-              id === active.row.businessId ? "" : active.row.businessId,
-            )
-          }
+          expanded={streetOpen}
+          toggle={() => showStreet((id) => (id === scope ? "" : scope))}
           markers={filtered}
           select={(id) => {
             if (id !== active.row.businessId) {
@@ -196,7 +198,7 @@ export function DiscoveryMap({
           }}
         />
       )}
-      {streetId !== active.row.businessId && (
+      {!streetOpen && (
         <>
           <Text style={{ color: p.muted, fontSize: 12 }}>
             Şematik konum görünümü · Gerçek sokaklar için haritayı aç.

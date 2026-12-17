@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Image, Linking, Platform, Pressable, View } from "react-native";
 import { storefront } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
+import { tileLoadStatus } from "./discovery-view";
 
 type Point = NonNullable<storefront.Storefront["point"]>;
 
@@ -24,13 +25,10 @@ export function StreetDetail({
   select: (id: string) => void;
 }) {
   const p = useOrzellPalette();
-  const [error, fail] = useState(false);
   const [width, resize] = useState(0);
   const [zoom, setZoom] = useState(16);
   const [linkError, linkFail] = useState(false);
-  const [loaded, markLoaded] = useState<ReadonlySet<string>>(new Set());
-  const tiles = expanded ? storefront.streetTiles(point, width, zoom) : [];
-  const ready = tiles.length > 0 && tiles.every((tile) => loaded.has(tile.url));
+  const [attempt, retry] = useState(0);
   function visit(url: string) {
     linkFail(false);
     void Linking.openURL(url).catch(() => linkFail(true));
@@ -73,157 +71,216 @@ export function StreetDetail({
         {Math.abs(point.latitude) <= 85 &&
           action(
             expanded ? "Sokakları kapat" : "Sokakları göster · OpenStreetMap",
-            () => {
-              fail(false);
-              markLoaded(new Set());
-              toggle();
-            },
+            toggle,
           )}
         {action("Yol tarifi", () => visit(route), false, true)}
       </View>
-      {expanded &&
-        (error ? (
-          action("Harita yüklenemedi · Yeniden dene", () => {
-            markLoaded(new Set());
-            fail(false);
-          })
-        ) : (
-          <>
-            <View
-              style={{
-                overflow: "hidden",
-                height: 256,
-                width: "100%",
-                maxWidth: 1024,
-                borderRadius: 16,
-                backgroundColor: p.field,
-              }}
-              onLayout={(e) => resize(Math.round(e.nativeEvent.layout.width))}
-              accessibilityLabel={name + " · Sokak haritası"}
-            >
-              {tiles.map(({ url, top, left }) => (
-                <Image
-                  key={url}
-                  accessible={false}
-                  source={
-                    Platform.OS === "web"
-                      ? { uri: url }
-                      : {
-                          uri: url,
-                          headers: {
-                            "User-Agent": "ORZELL/1.0 (+https://orzell.app)",
-                          },
-                          cache: "default",
-                        }
-                  }
-                  onLoad={() =>
-                    markLoaded((previous) =>
-                      previous.has(url)
-                        ? previous
-                        : new Set([...previous, url]),
-                    )
-                  }
-                  onError={() => fail(true)}
-                  style={{
-                    position: "absolute",
-                    top,
-                    left,
-                    height: 256,
-                    width: 256,
-                  }}
-                />
-              ))}
-              {!ready && (
-                <View
-                  pointerEvents="none"
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    backgroundColor: p.field,
-                    justifyContent: "center",
-                    alignItems: "center",
-                  }}
-                >
-                  <Text
-                    accessibilityLiveRegion="polite"
-                    style={{ color: p.muted }}
-                  >
-                    Sokak haritası yükleniyor…
-                  </Text>
-                </View>
-              )}
-              {ready &&
-                storefront
-                  .streetMarkers(point, width, zoom, markers)
-                  .map(({ row, left, top }) => (
-                    <Pressable
-                      key={row.businessId}
-                      accessibilityRole="button"
-                      accessibilityLabel={row.name + " · Konumu seç"}
-                      accessibilityState={{
-                        selected: row.businessId === businessId,
-                      }}
-                      onPress={() => select(row.businessId)}
-                      style={{
-                        position: "absolute",
-                        left,
-                        top,
-                        marginLeft: -16,
-                        marginTop: -16,
-                        width: 32,
-                        height: 32,
-                        borderRadius: 16,
-                        borderWidth: 2,
-                        borderColor: "#fff",
-                        backgroundColor:
-                          row.businessId === businessId ? "#7124cf" : "#291c3f",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        zIndex: row.businessId === businessId ? 2 : 1,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: "#fff",
-                          fontSize: 14,
-                          fontWeight: "700",
-                        }}
-                      >
-                        {row.businessId === businessId ? "●" : "•"}
-                      </Text>
-                    </Pressable>
-                  ))}
-            </View>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {action(
-                "© OpenStreetMap contributors",
-                () => visit("https://www.openstreetmap.org/copyright"),
-                false,
-                true,
-              )}
-              {action(
-                "− Uzaklaştır",
-                () => {
-                  markLoaded(new Set());
-                  setZoom(zoom - 1);
-                },
-                zoom <= 14,
-              )}
-              {action(
-                "+ Yakınlaştır",
-                () => {
-                  markLoaded(new Set());
-                  setZoom(zoom + 1);
-                },
-                zoom >= 18,
-              )}
-            </View>
-          </>
-        ))}
+      {expanded && (
+        <>
+          <View
+            style={{
+              overflow: "hidden",
+              height: 256,
+              width: "100%",
+              maxWidth: 1024,
+              borderRadius: 16,
+              backgroundColor: p.field,
+            }}
+            onLayout={(e) => resize(Math.round(e.nativeEvent.layout.width))}
+          >
+            <StreetTiles
+              key={JSON.stringify([
+                point.latitude,
+                point.longitude,
+                width,
+                zoom,
+                attempt,
+              ])}
+              point={point}
+              name={name}
+              businessId={businessId}
+              width={width}
+              zoom={zoom}
+              markers={markers}
+              select={select}
+              retry={() => retry((value) => value + 1)}
+            />
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {action(
+              "© OpenStreetMap contributors",
+              () => visit("https://www.openstreetmap.org/copyright"),
+              false,
+              true,
+            )}
+            {action("− Uzaklaştır", () => setZoom(zoom - 1), zoom <= 14)}
+            {action("+ Yakınlaştır", () => setZoom(zoom + 1), zoom >= 18)}
+          </View>
+        </>
+      )}
       {linkError && <Text accessibilityRole="alert">Bağlantı açılamadı.</Text>}
     </View>
+  );
+}
+
+// A stale image callback cannot mark a resized, retried or zoomed viewport
+// ready, nor can its error collapse the new viewport.
+function StreetTiles({
+  point,
+  name,
+  businessId,
+  width,
+  zoom,
+  markers,
+  select,
+  retry,
+}: {
+  point: Point;
+  name: string;
+  businessId: string;
+  width: number;
+  zoom: number;
+  markers: readonly Marker[];
+  select: (id: string) => void;
+  retry: () => void;
+}) {
+  const p = useOrzellPalette();
+  const [error, fail] = useState(false);
+  const [loaded, markLoaded] = useState<ReadonlySet<string>>(new Set());
+  const tiles = storefront.streetTiles(point, width, zoom);
+  const status = tileLoadStatus(tiles, loaded, error);
+  const ready = status === "ready";
+  if (status === "failed")
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          padding: 12,
+        }}
+      >
+        <Text accessibilityLiveRegion="polite">
+          Sokak haritası yüklenemedi.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={retry}
+          style={{
+            minHeight: 44,
+            paddingHorizontal: 14,
+            justifyContent: "center",
+            backgroundColor: p.raised,
+            borderRadius: 12,
+          }}
+        >
+          <Text style={{ color: p.lavender, fontWeight: "600" }}>
+            Yeniden dene
+          </Text>
+        </Pressable>
+      </View>
+    );
+  return (
+    <>
+      <View
+        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+        accessibilityRole={ready ? "image" : undefined}
+        accessibilityLabel={ready ? name + " · Sokak haritası" : undefined}
+        accessibilityElementsHidden={!ready}
+        importantForAccessibility={ready ? "auto" : "no-hide-descendants"}
+      >
+        {tiles.map(({ url, top, left }) => (
+          <Image
+            key={url}
+            accessible={false}
+            source={
+              Platform.OS === "web"
+                ? { uri: url }
+                : {
+                    uri: url,
+                    headers: {
+                      "User-Agent": "ORZELL/1.0 (+https://orzell.app)",
+                    },
+                    cache: "default",
+                  }
+            }
+            onLoad={() =>
+              markLoaded((previous) =>
+                previous.has(url) ? previous : new Set([...previous, url]),
+              )
+            }
+            onError={() => fail(true)}
+            style={{
+              position: "absolute",
+              top,
+              left,
+              height: 256,
+              width: 256,
+            }}
+          />
+        ))}
+      </View>
+      {!ready && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: p.field,
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+        >
+          <Text accessibilityLiveRegion="polite" style={{ color: p.muted }}>
+            Sokak haritası yükleniyor…
+          </Text>
+        </View>
+      )}
+      {ready &&
+        storefront
+          .streetMarkers(point, width, zoom, markers)
+          .map(({ row, left, top }) => (
+            <Pressable
+              key={row.businessId}
+              accessibilityRole="button"
+              accessibilityLabel={row.name + " · Konumu seç"}
+              accessibilityState={{
+                selected: row.businessId === businessId,
+              }}
+              onPress={() => select(row.businessId)}
+              style={{
+                position: "absolute",
+                left,
+                top,
+                marginLeft: -16,
+                marginTop: -16,
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                borderWidth: 2,
+                borderColor: "#fff",
+                backgroundColor:
+                  row.businessId === businessId ? "#7124cf" : "#291c3f",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: row.businessId === businessId ? 2 : 1,
+              }}
+            >
+              <Text
+                style={{
+                  color: "#fff",
+                  fontSize: 14,
+                  fontWeight: "700",
+                }}
+              >
+                {row.businessId === businessId ? "●" : "•"}
+              </Text>
+            </Pressable>
+          ))}
+    </>
   );
 }

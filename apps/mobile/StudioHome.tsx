@@ -110,11 +110,12 @@ export function CustomerHome({
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
   return (
     <View style={s.stack}>
-      <View style={s.inline}>
-        <StudioIcon name="spark" size={17} />
-        <Text style={s.kicker}>SANA ÖZEL</Text>
+      <View style={{ gap: 4 }}>
+        <Text accessibilityRole="header" style={s.title}>
+          Merhaba
+        </Text>
+        <Text style={s.small}>Bugün sana ne iyi gelir?</Text>
       </View>
-      <Text style={s.title}>Bugün sana ne iyi gelir?</Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Hizmet, işletme veya uzman keşfet"
@@ -232,83 +233,68 @@ export function CustomerHome({
           </View>
         </Pressable>
       </View>
-      {!visits && !error && <Text style={s.small}>Randevular yükleniyor…</Text>}
-      {visits && !next && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Görsel AI danışmanlığı"
-          disabled={busy}
-          onPress={() => onOpen("consultation")}
-          style={[
-            s.hero,
-            {
-              flexDirection: "row",
-              padding: 0,
-              minHeight: 132,
-              alignItems: "stretch",
-            },
-          ]}
-        >
-          <Glow />
-          <View style={{ flex: 1, padding: 14, justifyContent: "center" }}>
-            <View style={s.inline}>
-              <StudioIcon name="spark" size={17} color="#ebd7ff" />
-              <Text style={[s.eyeline, { letterSpacing: 1 }]}>GÖRSEL AI</Text>
-            </View>
-            <Text
-              style={[
-                s.white,
-                { fontSize: 23, lineHeight: 28, marginVertical: 5 },
-              ]}
-            >
-              Görünümünü planla
-            </Text>
-            <Text style={[s.whiteSmall, { fontSize: 13, lineHeight: 18 }]}>
-              Saç, cilt ve tırnak bakımını keşfet ›
-            </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Görsel AI danışmanlığı"
+        disabled={busy}
+        onPress={() => onOpen("consultation")}
+        style={s.consultationHero}
+      >
+        <Glow />
+        <View style={s.consultationCopy}>
+          <View style={s.inline}>
+            <StudioIcon name="spark" size={17} color="#ebd7ff" />
+            <Text style={[s.eyeline, { letterSpacing: 1 }]}>GÖRSEL AI</Text>
           </View>
-          <View style={{ width: 110, overflow: "hidden" }}>
-            <Image
-              // eslint-disable-next-line @typescript-eslint/no-require-imports
-              source={require("./assets/sectors.jpg")}
-              accessible={false}
-              resizeMode="stretch"
-              style={{ width: 330, height: "100%" }}
-            />
+          <Text style={s.consultationTitle}>Görünümünü planla</Text>
+          <Text style={s.consultationSummary}>Saç, cilt ve tırnak</Text>
+          <View style={s.consultationAction}>
+            <Text style={s.consultationActionText}>Danışmanlığı aç ›</Text>
           </View>
-        </Pressable>
-      )}
+        </View>
+        <View style={{ width: 106, overflow: "hidden" }} accessible={false}>
+          <Image
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            source={require("./assets/sectors.jpg")}
+            accessible={false}
+            resizeMode="stretch"
+            style={{ width: 318, height: "100%" }}
+          />
+        </View>
+      </Pressable>
       {next && (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Yaklaşan randevuyu aç"
           disabled={busy}
           onPress={() => onOpen("bookings")}
-          style={s.hero}
+          style={s.upcoming}
         >
-          <Glow />
-          <View style={s.inline}>
-            <StudioIcon name="bookings" size={17} color="#ebd7ff" />
-            <Text style={s.eyeline}>
+          <View style={s.upcomingIcon}>
+            <StudioIcon name="bookings" size={22} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text style={s.kicker}>
               {next.status === "PENDING"
                 ? "ONAY BEKLİYOR"
                 : "YAKLAŞAN RANDEVUN"}
             </Text>
+            <Text style={s.heading}>{next.serviceName}</Text>
+            <Text style={s.small}>
+              {next.businessName} ·{" "}
+              {new Date(next.startsAt).toLocaleString("tr-TR", {
+                timeZone: next.timezone,
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </Text>
           </View>
-          <Text style={s.white}>{next.serviceName}</Text>
-          <Text style={s.whiteSmall}>{next.businessName}</Text>
-          <Text style={s.whiteSmall}>
-            {new Date(next.startsAt).toLocaleString("tr-TR", {
-              timeZone: next.timezone,
-              day: "numeric",
-              month: "long",
-              weekday: "short",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}{" "}
-            →
-          </Text>
+          <Text style={s.action}>›</Text>
         </Pressable>
       )}
+      {!visits && !error && <Text style={s.small}>Randevular yükleniyor…</Text>}
       <StudioTiles
         busy={busy}
         items={[
@@ -885,6 +871,59 @@ const useStudio = createThemedStyles((p) =>
       borderColor: p.border,
       borderTopWidth: 1,
       borderTopColor: p.lavender,
+    },
+    consultationHero: {
+      backgroundColor: p.background === "#06060d" ? "#191129" : "#49305e",
+      overflow: "hidden",
+      borderRadius: 19,
+      borderWidth: 1,
+      borderColor: p.border,
+      borderTopColor: p.lavender,
+      flexDirection: "row",
+      minHeight: 142,
+      alignItems: "stretch",
+    },
+    consultationCopy: {
+      flex: 1,
+      minWidth: 0,
+      padding: 13,
+      gap: 5,
+      justifyContent: "center",
+    },
+    consultationTitle: {
+      fontSize: 21,
+      lineHeight: 26,
+      fontWeight: "700",
+      color: "#fff",
+    },
+    consultationSummary: { color: "#eee3fd", fontSize: 13 },
+    consultationAction: {
+      alignSelf: "flex-start",
+      minHeight: 44,
+      justifyContent: "center",
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      backgroundColor: p.primary,
+    },
+    consultationActionText: { color: "#fff", fontSize: 13, fontWeight: "700" },
+    upcoming: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      padding: 11,
+      minHeight: 72,
+      backgroundColor: p.surface,
+      borderWidth: 1,
+      borderColor: p.border,
+      borderRadius: 16,
+    },
+    upcomingIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 13,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: p.raised,
     },
     businessIdentity: {
       backgroundColor: p.surface,

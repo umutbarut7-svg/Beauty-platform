@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { mapResults, orzellScore } from "./discovery-view";
+import {
+  mapResults,
+  orzellScore,
+  streetScope,
+  tileLoadStatus,
+} from "./discovery-view";
 
 const point = { latitude: 41, longitude: 29 };
 const rows = [
@@ -75,5 +80,34 @@ describe("published map results", () => {
         "default",
       ).located,
     ).toEqual([]);
+  });
+});
+
+describe("explicit street-map viewport", () => {
+  it("scopes opening to one published business and its exact coordinates", () => {
+    const original = rows[0]!;
+    expect(streetScope(original)).toBe(streetScope({ ...original }));
+    expect(streetScope(original)).not.toBe(streetScope(rows[1]!));
+    expect(streetScope(original)).not.toBe(
+      streetScope({ ...original, point: { latitude: 41.01, longitude: 29 } }),
+    );
+    expect(
+      streetScope({ ...original, point: { latitude: 86, longitude: 29 } }),
+    ).toBe("");
+    expect(streetScope(undefined)).toBe("");
+  });
+
+  it("does not present partial or failed tiles as a valid map", () => {
+    const tiles = [{ url: "tile-a" }, { url: "tile-b" }];
+    expect(tileLoadStatus([], new Set(), false)).toBe("loading");
+    expect(tileLoadStatus(tiles, new Set(["old-tile", "tile-a"]), false)).toBe(
+      "loading",
+    );
+    expect(tileLoadStatus(tiles, new Set(["tile-a", "tile-b"]), false)).toBe(
+      "ready",
+    );
+    expect(tileLoadStatus(tiles, new Set(["tile-a", "tile-b"]), true)).toBe(
+      "failed",
+    );
   });
 });

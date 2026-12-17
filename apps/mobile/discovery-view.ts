@@ -68,3 +68,21 @@ export function mapResults<T extends DiscoveryPlace>(
   }
   return { located, regions, filtered };
 }
+
+// An explicit street request is scoped to the exact published location.
+export function streetScope(row?: DiscoveryPlace) {
+  const point = row?.point && storefront.storefront(row.point).point;
+  if (!row || !point || Math.abs(point.latitude) > 85) return "";
+  return JSON.stringify([row.businessId, point.latitude, point.longitude]);
+}
+
+export function tileLoadStatus(
+  tiles: readonly { url: string }[],
+  loaded: ReadonlySet<string>,
+  failed: boolean,
+): "loading" | "ready" | "failed" {
+  if (failed) return "failed";
+  return tiles.length > 0 && tiles.every(({ url }) => loaded.has(url))
+    ? "ready"
+    : "loading";
+}
