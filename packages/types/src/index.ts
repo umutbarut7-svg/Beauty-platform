@@ -413,3 +413,4 @@ export * from "./customer-formulas.js";
 export * from "./material-corrections.js";
 
 export * from "./visual-findings.js";
+export * from "./desired-look-comparison.js";

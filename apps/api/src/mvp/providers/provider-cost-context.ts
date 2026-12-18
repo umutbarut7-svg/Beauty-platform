@@ -96,3 +96,58 @@ export function providerCostContext(
     model,
   };
 }
+
+// A two-image target comparison must not borrow a one-image reservation or
+// event identity. This is a separate fixture admission contract; production
+// enablement requires independent usage and pricing acceptance.
+export function desiredLookCostContext(
+  model: string,
+  actor: ProviderActor,
+  area: VisualArea,
+): ProviderCostContext {
+  const deny = () =>
+    new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
+  if (
+    !validId(actor.actorId) ||
+    actor.businessId !== undefined ||
+    actor.event?.kind !== "visual" ||
+    !validId(actor.event.id) ||
+    !model.trim() ||
+    model.length > 128 ||
+    !["HAIR", "SKIN", "NAIL"].includes(area)
+  )
+    throw deny();
+  const key = area + "_TARGET_COMPARISON";
+  const configurationId =
+    process.env["MVP_AI_PUBLIC_" + key + "_COST_CONFIGURATION_ID"];
+  const single = area === "HAIR" ? "VISION" : area + "_VISION";
+  if (
+    !configurationId ||
+    !validId(configurationId) ||
+    configurationId ===
+      process.env["MVP_AI_PUBLIC_" + single + "_COST_CONFIGURATION_ID"]
+  )
+    throw deny();
+  return {
+    provider: "OPENAI",
+    model,
+    configurationId,
+    actorId: actor.actorId,
+    eventId:
+      "mvp-" +
+      createHash("sha256")
+        .update(
+          JSON.stringify([
+            "target-comparison",
+            area,
+            actor.actorId,
+            actor.event.id,
+          ]),
+        )
+        .digest("hex"),
+    maxInputTokens: BigInt(
+      configuredInteger("MVP_AI_" + key + "_MAX_INPUT_TOKENS", 1, 1000000),
+    ),
+    maxOutputTokens: BigInt(VISION_MAX_OUTPUT_TOKENS),
+  };
+}
