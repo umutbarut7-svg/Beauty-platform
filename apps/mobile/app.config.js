@@ -13,7 +13,7 @@ function validateProductionApi(env, endpoint) {
     );
 }
 
-function validateSignedIosCandidate(config, env) {
+function validateIosCandidate(config, env, label) {
   const fields = [
     [
       "bundle identifier",
@@ -31,9 +31,7 @@ function validateSignedIosCandidate(config, env) {
   for (const [field, resolved, approved] of fields) {
     if (!approved || resolved !== approved)
       throw new Error(
-        "Signed iOS candidate " +
-          field +
-          " does not match the approved target.",
+        label + " " + field + " does not match the approved target.",
       );
   }
 
@@ -46,9 +44,7 @@ function validateSignedIosCandidate(config, env) {
   try {
     url = new URL(endpoint);
   } catch {
-    throw new Error(
-      "Signed iOS candidate requires an explicit isolated HTTPS API.",
-    );
+    throw new Error(label + " requires an explicit isolated HTTPS API.");
   }
   const hostname = url.hostname.replace(/\.$/, "");
   const isIpv4 = /^(?:\d+\.){3}\d+$/.test(hostname);
@@ -71,36 +67,48 @@ function validateSignedIosCandidate(config, env) {
     hostname === "www.orzell.app"
   )
     throw new Error(
-      "Signed iOS candidate API must match the approved isolated HTTPS address.",
+      label + " API must match the approved isolated HTTPS address.",
     );
   return endpoint;
 }
 
 // Expo merges the checked-in app.json before invoking this build-time config.
 module.exports = ({ config }) => {
+  const signedCandidate = process.env.ORZELL_SIGNED_IOS_CANDIDATE === "true";
+  const unsignedCandidate =
+    process.env.ORZELL_UNSIGNED_IOS_CANDIDATE === "true";
+  if (signedCandidate && unsignedCandidate)
+    throw new Error("Signed and unsigned iOS candidate modes are exclusive.");
   if (
     process.env.ORZELL_IOS_APPROVED_PRODUCTION_HOST !== undefined &&
-    process.env.ORZELL_SIGNED_IOS_CANDIDATE !== "true"
+    !signedCandidate
   )
     throw new Error(
       "Production API binding requires signed iOS candidate checks.",
     );
-  const signedCandidate = process.env.ORZELL_SIGNED_IOS_CANDIDATE === "true";
-  if (signedCandidate) {
-    const endpoint = validateSignedIosCandidate(config, process.env);
+  if (signedCandidate || unsignedCandidate) {
+    const label = signedCandidate
+      ? "Signed iOS candidate"
+      : "Unsigned iOS candidate";
+    const endpoint = validateIosCandidate(config, process.env, label);
     const sourceSha = process.env.ORZELL_IOS_APPROVED_SOURCE_SHA;
     if (!/^[0-9a-f]{40}$/.test(sourceSha))
-      throw new Error(
-        "Signed iOS candidate requires the full approved source SHA.",
-      );
+      throw new Error(label + " requires the full approved source SHA.");
     config = {
       ...config,
       ios: {
         ...config.ios,
         infoPlist: {
           ...config.ios?.infoPlist,
-          ORZELLApprovedSourceSHA: sourceSha,
-          ORZELLApprovedAPIURL: endpoint,
+          ...(signedCandidate
+            ? {
+                ORZELLApprovedSourceSHA: sourceSha,
+                ORZELLApprovedAPIURL: endpoint,
+              }
+            : {
+                ORZELLUnsignedCandidateSourceSHA: sourceSha,
+                ORZELLUnsignedCandidateAPIURL: endpoint,
+              }),
         },
       },
     };
@@ -117,7 +125,7 @@ module.exports = ({ config }) => {
   )
     throw new Error("Native service links require a bare HTTPS domain.");
   if (
-    signedCandidate &&
+    (signedCandidate || unsignedCandidate) &&
     origin.origin !== process.env.ORZELL_IOS_APPROVED_WEB_ORIGIN
   )
     throw new Error(

@@ -1,5 +1,31 @@
 # ORZELL physical-device acceptance
 
+## Current unsigned iOS candidate preflight — 18 December 2026
+
+Build number `1242` and bundle identifier `com.orzell.app` are retained.
+The earlier #378 signed source is not evidence for the current #385 source.
+For an explicitly authorized isolated HTTPS acceptance target, use a clean
+checkout of the exact reviewed application SHA and set:
+
+- `ORZELL_UNSIGNED_IOS_CANDIDATE=true`; do not enable
+  `ORZELL_SIGNED_IOS_CANDIDATE` or set `ORZELL_IOS_APPROVED_PRODUCTION_HOST`.
+- `ORZELL_IOS_APPROVED_SOURCE_SHA`, `ORZELL_IOS_APPROVED_BUNDLE_ID`,
+  `ORZELL_IOS_APPROVED_TEAM_ID`, `ORZELL_IOS_APPROVED_VERSION` and
+  `ORZELL_IOS_APPROVED_BUILD_NUMBER` from the reviewed candidate.
+- `EXPO_PUBLIC_API_URL` and `ORZELL_IOS_APPROVED_API_URL` to the same approved
+  isolated HTTPS endpoint. Do not substitute an old preview or guessed host.
+
+Run `node apps/mobile/ios-unsigned-preflight.mjs` before native preparation.
+It checks the checkout, resolved identity and unsigned-only metadata without a
+network request, native build, signature or deployment. Success is a
+configuration result, not verification of a connected API. Missing approval
+or a dirty checkout blocks this mode. On a separately authorized macOS build,
+verify the generated app's source/endpoint metadata, camera and library usage
+descriptions, restricted transport, original icon, native photo module and
+unsigned build output before requesting physical-device acceptance.
+The simulator and historical delivery sections below do not close that gate.
+
+
 ## Current delivery and focused acceptance — 6 November 2026
 
 The latest recorded internal delivery is **ORZELL 1.0.0 (1151)**, application
