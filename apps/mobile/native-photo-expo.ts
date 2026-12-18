@@ -16,6 +16,7 @@ export function prepareDevicePhoto(
   return prepareNativePhoto(
     asset,
     {
+      providesFrameMetrics: !!iosPhotoEncoder,
       async inspect(uri) {
         try {
           onStep?.(uri === asset.uri ? "inspect source" : "inspect JPEG");

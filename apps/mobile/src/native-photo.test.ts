@@ -235,3 +235,32 @@ it.each([
     );
   },
 );
+
+it("rejects missing consultation measurements from a capable encoder and discards only its JPEG", async () => {
+  const io = fixture();
+  io.providesFrameMetrics = true;
+  await expect(
+    prepareNativePhoto(asset, io, { requireConsultationFrame: true }),
+  ).rejects.toThrow("ışığı ve netliği");
+  expect(io.remove).toHaveBeenCalledExactlyOnceWith(
+    "file:///cache/prepared-1.jpg",
+  );
+});
+
+it("keeps measured consultations and ordinary photos usable", async () => {
+  const io = fixture();
+  io.providesFrameMetrics = true;
+  const regular = await prepareNativePhoto(asset, io);
+  regular.cleanup();
+  const encode = io.encode;
+  io.encode = async (...args) => ({
+    ...(await encode(...args)),
+    frameMetrics: { count: 10000, dark: 35, light: 10, edges: 320 },
+  });
+  const measured = await prepareNativePhoto(asset, io, {
+    requireConsultationFrame: true,
+  });
+  expect(measured.uri).toBe("file:///cache/prepared-2.jpg");
+  measured.cleanup();
+  expect(io.remove).toHaveBeenCalledTimes(2);
+});
