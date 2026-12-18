@@ -1,4 +1,5 @@
 import { materialLabel } from "./material-label";
+import { correctionReviewGroups } from "./material-correction-review";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
@@ -186,86 +187,85 @@ export function MaterialCorrectionPanel({
           ) : preview ? (
             <>
               <Text style={styles.heading}>Onaydan önce kontrol et</Text>
-              {preview.lines.map((line) => {
-                const item = state.items.find(
-                  (item) => item.movementId === line.movementId,
-                );
-                return (
-                  <View key={line.movementId} style={styles.row}>
-                    <Text style={styles.heading}>{materialLabel(item)}</Text>
-                    <Text style={styles.body}>{item?.serviceName}</Text>
-                    <View style={styles.summaryLine}>
-                      <Text style={styles.heading}>
-                        {line.before} → {line.after} {unit[line.unit]}
-                      </Text>
+              {correctionReviewGroups(state, preview).map((group) => (
+                <View key={group.productId} style={styles.stock}>
+                  <Text style={styles.heading}>
+                    {materialLabel(group.item)}
+                  </Text>
+                  {group.lines.map(({ line, serviceName }) => (
+                    <View key={line.movementId} style={styles.reviewLine}>
+                      {!!serviceName && (
+                        <Text style={styles.body}>{serviceName}</Text>
+                      )}
+                      <View style={styles.summaryLine}>
+                        <Text style={styles.body}>Sarf</Text>
+                        <Text style={styles.heading}>
+                          {line.before} → {line.after} {unit[line.unit]}
+                        </Text>
+                      </View>
                       <Text style={styles.body}>
                         Stok {line.direction === "IN" ? "+" : "−"}
                         {line.difference} {unit[line.unit]}
                       </Text>
                     </View>
-                  </View>
-                );
-              })}
-              <View style={styles.stock}>
-                <Text style={styles.heading}>Güncel stok → Onay sonrası</Text>
-                {preview.products.map((product) => (
-                  <View key={product.productId} style={styles.row}>
-                    <Text style={styles.body}>
-                      {
-                        state.items.find(
-                          (item) => item.productId === product.productId,
-                        )?.productName
-                      }
+                  ))}
+                  {group.stock && (
+                    <View style={styles.summaryLine}>
+                      <Text style={styles.body}>Stok · Önce → Sonra</Text>
+                      <Text style={styles.heading}>
+                        {group.stock.stockBefore} → {group.stock.stockAfter}{" "}
+                        {unit[group.stock.unit]}
+                      </Text>
+                    </View>
+                  )}
+                  {!!group.stock && !group.stock.available && (
+                    <Text accessibilityRole="alert" style={styles.body}>
+                      Stok sınırı aşılıyor.
                     </Text>
-                    <Text style={styles.heading}>
-                      {product.stockBefore} → {product.stockAfter}{" "}
-                      {unit[product.unit]}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+                  )}
+                  {group.cost &&
+                    preview.costPreview?.status === "AVAILABLE" && (
+                      <View style={styles.summaryLine}>
+                        <Text style={styles.body}>Sarf maliyeti</Text>
+                        <Text style={styles.heading}>
+                          {formatMinorUnits(
+                            group.cost.beforeMinor,
+                            preview.costPreview.currency,
+                            preview.costPreview.minorUnit,
+                          )}
+                          {" → "}
+                          {formatMinorUnits(
+                            group.cost.afterMinor,
+                            preview.costPreview.currency,
+                            preview.costPreview.minorUnit,
+                          )}
+                        </Text>
+                      </View>
+                    )}
+                  {!group.lines.length && (
+                    <Text style={styles.body}>Bu ürünün sarfı değişmiyor.</Text>
+                  )}
+                </View>
+              ))}
               {preview.costPreview?.status === "AVAILABLE" &&
                 (() => {
                   const cost = preview.costPreview;
                   const money = (value: string) =>
                     formatMinorUnits(value, cost.currency, cost.minorUnit);
                   return (
-                    <View style={styles.stock}>
-                      <Text style={styles.heading}>
-                        Sarf maliyeti · {cost.currency}
+                    <View style={styles.costTotal}>
+                      <Text style={styles.body}>
+                        Toplam sarf maliyeti · {cost.currency}
                       </Text>
-                      {cost.products.map((product) => {
-                        const item = state.items.find(
-                          (item) => item.productId === product.productId,
-                        );
-                        return (
-                          <View key={product.productId} style={styles.row}>
-                            <Text style={styles.body}>
-                              {materialLabel(item)}
-                            </Text>
-                            <Text style={styles.heading}>
-                              {money(product.beforeMinor)} →{" "}
-                              {money(product.afterMinor)}
-                            </Text>
-                          </View>
-                        );
-                      })}
-                      <View style={styles.row}>
-                        <Text style={styles.heading}>Toplam</Text>
-                        <Text style={styles.heading}>
-                          {money(cost.beforeMinor)} → {money(cost.afterMinor)}
-                        </Text>
-                      </View>
+                      <Text style={styles.totalAmount}>
+                        {money(cost.beforeMinor)} → {money(cost.afterMinor)}
+                      </Text>
                       <View style={styles.summaryLine}>
                         <Text style={styles.body}>Maliyet farkı</Text>
                         <Text style={styles.heading}>
                           {money(cost.deltaMinor)}
                         </Text>
                       </View>
-                      <Text style={styles.body}>
-                        İlk fişin kayıtlı maliyetleri. Ürünlere dağıtılan
-                        yuvarlama toplamı korur.
-                      </Text>
                     </View>
                   );
                 })()}
@@ -278,7 +278,7 @@ export function MaterialCorrectionPanel({
               <Text style={styles.body}>Gerekçe: {preview.reason}</Text>
               <Text style={styles.body}>
                 {preview.available
-                  ? "İlk fişin maliyeti kullanılır. Tahsilat ve prim değişmez."
+                  ? "İlk fişin maliyeti ve toplam yuvarlama korunur; tahsilat ve prim değişmez."
                   : "Stok sınırı aşılıyor; bu liste onaylanamaz."}
               </Text>
               {button(
@@ -436,8 +436,27 @@ const useStyles = createThemedStyles((palette) =>
       borderWidth: 1,
       backgroundColor: palette.surface,
       borderRadius: 12,
-      padding: 10,
+      padding: 14,
+      gap: 8,
+    },
+    reviewLine: {
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderTopColor: palette.border,
       gap: 4,
+    },
+    costTotal: {
+      padding: 14,
+      gap: 8,
+      borderRadius: 14,
+      backgroundColor: palette.raised,
+      borderColor: palette.border,
+      borderWidth: 1,
+    },
+    totalAmount: {
+      color: palette.text,
+      fontSize: 18,
+      fontWeight: "600",
     },
     inputRow: {
       flexDirection: "row",
