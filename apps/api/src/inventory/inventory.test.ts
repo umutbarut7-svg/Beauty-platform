@@ -404,17 +404,15 @@ it("permits ticket-only material reads just for a currently granted completed un
 
 it("checks only the selected public products without disclosing remaining quantities", async () => {
   vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
-  const findMany = vi
-    .fn()
-    .mockResolvedValue([
-      {
-        id: "a",
-        sku: "A",
-        name: "Example",
-        unit: "UNIT",
-        stockQuantity: new Prisma.Decimal(0),
-      },
-    ]);
+  const findMany = vi.fn().mockResolvedValue([
+    {
+      id: "a",
+      sku: "A",
+      name: "Example",
+      unit: "UNIT",
+      stockQuantity: new Prisma.Decimal(0),
+    },
+  ]);
   const service = new InventoryService(
     {
       business: { findFirst: vi.fn().mockResolvedValue({ id: "shop" }) },

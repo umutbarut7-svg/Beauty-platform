@@ -46,10 +46,13 @@ ya da ortak bir depoya alınmamalıdır. Klasörü inceleme esnasında değişti
 - `manifest.json`: yukarıdaki `REFERENCE` manifesti.
 - `validation-exclusions.json`: bağımsız sorumlu tarafından tutulan,
   aynı alana ait, kişisel veri içermeyen ayrı doğrulama setinin yalnızca
-  SHA-256 dizini. Biçim: `dataset: "VALIDATION"`, `area: "HAIR" | "SKIN" |
-"NAIL"`, `assetSha256: string[]`. Boş veya mükerrer dizin kabul edilmez.
-  Doğrulama görselleri bu klasöre kopyalanmaz; canlı müşteri verileri ve
-  müşteri kimlikleri bu işlemde kullanılmaz.
+  tam bayt ve standart sRGB/RGBA çözülmüş piksel SHA-256 dizini.
+  Biçim: `dataset: "VALIDATION"`, `area: "HAIR" | "SKIN" | "NAIL"`,
+  `assetSha256: string[]`, `decodedPixelSha256: string[]`. Her iki dizinin
+  adedi eşit olmalı; boş veya mükerrer dizin kabul edilmez. Önceki bayt
+  dizinleri tarihsel teknik kontrolde desteklenir ancak yeni CLI ön
+  kontrolünde piksel dizini zorunludur. Doğrulama görselleri bu klasöre
+  kopyalanmaz; canlı müşteri verileri ve müşteri kimlikleri kullanılmaz.
 - Manifestteki her `id` için aynı isimde alt klasör: `asset.bin` (lisansa
   uygun hazırlanmış, EXIF/IPTC/XMP ve yorum alanları taşımayan tek JPEG/PNG,
   en fazla 5 MiB ve 20 milyon piksel); `license-proof.bin`,
@@ -57,19 +60,30 @@ ya da ortak bir depoya alınmamalıdır. Klasörü inceleme esnasında değişti
   en fazla 2 MiB). Her dosyanın tam baytlarının SHA-256 değeri manifestteki
   ilgili değerle eşleşmelidir. Belgelerin içeriği otomatik doğrulanmaz.
 
-`apps/api` içinden:
+Bağımsız doğrulama sorumlusu, ayrıca onaylı ve ayrı bir özel klasörde
+`validation-manifest.json` dosyasını `{dataset: "VALIDATION", area,
+entries: [{id, assetSha256}]}` biçiminde ve her id için `asset.bin`
+dosyasını hazırlar. Her varlığın hakları ve kişisel veri içermediği
+insan tarafından doğrulanmalıdır. `apps/api` içinden:
 
 ```sh
+node --import tsx scripts/build-visual-validation-index.ts HAIR /private/holdout-hair /private/review-hair
 node --import tsx scripts/preflight-visual-reference.ts HAIR /private/review-hair
 ```
+
+İlk komut mevcut indeksin üzerine yazmaz; yalnızca yeni, 0600 izinli hash
+dizinini hazırlar. Ayrı doğrulama klasöründen hiçbir görüntü veya kanıt
+referans klasörüne aktarılmaz.
 
 Aynı komut `SKIN` ve `NAIL` için alan bazında uygulanır. Sonuç yalnızca alan,
 manifest revision, doğrulama dizininin hash'i, kaynak adedi ve teknik
 kontrol durumunu içerir; hata durumunda kaynak yolunu, içeriği veya uzman
 kimliğini yazmaz. Değişen/olmayan dosyalar, bağlantılar, grup veya herkese
 izinli dosyalar, yanlış format ve tam bayt düzeyinde holdout çakışması
-reddedilir. Yakın kopya/görsel benzerlik, lisansın geçerliliği, gerçek açık
-izin, kimliksizleştirme, uzman imzası ve bağımsız kalite kabulü ayrıca
-incelenmelidir. Aynı görsel başka kodlama ile kopyalanmış olabilir. Başarılı
+reddedilir. Tam çözülmüş piksel eşitliği, farklı kayıpsız kodlamadan gelen
+aynı görüntüyü de reddeder. Kayıplı yeniden kodlama, kırpma, ölçekleme ve
+diğer yakın kopyalar için ayrıca bağımsız görsel inceleme gerekir; lisans,
+açık izin, uzman imzası, kimliksizleştirme ve kalite bu hash'lerle
+kanıtlanmaz. Başarılı
 ön kontrol hiçbir yayın kaydı yaratmaz, pin ayarlamaz veya sağlayıcı çağırmaz;
 `releaseApproved`, `humanReviewVerified` ve `providerValidated` false kalır.

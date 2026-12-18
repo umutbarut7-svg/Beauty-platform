@@ -20,6 +20,7 @@ if (
   preflightVisualReferenceBundle({
     area,
     directory,
+    requireDecodedPixelIndex: true,
     repository: resolve(__dirname, "../../.."),
   }).then((result) => console.log(JSON.stringify(result)), fail);
 }
