@@ -512,6 +512,21 @@ export async function postStockMovement(
   businessId: string,
   command: ConfirmedStockMovement,
 ) {
+  return stockMovementReceipt(api, businessId, command, false);
+}
+export async function readStockMovementReceipt(
+  api: Api,
+  businessId: string,
+  command: ConfirmedStockMovement,
+) {
+  return stockMovementReceipt(api, businessId, command, true);
+}
+async function stockMovementReceipt(
+  api: Api,
+  businessId: string,
+  command: ConfirmedStockMovement,
+  receiptOnly: boolean,
+) {
   if (
     command.businessId !== businessId ||
     !resourceId(command.productId) ||
@@ -529,7 +544,11 @@ export async function postStockMovement(
   } = command;
   const r = object(
     await api.request<unknown>(
-      base(businessId) + "/" + productId + "/movements",
+      base(businessId) +
+        "/" +
+        productId +
+        "/movements" +
+        (receiptOnly ? "/receipt" : ""),
       "POST",
       {
         expectedRevision,
@@ -598,6 +617,21 @@ export async function postProductImport(
   businessId: string,
   command: ConfirmedProductImport,
 ) {
+  return productImportReceipt(api, businessId, command, false);
+}
+export async function readProductImportReceipt(
+  api: Api,
+  businessId: string,
+  command: ConfirmedProductImport,
+) {
+  return productImportReceipt(api, businessId, command, true);
+}
+async function productImportReceipt(
+  api: Api,
+  businessId: string,
+  command: ConfirmedProductImport,
+  receiptOnly: boolean,
+) {
   if (
     command.businessId !== businessId ||
     !importKey(command.idempotencyKey) ||
@@ -606,10 +640,14 @@ export async function postProductImport(
   )
     throw new Error("Product import scope mismatch");
   const r = object(
-    await api.request<unknown>(base(businessId) + "/import/confirmed", "POST", {
-      idempotencyKey: command.idempotencyKey,
-      products: command.products,
-    }),
+    await api.request<unknown>(
+      base(businessId) + "/import/confirmed" + (receiptOnly ? "/receipt" : ""),
+      "POST",
+      {
+        idempotencyKey: command.idempotencyKey,
+        products: command.products,
+      },
+    ),
   );
   if (
     r.businessId !== businessId ||

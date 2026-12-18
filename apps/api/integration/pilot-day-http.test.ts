@@ -299,11 +299,28 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       );
       const submit = (api: MvpApiClient) =>
         businessInventory.postProductImport(api, businessId, command);
+      const verifyBatch = (actor: MvpApiClient) =>
+        businessInventory.readProductImportReceipt(actor, businessId, command);
+      await expect(verifyBatch(client)).rejects.toMatchObject({ status: 404 });
       await expect(submit(vendor)).rejects.toMatchObject({ status: 403 });
       expect(await db.catalogProduct.count({ where: { businessId } })).toBe(0);
       const [one, two] = await Promise.all([submit(client), submit(client)]);
       expect(two).toEqual(one);
       expect(one).toHaveLength(2);
+      expect(await verifyBatch(client)).toEqual(one);
+      await expect(verifyBatch(vendor)).rejects.toMatchObject({ status: 403 });
+      await expect(
+        businessInventory.readProductImportReceipt(
+          client,
+          businessId,
+          businessInventory.prepareProductImport(
+            businessId,
+            key,
+            input.replace("37,5", "40"),
+            "supplies",
+          ),
+        ),
+      ).rejects.toMatchObject({ status: 404 });
       await expect(
         businessInventory.postProductImport(
           client,
@@ -369,6 +386,47 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
           where: { businessId, action: "INVENTORY_OPENING_IMPORT" },
         }),
       ).toBe(1);
+      const brush = rows.find((row) => row.sku === "UNIT-A")!;
+      const movement: businessInventory.ConfirmedStockMovement = {
+        businessId,
+        productId: brush.id,
+        unit: "UNIT",
+        expectedRevision: brush.revision,
+        idempotencyKey: "web-stock:" + brush.id + ":" + brush.revision,
+        direction: "IN",
+        quantity: "1",
+        reason: "Synthetic inventory count",
+        expectedAfter: "5",
+      };
+      const verifyMove = () =>
+        businessInventory.readStockMovementReceipt(
+          client,
+          businessId,
+          movement,
+        );
+      await expect(verifyMove()).rejects.toMatchObject({ status: 404 });
+      expect(
+        await db.inventoryMovement.count({
+          where: { businessId, productId: brush.id },
+        }),
+      ).toBe(1);
+      const written = await businessInventory.postStockMovement(
+        client,
+        businessId,
+        movement,
+      );
+      expect(await verifyMove()).toEqual(written);
+      await expect(
+        businessInventory.readStockMovementReceipt(client, businessId, {
+          ...movement,
+          reason: "Changed count",
+        }),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(
+        await db.inventoryMovement.count({
+          where: { businessId, productId: brush.id },
+        }),
+      ).toBe(2);
       const catalogPath = "/mvp/v1/catalog/" + businessId + "/products";
       expect(await visitor.request(catalogPath)).toMatchObject({ items: [] });
       expect(

@@ -300,9 +300,12 @@ export function ProductInventory({
       nextCursor: next.nextCursor,
     });
   }
+  const [retryKey, setRetryKey] = useState<string>();
   async function submitMovement(
     command: businessInventory.ConfirmedStockMovement,
+    lookup = false,
   ) {
+    setRetryKey(undefined);
     setRecent(null);
     pendingStore.set(scope, command);
     setPendingMovement(command);
@@ -310,11 +313,11 @@ export function ProductInventory({
       "Stok hareketinin sonucu doğrulanmadı. Aynı hareketi tekrar doğrulamak için bekleyen işlemi kullanın.",
     );
     try {
-      const receipt = await businessInventory.postStockMovement(
-        api,
-        businessId,
-        command,
-      );
+      const receipt = await (
+        lookup
+          ? businessInventory.readStockMovementReceipt
+          : businessInventory.postStockMovement
+      )(api, businessId, command);
       pendingStore.delete(scope);
       setPendingMovement(null);
       setQuantity("");
@@ -327,6 +330,14 @@ export function ProductInventory({
           receipt.quantityAfter,
       );
     } catch (error) {
+      if (lookup) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+        setRetryKey(command.idempotencyKey);
+        setMovementNotice(
+          "Makbuz bulunamadı. Yeni kayıt gönderilmedi. Stokları kontrol ettikten sonra aynı işlemi yeniden gönderebilirsiniz.",
+        );
+        return;
+      }
       if (!(error instanceof ApiError && error.status === 409)) throw error;
       pendingStore.delete(scope);
       setPendingMovement(null);
@@ -345,7 +356,9 @@ export function ProductInventory({
   }
   async function submitImport(
     command: businessInventory.ConfirmedProductImport,
+    lookup = false,
   ) {
+    setRetryKey(undefined);
     setRecent(null);
     if (!access.canImport(command.products)) {
       setMessage("Bu açılış için stok ve maliyet yetkilerini kontrol et.");
@@ -356,13 +369,21 @@ export function ProductInventory({
     setMessage("Toplu kayıt sonucu henüz doğrulanmadı.");
     let count: number;
     try {
-      const items = await businessInventory.postProductImport(
-        api,
-        businessId,
-        command,
-      );
+      const items = await (
+        lookup
+          ? businessInventory.readProductImportReceipt
+          : businessInventory.postProductImport
+      )(api, businessId, command);
       count = items.length;
     } catch (error) {
+      if (lookup) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+        setRetryKey(command.idempotencyKey);
+        setMessage(
+          "Makbuz bulunamadı. Yeni kayıt gönderilmedi. Stokları kontrol ettikten sonra aynı işlemi yeniden gönderebilirsiniz.",
+        );
+        return;
+      }
       if (!(error instanceof ApiError && error.status === 409)) throw error;
       pendingImportStore.delete(scope);
       setPendingImport(null);
@@ -424,20 +445,37 @@ export function ProductInventory({
           {movementNotice}
         </Text>
       )}
-      {access.manage &&
-        pendingMovement &&
-        button("Bekleyen stok hareketini doğrula", () =>
-          submitMovement(pendingMovement),
-        )}
+      {access.manage && pendingMovement && (
+        <>
+          <Text>
+            {pendingMovement.direction === "IN" ? "Giriş" : "Çıkış"} ·{" "}
+            {pendingMovement.quantity} {pendingMovement.unit} ·{" "}
+            {pendingMovement.reason}
+          </Text>
+          {button("Bekleyen stok hareketini doğrula", () =>
+            submitMovement(pendingMovement, true),
+          )}
+          {retryKey === pendingMovement.idempotencyKey &&
+            button("Aynı stok hareketini yeniden gönder", () =>
+              submitMovement(pendingMovement),
+            )}
+        </>
+      )}
       {pendingImport && (
         <>
           <Text style={styles.body}>
             Bekleyen toplu kayıt: {pendingImport.products.length} ürün
           </Text>
           {access.canImport(pendingImport.products) ? (
-            button("Bekleyen toplu kaydı doğrula", () =>
-              submitImport(pendingImport),
-            )
+            <>
+              {button("Bekleyen toplu kaydı doğrula", () =>
+                submitImport(pendingImport, true),
+              )}
+              {retryKey === pendingImport.idempotencyKey &&
+                button("Aynı toplu kaydı yeniden gönder", () =>
+                  submitImport(pendingImport),
+                )}
+            </>
           ) : (
             <Text>Kaydı doğrulamak için işlem yetkisi gerekiyor.</Text>
           )}

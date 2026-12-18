@@ -4,6 +4,7 @@ import { useFirstRead, Bars, Glyph } from "./DailyBoard";
 import { useState } from "react";
 import {
   businessInventory as inventory,
+  ApiError,
   parseProductRows,
   type ProductImportRow,
   type MvpApiClient,
@@ -139,7 +140,12 @@ export function BusinessInventory({
       nextCursor: next.nextCursor,
     });
   }
-  async function submitStock(command: inventory.ConfirmedStockMovement) {
+  const [retryKey, setRetryKey] = useState<string>();
+  async function submitStock(
+    command: inventory.ConfirmedStockMovement,
+    lookup = false,
+  ) {
+    setRetryKey(undefined);
     setRecent(null);
     setPending(command);
     setStockDraft(null);
@@ -150,14 +156,29 @@ export function BusinessInventory({
     setNotice(
       "Stok işleminin sonucu henüz doğrulanmadı. Aynı işlem anahtarı dışında tekrar göndermeyin.",
     );
-    const receipt = await inventory.postStockMovement(api, businessId, command);
+    const receipt = await (
+      lookup ? inventory.readStockMovementReceipt : inventory.postStockMovement
+    )(api, businessId, command).catch((error: unknown) => {
+      if (!lookup || !(error instanceof ApiError && error.status === 404))
+        throw error;
+      setRetryKey(command.idempotencyKey);
+      setNotice(
+        "Makbuz bulunamadı. Yeni kayıt gönderilmedi. Yeniden göndermeden önce mevcut stoku kontrol edin.",
+      );
+      return null;
+    });
+    if (!receipt) return;
     setPending(null);
     setNotice(
       "Stok hareketi kaydedildi. İşlem sonrası stok: " + receipt.quantityAfter,
     );
     await load();
   }
-  async function submitImport(command: inventory.ConfirmedProductImport) {
+  async function submitImport(
+    command: inventory.ConfirmedProductImport,
+    lookup = false,
+  ) {
+    setRetryKey(undefined);
     setRecent(null);
     setPendingImport(command);
     setPreview([]);
@@ -169,7 +190,18 @@ export function BusinessInventory({
     setImportNotice(
       "Toplu kayıt sonucu henüz doğrulanmadı. Aynı işlemle yeniden doğrulayabilirsiniz.",
     );
-    const items = await inventory.postProductImport(api, businessId, command);
+    const items = await (
+      lookup ? inventory.readProductImportReceipt : inventory.postProductImport
+    )(api, businessId, command).catch((error: unknown) => {
+      if (!lookup || !(error instanceof ApiError && error.status === 404))
+        throw error;
+      setRetryKey(command.idempotencyKey);
+      setImportNotice(
+        "Makbuz bulunamadı. Yeni kayıt gönderilmedi. Yeniden göndermeden önce mevcut stoku kontrol edin.",
+      );
+      return null;
+    });
+    if (!items) return;
     setPendingImport(null);
     setPaste("");
     setImportNotice(items.length + " ürün kaydedildi.");
@@ -239,8 +271,12 @@ export function BusinessInventory({
             {pending.quantity} {units[pending.unit]} · {pending.reason}
           </p>
           {btn("Aynı işlem anahtarıyla sonucu doğrula", () =>
-            submitStock(pending),
+            submitStock(pending, true),
           )}
+          {retryKey === pending.idempotencyKey &&
+            btn("Aynı stok hareketini yeniden gönder", () =>
+              submitStock(pending),
+            )}
           <button
             type="button"
             disabled={busy}
@@ -295,8 +331,12 @@ export function BusinessInventory({
               {pendingImport.products.map((p) => p.sku).join(", ")}
             </p>
             {btn("Aynı toplu işlemle sonucu doğrula", () =>
-              submitImport(pendingImport),
+              submitImport(pendingImport, true),
             )}
+            {retryKey === pendingImport.idempotencyKey &&
+              btn("Aynı toplu kaydı yeniden gönder", () =>
+                submitImport(pendingImport),
+              )}
             <button
               type="button"
               disabled={busy}

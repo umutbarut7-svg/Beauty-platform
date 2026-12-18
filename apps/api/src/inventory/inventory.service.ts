@@ -341,6 +341,7 @@ export class InventoryService {
       operationId: string,
     ) => Promise<Prisma.InputJsonValue>,
     authorize?: (tx: Prisma.TransactionClient) => Promise<void>,
+    receiptOnly = false,
   ) {
     const keyHash = digest(key),
       requestHash = digest(JSON.stringify([user.id, type, payload]));
@@ -352,6 +353,18 @@ export class InventoryService {
             const prior = await tx.inventoryOperation.findUnique({
               where: { businessId_keyHash: { businessId, keyHash } },
             });
+            // Never dispatch a write from a receipt lookup, including when
+            // the original HTTP request was lost before reaching the server.
+            if (receiptOnly) {
+              if (
+                !prior ||
+                prior.actorId !== user.id ||
+                prior.type !== type ||
+                prior.requestHash !== requestHash
+              )
+                throw new NotFoundException("Inventory receipt unavailable");
+              return prior.response;
+            }
             if (prior) {
               if (prior.requestHash !== requestHash)
                 throw new ConflictException(
@@ -398,6 +411,7 @@ export class InventoryService {
     businessId: string,
     dto: ImportProductsDto,
     confirmed = false,
+    receiptOnly = false,
   ) {
     await this.access(user, businessId, true);
     if (
@@ -550,6 +564,7 @@ export class InventoryService {
             tx,
           );
       },
+      receiptOnly,
     );
   }
   async update(
@@ -617,6 +632,7 @@ export class InventoryService {
     businessId: string,
     productId: string,
     dto: StockMovementDto,
+    receiptOnly = false,
   ) {
     await this.access(user, businessId, true);
     if (
@@ -741,6 +757,7 @@ export class InventoryService {
           "inventory:manage",
           tx,
         ),
+      receiptOnly,
     );
   }
 

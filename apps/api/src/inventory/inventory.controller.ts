@@ -58,6 +58,27 @@ export class InventoryController {
   ) {
     return this.inventory.importProducts(user, businessId, dto, true);
   }
+  // The complete command is needed to match its digest. Keep private
+  // quantities, prices and descriptions out of query strings.
+  @Post("import/confirmed/receipt")
+  @Header("Cache-Control", "private, no-store")
+  importReceipt(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: ImportProductsDto,
+  ) {
+    return this.inventory.importProducts(user, businessId, dto, true, true);
+  }
+  @Post(":productId/movements/receipt")
+  @Header("Cache-Control", "private, no-store")
+  movementReceipt(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Param("productId", ResourceIdPipe) productId: string,
+    @Body() dto: StockMovementDto,
+  ) {
+    return this.inventory.move(user, businessId, productId, dto, true);
+  }
   @Get("movements/recent")
   @Header("Cache-Control", "private, no-store")
   recentMovements(
