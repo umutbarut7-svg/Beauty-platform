@@ -15,6 +15,7 @@ type Props = {
   canReadInventory?: boolean;
   onStartVisit?: (customerId: string) => void;
   onStartRetail?: (customerId: string) => void;
+  onOpenRetail?: (customerId: string, ticketId: string) => void;
   entry?: { customerId: string; revision: number };
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -203,6 +204,7 @@ export function BusinessCrm({
   canReadInventory = false,
   onStartVisit,
   onStartRetail,
+  onOpenRetail,
   entry,
   busy: parentBusy,
   run,
@@ -1066,7 +1068,10 @@ export function BusinessCrm({
                 <article key={item.id}>
                   <p>{describe(item, timezone)}</p>
                   {"ticketId" in item
-                    ? null
+                    ? onOpenRetail &&
+                      btn("Adisyon ve tahsilatı aç", async () =>
+                        onOpenRetail(detail.customer.id, item.ticketId),
+                      )
                     : btn("Randevu ayrıntısını aç", async () => {
                         setAppointment(null);
                         const id =

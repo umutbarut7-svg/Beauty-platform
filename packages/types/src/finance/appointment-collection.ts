@@ -7,7 +7,12 @@ const method = (value: unknown): value is Method =>
   METHODS.some((item) => item === value);
 export type CollectionScope =
   | { businessId: string; appointmentId: string; retail?: false }
-  | { businessId: string; ticketId: string; retail: true };
+  | {
+      businessId: string;
+      ticketId: string;
+      retail: true;
+      expectedCustomerId?: string;
+    };
 type Scope = CollectionScope;
 function saleId(scope: Scope) {
   return scope.retail ? scope.ticketId : scope.appointmentId;
@@ -21,7 +26,13 @@ function matchesScope(row: Record<string, unknown>, scope: Scope) {
   );
 }
 function base(scope: Scope) {
-  if (!resourceId(scope.businessId) || !resourceId(saleId(scope)))
+  if (
+    !resourceId(scope.businessId) ||
+    !resourceId(saleId(scope)) ||
+    (scope.retail &&
+      scope.expectedCustomerId !== undefined &&
+      !resourceId(scope.expectedCustomerId))
+  )
     throw new Error("Invalid collection scope");
   return (
     "/businesses/" +
@@ -75,7 +86,11 @@ export function parseTicket(input: unknown, scope: Scope, currency: string) {
     !resourceId(r.id) ||
     r.businessId !== scope.businessId ||
     (scope.retail
-      ? r.appointmentId !== null || r.id !== scope.ticketId
+      ? r.appointmentId !== null ||
+        r.id !== scope.ticketId ||
+        (scope.expectedCustomerId !== undefined &&
+          (!resourceId(scope.expectedCustomerId) ||
+            r.businessCustomerId !== scope.expectedCustomerId))
       : r.appointmentId !== scope.appointmentId) ||
     r.currency !== currency ||
     !Array.isArray(r.lines) ||

@@ -22,6 +22,7 @@ export type SaleAppointmentEntry = {
 export type SaleCustomerEntry = {
   businessId: string;
   customerId: string;
+  ticketId?: string;
   revision: number;
 };
 type Props = {
@@ -203,11 +204,28 @@ export function BusinessSales({
       return;
     }
     void run(async () => {
-      setMode("new-retail");
+      setMode(retailEntry.ticketId !== undefined ? "retail" : "new-retail");
       setJournal(null);
       clearSale();
-      setFixedCustomerId(retailEntry.customerId);
       setNotice("Müşteri ve bekleyen finansal işlemler doğrulanıyor.");
+      if (retailEntry.ticketId !== undefined) {
+        const next = {
+          businessId,
+          retail: true as const,
+          ticketId: retailEntry.ticketId,
+          expectedCustomerId: retailEntry.customerId,
+        };
+        setScope(next);
+        const [records, currentJournal] = await Promise.all([
+          col.readAppointmentCollection(api, next),
+          r.readSalesRecovery(api, businessId, actorId),
+        ]);
+        setData(records);
+        setJournal(currentJournal);
+        setNotice("");
+        return;
+      }
+      setFixedCustomerId(retailEntry.customerId);
       const [verified, currentJournal] = await Promise.all([
         t.readSaleCustomer(api, businessId, retailEntry.customerId),
         r.readSalesRecovery(api, businessId, actorId),
@@ -510,13 +528,29 @@ export function BusinessSales({
     if (receipt && receipt.command.kind === "ticket" && receipt.resultId) {
       target = receipt.command.appointmentId
         ? { businessId, appointmentId: receipt.command.appointmentId }
-        : { businessId, ticketId: receipt.resultId, retail: true };
+        : {
+            businessId,
+            ticketId: receipt.resultId,
+            retail: true,
+            ...(receipt.command.businessCustomerId
+              ? { expectedCustomerId: receipt.command.businessCustomerId }
+              : {}),
+          };
       setFixedCustomerId(null);
       setMode(target.retail ? "retail" : "appointment");
     }
     if (receipt && receipt.command.kind === "collection") {
       target = receipt.command.retail
-        ? { businessId, ticketId: receipt.command.saleId, retail: true }
+        ? {
+            businessId,
+            ticketId: receipt.command.saleId,
+            retail: true,
+            ...(previous?.retail &&
+            previous.ticketId === receipt.command.saleId &&
+            previous.expectedCustomerId !== undefined
+              ? { expectedCustomerId: previous.expectedCustomerId }
+              : {}),
+          }
         : { businessId, appointmentId: receipt.command.saleId };
       setFixedCustomerId(null);
       setMode(target.retail ? "retail" : "appointment");
@@ -525,6 +559,12 @@ export function BusinessSales({
       receipt &&
       receipt.command.kind === "return" &&
       (!data?.ticket || data.ticket.id !== receipt.command.ticketId)
+    )
+      target = null;
+    if (
+      previous?.retail &&
+      previous.expectedCustomerId !== undefined &&
+      (target?.retail !== true || target.ticketId !== previous.ticketId)
     )
       target = null;
     const next = await r.readSalesRecovery(api, businessId, actorId);
@@ -694,40 +734,51 @@ export function BusinessSales({
             btn("Diğer randevuları yükle", () => loadAppointments(true))}
         </>
       )}
-      {mode === "retail" && (
-        <>
-          <ProductOrders
-            key={JSON.stringify([actorId, businessId])}
-            api={api}
-            mode="staff"
-            run={run}
-            busy={busy || !!draft || !!evidence}
-            businessId={businessId}
-            writable={writable}
-            openTicket={(ticketId) =>
-              selectSale({ businessId, ticketId, retail: true })
-            }
-          />
-          {btn("Perakende satış geçmişini yükle", () => loadRetail())}
-          {retail?.items.map((x) => (
-            <p key={x.id}>
-              {x.id} ·{" "}
-              {new Date(x.createdAt).toLocaleString("tr-TR", {
-                timeZone: timezone,
-              })}{" "}
-              ·{" "}
-              {x.ticket
-                ? x.ticket.lines.length + " satır"
-                : "Diğer para birimi"}{" "}
-              {btn("Satışı aç", () =>
-                selectSale({ businessId, ticketId: x.id, retail: true }),
-              )}
-            </p>
-          ))}
-          {retail?.nextCursor &&
-            btn("Daha eski satışlar", () => loadRetail(true))}
-        </>
-      )}
+      {mode === "retail" &&
+        scope?.retail &&
+        scope.expectedCustomerId !== undefined && (
+          <>
+            <p>Müşteriye bağlı adisyon · {scope.ticketId}</p>
+            {!draft &&
+              !evidence &&
+              btn("Tüm perakende satışlara dön", async () => clearSale())}
+          </>
+        )}
+      {mode === "retail" &&
+        !(scope?.retail && scope.expectedCustomerId !== undefined) && (
+          <>
+            <ProductOrders
+              key={JSON.stringify([actorId, businessId])}
+              api={api}
+              mode="staff"
+              run={run}
+              busy={busy || !!draft || !!evidence}
+              businessId={businessId}
+              writable={writable}
+              openTicket={(ticketId) =>
+                selectSale({ businessId, ticketId, retail: true })
+              }
+            />
+            {btn("Perakende satış geçmişini yükle", () => loadRetail())}
+            {retail?.items.map((x) => (
+              <p key={x.id}>
+                {x.id} ·{" "}
+                {new Date(x.createdAt).toLocaleString("tr-TR", {
+                  timeZone: timezone,
+                })}{" "}
+                ·{" "}
+                {x.ticket
+                  ? x.ticket.lines.length + " satır"
+                  : "Diğer para birimi"}{" "}
+                {btn("Satışı aç", () =>
+                  selectSale({ businessId, ticketId: x.id, retail: true }),
+                )}
+              </p>
+            ))}
+            {retail?.nextCursor &&
+              btn("Daha eski satışlar", () => loadRetail(true))}
+          </>
+        )}
       {scope &&
         btn("Seçili adisyonu ve tahsilatı yenile", async () => {
           clearReturn();

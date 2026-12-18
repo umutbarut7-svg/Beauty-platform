@@ -590,6 +590,24 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessCrm
+                    onOpenRetail={
+                      selected.canWriteFinance === true &&
+                      selected.canReadFinance === true
+                        ? (customerId, ticketId) => {
+                            setSaleEntry(undefined);
+                            setRetailEntry((previous) => ({
+                              businessId: selected.id,
+                              customerId,
+                              ticketId,
+                              revision: Math.max(
+                                Date.now(),
+                                (previous?.revision ?? 0) + 1,
+                              ),
+                            }));
+                            visitArea("finance", "business-sales-heading");
+                          }
+                        : undefined
+                    }
                     onStartRetail={
                       selected.canWriteFinance === true &&
                       selected.canReadFinance === true

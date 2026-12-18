@@ -4048,6 +4048,25 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                     api={api}
                     businessId={business.id}
                     canReadInventory={business.canReadInventory === true}
+                    renderRetailCollection={
+                      business.canWriteFinance === true
+                        ? (customerId, ticketId) => (
+                            <AppointmentCollection
+                              api={api}
+                              authScopeKey={user.id}
+                              businessId={business.id}
+                              appointmentId={ticketId}
+                              retail
+                              retailCustomerId={customerId}
+                              pendingStore={pendingCollections.current}
+                              ticketStore={pendingTickets.current}
+                              returnStore={pendingReturns.current}
+                              busy={busy}
+                              run={run}
+                            />
+                          )
+                        : undefined
+                    }
                     renderRetailSale={
                       business.canWriteFinance === true
                         ? (customerId) => (
@@ -4067,6 +4086,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                   businessId={business.id}
                                   appointmentId={ticketId}
                                   retail
+                                  retailCustomerId={customerId}
                                   pendingStore={pendingCollections.current}
                                   ticketStore={pendingTickets.current}
                                   returnStore={pendingReturns.current}

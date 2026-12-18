@@ -30,6 +30,7 @@ type Props = {
   businessId: string;
   appointmentId: string;
   retail?: boolean;
+  retailCustomerId?: string;
   pendingStore: Map<string, CollectionCommand>;
   ticketStore: Map<string, TicketDraft>;
   returnStore: Map<string, PendingReturn>;
@@ -42,7 +43,11 @@ const names: Record<Method, string> = {
   BANK_TRANSFER: "Havale",
 };
 export function AppointmentCollection(props: Props) {
-  if (!props.authScopeKey.trim()) return null;
+  if (
+    !props.authScopeKey.trim() ||
+    (!props.retail && props.retailCustomerId !== undefined)
+  )
+    return null;
   return (
     <Checkout
       key={JSON.stringify([
@@ -50,6 +55,7 @@ export function AppointmentCollection(props: Props) {
         props.businessId,
         props.retail,
         props.appointmentId,
+        props.retailCustomerId,
       ])}
       {...props}
     />
@@ -98,6 +104,7 @@ function Panel({
   businessId,
   appointmentId,
   retail = false,
+  retailCustomerId,
   pendingStore,
   ticketStore,
   returnStore,
@@ -110,7 +117,14 @@ function Panel({
   const writable = recoveryAccess?.writable === true;
   const invalidateRecovery = recoveryAccess?.invalidate;
   const scope = retail
-    ? { businessId, ticketId: appointmentId, retail: true as const }
+    ? {
+        businessId,
+        ticketId: appointmentId,
+        retail: true as const,
+        ...(retailCustomerId !== undefined
+          ? { expectedCustomerId: retailCustomerId }
+          : {}),
+      }
     : { businessId, appointmentId };
   const scopeKey = JSON.stringify(
     retail
@@ -202,7 +216,13 @@ function Panel({
     }
   }
   async function confirm(command: CollectionCommand) {
-    if (!writable || locked.current || ticketPending() || returnPending())
+    if (
+      !writable ||
+      locked.current ||
+      ticketPending() ||
+      returnPending() ||
+      (retailCustomerId !== undefined && !data)
+    )
       return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command))
@@ -460,7 +480,7 @@ function Panel({
           {link("Vazgeç", () => setDraft(null))}
         </>
       )}
-      {writable && uncertain && (
+      {writable && uncertain && (retailCustomerId === undefined || !!data) && (
         <>
           <Text>
             Bekleyen doğrulama: {names[uncertain.method]} ·{" "}

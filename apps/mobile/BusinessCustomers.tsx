@@ -425,6 +425,7 @@ function CustomerCard({
   pendingNotes,
   onStartVisit,
   renderRetailSale,
+  renderRetailCollection,
 }: {
   api: MvpApiClient;
   businessId: string;
@@ -439,10 +440,12 @@ function CustomerCard({
   pendingNotes: Map<string, NoteCreate>;
   onStartVisit?: (id: string) => void;
   renderRetailSale?: (id: string) => ReactNode;
+  renderRetailCollection?: (customerId: string, ticketId: string) => ReactNode;
 }) {
   const palette = useOrzellPalette();
   const { customer, summary } = detail;
   const [retailOpen, setRetailOpen] = useState(false);
+  const [retailTicketId, setRetailTicketId] = useState<string | null>(null);
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
   const [activity, setActivity] = useState<{
     section: CustomerActivitySection;
@@ -558,13 +561,17 @@ function CustomerCard({
     }
   }
 
-  if (retailOpen && renderRetailSale)
+  if (
+    (retailOpen && renderRetailSale) ||
+    (retailTicketId && renderRetailCollection)
+  )
     return (
       <>
         {button(
           "Müşteri kartına dön",
           async () => {
             setRetailOpen(false);
+            setRetailTicketId(null);
             setActivity(null);
             await refreshProfile();
           },
@@ -573,7 +580,9 @@ function CustomerCard({
         <Text style={{ fontSize: 20, fontWeight: "700" }}>
           {customerLabel(customer)}
         </Text>
-        {renderRetailSale(customer.id)}
+        {retailTicketId
+          ? renderRetailCollection?.(customer.id, retailTicketId)
+          : renderRetailSale?.(customer.id)}
       </>
     );
 
@@ -864,7 +873,15 @@ function CustomerCard({
           {activity.items.map((item) => (
             <View key={item.id}>
               {"ticketId" in item ? (
-                <Text>{activityLabel(item)}</Text>
+                <>
+                  <Text>{activityLabel(item)}</Text>
+                  {renderRetailCollection &&
+                    button(
+                      "Adisyon ve tahsilatı aç",
+                      async () => setRetailTicketId(item.ticketId),
+                      true,
+                    )}
+                </>
               ) : (
                 button(
                   activityLabel(item),
@@ -916,6 +933,7 @@ export function BusinessCustomers({
   initialCustomerId,
   onStartVisit,
   renderRetailSale,
+  renderRetailCollection,
   button,
   input,
 }: {
@@ -928,6 +946,7 @@ export function BusinessCustomers({
   initialCustomerId?: string;
   onStartVisit?: (id: string) => void;
   renderRetailSale?: (id: string) => ReactNode;
+  renderRetailCollection?: (customerId: string, ticketId: string) => ReactNode;
   button: ActionButton;
   input: (
     label: string,
@@ -1067,6 +1086,7 @@ export function BusinessCustomers({
         canReadInventory={canReadInventory}
         onStartVisit={onStartVisit}
         renderRetailSale={renderRetailSale}
+        renderRetailCollection={renderRetailCollection}
         button={button}
         back={() => setDetail(null)}
       />
