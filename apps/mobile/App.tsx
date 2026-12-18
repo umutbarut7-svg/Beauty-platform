@@ -1,3 +1,4 @@
+import { connectMobile } from "./mobile-connection";
 import { visitTime, visitContext } from "./visit-label";
 import { randomUUID as checkoutUUID } from "expo-crypto";
 import { ProductOrders } from "./ProductOrders";
@@ -36,6 +37,7 @@ import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AppState,
+  Platform,
   Linking,
   ActivityIndicator,
   Pressable,
@@ -174,8 +176,10 @@ import {
 const showAppointmentMessaging =
   process.env.EXPO_PUBLIC_ORZELL_APPOINTMENT_MESSAGING === "true";
 
-const api = new MvpApiClient(
-  process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3001",
+const connection = connectMobile(
+  process.env.EXPO_PUBLIC_API_URL,
+  Platform.OS === "ios" && !__DEV__,
+  (url) => new MvpApiClient(url),
 );
 type Business = {
   canReadFinance?: boolean;
@@ -323,6 +327,33 @@ const dateLabel = (value: string, timeZone?: string) =>
   });
 
 export default function App() {
+  const palette = useOrzellPalette();
+  if (connection) return <ConnectedApp api={connection} />;
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={{
+        flexGrow: 1,
+        justifyContent: "center",
+        padding: 24,
+        backgroundColor: palette.background,
+      }}
+    >
+      <Text
+        accessibilityRole="header"
+        style={{ fontSize: 22, fontWeight: "600" }}
+      >
+        Bağlantı ayarı eksik veya geçersiz
+      </Text>
+      <Text style={{ marginTop: 12 }}>
+        Bu sürümde güvenli bağlantı kurulamıyor. Güncel sürümü kontrol edin veya
+        ORZELL desteğine başvurun.
+      </Text>
+    </ScrollView>
+  );
+}
+
+function ConnectedApp({ api }: { api: MvpApiClient }) {
   const palette = useOrzellPalette();
   const styles = useAppStyles();
   const scheme = useOrzellColorScheme();
