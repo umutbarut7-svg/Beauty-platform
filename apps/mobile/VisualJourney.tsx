@@ -7,6 +7,7 @@ import {
 } from "./visual-session-guard";
 import { activeConsultations, activePhotoConsents } from "./visual-history";
 import {
+  confirmWithdrawal,
   photoTransferWindow,
   withUploadConsent,
 } from "./visual-upload-consent";
@@ -274,6 +275,12 @@ export function VisualJourney({
   const [message, setMessage] = useState("");
   const [uploadMessage, setUploadMessage] = useState("");
   const [withdrawing, setWithdrawing] = useState(false);
+  const withdrawalPending = useRef(false);
+  function revoke(id: string) {
+    return confirmWithdrawal(() =>
+      api.request(`/mvp/v1/photos/consents/${id}/withdraw`, "POST"),
+    );
+  }
   const [activeConsents, setActiveConsents] = useState<
     Array<{ id: string; expiresAt: string }>
   >([]);
@@ -845,8 +852,7 @@ export function VisualJourney({
             ? next
             : null;
         },
-        () =>
-          api.request(`/mvp/v1/photos/consents/${consent.id}/withdraw`, "POST"),
+        () => revoke(consent.id),
         () => {
           if (current()) setConsentId("");
         },
@@ -1017,10 +1023,14 @@ export function VisualJourney({
                 {button(
                   `Fotoğraf izni ${index + 1} için geri çek`,
                   async () => {
-                    await api.request(
-                      `/mvp/v1/photos/consents/${consent.id}/withdraw`,
-                      "POST",
-                    );
+                    try {
+                      await revoke(consent.id);
+                    } catch (error) {
+                      setMessage(
+                        "İznin geri çekildiği doğrulanamadı. İzinlerim listesini kontrol edin.",
+                      );
+                      throw error;
+                    }
                     setConsultations(
                       (current) =>
                         current?.filter(
@@ -1031,7 +1041,7 @@ export function VisualJourney({
                       current.filter((c) => c.id !== consent.id),
                     );
                     setMessage(
-                      "İzin geri çekildi. Erişim kapatıldı; fiziksel silme işleniyor.",
+                      "İzin geri çekildi. Erişim kapatıldı. Fiziksel silme bekleniyor.",
                     );
                   },
                 )}
@@ -1568,6 +1578,7 @@ export function VisualJourney({
           accessibilityRole="button"
           accessibilityLabel="Fotoğraf iznimi geri çek"
           disabled={withdrawing}
+          accessibilityState={{ busy: withdrawing, disabled: withdrawing }}
           style={[
             styles.button,
             {
@@ -1577,6 +1588,8 @@ export function VisualJourney({
             },
           ]}
           onPress={() => {
+            if (withdrawalPending.current) return;
+            withdrawalPending.current = true;
             const id = consentId;
             setConsultations(
               (current) =>
@@ -1590,18 +1603,25 @@ export function VisualJourney({
             setAnswers([]);
             setAccepted(false);
             setWithdrawing(true);
-            void api
-              .request(`/mvp/v1/photos/consents/${id}/withdraw`, "POST")
+            void revoke(id)
               .then(() => {
-                setConsentId("");
+                setActiveConsents((current) =>
+                  current.filter((item) => item.id !== id),
+                );
+                setConsentId((current) => (current === id ? "" : current));
                 setMessage(
-                  "İzniniz geri çekildi. Erişim kapatıldı; fotoğrafın fiziksel silinmesi işleniyor.",
+                  "İzniniz geri çekildi. Erişim kapatıldı. Fotoğrafın fiziksel silinmesi bekleniyor.",
                 );
               })
               .catch(() => {
-                setMessage("İzin geri çekilemedi. Yeniden deneyin.");
+                setMessage(
+                  "İznin geri çekildiği doğrulanamadı. İzinlerim listesini kontrol edin.",
+                );
               })
-              .finally(() => setWithdrawing(false));
+              .finally(() => {
+                withdrawalPending.current = false;
+                setWithdrawing(false);
+              });
           }}
         >
           <Text style={{ color: palette.lavender, textAlign: "center" }}>

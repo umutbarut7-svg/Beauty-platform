@@ -37,3 +37,20 @@ export function photoTransferWindow(
     return !stopped;
   };
 }
+
+// A successful HTTP response alone is not proof of revocation or erasure.
+export async function confirmWithdrawal(
+  request: () => Promise<unknown>,
+): Promise<void> {
+  const receipt = await request();
+  if (
+    !receipt ||
+    typeof receipt !== "object" ||
+    Array.isArray(receipt) ||
+    !("status" in receipt) ||
+    receipt.status !== "REVOKED" ||
+    !("physicalErasure" in receipt) ||
+    receipt.physicalErasure !== "PENDING_WORKER"
+  )
+    throw new Error("İznin geri çekildiği doğrulanamadı.");
+}
