@@ -102,3 +102,23 @@ it("lists missing reference labels separately from observed outcomes in all six 
     });
   expect(JSON.stringify(complete)).not.toMatch(/base64|image\/png|digest/);
 });
+
+it("rejects re-encoded copies across areas and sources even when the frame fails quality", async () => {
+  for (const level of [0, 122]) {
+    const original = await frame(level);
+    const record = JSON.parse(original) as { base64: string };
+    const reencoded = await sharp(Buffer.from(record.base64, "base64"))
+      .png({ compressionLevel: 0 })
+      .toBuffer();
+    expect(reencoded.toString("base64")).not.toEqual(record.base64);
+    const repeated = JSON.stringify({
+      ...record,
+      area: "SKIN",
+      source: "GALLERY",
+      base64: reencoded.toString("base64"),
+    });
+    await expect(run(original + "\n" + repeated)).rejects.toThrow(
+      "Duplicate frame",
+    );
+  }
+});

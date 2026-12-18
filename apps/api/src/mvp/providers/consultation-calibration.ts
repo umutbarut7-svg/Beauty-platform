@@ -1,3 +1,4 @@
+import { requireConsultationPhotoQuality } from "./consultation-photo-quality.js";
 import { createHash } from "node:crypto";
 import { BadRequestException } from "@nestjs/common";
 import { MAX_PHOTO_BYTES, PrivatePhotoStore } from "./private-photo-store.js";
@@ -62,12 +63,15 @@ export async function measureConsultationFrames(input: AsyncIterable<Buffer>) {
       bytes.toString("base64") !== base64
     )
       throw new Error("Invalid frame");
-    const digest = createHash("sha256").update(bytes).digest("hex");
+    // Count the sanitized provider input once, even if only metadata,
+    // compression or a camera/gallery label changed. Include rejected frames.
+    const jpeg = await store.normalize(bytes, mime);
+    const digest = createHash("sha256").update(jpeg).digest("hex");
     if (seen.has(digest)) throw new Error("Duplicate frame");
     seen.add(digest);
     let uploaded = false;
     try {
-      const jpeg = await store.normalize(bytes, mime, true);
+      await requireConsultationPhotoQuality(jpeg);
       uploaded = true;
       // Re-encode once more as on a sanitized read before provider dispatch.
       await store.normalize(jpeg, "image/jpeg", true);
