@@ -401,7 +401,11 @@ export function BusinessInventory({
             </button>
             {!!preview.length && (
               <>
-                <p>{preview.length} ürün eklenmeye hazır.</p>
+                <p>
+                  {preview.some((row) => Number(row.openingQuantity ?? "0") > 0)
+                    ? "Açılış taslağı · fiziksel sayım onayı bekliyor."
+                    : preview.length + " ürün eklenmeye hazır."}
+                </p>
                 <div style={{ overflowX: "auto" }}>
                   <table>
                     <thead>
@@ -450,8 +454,12 @@ export function BusinessInventory({
                       );
                       if (
                         window.confirm(
-                          command.products.length +
-                            " ürün gösterilen açılış stokları ve maliyetlerle kaydedilsin mi?",
+                          command.products.some(
+                            (row) => Number(row.openingQuantity ?? "0") > 0,
+                          )
+                            ? "Fiziksel sayımı yaptınız, açılış miktarlarını ve açık ambalajları kontrol ettiniz mi? Onaylarsanız gösterilen stok ve maliyetler kaydedilecek."
+                            : command.products.length +
+                                " ürün gösterilen bilgilerle kaydedilsin mi?",
                         )
                       )
                         await submitImport(command);

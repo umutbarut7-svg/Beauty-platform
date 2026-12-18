@@ -1,3 +1,9 @@
+import { ProductQuickCreate } from "./ProductQuickCreate";
+import {
+  openingConfirmed,
+  requiresOpeningConfirmation,
+  type OpeningConfirmation,
+} from "./opening-confirmation";
 import { recountSupply, supplyReview } from "./supply-count";
 import { inventoryAccess } from "./inventory-access";
 import { ProductPictureEditor } from "./ProductPicture";
@@ -152,6 +158,8 @@ export function ProductInventory({
   }>();
   const [paste, setPaste] = useState("");
   const [preview, setPreview] = useState<ProductImportRow[]>([]);
+  const [openingConfirmation, setOpeningConfirmation] =
+    useState<OpeningConfirmation>();
   const [selected, setSelected] =
     useState<businessInventory.ScopedProduct | null>(null);
   const [tab, setTab] = useState<"movement" | "history" | "details">(
@@ -180,6 +188,11 @@ export function ProductInventory({
     null,
   );
   const scope = JSON.stringify([authScopeKey, businessId]);
+  const openingNeedsConfirmation = requiresOpeningConfirmation(
+    preview,
+    supplies,
+  );
+  const countConfirmed = openingConfirmed(openingConfirmation, scope, paste);
   const [movementNotice, setMovementNotice] = useState("");
   const [pendingMovement, setPendingMovement] =
     useState<businessInventory.ConfirmedStockMovement | null>(
@@ -404,6 +417,7 @@ export function ProductInventory({
     setPaste("");
     setPreview([]);
     setSupplyValue(undefined);
+    setOpeningConfirmation(undefined);
     setMessage(count + " ürün kaydedildi.");
     try {
       await load();
@@ -438,6 +452,27 @@ export function ProductInventory({
           </Pressable>
         )}
       </View>
+      {access.manage && loaded && !selected && !pendingImport && (
+        <ProductQuickCreate
+          key={scope}
+          busy={busy}
+          canWriteCost={access.writeCost}
+          onConfirm={(draft) =>
+            void run(async () => {
+              if (pendingImportStore.has(scope)) {
+                setMessage("Bekleyen ürün kaydını önce doğrula.");
+                return;
+              }
+              const command = businessInventory.prepareProductImport(
+                businessId,
+                randomUUID(),
+                draft.paste,
+              );
+              await submitImport({ ...command, products: [draft.row] });
+            })
+          }
+        />
+      )}
       {access.manage && !selected && (
         <MyProofs
           key={scope}
@@ -1228,6 +1263,7 @@ export function ProductInventory({
                     : "Adet ve gramla sarf açılışı",
                   async () => {
                     setSupplies(!supplies);
+                    setOpeningConfirmation(undefined);
                     editCount(undefined);
                     setSupplyValue(undefined);
                     setPreview([]);
@@ -1262,6 +1298,7 @@ export function ProductInventory({
                 value={paste}
                 onChangeText={(value) => {
                   setPaste(value);
+                  setOpeningConfirmation(undefined);
                   editCount(undefined);
                   setSupplyValue(undefined);
                   setPreview([]);
@@ -1272,6 +1309,7 @@ export function ProductInventory({
               />
               {!countEdit &&
                 button("Ürün listesini önizle", async () => {
+                  setOpeningConfirmation(undefined);
                   try {
                     if (supplies) {
                       const { products, ...values } =
@@ -1306,7 +1344,9 @@ export function ProductInventory({
                   <Text style={styles.heading}>
                     {countEdit
                       ? "Sayım düzenleniyor"
-                      : preview.length + " ürün eklenmeye hazır"}
+                      : openingNeedsConfirmation && !countConfirmed
+                        ? "Açılış taslağı · fiziki sayım bekliyor"
+                        : preview.length + " ürün eklenmeye hazır"}
                   </Text>
                   {supplies &&
                     access.writeCost &&
@@ -1428,6 +1468,7 @@ export function ProductInventory({
                           disabled={busy}
                           style={{ minHeight: 44, justifyContent: "center" }}
                           onPress={() => {
+                            setOpeningConfirmation(undefined);
                             const cells = paste
                               .replace(/\r\n?/g, "\n")
                               .split("\n")
@@ -1497,6 +1538,7 @@ export function ProductInventory({
                                 countEdit.loose,
                               );
                               setPaste(input);
+                              setOpeningConfirmation(undefined);
                               setPreview(opening.products);
                               setSupplyValue(
                                 supplyReview(opening, supplyValue?.origin),
@@ -1528,8 +1570,43 @@ export function ProductInventory({
                     Yeni ürünler işletmeye özel kaydedilir. Müşteri
                     görünürlüğünü ürün kartından açabilirsin.
                   </Text>
+                  {openingNeedsConfirmation && !countEdit && (
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{
+                        checked: countConfirmed,
+                        disabled: busy,
+                      }}
+                      disabled={busy}
+                      onPress={() =>
+                        setOpeningConfirmation(
+                          countConfirmed ? undefined : { scope, source: paste },
+                        )
+                      }
+                      style={{
+                        minHeight: 44,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 9,
+                      }}
+                    >
+                      <Text style={{ color: palette.lavender, fontSize: 20 }}>
+                        {countConfirmed ? "☑" : "☐"}
+                      </Text>
+                      <Text style={{ flex: 1 }}>
+                        Fiziksel sayımı yaptım; miktarları ve varsa açık
+                        ambalajları kontrol ettim.
+                      </Text>
+                    </Pressable>
+                  )}
                   {!countEdit &&
+                    (!openingNeedsConfirmation || countConfirmed) &&
                     button("Önizlenen ürünleri onayla ve kaydet", async () => {
+                      if (
+                        openingNeedsConfirmation &&
+                        !openingConfirmed(openingConfirmation, scope, paste)
+                      )
+                        return;
                       const command =
                         pendingImportStore.get(scope) ??
                         businessInventory.prepareProductImport(

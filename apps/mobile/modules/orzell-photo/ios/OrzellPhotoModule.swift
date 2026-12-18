@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import CoreGraphics
 import UniformTypeIdentifiers
+import Vision
 
 private enum PhotoError: Error { case invalidSource, encodingFailed }
 
@@ -41,6 +42,34 @@ private func frameMetrics(_ image: CGImage) -> [String: Int]? {
 public final class OrzellPhotoModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OrzellPhoto")
+    // Dedicated stock barcode capture: use local pixels only. Do not return image data.
+    AsyncFunction("scanProductBarcode") { (uri: String) -> String? in
+      let fm = FileManager.default
+      guard let url = URL(string: uri), url.isFileURL else { throw PhotoError.invalidSource }
+      let input = url.resolvingSymlinksInPath().standardizedFileURL
+      let cache = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].resolvingSymlinksInPath().standardizedFileURL
+      guard input.path.hasPrefix(cache.path + "/") else { throw PhotoError.invalidSource }
+      let info = try input.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+      guard info.isRegularFile == true, let bytes = info.fileSize, (1...41943040).contains(bytes),
+            let source = CGImageSourceCreateWithURL(input as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int,
+            height > 0, width > 0, width <= 64000000 / height else {
+        throw PhotoError.invalidSource
+      }
+      let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: 2400]
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+        throw PhotoError.encodingFailed
+      }
+      let request = VNDetectBarcodesRequest()
+      request.symbologies = [.ean8, .ean13]
+      try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+      guard let results = request.results, results.count == 1 else { return nil }
+      return results.first?.payloadStringValue
+    }.runOnQueue(DispatchQueue(label: "app.orzell.product.barcode", qos: .userInitiated))
     AsyncFunction("encode") { (uri: String, maxEdge: Int, quality: Double) -> [String: Any] in
       let fm = FileManager.default
       guard let url = URL(string: uri), url.isFileURL,
