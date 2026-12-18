@@ -19,10 +19,7 @@ export async function listSalons(api: Api) {
     )
       throw new Error("İşletme doğrulanamadı.");
     const grantedAt = row.grantedAt;
-    if (
-      grantedAt !== undefined &&
-      (typeof grantedAt !== "string" || !Number.isFinite(Date.parse(grantedAt)))
-    )
+    if (grantedAt !== undefined && !validGrantTime(grantedAt))
       throw new Error("Yetki dönemi doğrulanamadı.");
     return {
       id: row.id,
@@ -117,7 +114,14 @@ export async function listOperators(api: Api, businessId: string) {
     const row = object(item);
     if (!resourceId(row.id) || typeof row.email !== "string")
       throw new Error("Operatör doğrulanamadı.");
-    return { id: row.id, email: row.email };
+    const grantedAt = row.grantedAt;
+    if (grantedAt !== undefined && !validGrantTime(grantedAt))
+      throw new Error("Yetki dönemi doğrulanamadı.");
+    return {
+      id: row.id,
+      email: row.email,
+      ...(grantedAt ? { grantedAt } : {}),
+    };
   });
 }
 export async function grant(api: Api, businessId: string, email: string) {
@@ -136,11 +140,28 @@ export async function grant(api: Api, businessId: string, email: string) {
   )
     throw new Error("Yetki kaydı doğrulanamadı.");
 }
-export async function revoke(api: Api, businessId: string, userId: string) {
+function validGrantTime(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString() === value
+  );
+}
+export async function revoke(
+  api: Api,
+  businessId: string,
+  userId: string,
+  grantedAt?: string,
+) {
+  if (grantedAt !== undefined && !validGrantTime(grantedAt))
+    throw new Error("Yetki dönemi doğrulanamadı.");
   if (!resourceId(userId)) throw new Error("Operatör seçin.");
   const response = object(
     await api.request<unknown>(
-      path(businessId) + "/operators/" + userId,
+      path(businessId) +
+        "/operators/" +
+        userId +
+        (grantedAt ? "?grantedAt=" + encodeURIComponent(grantedAt) : ""),
       "DELETE",
     ),
   );

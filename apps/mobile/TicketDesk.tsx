@@ -258,18 +258,94 @@ export function TicketOperatorSettings({
   const [rows, setRows] =
     useState<Awaited<ReturnType<typeof ticketDesk.listOperators>>>();
   const [email, setEmail] = useState("");
-  const load = async () =>
-    setRows(await ticketDesk.listOperators(api, businessId));
+  type Change =
+    | { kind: "grant"; email: string }
+    | { kind: "revoke"; email: string; id: string; grantedAt: string };
+  const [review, setReview] = useState<Change>();
+  const [notice, setNotice] = useState("");
+  const load = async () => {
+    setReview(undefined);
+    setRows(undefined);
+    const latest = await ticketDesk.listOperators(api, businessId);
+    setRows(latest);
+    setNotice(latest.length ? "" : "Adisyon yetkisi verilmiş hesap yok.");
+    return latest;
+  };
+  async function apply(change: Change) {
+    setReview(undefined);
+    setRows(undefined);
+    setEmail("");
+    setNotice(
+      "İşlem sonucu doğrulanamadı. Yeniden işlem yapmadan önce yetkileri kontrol edin.",
+    );
+    try {
+      if (change.kind === "grant")
+        await ticketDesk.grant(api, businessId, change.email);
+      else
+        await ticketDesk.revoke(api, businessId, change.id, change.grantedAt);
+    } catch (error) {
+      // Never replay an uncertain write. Only a fresh owner-scoped list can show the current state.
+      try {
+        await load();
+      } catch {
+        throw error;
+      }
+      setNotice(
+        "İşlem onayı alınamadı. Güncel yetkileri aşağıda kontrol edin.",
+      );
+      throw error;
+    }
+    const latest = await load();
+    const matches =
+      change.kind === "grant"
+        ? latest.some((row) => row.email.trim().toLowerCase() === change.email)
+        : !latest.some((row) => row.id === change.id);
+    setNotice(
+      matches
+        ? change.kind === "grant"
+          ? "Adisyon yetkisi doğrulandı."
+          : "Yetkinin kaldırıldığı doğrulandı."
+        : "Yetkiler değişti. Güncel listeyi kontrol edin.",
+    );
+  }
   return (
     <View style={{ gap: 10 }}>
       <Text accessibilityRole="header" style={{ fontWeight: "700" }}>
         Adisyon yetkileri
       </Text>
-      {!rows ? (
+      {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
+      {review ? (
+        <View style={{ gap: 8 }}>
+          <Text selectable>{review.email}</Text>
+          <Text>
+            {review.kind === "grant"
+              ? "Bu hesaba adisyon ve sarf girişi yetkisi verilecek. Bu yetki müşteri kartı, maliyet, kasa ve finans erişimi sağlamaz."
+              : "Bu hesabın adisyon ve sarf erişimi kaldırılacak."}
+          </Text>
+          <ActionButton
+            disabled={busy}
+            title={
+              review.kind === "grant"
+                ? "Yetki vermeyi onayla"
+                : "Yetkiyi kaldırmayı onayla"
+            }
+            onPress={() => void run(() => apply(review))}
+          />
+          <ActionButton
+            disabled={busy}
+            title="Vazgeç"
+            onPress={() => setReview(undefined)}
+          />
+        </View>
+      ) : !rows ? (
         <ActionButton
           disabled={busy}
           title="Adisyon yetkilerini aç"
-          onPress={() => void run(load)}
+          onPress={() =>
+            void run(async () => {
+              await load();
+            })
+          }
         />
       ) : (
         <>
@@ -295,11 +371,26 @@ export function TicketOperatorSettings({
           />
           <ActionButton
             disabled={busy || !email.trim()}
-            title="Adisyon yetkisi ver"
+            title="Yetkiyi gözden geçir"
+            onPress={() => {
+              const normalized = email.trim().toLowerCase();
+              if (
+                rows.some(
+                  (row) => row.email.trim().toLowerCase() === normalized,
+                )
+              ) {
+                setNotice("Bu hesap zaten yetkili.");
+                return;
+              }
+              setNotice("");
+              setReview({ kind: "grant", email: normalized });
+            }}
+          />
+          <ActionButton
+            disabled={busy}
+            title="Yetkileri yenile"
             onPress={() =>
               void run(async () => {
-                await ticketDesk.grant(api, businessId, email);
-                setEmail("");
                 await load();
               })
             }
@@ -308,15 +399,23 @@ export function TicketOperatorSettings({
             <View key={row.id} style={{ gap: 6 }}>
               <Text>{row.email}</Text>
               <ActionButton
-                disabled={busy}
-                title="Yetkiyi kaldır"
-                accessibilityLabel={row.email + " yetkisini kaldır"}
-                onPress={() =>
-                  void run(async () => {
-                    await ticketDesk.revoke(api, businessId, row.id);
-                    await load();
-                  })
+                disabled={busy || !row.grantedAt}
+                title={
+                  row.grantedAt
+                    ? "Yetkiyi kaldır"
+                    : "Yetki dönemi doğrulanamadı"
                 }
+                accessibilityLabel={row.email + " yetkisini kaldır"}
+                onPress={() => {
+                  if (!row.grantedAt) return;
+                  setNotice("");
+                  setReview({
+                    kind: "revoke",
+                    id: row.id,
+                    email: row.email,
+                    grantedAt: row.grantedAt,
+                  });
+                }}
               />
             </View>
           ))}

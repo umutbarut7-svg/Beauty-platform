@@ -1434,7 +1434,27 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     } finally {
       await db.appointment.delete({ where: { id: nextVisit.id } });
     }
-    await client.request(desk + "/operators/" + customer.id, "DELETE");
+    const operators = await client.request<{
+      items: { id: string; grantedAt: string }[];
+    }>(desk + "/operators");
+    const activeGrant = operators.items.find(
+      (item) => item.id === customer.id,
+    )!;
+    const remove = (time: string) =>
+      client.request(
+        desk +
+          "/operators/" +
+          customer.id +
+          "?grantedAt=" +
+          encodeURIComponent(time),
+        "DELETE",
+      );
+    await expect(remove("invalid")).rejects.toMatchObject({ status: 400 });
+    await expect(
+      remove(new Date(Date.parse(activeGrant.grantedAt) - 1).toISOString()),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await visitor.request(lookup)).toEqual(proof);
+    await remove(activeGrant.grantedAt);
     await expect(
       visitor.request(operatorMaterials, "POST", materialPayload),
     ).rejects.toMatchObject({ status: 403 });

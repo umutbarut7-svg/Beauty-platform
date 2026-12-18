@@ -217,10 +217,16 @@ export class TicketDeskController {
     await this.assertOwner(user, businessId, this.db);
     const grants = await this.db.ticketOperator.findMany({
       where: { businessId, user: { accountDeletedAt: null } },
-      select: { user: { select: { id: true, email: true } } },
+      select: { createdAt: true, user: { select: { id: true, email: true } } },
       orderBy: { userId: "asc" },
     });
-    return { businessId, items: grants.map((item) => item.user) };
+    return {
+      businessId,
+      items: grants.map((item) => ({
+        ...item.user,
+        grantedAt: item.createdAt.toISOString(),
+      })),
+    };
   }
 
   @Post(":businessId/operators")
@@ -268,12 +274,26 @@ export class TicketDeskController {
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Param("userId", ResourceIdPipe) userId: string,
+    @Query("grantedAt") grantedAt?: string,
   ) {
+    if (
+      grantedAt !== undefined &&
+      (typeof grantedAt !== "string" ||
+        !Number.isFinite(Date.parse(grantedAt)) ||
+        new Date(grantedAt).toISOString() !== grantedAt)
+    )
+      throw new BadRequestException("Invalid grant period");
     return this.db.$transaction(async (tx: PrismaService) => {
       await this.assertOwner(user, businessId, tx);
       const result = await tx.ticketOperator.deleteMany({
-        where: { businessId, userId },
+        where: {
+          businessId,
+          userId,
+          ...(grantedAt ? { createdAt: new Date(grantedAt) } : {}),
+        },
       });
+      if (grantedAt && !result.count)
+        throw new ConflictException("Ticket access changed");
       if (result.count)
         await this.audit(
           tx,
