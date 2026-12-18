@@ -1,5 +1,12 @@
 import { expect, it, vi } from "vitest";
-import { apply, preview, parse, reconcile } from "./salon-import.js";
+import {
+  apply,
+  preview,
+  parse,
+  reconcile,
+  prepareCustomerBatches,
+  customerImportReview,
+} from "./salon-import.js";
 import type { Hour, Schedule } from "./business-schedule.js";
 const team = "Test\tKişi\tİsim\tMerkez\tEVET";
 it("rejects ambiguous personnel and invalid or duplicate service rows before a request", () => {
@@ -402,4 +409,51 @@ it("rejects a receipt with a mismatched tenant, sheet, digest or committed count
       "Aktarım doğrulaması eşleşmedi.",
     );
   }
+});
+
+it("validates a complete 646-row synthetic customer sheet locally, preserving every bounded server batch", () => {
+  const rows = Array.from({ length: 646 }, (_, i) =>
+    i % 3 === 0
+      ? ["Synthetic", "Customer" + i, "", "", "SADECE_CRM"].join("\t")
+      : ["Synthetic", "Customer" + i, "", "fixture" + i + "@example.test"].join(
+          "\t",
+        ),
+  );
+  const sheet = rows.join("\r\n");
+  const prepared = prepareCustomerBatches(sheet);
+  expect(prepared.total).toBe(646);
+  expect(prepared.batches).toHaveLength(13);
+  expect(prepared.batches[0]).toMatchObject({ from: 1, to: 50 });
+  expect(prepared.batches[12]).toMatchObject({ from: 601, to: 646 });
+  expect(prepared.batches.flatMap((batch) => batch.input.split("\n"))).toEqual(
+    rows,
+  );
+  for (const batch of prepared.batches)
+    expect(parse("Müşteriler", batch.input)).toHaveLength(
+      batch.to - batch.from + 1,
+    );
+  expect(() => parse("Müşteriler", sheet)).toThrow();
+  const last = prepared.batches[12]!;
+  const labels = parse("Müşteriler", last.input).map((r) => "+ " + r.label);
+  const masked = customerImportReview(last.input, labels, last.from);
+  expect(masked[0]).toContain("601. satır");
+  expect(masked.join(" ")).not.toContain("Synthetic");
+  expect(masked.join(" ")).not.toContain("@example.test");
+});
+
+it("refuses cross-batch duplicate contacts or ambiguous contactless identities before any import", () => {
+  const rows = Array.from({ length: 51 }, (_, i) =>
+    ["Synthetic", "Customer" + i, "", "fixture" + i + "@example.test"].join(
+      "\t",
+    ),
+  );
+  rows[50] = "Another\tCustomer\t\tFIXTURE0@example.test";
+  expect(() => prepareCustomerBatches(rows.join("\n"))).toThrow(
+    /51. satır.*tekrarlanıyor/,
+  );
+  rows[0] = "Synthetic\tContactless\t\t\tSADECE_CRM";
+  rows[50] = "synthetic\tCONTACTLESS\t\tother@example.test";
+  expect(() => prepareCustomerBatches(rows.join("\n"))).toThrow(
+    /51. satır.*elle doğrulayın/,
+  );
 });

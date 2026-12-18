@@ -99,17 +99,27 @@ export function customerPhoneAliases(phone: string) {
   return [phone, "90" + local, "0090" + local, "0" + local, local];
 }
 export function parse(sheet: Sheet, input: string) {
+  return parseRows(sheet, input, limit(sheet), 30_000);
+}
+function parseRows(
+  sheet: Sheet,
+  input: string,
+  maxRows: number,
+  maxChars: number,
+) {
   const lines = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
   if (
     !sheets.includes(sheet) ||
-    lines.length > limit(sheet) ||
+    lines.length > maxRows ||
     !input.trim() ||
-    input.length > 30000
+    input.length > maxChars
   )
     throw new Error(
       "Bir sayfadan 1–" +
-        limit(sheet) +
-        " satır girin (en fazla 30.000 karakter).",
+        maxRows +
+        " satır girin (en fazla " +
+        maxChars.toLocaleString("tr-TR") +
+        " karakter).",
     );
   const seen = new Set<string>();
   const customerNames = new Set<string>();
@@ -294,6 +304,69 @@ export function parse(sheet: Sheet, input: string) {
           e
         : values.slice(0, width).join(" · "),
     };
+  });
+}
+export type CustomerBatch = { input: string; from: number; to: number };
+// Local-only full sheet validation. Server transaction and payload limits
+// remain unchanged. No batch is sent until the owner previews it individually.
+export function prepareCustomerBatches(input: string) {
+  const rows = parseRows("Müşteriler", input, 1000, 600_000);
+  const lines = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
+  const batches: CustomerBatch[] = [];
+  let from = 0;
+  for (let i = 0; i < lines.length;) {
+    let count = 0,
+      size = 0;
+    while (i + count < lines.length && count < limit("Müşteriler")) {
+      const next = lines[i + count]!.length + (count ? 1 : 0);
+      if (size + next > 30_000) break;
+      size += next;
+      count++;
+    }
+    if (!count) throw new Error(i + 1 + ". satır · Aktarım sınırını aşıyor.");
+    const batchInput = lines.slice(i, i + count).join("\n");
+    parse("Müşteriler", batchInput);
+    batches.push({ input: batchInput, from: from + 1, to: from + count });
+    from += count;
+    i += count;
+  }
+  if (from !== rows.length) throw new Error("Aktarım satırları doğrulanamadı.");
+  return { total: rows.length, batches };
+}
+
+// No raw customer names or contact addresses enter a rendered preview label.
+// Validate the server row ordering against the exact local draft.
+export function customerImportReview(
+  input: string,
+  labels: string[],
+  firstRow = 1,
+) {
+  const rows = parse("Müşteriler", input);
+  if (
+    rows.length !== labels.length ||
+    !Number.isInteger(firstRow) ||
+    firstRow < 1
+  )
+    throw new Error("Önizlemeyi yenileyin.");
+  return rows.map((row, i) => {
+    const label = labels[i],
+      added = label === "+ " + row.label;
+    if (!added && label !== "Mevcut · " + row.label)
+      throw new Error("Önizlemeyi yenileyin.");
+    const contact = [
+      row.c ? "Telefon ••" + row.c.slice(-2) : "",
+      row.d ? "E-posta var" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      firstRow +
+      i +
+      ". satır · " +
+      (added ? "Yeni" : "Mevcut") +
+      " · " +
+      (contact || "İletişim yok · Yalnız işletme CRM")
+    );
   });
 }
 type Preview = {

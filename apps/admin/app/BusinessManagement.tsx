@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StaffPortraitForm } from "./StaffPortraitForm";
 import { ServiceMaterialRecipeEditor } from "./ServiceMaterialRecipeEditor";
 import {
   salonImport as setup,
+  ApiError,
   bookingBasket,
   businessWeek as weekPlan,
   portfolio,
@@ -916,95 +917,393 @@ function SetupImport({
   const [input, edit] = useState("");
   const [notice, notify] = useState("");
   const [plan, set] = useState<Awaited<ReturnType<typeof setup.preview>>>();
+  const [queue, setQueue] = useState<{
+    remaining: setup.CustomerBatch[];
+    total: number;
+    done: number;
+    added: number;
+  }>();
+  const [pending, setPending] = useState<setup.ImportReceipt>();
+  const [receiptChecked, setReceiptChecked] = useState(false);
+  const [history, setHistory] =
+    useState<Awaited<ReturnType<typeof setup.readImportHistory>>>();
+  const draftVersion = useRef(0);
+  const operationLock = useRef(false);
+  // A customer draft lives only in the visible, scoped panel. Never restore
+  // a private draft or a late preview after a tab switch or panel close.
+  function clearPrivateDraft() {
+    draftVersion.current++;
+    edit("");
+    set(undefined);
+    setQueue(undefined);
+    setHistory(undefined);
+  }
+  useEffect(() => {
+    if (sheet !== "Müşteriler") return;
+    function hide() {
+      if (document.visibilityState !== "visible") {
+        clearPrivateDraft();
+        notify(
+          "Gizlilik için müşteri taslağı temizlendi. Varsa aktarım sonucunu doğrulayın.",
+        );
+      }
+    }
+    function pageHide() {
+      clearPrivateDraft();
+    }
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", pageHide);
+    function pageShow(event: PageTransitionEvent) {
+      if (event.persisted) clearPrivateDraft();
+    }
+    window.addEventListener("pageshow", pageShow);
+    return () => {
+      draftVersion.current++;
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", pageHide);
+      window.removeEventListener("pageshow", pageShow);
+    };
+  }, [sheet]);
   const reset = (value: string) => {
+    draftVersion.current++;
     edit(value);
     set(undefined);
+    setQueue(undefined);
+    setHistory(undefined);
     notify("");
   };
-  async function action() {
-    notify("");
-    if (!plan) {
-      try {
-        const next = await setup.preview(api, businessId, sheet, input);
-        set(next);
-        notify(
-          next.count
-            ? next.count + " satır eklenecek."
-            : "Tüm satırlar kayıtlı.",
-        );
-      } catch (error) {
-        notify(error instanceof Error ? error.message : "Önizleme alınamadı.");
-        throw error;
-      }
-      return;
+  const batch = queue?.remaining[0];
+  const activeInput = batch?.input ?? input;
+  async function refreshAfter(count: number) {
+    try {
+      await reload();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      notify(
+        count +
+          " satır aktarıldı. Liste yenilenemedi; aktarımı tekrarlamadan kayıtları kontrol edin.",
+      );
     }
-    set(undefined);
-    notify("Sonuç kesinleşmedi. Kayıtları yeniden önizleyin.");
-    await setup.apply(api, businessId, plan);
-    edit("");
-    notify(plan.count + " satır aktarıldı.");
-    await reload();
   }
-  const title = plan ? "Aktarımı onayla" : "Önizle";
-  const hint = setup.guidance(sheet);
+  function advance(count: number) {
+    if (!queue || !batch) return;
+    const remaining = queue.remaining.slice(1);
+    const done = batch.to,
+      added = queue.added + count;
+    set(undefined);
+    setQueue(
+      remaining.length ? { ...queue, remaining, done, added } : undefined,
+    );
+    notify(
+      done +
+        "/" +
+        queue.total +
+        " satır incelendi · " +
+        added +
+        " yeni müşteri kaydedildi." +
+        (remaining.length
+          ? " Sonraki grubu ayrı önizleyin."
+          : " Liste tamamlandı."),
+    );
+  }
+  async function action() {
+    if (pending || operationLock.current) return;
+    operationLock.current = true;
+    try {
+      notify("");
+      setHistory(undefined);
+      if (sheet === "Müşteriler" && !queue) {
+        try {
+          const prepared = setup.prepareCustomerBatches(input);
+          setQueue({
+            remaining: prepared.batches,
+            total: prepared.total,
+            done: 0,
+            added: 0,
+          });
+          edit("");
+          notify(
+            prepared.total +
+              " satır yerel olarak doğrulandı · " +
+              prepared.batches.length +
+              " ayrı onay grubu. Henüz hiçbir satır sunucuya gönderilmedi.",
+          );
+        } catch (error) {
+          notify(
+            error instanceof Error
+              ? error.message
+              : "Müşteri listesi doğrulanamadı.",
+          );
+        }
+        return;
+      }
+      if (!plan) {
+        const version = draftVersion.current;
+        try {
+          const next = await setup.preview(api, businessId, sheet, activeInput);
+          if (version !== draftVersion.current) return;
+          if (sheet === "Müşteriler")
+            next.labels = setup.customerImportReview(
+              activeInput,
+              next.labels,
+              batch?.from,
+            );
+          set(next);
+          notify(
+            next.count
+              ? next.count + " satır eklenecek."
+              : "Tüm satırlar kayıtlı.",
+          );
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) throw error;
+          if (version === draftVersion.current)
+            notify(
+              error instanceof Error ? error.message : "Önizleme alınamadı.",
+            );
+        }
+        return;
+      }
+      if (
+        plan.businessId !== businessId ||
+        plan.sheet !== sheet ||
+        plan.input !== activeInput
+      ) {
+        reset("");
+        notify("Satırlar değişti. Yeniden önizleyin.");
+        return;
+      }
+      if (sheet === "Müşteriler") {
+        if (!batch || !queue || !plan.digest) return;
+        if (!plan.count) {
+          advance(0);
+          return;
+        }
+        const version = draftVersion.current;
+        const receipt = {
+          businessId,
+          sheet,
+          digest: plan.digest,
+          count: plan.count,
+        };
+        setPending(receipt);
+        setReceiptChecked(false);
+        set(undefined);
+        // The active raw batch is held only by this confirmed request, not a
+        // receipt or retry button. Remaining batches stay only in visible memory.
+        setQueue({ ...queue, remaining: queue.remaining.slice(1) });
+        notify("Sonuç kesinleşene kadar yeni aktarım başlatmayın.");
+        try {
+          await setup.apply(api, businessId, plan);
+        } catch (error) {
+          clearPrivateDraft();
+          notify(
+            "Aktarım sonucu kesinleşmedi. Yazmayı tekrarlamadan işlem koduyla doğrulayın.",
+          );
+          if (error instanceof ApiError && error.status === 401) throw error;
+          return;
+        }
+        setPending(undefined);
+        if (version === draftVersion.current) advance(plan.count);
+        else
+          notify(
+            plan.count + " satır aktarıldı; kalan özel taslak temizlendi.",
+          );
+        await refreshAfter(plan.count);
+        return;
+      }
+      set(undefined);
+      notify("Sonuç kesinleşmedi. Kayıtları yeniden önizleyin.");
+      await setup.apply(api, businessId, plan);
+      edit("");
+      notify(plan.count + " satır aktarıldı.");
+      await refreshAfter(plan.count);
+    } finally {
+      operationLock.current = false;
+    }
+  }
+  async function verifyReceipt() {
+    if (!pending || operationLock.current) return;
+    operationLock.current = true;
+    try {
+      const confirmed = await setup.reconcile(api, businessId, pending);
+      if (!confirmed) {
+        setReceiptChecked(true);
+        notify(
+          "Başarı doğrulanamadı. Yeniden onaylamadan güncel kayıtları önizleyin.",
+        );
+        return;
+      }
+      setPending(undefined);
+      notify(
+        pending.count +
+          " satırın aktarımı doğrulandı. Kalan listeyi yeniden hazırlayın.",
+      );
+      await refreshAfter(pending.count);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      notify("Aktarım doğrulanamadı; yazma isteği tekrarlanmadı.");
+    } finally {
+      operationLock.current = false;
+    }
+  }
+  async function recent() {
+    const version = draftVersion.current;
+    try {
+      const page = await setup.readImportHistory(api, businessId, sheet);
+      if (version === draftVersion.current) setHistory(page);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      notify("Aktarım geçmişi okunamadı.");
+    }
+  }
+  const title =
+    sheet === "Müşteriler" && !queue
+      ? "Listeyi hazırla"
+      : plan
+        ? plan.count
+          ? "Aktarımı onayla"
+          : "Grubu tamamla"
+        : "Önizle";
+  const hint =
+    sheet === "Müşteriler"
+      ? "Excel’den başlıksız en fazla 1.000 satırı yapıştırın. Telefon/e-posta yoksa SADECE_CRM sütununu açıkça ekleyin. Liste önce yerel doğrulanır; 50 satıra kadar her grup ayrı sunucu önizlemesi ve onay gerektirir."
+      : setup.guidance(sheet);
 
   return (
-    <details>
+    <details
+      onToggle={(e) => {
+        if (!e.currentTarget.open && sheet === "Müşteriler")
+          clearPrivateDraft();
+      }}
+    >
       <summary>Toplu salon aktarımı</summary>
-      <p>{hint}</p>
-      <label>
-        Aktarım sayfası
-        <select
-          value={sheet}
-          disabled={busy}
-          onChange={(e) => {
-            choose(e.target.value as setup.Sheet);
-            reset("");
-          }}
-        >
-          {setup.sheets.map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>
-      </label>
-      {sheet === "Hizmetler" && <p>{setup.modelHint}</p>}
-      <label>
-        {setup.formats[sheet]}
-        <textarea
-          rows={5}
-          disabled={busy}
-          value={input}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(e) => reset(e.target.value)}
-        />
-      </label>
-      {plan?.groups
-        ? plan.groups.map((group, i) => (
-            <details key={i}>
-              <summary>{group.title}</summary>
-              <ol>
-                {group.items.map((item, j) => (
-                  <li key={j}>{item}</li>
-                ))}
-              </ol>
-            </details>
-          ))
-        : plan && (
+      {pending ? (
+        <>
+          <p>
+            Aktarım sonucu · {pending.count} yeni satır ·{" "}
+            {pending.digest?.slice(0, 12)}
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(verifyReceipt)}
+          >
+            Aktarım sonucunu doğrula
+          </button>
+          {receiptChecked && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setPending(undefined);
+                clearPrivateDraft();
+                notify(
+                  "Yazma tekrarlanmadı. Güncel kayıtları yeniden önizleyin.",
+                );
+              }}
+            >
+              Sonucu kesinleştirmeden yeni önizlemeye dön
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p>{hint}</p>
+          <label>
+            Aktarım sayfası
+            <select
+              value={sheet}
+              disabled={busy}
+              onChange={(e) => {
+                choose(e.target.value as setup.Sheet);
+                reset("");
+              }}
+            >
+              {setup.sheets.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          {sheet === "Hizmetler" && <p>{setup.modelHint}</p>}
+          {sheet === "Müşteriler" && queue ? (
+            <>
+              <p>
+                {queue.done}/{queue.total} incelendi · {queue.added} yeni kayıt
+              </p>
+              {batch && (
+                <p>
+                  Grup: {batch.from}–{batch.to}. satırlar
+                </p>
+              )}
+              <button type="button" disabled={busy} onClick={() => reset("")}>
+                Özel taslağı temizle
+              </button>
+            </>
+          ) : (
+            <label>
+              {setup.formats[sheet]}
+              <textarea
+                rows={5}
+                disabled={busy}
+                value={input}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={sheet === "Müşteriler" ? 600000 : 30000}
+                onChange={(e) => reset(e.target.value)}
+              />
+            </label>
+          )}
+          {sheet === "Müşteriler" && !queue && !input && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(recent)}
+            >
+              Son aktarım kayıtları
+            </button>
+          )}
+          {history && (
             <ol>
-              {plan.labels.map((x, i) => (
-                <li key={i}>{x}</li>
+              {history.items.map((item) => (
+                <li key={item.digest}>
+                  {item.createdAt.slice(0, 10)} · {item.count} yeni satır ·{" "}
+                  {item.digest.slice(0, 12)}
+                </li>
               ))}
             </ol>
           )}
+          {plan?.groups
+            ? plan.groups.map((group, i) => (
+                <details key={i}>
+                  <summary>{group.title}</summary>
+                  <ol>
+                    {group.items.map((item, j) => (
+                      <li key={j}>{item}</li>
+                    ))}
+                  </ol>
+                </details>
+              ))
+            : plan && (
+                <ol>
+                  {plan.labels.map((x, i) => (
+                    <li key={i}>{x}</li>
+                  ))}
+                </ol>
+              )}
+          <button
+            type="button"
+            disabled={
+              busy ||
+              (!activeInput.trim() && !queue) ||
+              (sheet !== "Müşteriler" && plan?.count === 0)
+            }
+            onClick={() => void run(action)}
+          >
+            {title}
+          </button>
+        </>
+      )}
       {notice && <p role="status">{notice}</p>}
-      <button
-        type="button"
-        disabled={busy || !input.trim() || plan?.count === 0}
-        onClick={() => void run(action)}
-      >
-        {title}
-      </button>
     </details>
   );
 }
