@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, View } from "react-native";
 import {
   visualFindingFields,
-  VISUAL_COSMETIC_SERVICE_TERMS,
+  VISUAL_TARGET_COSMETIC_SERVICE_TERMS,
   type MvpApiClient,
   type MvpCatalog,
   type MvpVisualSession,
@@ -369,29 +369,32 @@ export function DesiredLookComparisonCard({
         <View style={{ gap: 8 }}>
           <Text style={{ fontWeight: "700" }}>Hedefin için uzman seç</Text>
           <Text style={{ color: p.muted, fontSize: 13 }}>
-            İstediğin kozmetik hizmeti seç. Fotoğrafların veya AI raporun
-            uzmanla paylaşılmaz; işlem uygunluğunu uzman kendisi değerlendirir.
+            İstediğin kozmetik hizmeti kendin seç; sakal, kaş veya kirpik seçimi
+            bir AI analizi ya da uygunluk sonucu değildir. Fotoğrafların veya
+            raporun uzmanla paylaşılmaz; kişisel değerlendirmeyi uzman yapar.
           </Text>
           {!selectedService && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {VISUAL_COSMETIC_SERVICE_TERMS[session.area].map((term) => (
-                <Pressable
-                  key={term}
-                  accessibilityRole="button"
-                  disabled={busy || parentBusy}
-                  onPress={() => setSelectedService(term)}
-                  style={{
-                    minHeight: 44,
-                    borderWidth: 1,
-                    borderColor: p.border,
-                    borderRadius: 12,
-                    padding: 10,
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text>{term}</Text>
-                </Pressable>
-              ))}
+              {VISUAL_TARGET_COSMETIC_SERVICE_TERMS[session.area].map(
+                (term) => (
+                  <Pressable
+                    key={term}
+                    accessibilityRole="button"
+                    disabled={busy || parentBusy}
+                    onPress={() => setSelectedService(term)}
+                    style={{
+                      minHeight: 44,
+                      borderWidth: 1,
+                      borderColor: p.border,
+                      borderRadius: 12,
+                      padding: 10,
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Text>{term}</Text>
+                  </Pressable>
+                ),
+              )}
             </View>
           )}
           {selectedService && (

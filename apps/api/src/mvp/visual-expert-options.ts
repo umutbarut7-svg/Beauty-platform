@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service.js";
 import {
   visualCosmeticServiceTerm,
+  visualTargetCosmeticServiceTerm,
   type VisualArea,
   type VisualExpertOptions,
 } from "@beauty-platform/types";
@@ -41,6 +42,25 @@ const categories = {
     "guzellik salonu",
   ],
 };
+const targetOnlyCategories = {
+  HAIR: [
+    "sakal",
+    "sakal tasarimi",
+    "sac ve sakal",
+    "sac ve sakal tasarimi",
+    "erkek kuaforu",
+  ],
+  SKIN: [
+    "kas",
+    "kirpik",
+    "kas kirpik",
+    "kas ve kirpik",
+    "kas tasarimi",
+    "kirpik tasarimi",
+    "kas ve kirpik tasarimi",
+  ],
+  NAIL: [],
+};
 const LIMIT = 40;
 
 // Only public, verified businesses, active explicit service assignments and
@@ -53,8 +73,12 @@ export async function cosmeticExpertOptions(
   sessionId: string,
   query: string,
   acceptsTitle: ((name: string) => boolean) | undefined = undefined,
+  customerSelectedTarget = false,
 ): Promise<VisualExpertOptions> {
-  const term = visualCosmeticServiceTerm(area, query);
+  const normalizeTerm = customerSelectedTarget
+    ? visualTargetCosmeticServiceTerm
+    : visualCosmeticServiceTerm;
+  const term = normalizeTerm(area, query);
   const base = {
     area,
     sessionId,
@@ -64,6 +88,10 @@ export async function cosmeticExpertOptions(
   };
   if (!term || (acceptsTitle && !acceptsTitle(term)))
     return { ...base, status: "CONSULTATION_UNCLEAR" };
+  const categoryNames =
+    customerSelectedTarget && !visualCosmeticServiceTerm(area, term)
+      ? [...categories[area], ...targetOnlyCategories[area]]
+      : categories[area];
   const db = tx as unknown as Pick<
     Prisma.TransactionClient,
     "staffProfileService" | "appointment" | "staffRating"
@@ -75,7 +103,7 @@ export async function cosmeticExpertOptions(
         searchName: cosmeticKey(term),
         isActive: true,
         isBookable: true,
-        category: { isActive: true, searchName: { in: categories[area] } },
+        category: { isActive: true, searchName: { in: categoryNames } },
         business: { status: "ACTIVE", isPublic: true, isVerified: true },
         OR: [
           {
@@ -146,7 +174,7 @@ export async function cosmeticExpertOptions(
     .slice(0, LIMIT)
     .filter(
       (row) =>
-        visualCosmeticServiceTerm(area, row.service.name) === term &&
+        normalizeTerm(area, row.service.name) === term &&
         (!acceptsTitle || acceptsTitle(row.service.name)) &&
         (!row.service.platformSubcategory ||
           row.service.platformSubcategory.categoryId ===

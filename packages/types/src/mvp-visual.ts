@@ -129,6 +129,36 @@ export function visualCosmeticServiceTerm(area: VisualArea, query: string) {
     (label) => label.toLocaleLowerCase("tr-TR") === normalized,
   );
 }
+// Additional grooming goals chosen by the customer, never inferred from
+// hair/skin findings and never represented as a supported visual measurement.
+export const VISUAL_TARGET_COSMETIC_SERVICE_TERMS = {
+  HAIR: [
+    ...VISUAL_COSMETIC_SERVICE_TERMS.HAIR,
+    "sakal kesimi",
+    "sakal tasarımı",
+    "saç ve sakal tasarımı",
+  ],
+  SKIN: [
+    ...VISUAL_COSMETIC_SERVICE_TERMS.SKIN,
+    "kaş tasarımı",
+    "kaş şekillendirme",
+    "kaş laminasyonu",
+    "kirpik tasarımı",
+    "kirpik lifting",
+    "ipek kirpik",
+  ],
+  NAIL: VISUAL_COSMETIC_SERVICE_TERMS.NAIL,
+} as const;
+export function visualTargetCosmeticServiceTerm(
+  area: VisualArea,
+  query: string,
+) {
+  if (typeof query !== "string") return undefined;
+  const normalized = query.trim().normalize("NFC").toLocaleLowerCase("tr-TR");
+  return VISUAL_TARGET_COSMETIC_SERVICE_TERMS[area]?.find(
+    (label) => label.toLocaleLowerCase("tr-TR") === normalized,
+  );
+}
 export interface VisualExpertOptions {
   area: VisualArea;
   sessionId: string;

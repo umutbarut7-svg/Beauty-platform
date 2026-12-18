@@ -212,3 +212,40 @@ it.each([true, false])(
     expect(denied).toHaveBeenCalledTimes(live ? 0 : 1);
   },
 );
+
+it.each([
+  ["HAIR", "sakal tasarımı"],
+  ["SKIN", "kaş tasarımı"],
+  ["SKIN", "kirpik lifting"],
+] as const)(
+  "keeps the customer-selected %s grooming goal separate from the self analysis",
+  (area, term) => {
+    const self = {
+      ...session,
+      area,
+      output: { ...session.output!, searchQuery: term },
+    };
+    const target = { targetPhotoId: "target", attempts: 1, serviceTerm: term };
+    const scoped = {
+      ...result,
+      area,
+      serviceTerm: term,
+      items: [{ ...item, serviceName: term }],
+      basis: "CUSTOMER_SELECTED_TARGET_SERVICE",
+      targetPhotoId: "target",
+      attempts: 1,
+    };
+    expect(expertsPath(self, target)).toContain(
+      "service=" + encodeURIComponent(term),
+    );
+    expect(readExpertOptions(scoped, self, target).items[0]?.serviceName).toBe(
+      term,
+    );
+    const forged = { ...result, area, serviceTerm: term, items: scoped.items };
+    expect(() => readExpertOptions(forged, self)).toThrow();
+    expect(() => expertsPath({ ...self, area: "NAIL" }, target)).toThrow();
+    expect(() =>
+      expertsPath(self, { ...target, serviceTerm: "saç ekimi" }),
+    ).toThrow();
+  },
+);

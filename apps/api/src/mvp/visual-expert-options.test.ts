@@ -328,3 +328,77 @@ it("rejects unsafe target terms and revoked comparisons before/during the direct
   ).rejects.toThrow("expired");
   expect(db.staffProfileService.findMany).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ["HAIR", "sakal tasarımı", "sakal tasarimi"],
+  ["SKIN", "kaş tasarımı", "kas tasarimi"],
+  ["SKIN", "kirpik lifting", "kirpik"],
+] as const)(
+  "admits %s grooming goal %s only through the chosen target",
+  async (area, term, category) => {
+    const db = {
+      ...fixture(candidate(term)),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+        callback(db),
+      ),
+      $queryRawUnsafe: vi.fn(),
+    };
+    const visual = {
+      requireDesiredLookConsultation: vi.fn().mockResolvedValue(undefined),
+    };
+    const service = new VisualMatchesService(
+      db as never,
+      visual as never,
+      {} as never,
+    );
+    const owner = { id: "owner" } as never;
+    expect(
+      await cosmeticExpertOptions(db as never, area, "report", term),
+    ).toMatchObject({
+      status: "CONSULTATION_UNCLEAR",
+      items: [],
+    });
+    expect(db.staffProfileService.findMany).not.toHaveBeenCalled();
+    const selected = await service.targetExperts(
+      owner,
+      "report",
+      "target",
+      area,
+      "1",
+      term,
+    );
+    expect(selected).toMatchObject({
+      basis: "CUSTOMER_SELECTED_TARGET_SERVICE",
+      serviceTerm: term,
+      items: [{ staffId: "staff", serviceName: term }],
+    });
+    expect(db.staffProfileService.findMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          service: expect.objectContaining({
+            category: {
+              isActive: true,
+              searchName: { in: expect.arrayContaining([category]) },
+            },
+            business: { status: "ACTIVE", isPublic: true, isVerified: true },
+          }),
+        }),
+      }),
+    );
+    expect(visual.requireDesiredLookConsultation).toHaveBeenCalledTimes(2);
+    await expect(
+      service.targetExperts(owner, "report", "target", "NAIL", "1", term),
+    ).rejects.toMatchObject({ status: 400 });
+    for (const medical of [
+      "saç ekimi",
+      "kaş ekimi",
+      "dudak dolgusu",
+      "burun estetiği",
+    ]) {
+      await expect(
+        service.targetExperts(owner, "report", "target", area, "1", medical),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    expect(db.staffProfileService.findMany).toHaveBeenCalledTimes(1);
+  },
+);

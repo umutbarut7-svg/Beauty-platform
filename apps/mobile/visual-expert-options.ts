@@ -1,4 +1,7 @@
-import { visualCosmeticServiceTerm } from "@beauty-platform/types";
+import {
+  visualCosmeticServiceTerm,
+  visualTargetCosmeticServiceTerm,
+} from "@beauty-platform/types";
 import type {
   VisualExpertOptions,
   DesiredLookExpertScope,
@@ -30,7 +33,10 @@ export function readExpertOptions(
   target?: DesiredLookExpertScope,
 ): VisualExpertOptions {
   const row = record(raw);
-  const term = visualCosmeticServiceTerm(
+  const normalizeTerm = target
+    ? visualTargetCosmeticServiceTerm
+    : visualCosmeticServiceTerm;
+  const term = normalizeTerm(
     session.area,
     target?.serviceTerm ?? session.output?.searchQuery ?? "",
   );
@@ -67,7 +73,7 @@ export function readExpertOptions(
       !label(d.businessName) ||
       !label(d.serviceName) ||
       !label(d.staffName) ||
-      visualCosmeticServiceTerm(session.area, d.serviceName) !== term ||
+      normalizeTerm(session.area, d.serviceName) !== term ||
       !count(d.completedAppointments) ||
       !count(d.approvedPortfolioCount) ||
       !Array.isArray(d.cities) ||
@@ -128,7 +134,7 @@ export function expertsPath(
       !identifier(target.targetPhotoId) ||
       target.attempts !== session.attempts ||
       ![1, 2, 3].includes(target.attempts) ||
-      !visualCosmeticServiceTerm(session.area, target.serviceTerm)
+      !visualTargetCosmeticServiceTerm(session.area, target.serviceTerm)
     )
       throw invalid();
     return (

@@ -7,7 +7,10 @@ import type {
   VisualExpertOptions,
   DesiredLookExpertScope,
 } from "@beauty-platform/types";
-import { visualCosmeticServiceTerm } from "@beauty-platform/types";
+import {
+  visualCosmeticServiceTerm,
+  visualTargetCosmeticServiceTerm,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { StudioIcon } from "./StudioIcon";
 import {
@@ -36,10 +39,9 @@ export function VisualExpertOptionsCard({
   ) => Promise<void>;
 }) {
   const palette = useOrzellPalette();
-  const term = visualCosmeticServiceTerm(
-    session.area,
-    target?.serviceTerm ?? session.output?.searchQuery ?? "",
-  );
+  const term = (
+    target ? visualTargetCosmeticServiceTerm : visualCosmeticServiceTerm
+  )(session.area, target?.serviceTerm ?? session.output?.searchQuery ?? "");
   const [options, setOptions] = useState<VisualExpertOptions>();
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);

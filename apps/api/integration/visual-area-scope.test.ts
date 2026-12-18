@@ -565,7 +565,37 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
       "targetPhotoId",
       "truncated",
     ]);
-    for (const term of ["dudak dolgusu", "cilt bakımı", ""]) {
+    // Grooming goals are explicitly chosen by the customer, never inferred
+    // from the synthetic hair report. The current pair permission still gates them.
+    const beardOptions = await targetExperts.targetExperts(
+      a,
+      hair.session.id,
+      target.id,
+      "HAIR",
+      "1",
+      "sakal tasarımı",
+    );
+    expect(beardOptions).toMatchObject({
+      area: "HAIR",
+      sessionId: hair.session.id,
+      targetPhotoId: target.id,
+      attempts: 1,
+      serviceTerm: "sakal tasarımı",
+      basis: "CUSTOMER_SELECTED_TARGET_SERVICE",
+    });
+    expect(
+      beardOptions.items.every(
+        (item) =>
+          item.serviceName.toLocaleLowerCase("tr-TR") === "sakal tasarımı",
+      ),
+    ).toBe(true);
+    for (const term of [
+      "dudak dolgusu",
+      "saç ekimi",
+      "kaş tasarımı",
+      "cilt bakımı",
+      "",
+    ]) {
       await expect(
         targetExperts.targetExperts(
           a,
@@ -654,6 +684,16 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
         "HAIR",
         "1",
         "saç kesimi",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      targetExperts.targetExperts(
+        a,
+        hair.session.id,
+        target.id,
+        "HAIR",
+        "1",
+        "sakal tasarımı",
       ),
     ).rejects.toMatchObject({ status: 409 });
     expect(ai.compareDesiredLookForActor).toHaveBeenCalledTimes(1);

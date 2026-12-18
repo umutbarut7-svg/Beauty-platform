@@ -15,7 +15,7 @@ import type {
   VisualExpertOptions,
   DesiredLookExpertOptions,
 } from "@beauty-platform/types";
-import { visualCosmeticServiceTerm } from "@beauty-platform/types";
+import { visualTargetCosmeticServiceTerm } from "@beauty-platform/types";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
@@ -177,7 +177,7 @@ export class VisualMatchesService {
       throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
     const term =
       typeof requested === "string" && requested.length <= 100
-        ? visualCosmeticServiceTerm(area, requested)
+        ? visualTargetCosmeticServiceTerm(area, requested)
         : undefined;
     if (!term || typeof attempt !== "string" || !/^[1-3]$/.test(attempt))
       throw new BadRequestException("INVALID_TARGET_COSMETIC_SERVICE");
@@ -195,7 +195,14 @@ export class VisualMatchesService {
         attempts,
         tx,
       );
-      const options = await cosmeticExpertOptions(tx, area, id, term);
+      const options = await cosmeticExpertOptions(
+        tx,
+        area,
+        id,
+        term,
+        undefined,
+        true,
+      );
       // Expiry/policy may have changed during catalogue reads.
       await this.visual.requireDesiredLookConsultation(
         user,
