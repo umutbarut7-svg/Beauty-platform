@@ -25,7 +25,6 @@ descriptions, restricted transport, original icon, native photo module and
 unsigned build output before requesting physical-device acceptance.
 The simulator and historical delivery sections below do not close that gate.
 
-
 ## Current delivery and focused acceptance — 6 November 2026
 
 The latest recorded internal delivery is **ORZELL 1.0.0 (1151)**, application

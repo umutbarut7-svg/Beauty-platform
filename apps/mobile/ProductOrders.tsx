@@ -4,7 +4,8 @@ import { ProductPicture } from "./ProductPicture";
 import { formatPrice } from "./ui";
 import { useState, useEffect, useRef, useEffectEvent } from "react";
 import { randomUUID } from "expo-crypto";
-import { View, Pressable } from "react-native";
+import { View, Pressable, useWindowDimensions } from "react-native";
+import { compactProductCard } from "./product-card-layout";
 import { productOrders, b2bPicture } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 
@@ -36,6 +37,9 @@ export function ProductOrders(
     [recovery],
   );
   const [expanded, expand] = useState<string>();
+  const [contentWidth, setContentWidth] = useState<number>();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = compactProductCard(contentWidth ?? width, fontScale);
   const palette = useOrzellPalette();
   const reviewed =
     props.mode === "shop" ? props.catalogView?.reviewed : undefined;
@@ -83,7 +87,13 @@ export function ProductOrders(
     };
   }, [props.busy]);
   return (
-    <View style={{ gap: 12 }}>
+    <View
+      onLayout={(event) => {
+        const measured = event.nativeEvent.layout.width;
+        if (measured > 0) setContentWidth(measured);
+      }}
+      style={{ gap: 12 }}
+    >
       {state.pending && (
         <Text
           accessibilityRole="alert"
@@ -114,8 +124,9 @@ export function ProductOrders(
             <View
               style={{
                 flexDirection:
-                  expanded === card.key &&
-                  b2bPicture(card.product.publicThumbnail)
+                  compact ||
+                  (expanded === card.key &&
+                    b2bPicture(card.product.publicThumbnail))
                     ? "column"
                     : "row",
                 alignItems: "center",
@@ -146,8 +157,9 @@ export function ProductOrders(
               )}
               <View
                 style={
-                  expanded === card.key &&
-                  b2bPicture(card.product.publicThumbnail)
+                  compact ||
+                  (expanded === card.key &&
+                    b2bPicture(card.product.publicThumbnail))
                     ? { alignSelf: "stretch", marginTop: 10, gap: 4 }
                     : { flex: 1, marginLeft: 12, gap: 4 }
                 }
@@ -232,10 +244,12 @@ export function ProductOrders(
                   flexGrow: 1,
                   maxWidth: "100%",
                   flexShrink: 1,
-                  marginHorizontal: 2,
+                  marginHorizontal: card.product && compact ? 0 : 2,
+                  flexBasis: card.product && compact ? "100%" : undefined,
                   minHeight: 44,
                   justifyContent: "center",
                   paddingHorizontal: 10,
+                  paddingVertical: card.product && compact ? 6 : undefined,
                   borderRadius: 14,
                   flexDirection: "row",
                   alignItems: "center",
