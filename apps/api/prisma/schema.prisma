@@ -817,7 +817,8 @@ model BusinessCustomer {
   whatsappInboxConsent  WhatsAppInboxConsent?
   whatsappInboxMessages WhatsAppInboxMessage[]
 
-  salesTickets AppointmentTicket[]
+  salesTickets    AppointmentTicket[]
+  fullSalonSource FullSalonCustomerSource?
 
   @@unique([businessId, id])
   @@unique([businessId, phone])
@@ -826,6 +827,28 @@ model BusinessCustomer {
   @@index([businessId, createdAt])
   @@index([userCustomerId])
   @@index([businessId, preferredStaffId])
+}
+
+// One immutable opening snapshot per tenant. Contacts are historical source
+// evidence, excluded from account linkage, notifications and financial totals.
+model FullSalonCustomerSource {
+  businessId    String
+  customerId    String
+  rowNumber     Int
+  sourceTotal   Int
+  sourceDigest  String
+  rowDigest     String
+  fullName      String
+  originalPhone String
+  originalEmail String
+  fileNo        String
+  phoneDigits   String
+  contactReview Boolean
+  customer      BusinessCustomer @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Cascade)
+
+  @@id([businessId, rowNumber])
+  @@unique([businessId, customerId])
+  @@index([businessId, phoneDigits])
 }
 
 model WhatsAppInboxConsent {

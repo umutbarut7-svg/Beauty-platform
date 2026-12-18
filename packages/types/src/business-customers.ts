@@ -11,6 +11,13 @@ export type BusinessCustomer = {
   alternateEmail?: string | null;
   email?: string | null;
   phone?: string | null;
+  fullSalonSource?: {
+    rowNumber: number;
+    originalPhone: string;
+    originalEmail: string;
+    fileNo: string;
+    contactReview: boolean;
+  } | null;
   notes?: string | null;
   tags?: Array<{ tag: { id: string; name: string } }>;
 };

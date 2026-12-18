@@ -2546,6 +2546,129 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         "Existing\tClient\t\t\tSADECE_CRM",
       ),
     ).rejects.toThrow(/çakışma/);
+    // Full Salon opening: immutable source rows, not name/phone identities.
+    const workbook = [
+      salonImport.fullSalonHeaders.join("\t"),
+      ...[
+        ["Synthetic", "05550000101"],
+        ["Synthetic", "+905550000101"],
+        ["Existing Client", "05550000101"],
+        ["Single", "-"],
+        ["Synthetic Valid", "05550000222"],
+      ].map(([name, phoneValue]) => {
+        const cells = Array<string>(19).fill("-");
+        cells[0] = name!;
+        cells[5] = phoneValue!;
+        cells[7] = "EVET";
+        cells[17] = "123.45";
+        return cells.join("\t");
+      }),
+    ].join("\n");
+    const prepared = salonImport.prepareFullSalonClipboard(
+      workbook,
+      "a".repeat(64),
+    );
+    const sourceInput = prepared.batches[0]!.input;
+    const sourceLines = sourceInput.split("\n");
+    const sourceGroup1 = sourceLines.slice(0, 2).join("\n"),
+      sourceGroup2 = sourceLines.slice(2).join("\n");
+    const sourcePlan = await salonImport.preview(
+      client,
+      businessId,
+      "Müşteriler",
+      sourceGroup1,
+    );
+    expect(sourcePlan.count).toBe(2);
+    await expect(
+      salonImport.preview(visitor, businessId, "Müşteriler", sourceGroup1),
+    ).rejects.toMatchObject({ status: 403 });
+    await salonImport.apply(client, businessId, sourcePlan);
+    expect(
+      await salonImport.readFullSalonStatus(client, businessId),
+    ).toMatchObject({ total: 5, imported: 2, missingRows: [3, 4, 5] });
+    await expect(
+      salonImport.apply(client, businessId, sourcePlan),
+    ).rejects.toMatchObject({ status: 409 });
+    await salonImport.apply(
+      client,
+      businessId,
+      await salonImport.preview(client, businessId, "Müşteriler", sourceGroup2),
+    );
+    const reconciled = await salonImport.readFullSalonStatus(
+      client,
+      businessId,
+    );
+    expect(reconciled).toMatchObject({
+      total: 5,
+      imported: 5,
+      active: 5,
+      missingRows: [],
+      contactReview: 3,
+    });
+    expect(
+      await salonImport.readFullSalonStatus(vendor, supplier.businessId),
+    ).toMatchObject({ total: 0, imported: 0 });
+    await expect(
+      salonImport.readFullSalonStatus(visitor, businessId),
+    ).rejects.toMatchObject({ status: 403 });
+    const preserved = await db.fullSalonCustomerSource.findMany({
+      where: { businessId },
+      include: { customer: true },
+      orderBy: { rowNumber: "asc" },
+    });
+    expect(preserved).toHaveLength(5);
+    expect(new Set(preserved.map((p) => p.customerId)).size).toBe(5);
+    expect(preserved[0]).toMatchObject({
+      originalPhone: "05550000101",
+      customer: { firstName: "Synthetic", lastName: null, phone: null },
+    });
+    expect(preserved[1]).toMatchObject({
+      originalPhone: "+905550000101",
+      customer: { phone: null },
+    });
+    expect(preserved[2]).toMatchObject({ customer: { phone: null } });
+    expect(preserved[3]).toMatchObject({
+      customer: { firstName: "Single", lastName: null, phone: null },
+    });
+    expect(preserved[4]).toMatchObject({
+      customer: { phone: "+905550000222" },
+    });
+    expect(
+      preserved.every(
+        (p) =>
+          !p.customer.userCustomerId &&
+          !p.customer.bookingProfile &&
+          !p.customer.marketingConsent &&
+          !p.customer.smsConsent &&
+          !p.customer.emailConsent,
+      ),
+    ).toBe(true);
+    expect(
+      (await salonImport.preview(client, businessId, "Müşteriler", sourceInput))
+        .count,
+    ).toBe(0);
+    await expect(
+      salonImport.preview(
+        client,
+        businessId,
+        "Müşteriler",
+        sourceInput.replace("a".repeat(64), "b".repeat(64)),
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      salonImport.preview(
+        client,
+        businessId,
+        "Müşteriler",
+        sourceInput.replaceAll("a".repeat(64), "b".repeat(64)),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    const sourceSearch = await client.request<{ items: { id: string }[] }>(
+      base + "/customers?search=5550000101",
+    );
+    expect(sourceSearch.items.map((p) => p.id)).toEqual(
+      expect.arrayContaining(preserved.slice(0, 3).map((p) => p.customerId)),
+    );
     await expect(
       client.request(base + "/products/import", "POST", {
         idempotencyKey: randomUUID(),

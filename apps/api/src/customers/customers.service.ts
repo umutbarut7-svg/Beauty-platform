@@ -242,6 +242,7 @@ export class CustomersService {
         ? normalizePhone(search).replace(/^\+/, "")
         : "";
     const nameParts = search?.split(/\s+/) ?? [];
+    const phoneDigits = phone.replace(/\D/g, "");
     const email = search ? normalizeEmail(search) : "";
     const mode = "insensitive" as const;
     const where = {
@@ -278,6 +279,16 @@ export class CustomersService {
                 ? [
                     { phone: { startsWith: phone } },
                     { phone: { startsWith: `+${phone}` } },
+                    ...(phoneDigits.length >= 3
+                      ? [
+                          { phone: { contains: phoneDigits } },
+                          {
+                            fullSalonSource: {
+                              is: { phoneDigits: { contains: phoneDigits } },
+                            },
+                          },
+                        ]
+                      : []),
                   ]
                 : []),
             ],
@@ -302,6 +313,15 @@ export class CustomersService {
         include: {
           tags: { include: { tag: true } },
           userCustomer: { select: { user: { select: { email: true } } } },
+          fullSalonSource: {
+            select: {
+              rowNumber: true,
+              originalPhone: true,
+              originalEmail: true,
+              fileNo: true,
+              contactReview: true,
+            },
+          },
         },
       }),
       this.prisma.businessCustomer.count({ where }),
@@ -313,6 +333,15 @@ export class CustomersService {
             include: {
               tags: { include: { tag: true } };
               userCustomer: { select: { user: { select: { email: true } } } };
+              fullSalonSource: {
+                select: {
+                  rowNumber: true;
+                  originalPhone: true;
+                  originalEmail: true;
+                  fileNo: true;
+                  contactReview: true;
+                };
+              };
             };
           }>,
         ) => this.withAccountEmail(item),
@@ -341,6 +370,15 @@ export class CustomersService {
       include: {
         tags: { select: { tag: { select: { id: true, name: true } } } },
         userCustomer: { select: { user: { select: { email: true } } } },
+        fullSalonSource: {
+          select: {
+            rowNumber: true,
+            originalPhone: true,
+            originalEmail: true,
+            fileNo: true,
+            contactReview: true,
+          },
+        },
       },
     });
     if (!customer) throw new NotFoundException("Customer not found");

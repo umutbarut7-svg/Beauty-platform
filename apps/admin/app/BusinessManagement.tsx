@@ -927,6 +927,8 @@ function SetupImport({
   const [receiptChecked, setReceiptChecked] = useState(false);
   const [history, setHistory] =
     useState<Awaited<ReturnType<typeof setup.readImportHistory>>>();
+  const [fullSalonStatus, setFullSalonStatus] =
+    useState<Awaited<ReturnType<typeof setup.readFullSalonStatus>>>();
   const draftVersion = useRef(0);
   const operationLock = useRef(false);
   // A customer draft lives only in the visible, scoped panel. Never restore
@@ -937,6 +939,7 @@ function SetupImport({
     set(undefined);
     setQueue(undefined);
     setHistory(undefined);
+    setFullSalonStatus(undefined);
   }
   useEffect(() => {
     if (sheet !== "Müşteriler") return;
@@ -970,6 +973,7 @@ function SetupImport({
     set(undefined);
     setQueue(undefined);
     setHistory(undefined);
+    setFullSalonStatus(undefined);
     notify("");
   };
   const batch = queue?.remaining[0];
@@ -1014,7 +1018,18 @@ function SetupImport({
       setHistory(undefined);
       if (sheet === "Müşteriler" && !queue) {
         try {
-          const prepared = setup.prepareCustomerBatches(input);
+          const version = draftVersion.current;
+          let prepared;
+          if (setup.isFullSalonClipboard(input)) {
+            const canonical = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+            const bytes = new TextEncoder().encode(canonical);
+            const hash = await crypto.subtle.digest("SHA-256", bytes);
+            if (version !== draftVersion.current) return;
+            const digest = Array.from(new Uint8Array(hash), (b) =>
+              b.toString(16).padStart(2, "0"),
+            ).join("");
+            prepared = setup.prepareFullSalonClipboard(canonical, digest);
+          } else prepared = setup.prepareCustomerBatches(input);
           setQueue({
             remaining: prepared.batches,
             total: prepared.total,
@@ -1242,6 +1257,13 @@ function SetupImport({
           ) : (
             <label>
               {setup.formats[sheet]}
+              {sheet === "Müşteriler" && (
+                <small>
+                  Full Salon Excel: 19 sütunu başlıklarıyla birlikte kopyalayın.
+                  Kaynak satırları ayrı CRM kartları olarak korunur; açık bakiye
+                  ve SMS izni aktarılmaz.
+                </small>
+              )}
               <textarea
                 rows={5}
                 disabled={busy}
@@ -1261,6 +1283,39 @@ function SetupImport({
             >
               Son aktarım kayıtları
             </button>
+          )}
+          {sheet === "Müşteriler" && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const version = draftVersion.current;
+                    const result = await setup.readFullSalonStatus(
+                      api,
+                      businessId,
+                    );
+                    if (version === draftVersion.current)
+                      setFullSalonStatus(result);
+                  })
+                }
+              >
+                Full Salon aktarımını uzlaştır
+              </button>
+              {fullSalonStatus && (
+                <p>
+                  {fullSalonStatus.imported}/{fullSalonStatus.total} kaynak
+                  satırı · {fullSalonStatus.active} etkin CRM kartı ·{" "}
+                  {fullSalonStatus.contactReview} iletişim incelemesi ·{" "}
+                  {fullSalonStatus.missingRows.length} eksik satır.{" "}
+                  {fullSalonStatus.total &&
+                  fullSalonStatus.imported === fullSalonStatus.total
+                    ? "Kaynak satırları tamamlandı."
+                    : "Aktarım tamamlanmadı."}
+                </p>
+              )}
+            </>
           )}
           {history && (
             <ol>

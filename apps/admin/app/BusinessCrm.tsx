@@ -543,6 +543,15 @@ export function BusinessCrm({
                 </span>
                 <h4>{label(c)}</h4>
                 {c.phone && <p>{c.phone}</p>}
+                {c.fullSalonSource && (
+                  <p>
+                    Full Salon · {c.fullSalonSource.rowNumber}. kaynak satırı
+                    {!c.phone && c.fullSalonSource.originalPhone
+                      ? " · Kaynak telefon (inceleme): " +
+                        c.fullSalonSource.originalPhone
+                      : ""}
+                  </p>
+                )}
                 {btn("Müşteri kartını aç", () => open(c.id))}
               </article>
             ))}
@@ -807,6 +816,30 @@ export function BusinessCrm({
             <dd>{detail.customer.accountEmail ?? "—"}</dd>
             <dt>Alternatif e-posta</dt>
             <dd>{detail.customer.alternateEmail ?? "—"}</dd>
+            {detail.customer.fullSalonSource && (
+              <>
+                <dt>Full Salon kaynak kaydı</dt>
+                <dd>
+                  {detail.customer.fullSalonSource.rowNumber}. satır
+                  {detail.customer.fullSalonSource.fileNo
+                    ? " · Dosya: " + detail.customer.fullSalonSource.fileNo
+                    : ""}
+                </dd>
+                {detail.customer.fullSalonSource.contactReview && (
+                  <>
+                    <dt>Kaynak iletişim (doğrulanmadı)</dt>
+                    <dd>
+                      {[
+                        detail.customer.fullSalonSource.originalPhone,
+                        detail.customer.fullSalonSource.originalEmail,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </dd>
+                  </>
+                )}
+              </>
+            )}
           </dl>
           {!!detail.customer.tags?.length && (
             <p>

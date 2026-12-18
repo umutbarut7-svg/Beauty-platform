@@ -98,6 +98,192 @@ export function customerPhoneAliases(phone: string) {
   const local = phone.slice(3);
   return [phone, "90" + local, "0090" + local, "0" + local, local];
 }
+// Full Salon opening is a distinct, immutable source-row import. Contacts
+// are never identity keys on this path: repeated/invalid contacts remain
+// source evidence, not an account binding or a communication permission.
+export const fullSalonHeaders = [
+  "Müşteri Adı",
+  "TC No",
+  "Kayıt Tarihi",
+  "Dosya No",
+  "Doğum Tarihi",
+  "Cep Telefonu",
+  "Eposta",
+  "SMS Durumu",
+  "Açıklama",
+  "Grubu",
+  "Kaynağı",
+  "Temsilci",
+  "Cinsiyet",
+  "İskonto Oranı",
+  "Satış Sayısı",
+  "Toplam Satış",
+  "Randevu Sayısı",
+  "Açık Bakiye",
+  "Puan",
+] as const;
+const fullSalonMarker = "FULL_SALON_OPENING";
+const sourceValue = (value: string) => {
+  const clean = value.trim().normalize("NFC");
+  return ["", "-", "--"].includes(clean) ? "" : clean;
+};
+export function isFullSalonClipboard(input: string) {
+  return (
+    input.split(/\r?\n/, 1)[0]?.split("\t").map(key).join("\t") ===
+    fullSalonHeaders.map(key).join("\t")
+  );
+}
+export type FullSalonRow = {
+  rowNumber: number;
+  total: number;
+  digest: string;
+  fullName: string;
+  originalPhone: string;
+  originalEmail: string;
+  fileNo: string;
+  contactReview: boolean;
+};
+function fullSalonContact(phone: string, email: string) {
+  let canonicalPhone = "";
+  try {
+    canonicalPhone = phone ? customerPhone(phone) : "";
+  } catch {
+    /* source only */
+  }
+  const canonicalEmail = email.toLowerCase();
+  return {
+    phone: canonicalPhone,
+    email:
+      canonicalEmail &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(canonicalEmail) &&
+      !/^[-+=@]|\p{Cc}/u.test(canonicalEmail)
+        ? canonicalEmail
+        : "",
+  };
+}
+export function prepareFullSalonClipboard(input: string, digest: string) {
+  if (
+    input.length > 600_000 ||
+    !isFullSalonClipboard(input) ||
+    !/^[a-f0-9]{64}$/.test(digest)
+  )
+    throw new Error("Full Salon başlıklarını ve dosyayı kontrol edin.");
+  const lines = input
+    .replace(/\r\n?/g, "\n")
+    .replace(/\n+$/, "")
+    .split("\n")
+    .slice(1);
+  if (!lines.length || lines.length > 1000)
+    throw new Error("Full Salon listesi 1–1000 satır olmalı.");
+  const rows = lines.map((line, index) => {
+    const cells = line.split("\t");
+    if (cells.length !== fullSalonHeaders.length)
+      throw new Error(`${index + 1}. satır · Full Salon sütunları eksik.`);
+    const fullName = cells[0]!.trim().normalize("NFC");
+    const originalPhone = sourceValue(cells[5]!);
+    const originalEmail = sourceValue(cells[6]!);
+    const fileNo = sourceValue(cells[3]!);
+    return {
+      fullName,
+      originalPhone,
+      originalEmail,
+      fileNo,
+      ...fullSalonContact(originalPhone, originalEmail),
+    };
+  });
+  const contacts = new Map<string, number>();
+  for (const row of rows)
+    for (const contact of [row.phone, row.email].filter(Boolean))
+      contacts.set(contact, (contacts.get(contact) ?? 0) + 1);
+  const prepared = rows
+    .map((row, index) =>
+      [
+        fullSalonMarker,
+        index + 1,
+        rows.length,
+        digest,
+        row.fullName,
+        row.originalPhone,
+        row.originalEmail,
+        row.fileNo,
+        (row.originalPhone && !row.phone) ||
+        (row.originalEmail && !row.email) ||
+        [row.phone, row.email].some((c) => (contacts.get(c) ?? 0) > 1)
+          ? "REVIEW"
+          : "CLEAR",
+      ].join("\t"),
+    )
+    .join("\n");
+  return prepareCustomerBatches(prepared);
+}
+function parseFullSalonRow(values: string[], fail: (reason: string) => never) {
+  const [
+    ,
+    num = "",
+    totalText = "",
+    digest = "",
+    fullName = "",
+    originalPhone = "",
+    originalEmail = "",
+    fileNo = "",
+    review = "",
+  ] = values;
+  const rowNumber = Number(num),
+    total = Number(totalText);
+  if (
+    values.length !== 9 ||
+    !/^[1-9]\d{0,3}$/.test(num) ||
+    !/^[1-9]\d{0,3}$/.test(totalText) ||
+    rowNumber > total ||
+    total > 1000 ||
+    !/^[a-f0-9]{64}$/.test(digest) ||
+    !fullName ||
+    fullName.length > 200 ||
+    originalPhone.length > 80 ||
+    originalEmail.length > 254 ||
+    fileNo.length > 80 ||
+    [fullName, originalPhone, originalEmail, fileNo].some((v) =>
+      /\p{Cc}/u.test(v),
+    ) ||
+    !["REVIEW", "CLEAR"].includes(review)
+  )
+    fail("Full Salon kaynak satırı geçersiz.");
+  const words = fullName.split(/\s+/),
+    lastName = words.length > 1 ? words.pop()! : "",
+    firstName = words.join(" ");
+  if (firstName.length > 100 || lastName.length > 100)
+    fail("Müşteri adı alan sınırını aşıyor.");
+  const { phone, email } = fullSalonContact(originalPhone, originalEmail);
+  const contactReview =
+    review === "REVIEW" ||
+    (!!originalPhone && !phone) ||
+    (!!originalEmail && !email);
+  const fullSalon: FullSalonRow = {
+    rowNumber,
+    total,
+    digest,
+    fullName,
+    originalPhone,
+    originalEmail,
+    fileNo,
+    contactReview,
+  };
+  return {
+    a: firstName,
+    b: lastName,
+    c: contactReview ? "" : phone,
+    d: contactReview ? "" : email,
+    enabled: false,
+    option: serviceOption(lastName, null),
+    serviceName: lastName,
+    label:
+      "Full Salon " +
+      rowNumber +
+      " · " +
+      (contactReview ? "İletişim incelemesi" : "Kaynak kaydı"),
+    fullSalon,
+  };
+}
 export function parse(sheet: Sheet, input: string) {
   return parseRows(sheet, input, limit(sheet), 30_000);
 }
@@ -127,6 +313,10 @@ function parseRows(
   const shifts = new Map<string, schedule.Hour[]>();
   const flat = new Set<string>();
   const groups = new Set<string>();
+  const sourceRows = new Set<number>();
+  let sourceIdentity: string | undefined;
+  const sourceMode =
+    sheet === "Müşteriler" && lines[0]?.startsWith(fullSalonMarker + "\t");
   return lines.map((line, i) => {
     const values = line.split("\t").map((v) => v.trim().normalize("NFC"));
     // Excel time cells can be copied/exported with a seconds component.
@@ -142,6 +332,22 @@ function parseRows(
       throw new Error(i + 1 + ". satır · " + reason);
     };
     if (sheet === "Müşteriler") {
+      if (sourceMode) {
+        if (a !== fullSalonMarker)
+          fail("Kaynak türleri aynı grupta karıştırılamaz.");
+        const row = parseFullSalonRow(values, fail);
+        const identity = row.fullSalon.digest + ":" + row.fullSalon.total;
+        if (
+          sourceRows.has(row.fullSalon.rowNumber) ||
+          (sourceIdentity && identity !== sourceIdentity)
+        )
+          fail("Tekrarlanan veya farklı Full Salon kaynak satırı.");
+        sourceRows.add(row.fullSalon.rowNumber);
+        sourceIdentity = identity;
+        return row;
+      }
+      if (a === fullSalonMarker)
+        fail("Kaynak türleri aynı grupta karıştırılamaz.");
       const crmOnly = values.length === 5 && e === "SADECE_CRM" && !c && !d;
       if (
         (!crmOnly && values.length !== 4) ||
@@ -353,6 +559,8 @@ export function customerImportReview(
       added = label === "+ " + row.label;
     if (!added && label !== "Mevcut · " + row.label)
       throw new Error("Önizlemeyi yenileyin.");
+    if ("fullSalon" in row && row.fullSalon)
+      return `${row.fullSalon.rowNumber}. kaynak satırı · ${added ? "Yeni" : "Mevcut"} · ${row.fullSalon.contactReview ? "İletişim incelemesi" : row.c || row.d ? "İletişim var" : "Yalnız işletme CRM"}`;
     const contact = [
       row.c ? "Telefon ••" + row.c.slice(-2) : "",
       row.d ? "E-posta var" : "",
@@ -701,4 +909,31 @@ export async function readImportHistory(
     };
   });
   return { items, more: page.more };
+}
+
+export async function readFullSalonStatus(api: Api, b: string) {
+  const r = await api.request<{
+    businessId: string;
+    total: number;
+    imported: number;
+    active: number;
+    contactReview: number;
+    missingRows: number[];
+  }>(endpoint(b) + "/setup-import/full-salon/status");
+  if (
+    r.businessId !== b ||
+    ![r.total, r.imported, r.active, r.contactReview].every(
+      (v) => Number.isInteger(v) && v >= 0,
+    ) ||
+    r.total > 1000 ||
+    r.imported > r.total ||
+    r.active > r.imported ||
+    r.contactReview > r.imported ||
+    !Array.isArray(r.missingRows) ||
+    r.missingRows.length !== r.total - r.imported ||
+    new Set(r.missingRows).size !== r.missingRows.length ||
+    r.missingRows.some((v) => !Number.isInteger(v) || v < 1 || v > r.total)
+  )
+    throw new Error("Full Salon mutabakatı doğrulanamadı.");
+  return r;
 }

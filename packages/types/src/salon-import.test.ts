@@ -6,6 +6,9 @@ import {
   reconcile,
   prepareCustomerBatches,
   customerImportReview,
+  fullSalonHeaders,
+  prepareFullSalonClipboard,
+  readFullSalonStatus,
 } from "./salon-import.js";
 import type { Hour, Schedule } from "./business-schedule.js";
 const team = "Test\tKişi\tİsim\tMerkez\tEVET";
@@ -455,5 +458,93 @@ it("refuses cross-batch duplicate contacts or ambiguous contactless identities b
   rows[50] = "synthetic\tCONTACTLESS\t\tother@example.test";
   expect(() => prepareCustomerBatches(rows.join("\n"))).toThrow(
     /51. satır.*elle doğrulayın/,
+  );
+});
+
+function legacyLine(name: string, phone = "-", fileNo = "-") {
+  const cells = Array<string>(19).fill("-");
+  cells[0] = name;
+  cells[3] = fileNo;
+  cells[5] = phone;
+  cells[7] = "EVET";
+  cells[17] = "123.45";
+  return cells.join("\t");
+}
+it("preserves a Full Salon opening as distinct source rows across batches without financial or consent imports", () => {
+  const header = fullSalonHeaders.join("\t");
+  const lines = [
+    legacyLine("Synthetic", "05550000001", "001"),
+    ...Array.from({ length: 49 }, () => legacyLine("Synthetic")),
+    legacyLine("Synthetic Other", "+905550000001"),
+    legacyLine("Another Synthetic", "05550000002"),
+  ];
+  const prepared = prepareFullSalonClipboard(
+    [header, ...lines].join("\n"),
+    "a".repeat(64),
+  );
+  expect(prepared.total).toBe(52);
+  expect(prepared.batches.map((b) => [b.from, b.to])).toEqual([
+    [1, 50],
+    [51, 52],
+  ]);
+  const rows = prepared.batches.flatMap((b) => parse("Müşteriler", b.input));
+  expect(rows[0]).toMatchObject({
+    a: "Synthetic",
+    b: "",
+    c: "",
+    fullSalon: {
+      rowNumber: 1,
+      originalPhone: "05550000001",
+      fileNo: "001",
+      contactReview: true,
+    },
+  });
+  expect(rows[50]).toMatchObject({
+    c: "",
+    fullSalon: { rowNumber: 51, contactReview: true },
+  });
+  expect(rows[51]).toMatchObject({
+    c: "+905550000002",
+    fullSalon: { rowNumber: 52, contactReview: false },
+  });
+  expect(prepared.batches.map((b) => b.input).join("\n")).not.toContain(
+    "123.45",
+  );
+  expect(prepared.batches.map((b) => b.input).join("\n")).not.toContain("EVET");
+  expect(
+    customerImportReview(
+      prepared.batches[1]!.input,
+      rows.slice(50).map((r) => "+ " + r.label),
+    ),
+  ).toEqual([
+    "51. kaynak satırı · Yeni · İletişim incelemesi",
+    "52. kaynak satırı · Yeni · İletişim var",
+  ]);
+  expect(() =>
+    parse(
+      "Müşteriler",
+      prepared.batches[1]!.input + "\n" + prepared.batches[1]!.input,
+    ),
+  ).toThrow(/Tekrarlanan/);
+  expect(() =>
+    prepareFullSalonClipboard(header + "\nSynthetic", "a".repeat(64)),
+  ).toThrow(/sütunları/);
+});
+it("validates non-content Full Salon reconciliation without accepting missing or foreign rows", async () => {
+  const response = {
+    businessId: "b",
+    total: 3,
+    imported: 2,
+    active: 2,
+    contactReview: 1,
+    missingRows: [2],
+  };
+  const api = { request: vi.fn().mockResolvedValue(response) };
+  await expect(readFullSalonStatus(api as never, "b")).resolves.toEqual(
+    response,
+  );
+  api.request.mockResolvedValueOnce({ ...response, missingRows: [4] });
+  await expect(readFullSalonStatus(api as never, "b")).rejects.toThrow(
+    /doğrulanamadı/,
   );
 });

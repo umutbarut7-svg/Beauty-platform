@@ -616,6 +616,15 @@ function CustomerCard({
           {customer.phone && (
             <Text style={{ color: palette.muted }}>{customer.phone}</Text>
           )}
+          {customer.fullSalonSource && (
+            <Text style={{ color: palette.muted }}>
+              Full Salon · {customer.fullSalonSource.rowNumber}. kaynak satırı
+              {!customer.phone && customer.fullSalonSource.originalPhone
+                ? " · Kaynak telefon (inceleme): " +
+                  customer.fullSalonSource.originalPhone
+                : ""}
+            </Text>
+          )}
         </View>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>

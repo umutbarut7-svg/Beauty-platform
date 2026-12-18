@@ -205,6 +205,274 @@ export class SalonImportController {
       return { businessId, sheet, digest, state: "UNVERIFIED" };
     });
   }
+  // Reconcile the entire original workbook, even after reloading a panel.
+  // Only row counts leave the database; no customer or source data in audit metadata.
+  @Get("full-salon/status")
+  @Header("Cache-Control", "private, no-store")
+  async fullSalonStatus(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+  ) {
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      for (const permission of permissions.Müşteriler)
+        await this.access.assertBusinessAccess(u, businessId, permission, tx);
+      if (u.role === "STAFF") throw new ForbiddenException();
+      const rows = await tx.fullSalonCustomerSource.findMany({
+        where: { businessId },
+        select: {
+          rowNumber: true,
+          sourceTotal: true,
+          sourceDigest: true,
+          contactReview: true,
+          customer: { select: { archivedAt: true, mergedIntoId: true } },
+        },
+        orderBy: { rowNumber: "asc" },
+      });
+      const first = rows[0];
+      const total = first?.sourceTotal ?? 0;
+      if (
+        rows.some(
+          (row) =>
+            row.sourceTotal !== total ||
+            row.sourceDigest !== first?.sourceDigest ||
+            row.rowNumber > total,
+        )
+      )
+        throw new ConflictException("Full Salon source reconciliation failed");
+      return {
+        businessId,
+        total,
+        imported: rows.length,
+        active: rows.filter(
+          (r) => !r.customer.archivedAt && !r.customer.mergedIntoId,
+        ).length,
+        contactReview: rows.filter((r) => r.contactReview).length,
+        missingRows: Array.from({ length: total }, (_, i) => i + 1).filter(
+          (n) => !rows.some((r) => r.rowNumber === n),
+        ),
+      };
+    });
+  }
+  private async executeFullSalon(
+    u: AuthenticatedUser,
+    businessId: string,
+    input: string,
+    rows: ReturnType<typeof setup.parse>,
+    approved?: string,
+  ) {
+    const sources = rows.map((row) => {
+      if (!("fullSalon" in row) || !row.fullSalon)
+        throw new BadRequestException("Invalid Full Salon source rows");
+      return { row, source: row.fullSalon };
+    });
+    const first = sources[0]!.source;
+    try {
+      return await this.db.$transaction(
+        async (tx: Prisma.TransactionClient) => {
+          for (const permission of permissions.Müşteriler)
+            await this.access.assertBusinessAccess(
+              u,
+              businessId,
+              permission,
+              tx,
+            );
+          if (u.role === "STAFF") throw new ForbiddenException();
+          if (approved)
+            await tx.$queryRaw`SELECT id FROM "Business" WHERE id=${businessId} FOR UPDATE`;
+          const business = await tx.business.findUnique({
+            where: { id: businessId },
+            select: { status: true },
+          });
+          if (business?.status !== "ACTIVE")
+            throw new ConflictException("Business unavailable for setup");
+          const previous = await tx.fullSalonCustomerSource.findMany({
+            where: { businessId },
+            select: {
+              rowNumber: true,
+              sourceTotal: true,
+              sourceDigest: true,
+              rowDigest: true,
+              customerId: true,
+              phoneDigits: true,
+            },
+          });
+          if (
+            previous.some(
+              (p) =>
+                p.sourceDigest !== first.digest ||
+                p.sourceTotal !== first.total,
+            )
+          )
+            throw new ConflictException(
+              "Farklı Full Salon açılış listesi; kayıtlar değiştirilmedi.",
+            );
+          const refs: unknown[] = [],
+            add: boolean[] = [];
+          const writes: Array<() => Promise<void>> = [];
+          // All rows remain distinct even when contact or name matches an
+          // existing customer. Only unique, syntactically valid contact may
+          // become active CRM contact; historical source always remains private.
+          for (const { row, source } of sources) {
+            const rowDigest = hash(source);
+            const existing = previous.find(
+              (p) => p.rowNumber === source.rowNumber,
+            );
+            if (existing) {
+              if (existing.rowDigest !== rowDigest)
+                throw new ConflictException("Full Salon source row changed");
+              add.push(false);
+              refs.push([source.rowNumber, existing.customerId]);
+              continue;
+            }
+            const phoneAliases = row.c ? setup.customerPhoneAliases(row.c) : [];
+            const matches =
+              row.c || row.d
+                ? await tx.businessCustomer.findMany({
+                    where: {
+                      businessId,
+                      OR: [
+                        ...(row.c ? [{ phone: { in: phoneAliases } }] : []),
+                        ...(row.d
+                          ? [
+                              {
+                                email: {
+                                  equals: row.d,
+                                  mode: Prisma.QueryMode.insensitive,
+                                },
+                              },
+                              {
+                                alternateEmail: {
+                                  equals: row.d,
+                                  mode: Prisma.QueryMode.insensitive,
+                                },
+                              },
+                            ]
+                          : []),
+                      ],
+                    },
+                    select: {
+                      id: true,
+                      phone: true,
+                      email: true,
+                      alternateEmail: true,
+                    },
+                    orderBy: { id: "asc" },
+                  })
+                : [];
+            const repeated = sources.some(
+              (other) =>
+                other.source.rowNumber !== source.rowNumber &&
+                ((row.c && other.row.c === row.c) ||
+                  (row.d && other.row.d === row.d)),
+            );
+            const phoneDigits = source.originalPhone.replace(/\D/g, "");
+            const localDigits = row.c.replace(/\D/g, "");
+            const priorSource =
+              !!localDigits &&
+              previous.some(
+                (p) =>
+                  p.phoneDigits &&
+                  (p.phoneDigits === phoneDigits ||
+                    phoneAliases.some(
+                      (alias) => alias.replace(/\D/g, "") === p.phoneDigits,
+                    )),
+              );
+            const contactReview =
+              source.contactReview ||
+              repeated ||
+              priorSource ||
+              matches.length > 0;
+            const phone = !contactReview && row.c ? row.c : null;
+            const email =
+              !contactReview && row.d && isEmail(row.d) ? row.d : null;
+            refs.push([
+              source.rowNumber,
+              contactReview,
+              matches.map((m) => m.id),
+            ]);
+            add.push(true);
+            writes.push(async () => {
+              const customer = await tx.businessCustomer.create({
+                data: {
+                  businessId,
+                  firstName: row.a,
+                  lastName: row.b || null,
+                  phone,
+                  email,
+                  source: "FULL_SALON_OPENING",
+                  bookingProfile: false,
+                  userCustomerId: null,
+                  marketingConsent: false,
+                  smsConsent: false,
+                  emailConsent: false,
+                },
+                select: { id: true },
+              });
+              await tx.fullSalonCustomerSource.create({
+                data: {
+                  businessId,
+                  customerId: customer.id,
+                  rowNumber: source.rowNumber,
+                  sourceTotal: source.total,
+                  sourceDigest: source.digest,
+                  rowDigest,
+                  fullName: source.fullName,
+                  originalPhone: source.originalPhone,
+                  originalEmail: source.originalEmail,
+                  fileNo: source.fileNo,
+                  phoneDigits,
+                  contactReview,
+                },
+              });
+            });
+          }
+          const digest = hash([
+            businessId,
+            u.id,
+            "Müşteriler",
+            input,
+            refs,
+            add,
+          ]);
+          if (!approved) return { businessId, digest, add };
+          if (approved !== digest || !writes.length)
+            throw new ConflictException("Refresh setup preview");
+          for (const write of writes) await write();
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              actorId: u.id,
+              actorType: "USER",
+              action: "salon.setup_import",
+              resourceType: "Business",
+              resourceId: businessId,
+              result: "SUCCEEDED",
+              correlationId: receiptId(digest),
+              metadata: {
+                sheet: "Müşteriler",
+                count: writes.length,
+                reviewed: rows.length,
+              },
+            },
+          });
+          return { businessId, digest, count: writes.length };
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 15000,
+        },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ["P2002", "P2034"].includes(error.code)
+      )
+        throw new ConflictException(
+          "Müşteri kayıtları değişti. Önizlemeyi yenileyin.",
+        );
+      throw error;
+    }
+  }
   private async execute(
     u: AuthenticatedUser,
     businessId: string,
@@ -218,6 +486,8 @@ export class SalonImportController {
     } catch {
       throw new BadRequestException("Invalid setup rows");
     }
+    if (rows.some((row) => "fullSalon" in row && row.fullSalon))
+      return this.executeFullSalon(u, businessId, input, rows, approved);
     const where = { businessId };
     const result = this.db.$transaction(
       async (tx: Prisma.TransactionClient) => {
