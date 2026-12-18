@@ -44,11 +44,15 @@ export class TicketDeskController {
     const grants = await this.db.ticketOperator.findMany({
       where: { userId: user.id, business: { status: "ACTIVE" } },
       select: {
+        createdAt: true,
         business: { select: { id: true, name: true, timezone: true } },
       },
       orderBy: { businessId: "asc" },
     });
-    return grants.map((grant) => grant.business);
+    return grants.map((grant) => ({
+      ...grant.business,
+      grantedAt: grant.createdAt.toISOString(),
+    }));
   }
 
   @Get(":businessId/appointments")

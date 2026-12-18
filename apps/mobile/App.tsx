@@ -35,6 +35,7 @@ import { WhatsappInboxConsent } from "./WhatsappInboxConsent";
 import { WhatsappReminder } from "./WhatsappReminder";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  AppState,
   Linking,
   ActivityIndicator,
   Pressable,
@@ -141,6 +142,7 @@ import { ServiceContribution } from "./ServiceContribution";
 import { FinancialForecast } from "./FinancialForecast";
 import { CashDesk } from "./CashDesk";
 import { ticketDesk, type InventoryUnit } from "@beauty-platform/types";
+import { operatorAccess } from "./operator-access";
 import { TicketDesk, TicketOperatorSettings } from "./TicketDesk";
 import { DailyClose } from "./DailyClose";
 import { FinancialReconciliation } from "./FinancialReconciliation";
@@ -435,30 +437,49 @@ export default function App() {
   );
   const [passportReady, setPassportReady] = useState(false);
   const passportEpoch = useRef(0);
-  const [operatorSalons, setOperatorSalons] = useState<{
+  const [access, setAccess] = useState<{
     userId: string;
+    state: "locked" | "failed" | "ready";
     salons: ticketDesk.Salon[];
+    version: number;
   }>();
   const operatorUser = user?.id;
+  const operatorRetry = useRef<(() => Promise<void>) | undefined>(undefined);
   useEffect(() => {
-    if (!operatorUser) {
-      setOperatorSalons(undefined);
-      return;
-    }
-    let live = true;
-    void ticketDesk.listSalons(api).then(
-      (salons) => {
-        if (live) setOperatorSalons({ userId: operatorUser, salons });
-      },
-      () => {
-        if (live) setOperatorSalons(undefined);
+    setAccess(undefined);
+    if (!operatorUser) return;
+    const gate = operatorAccess(
+      () => ticketDesk.listSalons(api),
+      (state, grants) => {
+        setAccess((previous) => {
+          const prior =
+            previous?.userId === operatorUser ? previous : undefined;
+          const salons = grants ?? prior?.salons ?? [];
+          // Older servers cannot prove continuity across a background interval.
+          const reset =
+            grants &&
+            (grants.some((item) => !item.grantedAt) ||
+              JSON.stringify(grants) !== JSON.stringify(prior?.salons));
+          return {
+            userId: operatorUser,
+            state,
+            salons,
+            version: (prior?.version ?? 0) + (reset ? 1 : 0),
+          };
+        });
       },
     );
+    operatorRetry.current = gate.refresh;
+    const subscription = AppState.addEventListener("change", (state) =>
+      gate.change(state === "active"),
+    );
+    gate.change(AppState.currentState === "active");
     return () => {
-      live = false;
+      operatorRetry.current = undefined;
+      subscription.remove();
+      gate.dispose();
     };
   }, [operatorUser]);
-
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [business, setBusiness] = useState<Business | null>(null);
   const [restock, setRestock] = useState<{
@@ -1421,17 +1442,34 @@ export default function App() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        {user &&
-          operatorSalons?.userId === user.id &&
-          operatorSalons.salons.length > 0 && (
+        {user && access?.userId === user.id && access.state === "failed" && (
+          <View style={{ gap: 8 }}>
+            <Text accessibilityRole="alert">
+              İşletme erişimi doğrulanamadı.
+            </Text>
+            <ActionButton
+              title="Erişimi tekrar kontrol et"
+              onPress={() => void operatorRetry.current?.()}
+            />
+          </View>
+        )}
+        {user && access?.userId === user.id && access.salons.length > 0 && (
+          <View
+            style={{ display: access.state === "ready" ? "flex" : "none" }}
+            accessibilityElementsHidden={access.state !== "ready"}
+            importantForAccessibility={
+              access.state === "ready" ? "auto" : "no-hide-descendants"
+            }
+          >
             <TicketDesk
-              key={user.id}
-              salons={operatorSalons.salons}
+              key={JSON.stringify([user.id, access.version])}
+              salons={access.salons}
               api={api}
-              busy={busy}
+              busy={busy || access.state !== "ready"}
               run={run}
             />
-          )}
+          </View>
+        )}
         {!user ? (
           <>
             <OrzellBrand />

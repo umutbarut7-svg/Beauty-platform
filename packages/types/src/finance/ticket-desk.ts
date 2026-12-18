@@ -18,7 +18,18 @@ export async function listSalons(api: Api) {
       typeof row.timezone !== "string"
     )
       throw new Error("İşletme doğrulanamadı.");
-    return { id: row.id, name: row.name, timezone: row.timezone };
+    const grantedAt = row.grantedAt;
+    if (
+      grantedAt !== undefined &&
+      (typeof grantedAt !== "string" || !Number.isFinite(Date.parse(grantedAt)))
+    )
+      throw new Error("Yetki dönemi doğrulanamadı.");
+    return {
+      id: row.id,
+      name: row.name,
+      timezone: row.timezone,
+      ...(grantedAt ? { grantedAt } : {}),
+    };
   });
 }
 export type Salon = Awaited<ReturnType<typeof listSalons>>[number];
