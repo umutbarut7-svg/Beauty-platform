@@ -169,11 +169,14 @@ export function ProductOrders(
                 >
                   {card.title}
                 </Text>
-                {(card.product.brand || card.product.colorCode) && (
+                {(card.product.variantLabel ||
+                  card.product.brand ||
+                  card.product.colorCode) && (
                   <Text style={{ color: palette.muted, fontSize: 13 }}>
-                    {[card.product.brand, card.product.colorCode]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {card.product.variantLabel ??
+                      [card.product.brand, card.product.colorCode]
+                        .filter(Boolean)
+                        .join(" · ")}
                   </Text>
                 )}
                 <Text

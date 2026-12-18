@@ -27,6 +27,10 @@ export type PublicProduct = Pick<
   | "id"
   | "publicThumbnail"
   | "colorCode"
+  | "modelName"
+  | "seriesName"
+  | "lengthCm"
+  | "packageNetQuantity"
   | "sku"
   | "name"
   | "brand"
@@ -34,7 +38,11 @@ export type PublicProduct = Pick<
   | "price"
   | "currency"
   | "unit"
-> & { availability: "IN_STOCK" | "OUT_OF_STOCK" };
+> & {
+  availability: "IN_STOCK" | "OUT_OF_STOCK";
+  variantKey?: string;
+  variantLabel?: string;
+};
 export interface ProductPage<T> {
   items: T[];
   nextCursor: string | null;

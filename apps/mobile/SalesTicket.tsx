@@ -426,7 +426,9 @@ function Panel({
               return (
                 <View key={line.productId} style={{ gap: 4 }}>
                   <Text>
-                    Talep · {line.name} × {line.quantity}
+                    Talep · {line.name}
+                    {line.variantLabel ? " · " + line.variantLabel : ""} ×{" "}
+                    {line.quantity}
                   </Text>
                   {offer.quantity ? (
                     <Pressable
@@ -456,7 +458,9 @@ function Panel({
           {products.map((p) => (
             <View key={p.productId} style={{ gap: 4 }}>
               <Text>
-                {p.label} · {formatMinorUnits(p.unitAmountMinor, "TRY")} · Stok:{" "}
+                {p.label}
+                {p.variantLabel ? " · " + p.variantLabel : ""} ·{" "}
+                {formatMinorUnits(p.unitAmountMinor, "TRY")} · Stok:{" "}
                 {p.stock.toString()}
               </Text>
               <View style={{ flexDirection: "row", gap: 8 }}>

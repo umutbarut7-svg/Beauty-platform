@@ -17,6 +17,10 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import {
+  publicProductVariant,
+  optionalStockVariant,
+} from "./public-product-variant.js";
 import { stockReceipts } from "./stock-receipts.js";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -46,11 +50,10 @@ import { readServiceContribution } from "./service-contribution.js";
 const MAX_STOCK = new Prisma.Decimal("999999999999.999");
 const publicSelect = {
   publicThumbnail: true,
-  colorCode: true,
+  ...b2bVariantSelect,
   id: true,
   sku: true,
   name: true,
-  brand: true,
   description: true,
   price: true,
   currency: true,
@@ -104,7 +107,9 @@ export class InventoryService {
       take: 51,
     });
     return {
-      items: rows.slice(0, 50),
+      items: rows
+        .slice(0, 50)
+        .map((row) => ({ ...row, ...optionalStockVariant(row) })),
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
@@ -306,6 +311,27 @@ export class InventoryService {
                 { name: { contains: literal, mode: "insensitive" as const } },
                 { brand: { contains: literal, mode: "insensitive" as const } },
                 { sku: { equals: term, mode: "insensitive" as const } },
+                {
+                  colorCode: {
+                    contains: literal,
+                    mode: "insensitive" as const,
+                  },
+                },
+                {
+                  modelName: {
+                    contains: literal,
+                    mode: "insensitive" as const,
+                  },
+                },
+                {
+                  seriesName: {
+                    contains: literal,
+                    mode: "insensitive" as const,
+                  },
+                },
+                {
+                  lengthCm: { contains: literal, mode: "insensitive" as const },
+                },
               ],
             }
           : {}),
@@ -317,6 +343,7 @@ export class InventoryService {
     });
     const items = rows.slice(0, 50).map(({ stockQuantity, ...product }) => ({
       ...product,
+      ...publicProductVariant(product),
       availability: stockQuantity.gt(0) ? "IN_STOCK" : "OUT_OF_STOCK",
     }));
     return { items, nextCursor: rows.length > 50 ? rows[49]!.id : null };

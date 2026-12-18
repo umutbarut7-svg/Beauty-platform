@@ -999,7 +999,9 @@ export function BusinessSales({
             const offer = t.requestedDelivery(line, products?.products ?? []);
             return (
               <p key={line.productId}>
-                Talep · {line.name} × {line.quantity}{" "}
+                Talep · {line.name}
+                {line.variantLabel ? " · " + line.variantLabel : ""} ×{" "}
+                {line.quantity}{" "}
                 {offer.quantity ? (
                   <button
                     disabled={busy}
@@ -1025,8 +1027,9 @@ export function BusinessSales({
           {products?.products.map((p) => (
             <div key={p.productId} className="oz-sale-line">
               <span>
-                {p.label} · {money(p.unitAmountMinor)} · Stok{" "}
-                {p.stock.toString()}
+                {p.label}
+                {p.variantLabel ? " · " + p.variantLabel : ""} ·{" "}
+                {money(p.unitAmountMinor)} · Stok {p.stock.toString()}
               </span>
               {stepper(p, -1)}
               <input

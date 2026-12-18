@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import {
   syncReviewedProducts,
+  productVariantSelection,
+  productChange,
   cards,
   type Props,
   type State,
@@ -179,4 +181,29 @@ it("keeps both quantities distinct and only blocks the cart with a stale price o
     "Randevuya ekle · " + product.name,
   ]);
   expect(render("125.50", 99, "125.49").actions).toEqual([]);
+});
+
+it("rejects a same-price product variant change instead of silently replacing the selection", () => {
+  const first = {
+    ...product,
+    variantKey: "a".repeat(64),
+    variantLabel: "Gold · T-01",
+  };
+  const line = {
+    productId: first.id,
+    name: first.name,
+    price: first.price,
+    currency: first.currency,
+    quantity: 1,
+    ...productVariantSelection(first),
+  };
+  expect(productChange(line, [first])).toBeNull();
+  expect(
+    productChange(line, [
+      { ...first, variantKey: "b".repeat(64), variantLabel: "Gold · T-02" },
+    ]),
+  ).toBe("unavailable");
+  expect(() =>
+    productVariantSelection({ ...first, variantKey: "invalid" }),
+  ).toThrow();
 });

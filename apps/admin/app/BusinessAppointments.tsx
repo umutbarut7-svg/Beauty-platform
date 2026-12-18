@@ -471,9 +471,11 @@ export function BusinessAppointments({
                         </p>
                         {item.requestedProducts?.map((p) => (
                           <p key={p.productId}>
-                            Ürün talebi · {p.name} × {p.quantity} · Birim{" "}
-                            {p.price} {p.currency} · Yalnız teslimde adisyona
-                            ekle
+                            Ürün talebi · {p.name}
+                            {p.variantLabel
+                              ? " · " + p.variantLabel
+                              : ""} × {p.quantity} · Birim {p.price}{" "}
+                            {p.currency} · Yalnız teslimde adisyona ekle
                           </p>
                         ))}
                         {canManageOperations &&

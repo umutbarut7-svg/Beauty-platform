@@ -485,6 +485,10 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
           businessId,
           sku: "LAST",
           name: "Mask",
+          brand: "Synthetic Brand",
+          modelName: "Mask model",
+          seriesName: "Care",
+          colorCode: "T-01",
           currency: "TRY",
           unit: "UNIT",
           price: "10",
@@ -511,14 +515,21 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         (s) => Date.parse(s.startsAt) > Date.now() + 600000,
       )!;
       const checkoutRequestId = randomUUID();
-      const reserve = (price: string, quantity = 1) =>
+      const reserve = (price: string, quantity = 1, expectedVariant?: string) =>
         visitor.request<{ id: string }>(base + "/appointments", "POST", {
           ...selection,
           checkoutRequestId,
           startsAt: slot.startsAt,
           bookForSelf: true,
           confirmedQuote: { ...slot.quote, endsAt: slot.endsAt },
-          requestedProducts: [{ productId: product.id, quantity, price }],
+          requestedProducts: [
+            {
+              productId: product.id,
+              quantity,
+              price,
+              ...(expectedVariant !== undefined ? { expectedVariant } : {}),
+            },
+          ],
         });
       // Drive the same actions as ProductOrders. Drop a successful response only
       // after the HTTP server has committed the order.
@@ -568,12 +579,51 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       await click("Randevusuz ürün siparişi");
       await click("Sepete ekle");
       const old = state.cart[0]!;
+      const variant = old.expectedVariant!;
+      expect(variant).toMatch(/^[a-f0-9]{64}$/);
+      expect(old.variantLabel).toContain("T-01");
+      // Both customer checkout routes must reject a same-price identity change.
+      await db.catalogProduct.update({
+        where: { id: product.id },
+        data: { colorCode: "T-02", revision: { increment: 1 } },
+      });
+      await expect(reserve(old.price, 1, variant)).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(
+        visitor.request(path, "POST", {
+          requestId: randomUUID(),
+          currency: "TRY",
+          products: [
+            {
+              productId: product.id,
+              quantity: 1,
+              price: old.price,
+              expectedVariant: variant,
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await stockLeft()).toBe("1");
+      expect(await db.productOrder.count({ where: { businessId } })).toBe(0);
+      expect(
+        productOrders.productChange(
+          old,
+          await productOrders.refreshSelection(visitor, businessId, [old]),
+        ),
+      ).toBe("unavailable");
+      await db.catalogProduct.update({
+        where: { id: product.id },
+        data: { colorCode: "T-01", revision: { increment: 1 } },
+      });
       // Simulate a concurrent catalogue edit by the seller.
       await db.catalogProduct.update({
         where: { id: product.id },
         data: { price: "12.5", revision: { increment: 1 } },
       });
-      await expect(reserve(old.price)).rejects.toMatchObject({ status: 409 });
+      await expect(reserve(old.price, 1, variant)).rejects.toMatchObject({
+        status: 409,
+      });
       const review = await productOrders.refreshSelection(visitor, businessId, [
         old,
       ]);
@@ -584,8 +634,10 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       await click("İşletmeden teslimi onayla");
       expect(view().some((a) => a.label === "Siparişi incele")).toBe(false);
       const price = review[0]!.price;
-      await expect(reserve(price, 2)).rejects.toMatchObject({ status: 409 });
-      const mixed = await reserve(price);
+      await expect(reserve(price, 2, variant)).rejects.toMatchObject({
+        status: 409,
+      });
+      const mixed = await reserve(price, 1, variant);
       expect(
         await db.appointment.findUniqueOrThrow({ where: { id: mixed.id } }),
       ).toMatchObject({
@@ -595,7 +647,12 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         locationId,
         startsAt: new Date(slot.startsAt),
         requestedProducts: [
-          { productId: product.id, price: "12.50", quantity: 1 },
+          {
+            productId: product.id,
+            price: "12.50",
+            quantity: 1,
+            expectedVariant: variant,
+          },
         ],
       });
       expect(state.cart[0]!.price).toBe(old.price);
@@ -618,6 +675,13 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         requestId,
         total: "12.50",
         status: "PENDING",
+        products: [
+          {
+            productId: product.id,
+            expectedVariant: variant,
+            variantLabel: old.variantLabel,
+          },
+        ],
       });
       expect(booking).toMatchObject({
         id: mixed.id,
@@ -625,7 +689,14 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         staffId,
         locationId,
         serviceId,
-        products: [{ productId: product.id, price: "12.50", quantity: 1 }],
+        products: [
+          {
+            productId: product.id,
+            price: "12.50",
+            quantity: 1,
+            expectedVariant: variant,
+          },
+        ],
       });
       expect(Date.parse(booking.startsAt)).toBe(Date.parse(slot.startsAt));
       expect(await productOrders.readCheckoutReceipts(second)).toEqual({
@@ -666,7 +737,14 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       const payload = {
         requestId,
         currency: "TRY",
-        products: [{ productId: product.id, price, quantity: 1 }],
+        products: [
+          {
+            productId: product.id,
+            price,
+            quantity: 1,
+            expectedVariant: variant,
+          },
+        ],
       };
       await expect(
         visitor.request(path, "POST", {
@@ -696,6 +774,16 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
           path + "/" + id + "/deliver",
           "POST",
         );
+      await db.catalogProduct.update({
+        where: { id: product.id },
+        data: { colorCode: "T-02", revision: { increment: 1 } },
+      });
+      await expect(deliver(first.id)).rejects.toMatchObject({ status: 409 });
+      expect(await stockLeft()).toBe("1");
+      await db.catalogProduct.update({
+        where: { id: product.id },
+        data: { colorCode: "T-01", revision: { increment: 1 } },
+      });
       const race = await Promise.allSettled([
         deliver(first.id),
         deliver(rival.id),

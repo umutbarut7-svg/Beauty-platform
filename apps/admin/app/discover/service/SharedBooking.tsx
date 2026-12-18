@@ -3,9 +3,9 @@ import { ProductOrders } from "../../ProductOrders";
 import { useEffect, useRef, useState } from "react";
 import {
   bookingBasket,
+  productOrders,
   type MvpCatalog,
   type PublicProduct,
-  type ProductPage,
   ApiError,
   MvpApiClient,
   campaignLinks,
@@ -110,11 +110,11 @@ export function SharedBooking({
     clearQuote();
   }
   async function readGoods(after?: string) {
-    const page = await api.request<ProductPage<PublicProduct>>(
-      "/mvp/v1/catalog/" +
-        target.businessId +
-        "/products" +
-        (after ? "?after=" + encodeURIComponent(after) : ""),
+    const page = await productOrders.readCatalog(
+      api,
+      target.businessId,
+      "",
+      after,
     );
     if (after && page.nextCursor === after) throw new Error("Invalid cursor");
     setGoods((old) =>
@@ -481,13 +481,17 @@ export function SharedBooking({
                     p.availability === "IN_STOCK",
                 )
                 .map((p) => {
-                  const q =
-                    products.find((l) => l.productId === p.id)?.quantity ?? 0;
+                  const prior = products.find((l) => l.productId === p.id);
+                  const q = prior?.quantity ?? 0;
+                  const variantChanged =
+                    prior?.expectedVariant !== undefined &&
+                    prior.expectedVariant !== p.variantKey;
                   function changeQuantity(quantity: number) {
                     if (
                       !Number.isInteger(quantity) ||
                       quantity < 0 ||
-                      quantity > 99
+                      quantity > 99 ||
+                      (variantChanged && quantity > 0)
                     )
                       return;
                     const rest = products.filter((l) => l.productId !== p.id);
@@ -498,6 +502,7 @@ export function SharedBooking({
                             {
                               productId: p.id,
                               name: p.name,
+                              ...productOrders.productVariantSelection(p),
                               price: p.price,
                               currency: fee,
                               quantity,
@@ -511,41 +516,48 @@ export function SharedBooking({
                     <div className="visit-product" key={p.id}>
                       <span>
                         {p.name}
+                        {p.variantLabel && <small>{p.variantLabel}</small>}
                         <small>
                           {p.price} {fee} / adet
                         </small>
                       </span>
-                      <div className="visit-quantity">
-                        <button
-                          type="button"
-                          disabled={!q}
-                          aria-label={p.name + " azalt"}
-                          onClick={() => changeQuantity(q - 1)}
-                        >
-                          −
+                      {variantChanged ? (
+                        <button type="button" onClick={() => changeQuantity(0)}>
+                          Varyant değişti · Seçimi kaldır
                         </button>
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          aria-label={p.name + " adet"}
-                          min={0}
-                          max={99}
-                          step={1}
-                          value={q}
-                          disabled={!q && products.length >= 20}
-                          onChange={(e) =>
-                            changeQuantity(Number(e.target.value))
-                          }
-                        />
-                        <button
-                          type="button"
-                          disabled={q >= 99 || (!q && products.length >= 20)}
-                          aria-label={p.name + " artır"}
-                          onClick={() => changeQuantity(q + 1)}
-                        >
-                          +
-                        </button>
-                      </div>
+                      ) : (
+                        <div className="visit-quantity">
+                          <button
+                            type="button"
+                            disabled={!q}
+                            aria-label={p.name + " azalt"}
+                            onClick={() => changeQuantity(q - 1)}
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            aria-label={p.name + " adet"}
+                            min={0}
+                            max={99}
+                            step={1}
+                            value={q}
+                            disabled={!q && products.length >= 20}
+                            onChange={(e) =>
+                              changeQuantity(Number(e.target.value))
+                            }
+                          />
+                          <button
+                            type="button"
+                            disabled={q >= 99 || (!q && products.length >= 20)}
+                            aria-label={p.name + " artır"}
+                            onClick={() => changeQuantity(q + 1)}
+                          >
+                            +
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -795,10 +807,18 @@ export function SharedBooking({
                           ...(products.length
                             ? {
                                 requestedProducts: products.map(
-                                  ({ productId, quantity, price }) => ({
+                                  ({
                                     productId,
                                     quantity,
                                     price,
+                                    expectedVariant,
+                                  }) => ({
+                                    productId,
+                                    quantity,
+                                    price,
+                                    ...(expectedVariant !== undefined
+                                      ? { expectedVariant }
+                                      : {}),
                                   }),
                                 ),
                               }

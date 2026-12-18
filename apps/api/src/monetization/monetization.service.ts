@@ -16,7 +16,8 @@ import {
   type FinancialLedgerEntry,
   type TicketLineReturn,
 } from "@prisma/client";
-import { salesTicket } from "@beauty-platform/types";
+import { publicProductVariant } from "../inventory/public-product-variant.js";
+import { salesTicket, bookingBasket } from "@beauty-platform/types";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
 import { orderedProducts } from "./product-order-value.js";
@@ -3205,6 +3206,7 @@ export class MonetizationService {
                 serviceId: true,
                 bookingLabel: true,
                 bookedServiceLines: true,
+                requestedProducts: true,
                 additionalServiceIds: true,
                 businessCustomerId: true,
                 service: { select: { name: true } },
@@ -3303,6 +3305,10 @@ export class MonetizationService {
             );
         }
         const quote = order ? orderedProducts(order.products) : undefined;
+        const requested = appointment
+          ? bookingBasket.productSelection(appointment.requestedProducts)
+              .requestedProducts
+          : undefined;
         if (
           order &&
           !(await tx.business.findFirst({
@@ -3339,6 +3345,16 @@ export class MonetizationService {
               ))
           )
             throw new ConflictException("Ordered product or price changed");
+          const requestedVariant = (quote ?? requested)?.find(
+            (line) => line.productId === item.productId,
+          )?.expectedVariant;
+          if (
+            requestedVariant !== undefined &&
+            publicProductVariant(product).variantKey !== requestedVariant
+          )
+            throw new ConflictException(
+              "Selected product variant changed; verify the product before sale",
+            );
           const unitAmountMinor = await this.appointmentAmount(tx, product);
           if (unitAmountMinor <= 0n)
             throw new ConflictException("Product has no collectible price");

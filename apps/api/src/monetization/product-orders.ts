@@ -46,6 +46,10 @@ import { MonetizationService } from "./monetization.service.js";
 import { orderInput, orderSummary } from "./product-order-value.js";
 
 class ItemDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  expectedVariant?: string;
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) productId!: string;
   @IsInt() @Min(1) @Max(99) quantity!: number;
   @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;

@@ -60,6 +60,10 @@ export class CustomerBookingQuoteDto {
   endsAt!: string;
 }
 export class RequestedProductDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  expectedVariant?: string;
   @IsString() @Matches(ID) productId!: string;
   @IsInt() @Min(1) @Max(99) quantity!: number;
   @IsString() @Matches(/^\d{1,10}(?:\.\d{1,2})?$/) price!: string;

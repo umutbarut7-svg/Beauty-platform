@@ -46,8 +46,8 @@ export function PublicProducts({
         İşletmenin ürünleri
       </Text>
       <TextInput
-        accessibilityLabel="Ürün adı, marka veya ürün kodu"
-        placeholder="Ürün adı, marka veya kod"
+        accessibilityLabel="Ürün adı, marka, seri, model, renk veya kod"
+        placeholder="Ürün, marka, seri, renk veya kod"
         placeholderTextColor={p.muted}
         value={query}
         editable={!busy}

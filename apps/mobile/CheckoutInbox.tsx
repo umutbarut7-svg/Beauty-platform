@@ -193,8 +193,9 @@ export function CheckoutInbox({
           )}
           {item.products.slice(0, open ? undefined : 2).map((line) => (
             <Text key={line.productId}>
-              {line.name} · {line.quantity} ×{" "}
-              {formatPrice(line.price, item.currency)}
+              {line.name}
+              {line.variantLabel ? " · " + line.variantLabel : ""} ·{" "}
+              {line.quantity} × {formatPrice(line.price, item.currency)}
               {"returnedQuantity" in line && line.returnedQuantity
                 ? " · İade " + line.returnedQuantity
                 : ""}

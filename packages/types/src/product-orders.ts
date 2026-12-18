@@ -1,6 +1,8 @@
 import {
   productSelection,
   total,
+  validProductVariantKey,
+  validProductVariantLabel,
   type RequestedProduct,
 } from "./booking-basket.js";
 import { ApiError, type MvpApiClient } from "./mvp-client.js";
@@ -65,7 +67,21 @@ export type Review = Pick<
   | "availability"
   | "name"
   | "publicThumbnail"
+  | "variantKey"
+  | "variantLabel"
 >;
+
+export function productVariantSelection(
+  p: Pick<PublicProduct, "variantKey" | "variantLabel">,
+) {
+  if (p.variantKey === undefined && p.variantLabel === undefined) return {};
+  if (
+    !validProductVariantKey(p.variantKey) ||
+    !validProductVariantLabel(p.variantLabel)
+  )
+    throw new Error("Ürün varyantı doğrulanamadı.");
+  return { expectedVariant: p.variantKey, variantLabel: p.variantLabel };
+}
 
 // Only this complete, bounded lookup can distinguish a delisted item from a
 // product outside the current search page. Never retry a write here.
@@ -103,6 +119,7 @@ export async function refreshSelection(
       !row.name.trim()
     )
       throw new Error("Ürünler doğrulanamadı.");
+    productVariantSelection(row);
     found.set(row.id, row);
   }
   return cart.map(
@@ -131,6 +148,8 @@ export function productChange(line: RequestedProduct, rows: readonly Review[]) {
   const current = rows.find((p) => p.id === line.productId);
   if (!current) return null;
   if (
+    (line.expectedVariant !== undefined &&
+      current.variantKey !== line.expectedVariant) ||
     current.unit !== "UNIT" ||
     current.currency !== line.currency ||
     current.availability !== "IN_STOCK" ||
@@ -250,6 +269,9 @@ function matchesCart(order: Order, cart: RequestedProduct[]) {
         (product) =>
           product.productId === line.productId &&
           product.quantity === line.quantity &&
+          (line.expectedVariant === undefined ||
+            (product.expectedVariant === line.expectedVariant &&
+              product.variantLabel === line.variantLabel)) &&
           order.currency === line.currency &&
           total(
             [{ price: product.price, currency: order.currency }],
@@ -324,6 +346,7 @@ export async function readCatalog(
         page.nextCursor === after))
   )
     throw new Error("Ürün listesi doğrulanamadı.");
+  page.items.forEach(productVariantSelection);
   return page;
 }
 
@@ -482,6 +505,7 @@ export function cards(
       const item = current ?? {
         productId: p.id,
         name: p.name,
+        ...productVariantSelection(p),
         price: p.price,
         currency: p.currency,
         quantity: 0,
@@ -514,7 +538,7 @@ export function cards(
         ...(basketSummary ? { basketSummary } : {}),
         title: p.name,
         lines: [
-          [p.brand, p.colorCode].filter(Boolean).join(" · "),
+          p.variantLabel ?? [p.brand, p.colorCode].filter(Boolean).join(" · "),
           p.description ?? "",
           catalogView
             ? p.price.replace(".", ",") + " " + p.currency
@@ -561,6 +585,7 @@ export function cards(
           key: "line" + item.productId,
           title: item.name,
           lines: [
+            ...(item.variantLabel ? [item.variantLabel] : []),
             item.quantity + " × " + money(item.price),
             ...(changed
               ? [
@@ -610,11 +635,14 @@ export function cards(
                 ? { rememberReceipt: true }
                 : {}),
               currency: "TRY",
-              products: cart.map(({ productId, quantity, price }) => ({
-                productId,
-                quantity,
-                price,
-              })),
+              products: cart.map(
+                ({ productId, quantity, price, expectedVariant }) => ({
+                  productId,
+                  quantity,
+                  price,
+                  ...(expectedVariant !== undefined ? { expectedVariant } : {}),
+                }),
+              ),
             }),
             businessId,
           );
@@ -781,6 +809,7 @@ export function cards(
         ...o.products.map(
           (l) =>
             l.name +
+            (l.variantLabel ? " · " + l.variantLabel : "") +
             " · " +
             l.quantity +
             " × " +

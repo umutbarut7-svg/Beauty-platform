@@ -237,6 +237,9 @@ export class SharedBookingService {
                   p.productId,
                   p.quantity,
                   minor(p.price).toString(),
+                  ...(p.expectedVariant === undefined
+                    ? []
+                    : [p.expectedVariant]),
                 ]),
               ],
             ]

@@ -4,7 +4,20 @@ export type RequestedProduct = {
   quantity: number;
   price: string;
   currency: string;
+  expectedVariant?: string;
+  variantLabel?: string;
 };
+export function validProductVariantKey(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+export function validProductVariantLabel(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 500 &&
+    !/[\p{Cc}\p{Cf}]/u.test(value)
+  );
+}
 const money = /^\d{1,10}(?:\.\d{1,2})?$/;
 export function productSelection(value: unknown) {
   if (value == null) return {};
@@ -27,7 +40,10 @@ export function productSelection(value: unknown) {
       typeof r.price !== "string" ||
       !money.test(r.price) ||
       typeof r.currency !== "string" ||
-      !/^[A-Z]{3}$/.test(r.currency)
+      !/^[A-Z]{3}$/.test(r.currency) ||
+      ((r.expectedVariant !== undefined || r.variantLabel !== undefined) &&
+        (!validProductVariantKey(r.expectedVariant) ||
+          !validProductVariantLabel(r.variantLabel)))
     )
       throw new Error("Invalid requested product");
     seen.add(r.productId);
@@ -37,6 +53,9 @@ export function productSelection(value: unknown) {
       quantity: r.quantity,
       price: r.price,
       currency: r.currency,
+      ...(r.expectedVariant !== undefined
+        ? { expectedVariant: r.expectedVariant, variantLabel: r.variantLabel }
+        : {}),
     };
   });
   return { requestedProducts };

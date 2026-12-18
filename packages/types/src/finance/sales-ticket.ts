@@ -1,6 +1,10 @@
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId, minor, tryMinor } from "./financial-cash.js";
-import type { RequestedProduct } from "../booking-basket.js";
+import {
+  validProductVariantKey,
+  validProductVariantLabel,
+  type RequestedProduct,
+} from "../booking-basket.js";
 
 // A request is advisory. Always start from a live, scoped sale quote and
 // replace the draft count, never increment it on a repeated tap.
@@ -14,13 +18,15 @@ export function requestedDelivery(
       notice: "Güncel satış ürününü yükleyin ve stok durumunu kontrol edin.",
     };
   if (
+    (line.expectedVariant !== undefined &&
+      product.variantKey !== line.expectedVariant) ||
     line.currency !== "TRY" ||
     product.label !== line.name ||
     tryMinor(line.price) !== product.unitAmountMinor
   )
     return {
       notice:
-        "Ad veya fiyat değişti. Müşteriyle teyit edip güncel ürünü seçin.",
+        "Ad, varyant veya fiyat değişti. Müşteriyle teyit edip güncel ürünü seçin.",
     };
   try {
     const confirmed = selectProduct(product, String(line.quantity));
@@ -37,6 +43,8 @@ export type ProductQuote = {
   unitAmountMinor: string;
   revision: number;
   stock: bigint;
+  variantKey?: string;
+  variantLabel?: string;
 };
 export type ProductSelection = {
   productId: string;
@@ -132,12 +140,21 @@ export async function readSaleProducts(
     if (stock === 0n) continue;
     const amount = tryMinor(p.price);
     if (amount === "0") continue;
+    if (
+      (p.variantKey !== undefined || p.variantLabel !== undefined) &&
+      (!validProductVariantKey(p.variantKey) ||
+        !validProductVariantLabel(p.variantLabel))
+    )
+      throw new Error("Invalid product variant quote");
     products.push({
       productId: p.id,
       label: p.name,
       unitAmountMinor: amount,
       revision: p.revision,
       stock,
+      ...(typeof p.variantKey === "string" && typeof p.variantLabel === "string"
+        ? { variantKey: p.variantKey, variantLabel: p.variantLabel }
+        : {}),
     });
   }
   if (

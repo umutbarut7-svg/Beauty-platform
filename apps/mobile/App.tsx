@@ -2264,6 +2264,9 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                                   item.publicThumbnail,
                                                 quantity: 1,
                                                 name: item.name,
+                                                ...productOrders.productVariantSelection(
+                                                  item,
+                                                ),
                                                 price: item.price,
                                                 currency: item.currency,
                                               },
@@ -2487,6 +2490,9 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                           style={[styles.body, { flex: 1 }]}
                                         >
                                           {line.name}
+                                          {line.variantLabel
+                                            ? " · " + line.variantLabel
+                                            : ""}
                                           {changed === "unavailable"
                                             ? " · " + line.quantity + " adet"
                                             : ""}
@@ -3272,10 +3278,15 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                                   productId,
                                                   quantity,
                                                   price,
+                                                  expectedVariant,
                                                 }) => ({
                                                   productId,
                                                   quantity,
                                                   price,
+                                                  ...(expectedVariant !==
+                                                  undefined
+                                                    ? { expectedVariant }
+                                                    : {}),
                                                 }),
                                               ),
                                             }
@@ -4682,8 +4693,9 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                     </Text>
                     {selected.requestedProducts?.map((p) => (
                       <Text key={p.productId} style={styles.body}>
-                        Ürün talebi · {p.name} × {p.quantity} · Teslimde ayrıca
-                        ödenir
+                        Ürün talebi · {p.name}
+                        {p.variantLabel ? " · " + p.variantLabel : ""} ×{" "}
+                        {p.quantity} · Teslimde ayrıca ödenir
                       </Text>
                     ))}
                     <Text style={styles.body}>

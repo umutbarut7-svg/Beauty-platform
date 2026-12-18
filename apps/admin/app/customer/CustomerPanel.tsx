@@ -507,8 +507,9 @@ export function CustomerPanel({
                   </h3>
                   {b.requestedProducts?.map((p) => (
                     <p key={p.productId}>
-                      Ürün talebi · {p.name} × {p.quantity} · Teslimde ayrıca
-                      ödenir
+                      Ürün talebi · {p.name}
+                      {p.variantLabel ? " · " + p.variantLabel : ""} ×{" "}
+                      {p.quantity} · Teslimde ayrıca ödenir
                     </p>
                   ))}
                   <p>

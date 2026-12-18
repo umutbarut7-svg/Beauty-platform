@@ -1,3 +1,4 @@
+import { publicProductVariant } from "../inventory/public-product-variant.js";
 import { Prisma } from "@prisma/client";
 import { it, expect, vi, afterEach } from "vitest";
 import {
@@ -75,4 +76,37 @@ it("does not reserve stock and refuses disabled, unavailable, repriced and dupli
   await expect(read([{ ...line, price: "9" }])).rejects.toThrow();
   await expect(read([{ ...line, quantity: 3 }])).rejects.toThrow();
   await expect(read([line, line])).rejects.toThrow();
+});
+
+it("binds new requested products to their published variant independently of price and quantity", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  const product = {
+    id: "p",
+    sku: "GOLD",
+    brand: "Example",
+    colorCode: "T-01",
+    modelName: "Micro",
+    seriesName: "Gold",
+    lengthCm: "50-65",
+    unit: "UNIT" as const,
+    name: "Synthetic",
+    stockQuantity: new Prisma.Decimal(2),
+    price: new Prisma.Decimal(10),
+  };
+  const variant = publicProductVariant(product);
+  const findMany = vi.fn().mockResolvedValue([product]);
+  const db = { catalogProduct: { findMany } } as never;
+  const line = {
+    productId: product.id,
+    quantity: 1,
+    price: "10.00",
+    expectedVariant: variant.variantKey,
+  };
+  expect(await productRequests(db, "tenant", "TRY", [line])).toMatchObject([
+    { ...line, variantLabel: variant.variantLabel },
+  ]);
+  findMany.mockResolvedValue([{ ...product, colorCode: "T-02" }]);
+  await expect(productRequests(db, "tenant", "TRY", [line])).rejects.toThrow(
+    "Product variant changed",
+  );
 });

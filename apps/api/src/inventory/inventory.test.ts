@@ -35,6 +35,10 @@ it("scopes public product search to active published inventory and escapes LIKE 
           { name: { contains: "100\\%\\_", mode: "insensitive" } },
           { brand: { contains: "100\\%\\_", mode: "insensitive" } },
           { sku: { equals: "100%_", mode: "insensitive" } },
+          { colorCode: { contains: "100\\%\\_", mode: "insensitive" } },
+          { modelName: { contains: "100\\%\\_", mode: "insensitive" } },
+          { seriesName: { contains: "100\\%\\_", mode: "insensitive" } },
+          { lengthCm: { contains: "100\\%\\_", mode: "insensitive" } },
         ],
       },
       take: 51,
@@ -46,6 +50,13 @@ it("scopes public product search to active published inventory and escapes LIKE 
   const fields = findMany.mock.calls[0]![0].select;
   expect(fields.publicThumbnail).toBe(true);
   expect(fields.colorCode).toBe(true);
+  for (const key of [
+    "modelName",
+    "seriesName",
+    "lengthCm",
+    "packageNetQuantity",
+  ])
+    expect(fields[key]).toBe(true);
   for (const key of ["b2bThumbnail", "unitCost", "costCurrency"])
     expect(fields).not.toHaveProperty(key);
   expect(findMany).toHaveBeenCalledTimes(1);
@@ -395,7 +406,15 @@ it("checks only the selected public products without disclosing remaining quanti
   vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
   const findMany = vi
     .fn()
-    .mockResolvedValue([{ id: "a", stockQuantity: new Prisma.Decimal(0) }]);
+    .mockResolvedValue([
+      {
+        id: "a",
+        sku: "A",
+        name: "Example",
+        unit: "UNIT",
+        stockQuantity: new Prisma.Decimal(0),
+      },
+    ]);
   const service = new InventoryService(
     {
       business: { findFirst: vi.fn().mockResolvedValue({ id: "shop" }) },
@@ -406,7 +425,17 @@ it("checks only the selected public products without disclosing remaining quanti
   const selection = (ids: string[]) =>
     service.publicCatalog("shop", undefined, undefined, ids);
   await expect(selection(["a", "b"])).resolves.toEqual({
-    items: [{ id: "a", availability: "OUT_OF_STOCK" }],
+    items: [
+      {
+        id: "a",
+        sku: "A",
+        name: "Example",
+        unit: "UNIT",
+        availability: "OUT_OF_STOCK",
+        variantKey: expect.stringMatching(/^[a-f0-9]{64}$/),
+        variantLabel: "A",
+      },
+    ],
     nextCursor: null,
   });
   expect(findMany.mock.calls[0]?.[0].where).toEqual({

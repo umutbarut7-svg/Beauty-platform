@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { bookingBasket } from "@beauty-platform/types";
 
-type Item = { productId: string; price: string; quantity: number };
+type Item = {
+  productId: string;
+  price: string;
+  quantity: number;
+  expectedVariant?: string;
+};
 export function orderInput(
   businessId: string,
   currency: string,
@@ -22,16 +28,19 @@ export function orderInput(
         i.quantity > 99 ||
         typeof i.price !== "string" ||
         !/^\d{1,10}(?:\.\d{1,2})?$/.test(i.price) ||
-        Number(i.price) <= 0,
+        Number(i.price) <= 0 ||
+        (i.expectedVariant !== undefined &&
+          !bookingBasket.validProductVariantKey(i.expectedVariant)),
     ) ||
     new Set(items.map((i) => i.productId)).size !== items.length
   )
     throw new BadRequestException("Invalid product order");
   const products = items
-    .map(({ productId, price, quantity }) => ({
+    .map(({ productId, price, quantity, expectedVariant }) => ({
       productId,
       price: Number(price).toFixed(2),
       quantity,
+      ...(expectedVariant !== undefined ? { expectedVariant } : {}),
     }))
     .sort((a, b) => a.productId.localeCompare(b.productId, "en"));
   return {
@@ -57,7 +66,10 @@ export function orderedProducts(snapshot: Prisma.JsonValue) {
       typeof i.quantity !== "number" ||
       !Number.isInteger(i.quantity) ||
       i.quantity < 1 ||
-      i.quantity > 99
+      i.quantity > 99 ||
+      ((i.expectedVariant !== undefined || i.variantLabel !== undefined) &&
+        (!bookingBasket.validProductVariantKey(i.expectedVariant) ||
+          !bookingBasket.validProductVariantLabel(i.variantLabel)))
     )
       throw new ConflictException("Invalid order snapshot");
     return {
@@ -65,6 +77,10 @@ export function orderedProducts(snapshot: Prisma.JsonValue) {
       name: i.name,
       quantity: i.quantity,
       price: i.price,
+      ...(typeof i.expectedVariant === "string" &&
+      typeof i.variantLabel === "string"
+        ? { expectedVariant: i.expectedVariant, variantLabel: i.variantLabel }
+        : {}),
     };
   });
 }

@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 
+import { b2bVariantSelect } from "../b2b/b2b-variant.js";
+import { publicProductVariant } from "../inventory/public-product-variant.js";
 import { bookingBasket } from "@beauty-platform/types";
 // Quantities are positional, in the same order as primary and additional IDs.
 export function quantities(raw: string | undefined, length: number): number[] {
@@ -108,7 +110,12 @@ export async function productRequests(
   db: PrismaService,
   businessId: string,
   currency: string,
-  lines: { productId: string; quantity: number; price: string }[],
+  lines: {
+    productId: string;
+    quantity: number;
+    price: string;
+    expectedVariant?: string;
+  }[],
 ) {
   if (
     !inventoryEnabled() ||
@@ -125,7 +132,15 @@ export async function productRequests(
       unit: "UNIT",
       id: { in: lines.map((l) => l.productId) },
     },
-    select: { id: true, price: true, name: true, stockQuantity: true },
+    select: {
+      id: true,
+      price: true,
+      name: true,
+      stockQuantity: true,
+      sku: true,
+      unit: true,
+      ...b2bVariantSelect,
+    },
   });
   return lines.map((line) => {
     const p = products.find((x) => x.id === line.productId);
@@ -138,12 +153,22 @@ export async function productRequests(
       !p.price.equals(line.price)
     )
       throw new ConflictException("Product availability or price changed");
+    const variant =
+      line.expectedVariant !== undefined ? publicProductVariant(p) : undefined;
+    if (variant && variant.variantKey !== line.expectedVariant)
+      throw new ConflictException("Product variant changed; select again");
     return {
       productId: p.id,
       name: p.name,
       quantity: line.quantity,
       price: p.price.toFixed(2),
       currency,
+      ...(variant
+        ? {
+            expectedVariant: variant.variantKey,
+            variantLabel: variant.variantLabel,
+          }
+        : {}),
     };
   });
 }

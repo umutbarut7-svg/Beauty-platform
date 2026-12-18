@@ -48,3 +48,18 @@ it("sums kuruş exactly and derives returns by product, independent of line sort
   expect(orderSummary(cart, "DELIVERED", lines).status).toBe("RETURNED");
   expect(orderSummary(cart, "CANCELLED", []).status).toBe("CANCELLED");
 });
+
+it("binds the replay hash and receipt to the selected product variant", () => {
+  const selected = { ...first, expectedVariant: "a".repeat(64) };
+  expect(orderInput("shop", "TRY", [selected]).requestHash).not.toBe(
+    orderInput("shop", "TRY", [
+      { ...selected, expectedVariant: "b".repeat(64) },
+    ]).requestHash,
+  );
+  expect(
+    orderSummary([{ ...selected, variantLabel: "Gold · T-01" }], "PENDING", [])
+      .products,
+  ).toMatchObject([
+    { expectedVariant: selected.expectedVariant, variantLabel: "Gold · T-01" },
+  ]);
+});
