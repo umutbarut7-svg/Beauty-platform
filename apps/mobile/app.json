@@ -25,7 +25,17 @@
       "bundleIdentifier": "com.orzell.app",
       "icon": "./assets/orzell-ios-icon.png",
       "appleTeamId": "CDL78S6U9A",
-      "buildNumber": "1242"
+      "buildNumber": "1242",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSExceptionDomains": {
+            "localhost": {
+              "NSExceptionAllowsInsecureHTTPLoads": true
+            }
+          }
+        }
+      }
     }
   }
 }
