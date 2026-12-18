@@ -940,6 +940,9 @@ export class InventoryService {
                 unit: true,
                 brand: true,
                 colorCode: true,
+                modelName: true,
+                seriesName: true,
+                lengthCm: true,
               },
             },
           },
@@ -954,6 +957,9 @@ export class InventoryService {
       items: (recipe?.items ?? []).map(({ product, ...item }) => ({
         ...item,
         productName: product.name,
+        ...(product.modelName ? { modelName: product.modelName } : {}),
+        ...(product.seriesName ? { seriesName: product.seriesName } : {}),
+        ...(product.lengthCm ? { lengthCm: product.lengthCm } : {}),
         variantAvailable:
           product.isActive &&
           product.sku === item.sku &&
@@ -1148,6 +1154,9 @@ export class InventoryService {
           sku: true,
           brand: true,
           colorCode: true,
+          modelName: true,
+          seriesName: true,
+          lengthCm: true,
           packageNetQuantity: true,
           unit: true,
           stockQuantity: true,
@@ -1264,6 +1273,24 @@ export class InventoryService {
                       mode: "insensitive" as const,
                     },
                   },
+                  {
+                    modelName: {
+                      contains: escaped,
+                      mode: "insensitive" as const,
+                    },
+                  },
+                  {
+                    seriesName: {
+                      contains: escaped,
+                      mode: "insensitive" as const,
+                    },
+                  },
+                  {
+                    lengthCm: {
+                      contains: escaped,
+                      mode: "insensitive" as const,
+                    },
+                  },
                 ],
               }
             : {}),
@@ -1275,6 +1302,9 @@ export class InventoryService {
           sku: true,
           brand: true,
           colorCode: true,
+          modelName: true,
+          seriesName: true,
+          lengthCm: true,
           packageNetQuantity: true,
           unit: true,
           stockQuantity: true,
@@ -2593,6 +2623,9 @@ export class InventoryService {
             sku: true,
             brand: true,
             colorCode: true,
+            modelName: true,
+            seriesName: true,
+            lengthCm: true,
             packageNetQuantity: true,
             unit: true,
             isActive: true,

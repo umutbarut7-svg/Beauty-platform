@@ -364,6 +364,11 @@ it("permits ticket-only material reads just for a currently granted completed un
       where: expect.objectContaining({
         businessId: "business",
         isActive: true,
+        OR: expect.arrayContaining([
+          { modelName: { contains: "50\\%\\_", mode: "insensitive" } },
+          { seriesName: { contains: "50\\%\\_", mode: "insensitive" } },
+          { lengthCm: { contains: "50\\%\\_", mode: "insensitive" } },
+        ]),
       }),
       select: {
         id: true,
@@ -372,6 +377,9 @@ it("permits ticket-only material reads just for a currently granted completed un
         sku: true,
         brand: true,
         colorCode: true,
+        modelName: true,
+        seriesName: true,
+        lengthCm: true,
         packageNetQuantity: true,
         unit: true,
         isActive: true,

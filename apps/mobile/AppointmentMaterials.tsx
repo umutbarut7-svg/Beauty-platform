@@ -588,8 +588,8 @@ export function AppointmentMaterials({
                   copyServiceRecipe(active.serviceId),
                 )}
               <TextInput
-                accessibilityLabel="Sarf ürünü, marka veya renk kodu ara"
-                placeholder="Ürün, marka veya stok kodu"
+                accessibilityLabel="Sarf ürünü, marka, model, seri, uzunluk veya renk kodu ara"
+                placeholder="Ürün, model, seri veya stok kodu"
                 placeholderTextColor={palette.muted}
                 style={styles.input}
                 value={query}

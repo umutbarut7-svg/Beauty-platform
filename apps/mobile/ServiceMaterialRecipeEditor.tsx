@@ -3,6 +3,8 @@ import { Pressable, TextInput, View } from "react-native";
 import {
   ApiError,
   businessInventory,
+  materialProductLabel,
+  productVariantLabel,
   readMaterialRecipe,
   saveMaterialRecipe,
   validMaterialQuantity,
@@ -129,9 +131,15 @@ export function ServiceMaterialRecipeEditor({
       product.isActive &&
       !items.some((item) => item.productId === product.id) &&
       (!search ||
-        [product.name, product.sku, product.brand, product.colorCode].some(
-          (value) => value?.toLocaleLowerCase("tr-TR").includes(search),
-        )),
+        [
+          product.name,
+          product.sku,
+          product.brand,
+          product.colorCode,
+          product.modelName,
+          product.seriesName,
+          product.lengthCm,
+        ].some((value) => value?.toLocaleLowerCase("tr-TR").includes(search))),
   );
   return (
     <View style={card}>
@@ -157,9 +165,7 @@ export function ServiceMaterialRecipeEditor({
             {item.productName}
           </Text>
           <Text style={muted}>
-            {[item.brand, item.colorCode, item.sku, unitLabel[item.unit]]
-              .filter(Boolean)
-              .join(" · ")}
+            {productVariantLabel(item) + " · " + unitLabel[item.unit]}
           </Text>
           {!item.variantAvailable && (
             <Text accessibilityRole="alert" style={muted}>
@@ -167,7 +173,7 @@ export function ServiceMaterialRecipeEditor({
             </Text>
           )}
           <TextInput
-            accessibilityLabel={`${item.productName} ortalama miktarı`}
+            accessibilityLabel={`${materialProductLabel(item)} ortalama miktarı`}
             placeholder={`Ortalama miktar (${unitLabel[item.unit]})`}
             placeholderTextColor={p.muted}
             style={input}
@@ -202,7 +208,7 @@ export function ServiceMaterialRecipeEditor({
       ) : (
         <View style={card}>
           <TextInput
-            accessibilityLabel="Yüklenen ürünlerde marka veya renk kodu ara"
+            accessibilityLabel="Yüklenen ürünlerde marka, model, seri, uzunluk veya renk kodu ara"
             placeholder="Yüklenen ürünlerde ara"
             placeholderTextColor={p.muted}
             value={query}
@@ -217,9 +223,7 @@ export function ServiceMaterialRecipeEditor({
           )}
           {matching.map((product) =>
             button(
-              [product.name, product.brand, product.colorCode, product.sku]
-                .filter(Boolean)
-                .join(" · "),
+              materialProductLabel(product),
               async () => {
                 setItems((old) => [
                   ...old,
@@ -229,6 +233,13 @@ export function ServiceMaterialRecipeEditor({
                     sku: product.sku,
                     brand: product.brand,
                     colorCode: product.colorCode ?? null,
+                    ...(product.modelName
+                      ? { modelName: product.modelName }
+                      : {}),
+                    ...(product.seriesName
+                      ? { seriesName: product.seriesName }
+                      : {}),
+                    ...(product.lengthCm ? { lengthCm: product.lengthCm } : {}),
                     unit: product.unit,
                     quantity: "",
                     variantAvailable: true,

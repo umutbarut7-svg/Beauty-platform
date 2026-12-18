@@ -27,3 +27,19 @@ it("keeps same-name colours distinct in selection, review and correction history
     "Tint · S1",
   );
 });
+
+it("distinguishes product model, series and length during material selection", () => {
+  const product = {
+    name: "Sample hair",
+    sku: "SKU-1",
+    modelName: "Wavy",
+    seriesName: "Series",
+    lengthCm: "50-65",
+  };
+  expect(materialLabel(product)).toBe(
+    "Sample hair · Series · Wavy · 50-65 cm · SKU-1",
+  );
+  expect(materialLabel({ ...product, sku: "SKU-2", lengthCm: "70" })).toBe(
+    "Sample hair · Series · Wavy · 70 cm · SKU-2",
+  );
+});

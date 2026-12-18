@@ -4,6 +4,7 @@ import { MaterialCorrectionPanel } from "./MaterialCorrectionPanel";
 import {
   ApiError,
   readMaterialProducts,
+  materialProductLabel,
   readMaterialSuggestions,
   readAppointmentFormulas,
   readFormulaDraft,
@@ -91,6 +92,9 @@ export function AppointmentMaterials({
         (existing.sku !== item.sku ||
           existing.brand !== item.brand ||
           existing.colorCode !== item.colorCode ||
+          existing.modelName !== item.modelName ||
+          existing.seriesName !== item.seriesName ||
+          existing.lengthCm !== item.lengthCm ||
           existing.unit !== item.unit)
       ) {
         stale.add(item.id);
@@ -444,10 +448,9 @@ export function AppointmentMaterials({
             {review.items.map((line) => (
               <li key={(line.serviceId ?? "") + ":" + line.productId}>
                 {line.serviceId ? label(line.serviceId) + " · " : ""}
-                {
-                  products?.items.find((item) => item.id === line.productId)
-                    ?.name
-                }{" "}
+                {materialProductLabel(
+                  products?.items.find((item) => item.id === line.productId),
+                )}{" "}
                 · {line.quantity}
               </li>
             ))}
@@ -457,11 +460,11 @@ export function AppointmentMaterials({
               <h4>Onay sonrası stok</h4>
               {preview.products.map((product) => (
                 <p key={product.productId}>
-                  {
+                  {materialProductLabel(
                     products?.items.find(
                       (item) => item.id === product.productId,
-                    )?.name
-                  }{" "}
+                    ),
+                  )}{" "}
                   · {product.stockBefore} → {product.stockAfter}{" "}
                   {unit[product.unit]}
                 </p>
@@ -474,11 +477,11 @@ export function AppointmentMaterials({
                       <h4>Sarf maliyeti · {cost.currency}</h4>
                       {cost.products.map((product) => (
                         <p key={product.productId}>
-                          {
+                          {materialProductLabel(
                             products?.items.find(
                               (item) => item.id === product.productId,
-                            )?.name
-                          }{" "}
+                            ),
+                          )}{" "}
                           ·{" "}
                           {formatMinorUnits(
                             product.costMinor,
@@ -687,13 +690,10 @@ export function AppointmentMaterials({
                         </span>
                       )}
                       <label>
-                        {product.name} ·{" "}
-                        {product.brand ? product.brand + " · " : ""}
-                        {product.colorCode ? product.colorCode + " · " : ""}
-                        {product.sku} · Stok {product.stockQuantity}{" "}
-                        {unit[product.unit]}
+                        {materialProductLabel(product)} · Stok{" "}
+                        {product.stockQuantity} {unit[product.unit]}
                         <input
-                          aria-label={`${product.name} sarf miktarı`}
+                          aria-label={`${materialProductLabel(product)} sarf miktarı`}
                           inputMode={
                             product.unit === "UNIT" ? "numeric" : "decimal"
                           }

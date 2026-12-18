@@ -1,5 +1,6 @@
 import { object, resourceId } from "./finance/financial-cash.js";
 import type { MvpApiClient } from "./mvp-client.js";
+import { normalizeProductVariant } from "./product-variant.js";
 import type {
   AppointmentConsumption,
   AppointmentConsumptionInput,
@@ -29,6 +30,9 @@ export type MaterialProduct = {
   sku: string;
   brand: string | null;
   colorCode?: string;
+  modelName?: string;
+  seriesName?: string;
+  lengthCm?: string;
   packageNetQuantity?: string;
   unit: InventoryUnit;
   stockQuantity: string;
@@ -106,6 +110,11 @@ export function parseMaterialProduct(
     sku: p.sku,
     brand: p.brand,
     ...(typeof p.colorCode === "string" ? { colorCode: p.colorCode } : {}),
+    ...normalizeProductVariant({
+      modelName: p.modelName ?? undefined,
+      seriesName: p.seriesName ?? undefined,
+      lengthCm: p.lengthCm ?? undefined,
+    }),
     ...(p.packageNetQuantity == null
       ? {}
       : { packageNetQuantity: quantity(p.packageNetQuantity) }),
@@ -117,6 +126,30 @@ export function parseMaterialProduct(
       : {}),
   };
 }
+type MaterialIdentity = {
+  brand?: string | null;
+  colorCode?: string | null;
+  modelName?: string | null;
+  seriesName?: string | null;
+  lengthCm?: string | null;
+  sku: string;
+} & ({ name: string } | { productName: string });
+
+export function materialProductLabel(item: MaterialIdentity | undefined) {
+  if (!item) return "Ürün bilgisi bulunamadı";
+  return [
+    "name" in item ? item.name : item.productName,
+    item.brand,
+    item.seriesName,
+    item.modelName,
+    item.lengthCm ? item.lengthCm + " cm" : undefined,
+    item.colorCode,
+    item.sku,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function validColorCode(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -197,6 +230,9 @@ export type MaterialRecipeLine = {
   sku: string;
   brand: string | null;
   colorCode: string | null;
+  modelName?: string;
+  seriesName?: string;
+  lengthCm?: string;
   unit: InventoryUnit;
   quantity: string;
   variantAvailable: boolean;
@@ -255,6 +291,11 @@ function parseRecipe(
       sku: line.sku,
       brand: line.brand,
       colorCode: line.colorCode,
+      ...normalizeProductVariant({
+        modelName: line.modelName ?? undefined,
+        seriesName: line.seriesName ?? undefined,
+        lengthCm: line.lengthCm ?? undefined,
+      }),
       unit: line.unit as InventoryUnit,
       quantity: line.quantity,
       variantAvailable: line.variantAvailable,
@@ -318,6 +359,13 @@ export async function saveMaterialRecipe(
             actual.productId === expected.productId &&
             actual.variantAvailable &&
             variantKey(actual) === expected.expectedVariant &&
+            recipe.items.some(
+              (original) =>
+                original.productId === actual.productId &&
+                original.modelName === actual.modelName &&
+                original.seriesName === actual.seriesName &&
+                original.lengthCm === actual.lengthCm,
+            ) &&
             materialTotal([actual.quantity]) ===
               materialTotal([expected.quantity]),
         ),
@@ -409,7 +457,10 @@ export function appendMaterialSuggestions(
       (next.unit !== product.unit ||
         next.sku !== product.sku ||
         next.brand !== product.brand ||
-        next.colorCode !== product.colorCode)
+        next.colorCode !== product.colorCode ||
+        next.modelName !== product.modelName ||
+        next.seriesName !== product.seriesName ||
+        next.lengthCm !== product.lengthCm)
     )
       return null;
   }
@@ -440,6 +491,12 @@ export function validMaterialDraft(lines: MaterialDraftLine[]) {
     if (existing) {
       if (
         existing.product.unit !== line.product.unit ||
+        existing.product.sku !== line.product.sku ||
+        existing.product.brand !== line.product.brand ||
+        existing.product.colorCode !== line.product.colorCode ||
+        existing.product.modelName !== line.product.modelName ||
+        existing.product.seriesName !== line.product.seriesName ||
+        existing.product.lengthCm !== line.product.lengthCm ||
         existing.product.stockQuantity !== line.product.stockQuantity ||
         existing.product.businessId !== line.product.businessId
       )

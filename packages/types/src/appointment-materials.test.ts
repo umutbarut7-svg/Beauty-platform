@@ -3,6 +3,8 @@ import {
   readAppointmentMaterials,
   recordAppointmentMaterials,
   readMaterialProducts,
+  parseMaterialProduct,
+  materialProductLabel,
   validMaterialDraft,
   materialBalancePreview,
   appendMaterialSuggestions,
@@ -330,6 +332,8 @@ it("saves an explicitly reviewed recipe revision and detects changed variants or
     sku: "TINT-01",
     brand: "Test",
     colorCode: "5.1",
+    modelName: "Synthetic model",
+    seriesName: "Synthetic series",
     unit: "G" as const,
     quantity: "50",
     variantAvailable: true,
@@ -382,6 +386,14 @@ it("saves an explicitly reviewed recipe revision and detects changed variants or
   ).rejects.toThrow();
   api.request.mockResolvedValueOnce({
     ...scope,
+    revision: 2,
+    items: [{ ...item, quantity: "45", seriesName: "Changed" }],
+  });
+  await expect(
+    saveMaterialRecipe(api, "business-a", "service-a", next),
+  ).rejects.toThrow();
+  api.request.mockResolvedValueOnce({
+    ...scope,
     serviceId: "other",
     revision: 1,
     items: [item],
@@ -410,4 +422,48 @@ it("exposes corrected receipt revision without changing the original identity", 
     correctionRevision: 1,
     items: [{ quantity: "1", originalQuantity: "1.25" }],
   });
+});
+
+it("shows immutable variant metadata in appointment material choices without leaking cost or scope", () => {
+  const row = {
+    ...product,
+    modelName: "Wavy",
+    seriesName: "Series",
+    lengthCm: "50-65",
+    colorCode: "5.1",
+    unit: "UNIT",
+    price: "500",
+    unitCost: "20",
+    stockQuantity: "5",
+    lowStockThreshold: "2",
+  };
+  const actual = parseMaterialProduct(row, "business-a", true);
+  expect(actual).toMatchObject({
+    modelName: "Wavy",
+    seriesName: "Series",
+    lengthCm: "50-65",
+    colorCode: "5.1",
+  });
+  expect(materialProductLabel(actual)).toBe(
+    "Test tint · Test · Series · Wavy · 50-65 cm · 5.1 · TINT-01",
+  );
+  expect(actual).not.toHaveProperty("price");
+  expect(actual).not.toHaveProperty("unitCost");
+  expect(actual).not.toHaveProperty("lowStockThreshold");
+  const line = { product: actual, serviceId: "service-a", quantity: "1" };
+  const changed = {
+    ...line,
+    serviceId: "service-b",
+    product: { ...actual, lengthCm: "70" },
+  };
+  expect(
+    appendMaterialSuggestions([line], [changed], "business-a", "service-b"),
+  ).toBeNull();
+  expect(validMaterialDraft([line, changed])).toBe(false);
+  expect(() =>
+    parseMaterialProduct({ ...row, lengthCm: "65-50" }, "business-a", true),
+  ).toThrow();
+  expect(() =>
+    parseMaterialProduct({ ...row, businessId: "foreign" }, "business-a", true),
+  ).toThrow();
 });

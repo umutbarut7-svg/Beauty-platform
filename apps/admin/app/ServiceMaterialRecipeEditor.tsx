@@ -3,6 +3,8 @@ import { useState } from "react";
 import {
   ApiError,
   businessInventory,
+  materialProductLabel,
+  productVariantLabel,
   readMaterialRecipe,
   saveMaterialRecipe,
   validMaterialQuantity,
@@ -110,9 +112,15 @@ export function ServiceMaterialRecipeEditor({
       product.isActive &&
       !items.some((item) => item.productId === product.id) &&
       (!search ||
-        [product.name, product.sku, product.brand, product.colorCode].some(
-          (value) => value?.toLocaleLowerCase("tr-TR").includes(search),
-        )),
+        [
+          product.name,
+          product.sku,
+          product.brand,
+          product.colorCode,
+          product.modelName,
+          product.seriesName,
+          product.lengthCm,
+        ].some((value) => value?.toLocaleLowerCase("tr-TR").includes(search))),
   );
   return (
     <section aria-label="Ortalama sarf reçetesi">
@@ -127,9 +135,7 @@ export function ServiceMaterialRecipeEditor({
       {items.map((item) => (
         <fieldset key={item.productId}>
           <legend>{item.productName}</legend>
-          <p>
-            {[item.brand, item.colorCode, item.sku].filter(Boolean).join(" · ")}
-          </p>
+          <p>{productVariantLabel(item)}</p>
           {!item.variantAvailable && (
             <p role="alert">
               Ürün varyantı değişti veya arşivlendi. Kaldırıp güncel ürünü
@@ -139,7 +145,7 @@ export function ServiceMaterialRecipeEditor({
           <label>
             Ortalama miktar ({units[item.unit]}){" "}
             <input
-              aria-label={`${item.productName} ortalama miktarı`}
+              aria-label={`${materialProductLabel(item)} ortalama miktarı`}
               inputMode={item.unit === "UNIT" ? "numeric" : "decimal"}
               maxLength={16}
               disabled={busy || needsReload}
@@ -188,9 +194,7 @@ export function ServiceMaterialRecipeEditor({
           )}
           {matching.map((product) =>
             button(
-              [product.name, product.brand, product.colorCode, product.sku]
-                .filter(Boolean)
-                .join(" · "),
+              materialProductLabel(product),
               async () => {
                 setItems((old) => [
                   ...old,
@@ -200,6 +204,13 @@ export function ServiceMaterialRecipeEditor({
                     sku: product.sku,
                     brand: product.brand,
                     colorCode: product.colorCode ?? null,
+                    ...(product.modelName
+                      ? { modelName: product.modelName }
+                      : {}),
+                    ...(product.seriesName
+                      ? { seriesName: product.seriesName }
+                      : {}),
+                    ...(product.lengthCm ? { lengthCm: product.lengthCm } : {}),
                     unit: product.unit,
                     quantity: "",
                     variantAvailable: true,

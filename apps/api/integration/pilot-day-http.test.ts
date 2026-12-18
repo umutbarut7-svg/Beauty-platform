@@ -791,7 +791,7 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     const opening = businessInventory.prepareProductImport(
       businessId,
       randomUUID(),
-      "CARE\tDay mask\t\t75\tTRY\tG\t180\t215\t0,20",
+      "CARE\tDay mask\t\t75\tTRY\tG\t180\t215\t0,20\tVARYANT\t\tSynthetic treatment\tSynthetic series",
     );
     const local = (
       await businessInventory.postProductImport(client, businessId, opening)
@@ -989,6 +989,8 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
           unit: "G",
           variantAvailable: true,
           productName: "Day mask",
+          modelName: "Synthetic treatment",
+          seriesName: "Synthetic series",
         },
       ],
     });
@@ -1091,8 +1093,15 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       businessId,
       unit: "G",
       colorCode: "T-01",
+      modelName: "Synthetic treatment",
+      seriesName: "Synthetic series",
+      lengthCm: null,
       stockQuantity: "215",
     });
+    const variantChoices = await visitor.request<{
+      items: Record<string, unknown>[];
+    }>(operatorMaterials + "/products?q=Synthetic%20series");
+    expect(variantChoices.items).toContainEqual(permitted);
     expect(Object.keys(permitted!).sort()).toEqual(
       [
         "brand",
@@ -1100,8 +1109,11 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         "colorCode",
         "id",
         "isActive",
+        "lengthCm",
+        "modelName",
         "name",
         "packageNetQuantity",
+        "seriesName",
         "sku",
         "stockQuantity",
         "unit",
@@ -1133,7 +1145,13 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       items: [
         {
           quantity: "50",
-          product: { id: local.id, unit: "G", stockQuantity: "215" },
+          product: {
+            id: local.id,
+            unit: "G",
+            stockQuantity: "215",
+            modelName: "Synthetic treatment",
+            seriesName: "Synthetic series",
+          },
         },
       ],
     });
