@@ -1,0 +1,1 @@
+ALTER TABLE "MvpPhotoConsent" ADD COLUMN "reusable" BOOLEAN NOT NULL DEFAULT false;

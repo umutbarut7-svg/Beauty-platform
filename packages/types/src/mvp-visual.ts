@@ -26,6 +26,17 @@ export function validPhotoPolicy(
     retentionHours <= 720
   );
 }
+// A reviewed notice must expressly cover future photos in the same area and
+// purpose; old single-use grants are never upgraded automatically.
+export const REUSABLE_VISUAL_NOTICE =
+  "Bu izin, süresi dolana veya geri çekilene kadar aynı alandaki yeni kozmetik AI danışmanlık fotoğraflarım için de geçerlidir.";
+export interface ReusableVisualConsent {
+  id: string;
+  area: VisualArea;
+  expiresAt: string;
+  policyVersion: string;
+  reusable: true;
+}
 export const VISUAL_AREAS = ["HAIR", "SKIN", "NAIL"] as const;
 export type VisualArea = (typeof VISUAL_AREAS)[number];
 export interface MvpVisualSession {

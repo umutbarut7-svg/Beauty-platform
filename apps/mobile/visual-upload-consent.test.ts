@@ -1,5 +1,9 @@
 import { it, expect, vi } from "vitest";
-import { withUploadConsent } from "./visual-upload-consent";
+import {
+  withUploadConsent,
+  readReusableVisualConsent,
+  confirmUnusedPhotoDiscard,
+} from "./visual-upload-consent";
 it("retains consent only for the validated session", async () => {
   const withdraw = vi.fn(),
     clear = vi.fn(),
@@ -40,3 +44,44 @@ it.each([true, false])(
     expect(retry).toHaveBeenCalledTimes(confirmed ? 0 : 1);
   },
 );
+
+it("accepts only a valid current area-specific reusable grant, never a legacy grant", () => {
+  const now = Date.parse("2026-12-18T18:00:00Z");
+  const grant = {
+    id: "grant",
+    area: "HAIR",
+    policyVersion: "v2",
+    reusable: true,
+    expiresAt: "2026-12-18T19:00:00Z",
+  };
+  expect(
+    readReusableVisualConsent({ consent: grant }, "HAIR", "v2", now),
+  ).toEqual(grant);
+  expect(
+    readReusableVisualConsent({ consent: null }, "HAIR", "v2", now),
+  ).toBeNull();
+  for (const invalid of [
+    { ...grant, reusable: false },
+    { ...grant, area: "NAIL" },
+    { ...grant, policyVersion: "v1" },
+    { ...grant, expiresAt: "2026-12-18T17:00:00Z" },
+    { ...grant, id: "../bad" },
+  ])
+    expect(() =>
+      readReusableVisualConsent({ consent: invalid }, "HAIR", "v2", now),
+    ).toThrow();
+});
+it("accepts only a verified unused-photo discard or a preserved linked session", async () => {
+  await expect(
+    confirmUnusedPhotoDiscard(async () => ({ status: "LINKED" })),
+  ).resolves.toBeUndefined();
+  await expect(
+    confirmUnusedPhotoDiscard(async () => ({
+      status: "REVOKED",
+      physicalErasure: "PENDING_WORKER",
+    })),
+  ).resolves.toBeUndefined();
+  await expect(
+    confirmUnusedPhotoDiscard(async () => ({ status: "REVOKED" })),
+  ).rejects.toThrow();
+});

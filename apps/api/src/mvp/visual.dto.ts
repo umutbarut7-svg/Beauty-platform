@@ -19,6 +19,14 @@ export class PhotoConsentDto {
   area?: VisualArea;
   @IsString() @MinLength(1) @MaxLength(100) policyVersion!: string;
   @IsIn([true]) accepted!: true;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn([true])
+  reusable?: true;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(10000)
+  acceptedNotice?: string;
 }
 export class VisualSessionDto {
   @ValidateIf((_object, value) => value !== undefined)

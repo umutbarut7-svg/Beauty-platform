@@ -103,6 +103,22 @@ export class VisualController {
   ) {
     return this.visual.consents(user, area);
   }
+  @Get("photos/consents/current")
+  @Header("Cache-Control", "private, no-store")
+  currentConsent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("area") area?: string,
+  ) {
+    return this.visual.currentConsent(user, area);
+  }
+  @Post("photos/:photoId/discard-unused")
+  @Header("Cache-Control", "private, no-store")
+  discardUnused(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("photoId", ResourceIdPipe) id: string,
+  ) {
+    return this.visual.discardUnusedPhoto(user, id);
+  }
   @Post("photos/consents/:consentId/withdraw") withdraw(
     @CurrentUser() user: AuthenticatedUser,
     @Param("consentId", ResourceIdPipe) id: string,

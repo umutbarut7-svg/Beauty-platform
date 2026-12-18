@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, it, vi } from "vitest";
 import { VisualService } from "../src/mvp/visual.service.js";
-import type { VisualArea } from "@beauty-platform/types";
+import {
+  REUSABLE_VISUAL_NOTICE,
+  type VisualArea,
+} from "@beauty-platform/types";
 import {
   reviewReferenceManifest,
   type ReviewedVisualReference,
@@ -276,6 +279,82 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     expect(
       await visual.get(a, nail.session.id, undefined, "NAIL"),
     ).toMatchObject({ status: "PLAN" });
+    // Explicit durable consent: old single-use grants and old notice hashes
+    // never gain new scope. Concurrent grants reuse the same expiry and ID.
+    const reusableNotice =
+      "Synthetic reviewed scope. " + REUSABLE_VISUAL_NOTICE;
+    const durable = {
+      area: "HAIR" as const,
+      policyVersion: "HAIR-v1",
+      accepted: true as const,
+      reusable: true as const,
+      acceptedNotice: reusableNotice,
+    };
+    await expect(visual.consent(a, durable)).rejects.toThrow(
+      "PHOTO_NOTICE_CHANGED",
+    );
+    vi.stubEnv("MVP_PHOTO_NOTICE", reusableNotice);
+    vi.stubEnv("MVP_PHOTO_RETENTION_HOURS", "2");
+    expect(await visual.currentConsent(a, "HAIR")).toEqual({ consent: null });
+    await expect(
+      visual.consent(a, { ...durable, acceptedNotice: "old" }),
+    ).rejects.toThrow("PHOTO_NOTICE_CHANGED");
+    const [grant, concurrent] = await Promise.all([
+      visual.consent(a, durable),
+      visual.consent(a, durable),
+    ]);
+    expect(grant).toEqual(concurrent);
+    expect(grant).toMatchObject({ reusable: true, area: "HAIR" });
+    expect(await visual.currentConsent(a, "HAIR")).toEqual({ consent: grant });
+    expect(await visual.currentConsent(b, "HAIR")).toEqual({ consent: null });
+    expect(await visual.currentConsent(a, "SKIN")).toEqual({ consent: null });
+    const linked = await visual.upload(a, grant.id, jpeg, "image/jpeg", "HAIR");
+    const linkedSession = await visual.create(a, {
+      area: "HAIR",
+      photoId: linked.id,
+      intent: "Bakım",
+      target: "Görünüm",
+    });
+    const unused = await visual.upload(a, grant.id, jpeg, "image/jpeg", "HAIR");
+    await expect(visual.discardUnusedPhoto(b, unused.id)).rejects.toMatchObject(
+      { status: 404 },
+    );
+    expect(await visual.discardUnusedPhoto(a, linked.id)).toEqual({
+      status: "LINKED",
+    });
+    expect(await visual.discardUnusedPhoto(a, unused.id)).toEqual({
+      status: "REVOKED",
+      physicalErasure: "PENDING_WORKER",
+    });
+    expect(
+      await visual.get(a, linkedSession.id, undefined, "HAIR"),
+    ).toMatchObject({ status: "CREATED" });
+    expect(await visual.currentConsent(a, "HAIR")).toEqual({ consent: grant });
+    await expect(
+      visual.create(a, {
+        area: "HAIR",
+        photoId: unused.id,
+        intent: "Bakım",
+        target: "Görünüm",
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    vi.stubEnv("MVP_PHOTO_RETENTION_HOURS", "1");
+    expect(await visual.currentConsent(a, "HAIR")).toEqual({ consent: null });
+    await expect(
+      visual.assertUploadConsent(a, grant.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    vi.stubEnv("MVP_PHOTO_RETENTION_HOURS", "2");
+    vi.stubEnv("MVP_PHOTO_NOTICE", reusableNotice + " Scope changed");
+    expect(await visual.currentConsent(a, "HAIR")).toEqual({ consent: null });
+    await expect(
+      visual.assertUploadConsent(a, grant.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    vi.stubEnv("MVP_PHOTO_NOTICE", reusableNotice);
+    await visual.withdraw(a, grant.id);
+    expect(await visual.currentConsent(a, "HAIR")).toEqual({ consent: null });
+    await expect(
+      visual.get(a, linkedSession.id, undefined, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
   } finally {
     vi.unstubAllEnvs();
     // Explicit deletion order respects restricted photo/consent foreign keys.

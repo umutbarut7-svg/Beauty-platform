@@ -8,6 +8,8 @@ import {
 import { activeConsultations, activePhotoConsents } from "./visual-history";
 import {
   confirmWithdrawal,
+  confirmUnusedPhotoDiscard,
+  readReusableVisualConsent,
   photoTransferWindow,
   withUploadConsent,
 } from "./visual-upload-consent";
@@ -24,7 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ApiError } from "@beauty-platform/types";
+import { ApiError, REUSABLE_VISUAL_NOTICE } from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
 import {
   readVisualMatches,
@@ -67,6 +69,7 @@ import type {
   MvpVisualSession,
   MvpVisualSessionSummary,
   PhotoCapability,
+  ReusableVisualConsent,
   SemanticMatches,
   VisualMatchingStatus,
   VisualArea,
@@ -256,6 +259,64 @@ export function VisualJourney({
     );
   }, [readiness, area]);
   const [consentId, setConsentId] = useState("");
+  const [reusableGrant, setReusableGrant] =
+    useState<ReusableVisualConsent | null>(null);
+  const reusablePolicy =
+    capability?.available === true &&
+    capability.policy?.notice.includes(REUSABLE_VISUAL_NOTICE) === true;
+  const policyVersion = capability?.policy?.version;
+  const policyNotice = capability?.policy?.notice;
+  const policyRetention = capability?.policy?.retentionHours;
+  const grantActive =
+    reusablePolicy &&
+    reusableGrant?.area === area &&
+    reusableGrant.policyVersion === policyVersion &&
+    activeWindow(reusableGrant.expiresAt);
+  const [grantChecking, setGrantChecking] = useState(false);
+  const [grantReadError, setGrantReadError] = useState(false);
+  const [grantRefresh, setGrantRefresh] = useState(0);
+  useEffect(() => {
+    setReusableGrant(null);
+    setGrantReadError(false);
+    if (!reusablePolicy || !policyVersion) {
+      setGrantChecking(false);
+      return;
+    }
+    let active = true;
+    setGrantChecking(true);
+    void api
+      .request<unknown>("/mvp/v1/photos/consents/current?area=" + area)
+      .then((raw) => {
+        if (!active) return;
+        setReusableGrant(readReusableVisualConsent(raw, area, policyVersion));
+      })
+      .catch(() => {
+        if (active) {
+          setReusableGrant(null);
+          setGrantReadError(true);
+        }
+      })
+      .finally(() => {
+        if (active) setGrantChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    api,
+    area,
+    reusablePolicy,
+    policyVersion,
+    policyNotice,
+    policyRetention,
+    grantRefresh,
+  ]);
+  useEffect(() => {
+    if (!reusableGrant) return;
+    return scheduleVisualExpiry(reusableGrant.expiresAt, () =>
+      setReusableGrant(null),
+    );
+  }, [reusableGrant]);
   const [session, setSession] = useState<MvpVisualSession | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<string>();
   const [reportOpen, setReportOpen] = useState(false);
@@ -727,7 +788,9 @@ export function VisualJourney({
     if (
       !capability?.available ||
       !policy ||
-      !accepted ||
+      (!accepted && !grantActive) ||
+      grantChecking ||
+      (reusablePolicy && grantReadError) ||
       !intent.trim() ||
       !target.trim()
     ) {
@@ -742,6 +805,7 @@ export function VisualJourney({
     setUploadMessage("");
     let cleanup: (() => void) | undefined;
     let withdrawalUnconfirmed = false;
+    let reusableAttempt = false;
     let visible: (() => boolean) | undefined;
     const canContinue = () => current() && !!visible?.();
     try {
@@ -800,20 +864,44 @@ export function VisualJourney({
       setConsultations(null);
       clearMatches();
       setAnswers([]);
-      // A new upload never revokes a prior consultation or passport photo.
+      // Recheck the exact durable grant on the server. The old single-use
+      // flow remains unchanged; never upgrade it or implicitly grant consent.
+      const existing = grantActive ? reusableGrant : null;
       setConsentId("");
       setAccepted(false);
       if (!canContinue()) return;
-      const consent = await api.request<{
-        id: string;
-        area?: string;
-        expiresAt: string;
-        policyVersion?: string;
-      }>("/mvp/v1/photos/consents", "POST", {
-        policyVersion: policy.version,
-        area,
-        accepted: true,
-      });
+      const consent = existing
+        ? readReusableVisualConsent(
+            await api.request<unknown>(
+              "/mvp/v1/photos/consents/current?area=" + area,
+            ),
+            area,
+            policy.version,
+          )
+        : await api.request<{
+            id: string;
+            area?: string;
+            expiresAt: string;
+            policyVersion?: string;
+            reusable?: boolean;
+          }>("/mvp/v1/photos/consents", "POST", {
+            policyVersion: policy.version,
+            area,
+            accepted: true,
+            ...(reusablePolicy
+              ? { reusable: true, acceptedNotice: policy.notice }
+              : {}),
+          });
+      if (existing && (!consent || consent.id !== existing.id)) {
+        if (current()) {
+          setReusableGrant(null);
+          setUploadMessage(
+            "İzin artık geçerli değil. Fotoğraf gönderilmedi; izin koşullarını yeniden kontrol edin.",
+          );
+        }
+        return;
+      }
+      if (!consent) return;
       if (!scopedVisualConsent(consent, area, policy.version)) {
         if (!canContinue()) return;
         setUploadMessage("");
@@ -822,6 +910,21 @@ export function VisualJourney({
         );
         return;
       }
+      const reusable = consent.reusable === true && reusablePolicy;
+      reusableAttempt = reusable;
+      if (reusablePolicy && !reusable) {
+        if (current())
+          setMessage(
+            "Yeniden kullanılabilir izin doğrulanamadı. Fotoğraf gönderilmedi.",
+          );
+        return;
+      }
+      if (reusable && current())
+        setReusableGrant(
+          readReusableVisualConsent({ consent }, area, policy.version),
+        );
+      let uploadedPhotoId: string | undefined;
+      let uploadStarted = false;
       const next = await withUploadConsent(
         async () => {
           if (!current()) return null;
@@ -829,6 +932,7 @@ export function VisualJourney({
           if (!canContinue()) return null;
           if (!activeWindow(consent.expiresAt)) return null;
           setUploadMessage("Fotoğraf yükleniyor…");
+          uploadStarted = true;
           const photo = await api.request<{
             id: string;
             area: VisualArea;
@@ -837,6 +941,7 @@ export function VisualJourney({
             multipart: true,
             timeoutMs: 45000,
           });
+          if (scopedVisualPhoto(photo, area)) uploadedPhotoId = photo.id;
           if (
             !canContinue() ||
             !scopedVisualPhoto(photo, area) ||
@@ -856,9 +961,20 @@ export function VisualJourney({
             ? next
             : null;
         },
-        () => revoke(consent.id),
+        async () => {
+          if (!reusable) return revoke(consent.id);
+          if (uploadStarted && !uploadedPhotoId)
+            throw new Error("Yeni fotoğrafın durumu belirsiz.");
+          if (uploadedPhotoId)
+            await confirmUnusedPhotoDiscard(() =>
+              api.request(
+                "/mvp/v1/photos/" + uploadedPhotoId + "/discard-unused",
+                "POST",
+              ),
+            );
+        },
         () => {
-          if (current()) setConsentId("");
+          if (current() && !reusable) setConsentId("");
         },
         () => {
           withdrawalUnconfirmed = true;
@@ -868,7 +984,9 @@ export function VisualJourney({
       if (!next) {
         setUploadMessage(
           withdrawalUnconfirmed
-            ? "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın."
+            ? reusableAttempt
+              ? "Yeni fotoğrafın durumu doğrulanamadı. Önceki izinler korunuyor; İzinlerim ve danışmanlık kayıtlarını kontrol edin."
+              : "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın."
             : "",
         );
         denyReport();
@@ -880,7 +998,9 @@ export function VisualJourney({
       if (!current()) return;
       if (withdrawalUnconfirmed)
         setMessage(
-          "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın.",
+          reusableAttempt
+            ? "Yeni fotoğrafın durumu doğrulanamadı. Önceki izinler korunuyor; kayıtlarını kontrol et."
+            : "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın.",
         );
       setUploadMessage(
         error instanceof CameraSettingsRequired
@@ -898,8 +1018,10 @@ export function VisualJourney({
         setAccepted(false);
         setUploadMessage(
           withdrawalUnconfirmed
-            ? "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın."
-            : "Uygulama arka plana geçti. Devam etmek için yeniden izin verip fotoğrafı seçin.",
+            ? reusableAttempt
+              ? "Yeni fotoğrafın durumu doğrulanamadı. Önceki izinler korunuyor."
+              : "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın."
+            : "Uygulama arka plana geçti. Devam etmek için fotoğrafı yeniden seçin.",
         );
       }
     }
@@ -1037,6 +1159,9 @@ export function VisualJourney({
                       );
                       throw error;
                     }
+                    setReusableGrant((current) =>
+                      current?.id === consent.id ? null : current,
+                    );
                     setConsultations(
                       (current) =>
                         current?.filter(
@@ -1078,26 +1203,77 @@ export function VisualJourney({
               <Text>
                 Azami saklama: {capability.policy.retentionHours} saat.
               </Text>
-              <Pressable
-                accessibilityRole="checkbox"
-                accessibilityLabel={
-                  detail.label +
-                  " fotoğrafımın AI ile incelenmesine izin veriyorum"
-                }
-                accessibilityState={{
-                  checked: accepted,
-                  disabled: busy || withdrawing,
-                }}
-                aria-checked={accepted}
-                disabled={busy || withdrawing}
-                onPress={() => setAccepted(!accepted)}
-                style={styles.check}
-              >
-                <Text>
-                  {accepted ? "☑" : "☐"} {detail.label} fotoğrafımın AI ile
-                  incelenmesine izin veriyorum
-                </Text>
-              </Pressable>
+              {grantChecking ? (
+                <Text>Geçerli hesap izni kontrol ediliyor…</Text>
+              ) : reusablePolicy && grantReadError ? (
+                <View style={styles.reportCard}>
+                  <Text>
+                    Mevcut izin doğrulanamadı. Fotoğraf gönderilmeden önce
+                    tekrar kontrol edin.
+                  </Text>
+                  {button(
+                    "Hesap iznini tekrar kontrol et",
+                    async () => setGrantRefresh((n) => n + 1),
+                    true,
+                    "Tekrar kontrol et",
+                  )}
+                </View>
+              ) : grantActive && reusableGrant ? (
+                <View style={styles.reportCard}>
+                  <Text style={styles.heading}>
+                    Geçerli {detail.label.toLocaleLowerCase("tr-TR")} iznin var.
+                  </Text>
+                  <Text style={styles.reportMeta}>
+                    Son geçerlilik:{" "}
+                    {new Date(reusableGrant.expiresAt).toLocaleString("tr-TR")}.
+                    Aynı amaçtaki yeni fotoğraflar için tekrar izin gerekmez.
+                  </Text>
+                  {reusableGrant.id !== consentId &&
+                    button(
+                      "Bu fotoğraf iznini geri çek",
+                      async () => {
+                        await revoke(reusableGrant.id);
+                        setReusableGrant(null);
+                        setAccepted(false);
+                        setActiveConsents((rows) =>
+                          rows.filter((row) => row.id !== reusableGrant.id),
+                        );
+                        setConsultations(
+                          (rows) =>
+                            rows?.filter(
+                              (row) => row.consentId !== reusableGrant.id,
+                            ) ?? null,
+                        );
+                        setMessage(
+                          "İzin geri çekildi. Fotoğraflara erişim kapatıldı.",
+                        );
+                      },
+                      true,
+                      "İzni geri çek",
+                    )}
+                </View>
+              ) : (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={
+                    detail.label +
+                    " fotoğrafımın AI ile incelenmesine izin veriyorum"
+                  }
+                  accessibilityState={{
+                    checked: accepted,
+                    disabled: busy || withdrawing,
+                  }}
+                  aria-checked={accepted}
+                  disabled={busy || withdrawing}
+                  onPress={() => setAccepted(!accepted)}
+                  style={styles.check}
+                >
+                  <Text>
+                    {accepted ? "☑" : "☐"} {detail.label} fotoğrafımın AI ile
+                    incelenmesine izin veriyorum
+                  </Text>
+                </Pressable>
+              )}
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {Platform.OS !== "web" && (
                   <View style={{ flexGrow: 1, flexBasis: 128 }}>
@@ -1639,6 +1815,9 @@ export function VisualJourney({
                   current.filter((item) => item.id !== id),
                 );
                 setConsentId((current) => (current === id ? "" : current));
+                setReusableGrant((current) =>
+                  current?.id === id ? null : current,
+                );
                 setMessage(
                   "İzniniz geri çekildi. Erişim kapatıldı. Fotoğrafın fiziksel silinmesi bekleniyor.",
                 );

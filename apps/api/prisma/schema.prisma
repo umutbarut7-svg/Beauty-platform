@@ -4878,6 +4878,7 @@ model MvpPhotoConsent {
   id             String     @id @default(uuid())
   ownerId        String
   policyVersion  String     @db.VarChar(100)
+  reusable       Boolean    @default(false)
   noticeHash     String     @db.VarChar(64)
   expiresAt      DateTime
   auditExpiresAt DateTime

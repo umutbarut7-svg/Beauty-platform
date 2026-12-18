@@ -1,4 +1,7 @@
-import type { VisualArea } from "@beauty-platform/types";
+import {
+  REUSABLE_VISUAL_NOTICE,
+  type VisualArea,
+} from "@beauty-platform/types";
 import { Prisma } from "@prisma/client";
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import {
@@ -65,6 +68,26 @@ function consentPolicy(
     area,
     policyVersion: policy.version,
     noticeHash: createHash("sha256").update(policy.notice).digest("hex"),
+  };
+}
+
+function uploadableConsent(
+  policy: NonNullable<ReturnType<typeof photoPolicy>>,
+) {
+  return {
+    OR: [
+      { reusable: false },
+      ...(policy.notice.includes(REUSABLE_VISUAL_NOTICE)
+        ? [
+            {
+              reusable: true,
+              expiresAt: {
+                lte: new Date(Date.now() + policy.retentionHours * 3600000),
+              },
+            },
+          ]
+        : []),
+    ],
   };
 }
 
@@ -293,10 +316,55 @@ export class VisualService {
       select: { id: true, area: true, policyVersion: true, expiresAt: true },
     });
   }
+  private reusableConsent(
+    tx: PrismaService,
+    ownerId: string,
+    area: VisualArea,
+    policy: NonNullable<ReturnType<typeof photoPolicy>>,
+  ) {
+    return tx.mvpPhotoConsent.findFirst({
+      where: {
+        ownerId,
+        ...consentPolicy(policy, area),
+        reusable: true,
+        revokedAt: null,
+        expiresAt: {
+          gt: new Date(),
+          lte: new Date(Date.now() + policy.retentionHours * 3600000),
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        area: true,
+        policyVersion: true,
+        expiresAt: true,
+        reusable: true,
+      },
+    });
+  }
+  async currentConsent(user: AuthenticatedUser, requested: unknown = "HAIR") {
+    const area = requireArea(requested);
+    const policy = photoPolicy(area);
+    if (
+      !policy?.notice.includes(REUSABLE_VISUAL_NOTICE) ||
+      !this.capability(area).available
+    )
+      return { consent: null };
+    const row = await this.reusableConsent(this.db, user.id, area, policy);
+    return { consent: row };
+  }
   async consent(user: AuthenticatedUser, dto: PhotoConsentDto) {
     const area = requireArea(dto.area === undefined ? "HAIR" : dto.area);
     const policy = this.enabled(area);
     if (dto.policyVersion !== policy.version || dto.accepted !== true)
+      throw new ConflictException("PHOTO_NOTICE_CHANGED");
+    const reusable = dto.reusable === true;
+    if (
+      reusable &&
+      (!policy.notice.includes(REUSABLE_VISUAL_NOTICE) ||
+        dto.acceptedNotice !== policy.notice)
+    )
       throw new ConflictException("PHOTO_NOTICE_CHANGED");
     await this.storage.assertPrivateBucket();
     const row = await this.db.$transaction(async (tx: PrismaService) => {
@@ -308,10 +376,15 @@ export class VisualService {
         })
       )
         throw new ConflictException("ACCOUNT_DELETION_PENDING");
+      if (reusable) {
+        const existing = await this.reusableConsent(tx, user.id, area, policy);
+        if (existing) return existing;
+      }
       const consent = await tx.mvpPhotoConsent.create({
         data: {
           ownerId: user.id,
           ...consentPolicy(policy, area),
+          reusable,
           expiresAt: new Date(Date.now() + policy.retentionHours * 3600000),
           auditExpiresAt: new Date(Date.now() + policy.auditDays * 86400000),
         },
@@ -330,6 +403,7 @@ export class VisualService {
       expiresAt: row.expiresAt,
       area: row.area,
       policyVersion: row.policyVersion,
+      ...(reusable ? { reusable: true } : {}),
     };
   }
   private activePhoto(
@@ -369,6 +443,7 @@ export class VisualService {
         id,
         ownerId: user.id,
         ...consentPolicy(policy, area),
+        ...uploadableConsent(policy),
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
@@ -402,6 +477,7 @@ export class VisualService {
           id: consentId,
           ownerId: user.id,
           ...consentPolicy(policy, area),
+          ...uploadableConsent(policy),
           revokedAt: null,
           expiresAt: { gt: new Date() },
         },
@@ -1023,6 +1099,50 @@ export class VisualService {
         photo.consent.auditExpiresAt,
       );
       return { linked: true };
+    });
+  }
+  async discardUnusedPhoto(user: AuthenticatedUser, photoId: string) {
+    // An interrupted reusable-consent upload must never revoke previous photos.
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, user.id);
+      const photo = await tx.mvpPhoto.findFirst({
+        where: { id: photoId, ownerId: user.id },
+        select: {
+          id: true,
+          revokedAt: true,
+          deletedAt: true,
+          consent: { select: { reusable: true, auditExpiresAt: true } },
+          analyses: { select: { id: true }, take: 1 },
+          passportLink: { select: { photoId: true } },
+        },
+      });
+      if (!photo || !photo.consent.reusable)
+        throw new NotFoundException("PHOTO_UNAVAILABLE");
+      // Preserve a completed/uncertain session and any Passport link.
+      if (photo.analyses.length || photo.passportLink)
+        return { status: "LINKED" as const };
+      if (!photo.revokedAt && !photo.deletedAt) {
+        await tx.mvpPhoto.updateMany({
+          where: {
+            id: photo.id,
+            ownerId: user.id,
+            revokedAt: null,
+            deletedAt: null,
+          },
+          data: { revokedAt: new Date() },
+        });
+        await this.event(
+          tx,
+          user.id,
+          photo.id,
+          "photo.upload.discarded",
+          photo.consent.auditExpiresAt,
+        );
+      }
+      return {
+        status: "REVOKED" as const,
+        physicalErasure: "PENDING_WORKER" as const,
+      };
     });
   }
   async withdraw(user: AuthenticatedUser, consentId: string) {
