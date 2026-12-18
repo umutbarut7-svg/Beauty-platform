@@ -1,4 +1,5 @@
 import type { MvpApiClient } from "./mvp-client.js";
+import type { VisualFindings } from "./visual-findings.js";
 export interface PhotoCapability {
   area?: VisualArea | null;
   available: boolean;
@@ -70,6 +71,7 @@ export interface MvpVisualSession {
     steps: string[];
     searchQuery: string;
     limitations: string[];
+    findings?: VisualFindings;
   };
 }
 export interface MvpVisualSessionSummary {

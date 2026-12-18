@@ -93,7 +93,10 @@ export class VisualMatchesService {
         select: { intent: true, target: true },
       });
       if (!request) throw new ConflictException("VISUAL_SESSION_CHANGED");
-      const query = validateVisualPlan(session.output).searchQuery;
+      const query = validateVisualPlan(
+        session.output,
+        session.area,
+      ).searchQuery;
       return action(tx, {
         query,
         acceptsTitle: visualCatalogFilter(
@@ -125,7 +128,10 @@ export class VisualMatchesService {
         session.attempts < 1
       )
         throw new BadRequestException("VISUAL_PLAN_REQUIRED");
-      const query = validateVisualPlan(session.output).searchQuery;
+      const query = validateVisualPlan(
+        session.output,
+        session.area,
+      ).searchQuery;
       if (area === "HAIR") {
         const request = await tx.mvpPhotoAnalysis.findFirst({
           where: {

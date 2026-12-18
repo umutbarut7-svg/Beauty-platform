@@ -5,7 +5,14 @@ import {
   Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import type { VisualArea } from "@beauty-platform/types";
+import {
+  readVisualFindings,
+  hasUnverifiedVisualMetric,
+  visualFindingFields,
+  VISUAL_FINDING_SCHEMA,
+  type VisualArea,
+  type VisualFindings,
+} from "@beauty-platform/types";
 import { AIProviderBudgetService } from "../../monetization/ai-provider-budget.service.js";
 import {
   runCostedProviderCall,
@@ -39,6 +46,7 @@ export interface VisualPlan {
   steps: string[];
   searchQuery: string;
   limitations: string[];
+  findings?: VisualFindings;
 }
 const stringList = { type: "array", items: { type: "string" } };
 export const visualPlanSchema = {
@@ -61,7 +69,10 @@ export const visualPlanSchema = {
     "limitations",
   ],
 };
-export function validateVisualPlan(input: unknown): VisualPlan {
+export function validateVisualPlan(
+  input: unknown,
+  expectedArea?: VisualArea,
+): VisualPlan {
   const p = input as Record<string, unknown> | null;
   if (
     !p ||
@@ -75,6 +86,7 @@ export function validateVisualPlan(input: unknown): VisualPlan {
         "steps",
         "searchQuery",
         "limitations",
+        ...(p.findings !== undefined ? ["findings"] : []),
       ]
         .sort()
         .join() ||
@@ -97,14 +109,49 @@ export function validateVisualPlan(input: unknown): VisualPlan {
     (p.status === "PLAN" &&
       ((p.questions as unknown[]).length ||
         !(p.steps as unknown[]).length ||
-        !p.searchQuery.trim()))
+        !p.searchQuery.trim())) ||
+    [...(p.observations as string[]), ...(p.limitations as string[])].some(
+      hasUnverifiedVisualMetric,
+    ) ||
+    (p.findings !== undefined &&
+      !readVisualFindings(
+        p.findings,
+        expectedArea ?? (p.findings as VisualFindings | null)?.area,
+        p.status as "PLAN" | "NEEDS_INFORMATION",
+      ))
   )
     throw new ServiceUnavailableException("VISUAL_OUTPUT_INVALID");
   return p as unknown as VisualPlan;
 }
 // Hair retains its existing v1 contract. New areas explicitly echo the
 // requested area in their own strict schema; never relabel a different result.
-function visualSchemaFor(area: VisualArea) {
+function visualSchemaFor(area: VisualArea, structured = false) {
+  if (structured) {
+    const fields = visualFindingFields(area);
+    return {
+      ...visualPlanSchema,
+      properties: {
+        ...visualPlanSchema.properties,
+        area: { type: "string", enum: [area] },
+        findings: {
+          type: "object",
+          additionalProperties: false,
+          properties: Object.fromEntries(
+            Object.entries(fields).map(([key, field]) => [
+              key,
+              {
+                type: "string",
+                description: field.label,
+                enum: Object.keys(field.values),
+              },
+            ]),
+          ),
+          required: Object.keys(fields),
+        },
+      },
+      required: [...visualPlanSchema.required, "area", "findings"],
+    };
+  }
   if (area === "HAIR") return visualPlanSchema;
   return {
     ...visualPlanSchema,
@@ -115,14 +162,39 @@ function visualSchemaFor(area: VisualArea) {
     required: [...visualPlanSchema.required, "area"],
   };
 }
-export function validateAreaVisualPlan(input: unknown, area: VisualArea) {
-  if (area === "HAIR") return validateVisualPlan(input);
+export function validateAreaVisualPlan(
+  input: unknown,
+  area: VisualArea,
+  structured = false,
+) {
+  if (area === "HAIR" && !structured) {
+    if (input && typeof input === "object" && Object.hasOwn(input, "findings"))
+      throw new ServiceUnavailableException("VISUAL_FINDINGS_UNVERIFIED");
+    return validateVisualPlan(input, area);
+  }
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new ServiceUnavailableException("VISUAL_OUTPUT_INVALID");
   const { area: reportedArea, ...plan } = input as Record<string, unknown>;
   if (reportedArea !== area)
     throw new ServiceUnavailableException("VISUAL_AREA_UNVERIFIED");
-  return validateVisualPlan(plan);
+  if (structured) {
+    if (!Object.hasOwn(plan, "findings"))
+      throw new ServiceUnavailableException("VISUAL_FINDINGS_UNVERIFIED");
+    return validateVisualPlan(
+      {
+        ...plan,
+        findings: {
+          schema: VISUAL_FINDING_SCHEMA,
+          area,
+          values: plan.findings,
+        },
+      },
+      area,
+    );
+  }
+  if (Object.hasOwn(plan, "findings"))
+    throw new ServiceUnavailableException("VISUAL_FINDINGS_UNVERIFIED");
+  return validateVisualPlan(plan, area);
 }
 function areaInstructions(area: VisualArea) {
   const focus = {
@@ -405,13 +477,19 @@ export class OpenAiBeautyProvider {
       input.reference,
       input.jpeg,
     );
+    const structured =
+      this.testTransportEnabled() &&
+      process.env["MVP_VISUAL_" + area + "_FINDINGS_V2_FIXTURE"] === "true";
     const instructions =
       areaInstructions(area) +
+      (structured
+        ? " Return the exact selected area and closed qualitative findings fields. UNKNOWN is required whenever a feature cannot be assessed; a NEEDS_INFORMATION result must use UNKNOWN for every finding. NOT_EVIDENT means not evident in this photo, not absence or health. No moisture level, skin diagnosis, brittleness measurement, protected attribute, similarity, numeric scores, or predicted outcomes. Use findings only from the submitted visible pixels; no invented result. "
+        : "") +
       (referenceTags
         ? " Reviewed reference taxonomy is background vocabulary for observations and conservative care suggestions only. It is not evidence about this customer, not a retrieved image comparison, not a medical classification, and never proves a result. Ground all observations in the submitted photo and state limitations."
         : "");
     const textInput = JSON.stringify({
-      ...(area === "HAIR" ? {} : { area }),
+      ...(area === "HAIR" && !structured ? {} : { area }),
       intent: input.intent,
       target: input.target,
       answers: input.answers,
@@ -420,7 +498,7 @@ export class OpenAiBeautyProvider {
     // No additional image inputs or expanded cost ceilings. Live visual
     // provider acceptance remains independently blocked.
     if (
-      referenceTags &&
+      (referenceTags || structured) &&
       context &&
       BigInt(Buffer.byteLength(instructions + textInput, "utf8")) >
         context.maxInputTokens
@@ -452,12 +530,13 @@ export class OpenAiBeautyProvider {
         text: {
           format: {
             type: "json_schema",
-            name:
-              area === "HAIR"
+            name: structured
+              ? "salon_" + area.toLowerCase() + "_findings_v2"
+              : area === "HAIR"
                 ? "salon_visual_plan_v1"
                 : "salon_" + area.toLowerCase() + "_visual_plan_v1",
             strict: true,
-            schema: visualSchemaFor(area),
+            schema: visualSchemaFor(area, structured),
           },
         },
       },
@@ -465,7 +544,7 @@ export class OpenAiBeautyProvider {
     );
     const verified = visualResponse(response, requested);
     return {
-      plan: validateAreaVisualPlan(verified.plan, area),
+      plan: validateAreaVisualPlan(verified.plan, area, structured),
       model: verified.model,
       provider: "OPENAI" as const,
       ...(input.reference

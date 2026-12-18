@@ -19,6 +19,7 @@ import { withCurrentPlan, withMatchedService } from "./report-action";
 import { reportServiceTerm } from "./care-catalog";
 import { ReportPhoto } from "./ReportPhoto";
 import { DesiredLookCard } from "./DesiredLookCard";
+import { VisualFindingsCard } from "./VisualFindingsCard";
 import type { ReactNode } from "react";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import {
@@ -1448,6 +1449,9 @@ export function VisualJourney({
                 </Pressable>
               ))}
             </View>
+          )}
+          {currentReport?.findings && (
+            <VisualFindingsCard findings={currentReport.findings} />
           )}
           {currentReport && (
             <View style={styles.reportCard}>

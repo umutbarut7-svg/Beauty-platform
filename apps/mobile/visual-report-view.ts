@@ -1,4 +1,8 @@
-import { validPhotoPolicy } from "@beauty-platform/types";
+import {
+  validPhotoPolicy,
+  readVisualFindings,
+  hasUnverifiedVisualMetric,
+} from "@beauty-platform/types";
 import { activeWindow } from "./visual-window";
 import type {
   MvpVisualSession,
@@ -119,7 +123,9 @@ export function visibleVisualReport(
     (session.status !== "PLAN" && session.status !== "NEEDS_INFORMATION") ||
     out.status !== session.status ||
     typeof out.searchQuery !== "string" ||
-    out.searchQuery.length > 200
+    out.searchQuery.length > 200 ||
+    (out.findings !== undefined &&
+      !readVisualFindings(out.findings, expectedArea, out.status))
   )
     return null;
   for (const key of [
@@ -138,6 +144,8 @@ export function visibleVisualReport(
     )
       return null;
   }
+  if ([...out.observations, ...out.limitations].some(hasUnverifiedVisualMetric))
+    return null;
   if (
     out.status === "PLAN"
       ? !out.steps.length || out.questions.length || !out.searchQuery.trim()
