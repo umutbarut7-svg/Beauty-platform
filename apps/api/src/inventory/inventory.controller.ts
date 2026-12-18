@@ -79,6 +79,15 @@ export class InventoryController {
   ) {
     return this.inventory.move(user, businessId, productId, dto, true);
   }
+  @Get("receipts/mine")
+  @Header("Cache-Control", "private, no-store")
+  myReceipts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() page: ProductPageDto,
+  ) {
+    return this.inventory.myReceipts(user, businessId, page.after);
+  }
   @Get("movements/recent")
   @Header("Cache-Control", "private, no-store")
   recentMovements(

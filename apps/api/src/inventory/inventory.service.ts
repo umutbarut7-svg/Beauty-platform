@@ -17,6 +17,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { stockReceipts } from "./stock-receipts.js";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -2606,6 +2607,25 @@ export class InventoryService {
           serviceId,
           items,
         };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+  async myReceipts(
+    user: AuthenticatedUser,
+    businessId: string,
+    after?: string,
+  ) {
+    this.enabled();
+    return this.db.$transaction(
+      async (tx: Prisma.TransactionClient) => {
+        await this.permissions.assertBusinessAccess(
+          user,
+          businessId,
+          "inventory:manage",
+          tx,
+        );
+        return stockReceipts(tx, businessId, user.id, after);
       },
       { isolationLevel: "RepeatableRead" },
     );

@@ -633,6 +633,14 @@ export default function HomePage() {
                         run={run}
                       />
                       <BusinessInventory
+                        key={JSON.stringify([
+                          selected.id,
+                          user.id,
+                          selected.canManageInventory,
+                        ])}
+                        actorId={
+                          selected.canManageInventory ? user.id : undefined
+                        }
                         onRestock={openRestock}
                         api={api}
                         businessId={selected.id}

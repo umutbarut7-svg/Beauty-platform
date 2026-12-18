@@ -427,6 +427,37 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
           where: { businessId, productId: brush.id },
         }),
       ).toBe(2);
+      const restarted = new MvpApiClient(await app.getUrl());
+      await restarted.signIn("login", buyer.owner.email, password);
+      const restored = await businessInventory.readMyStockProofs(
+        restarted,
+        businessId,
+        buyer.owner.id,
+      );
+      expect(restored.items).toHaveLength(2);
+      expect(restored.items[0]?.summary).toContain("UNIT-A · Giriş · 1 adet");
+      expect(restored.items[1]?.summary).toContain("NET-B · 120,625 g");
+      expect(restored.items[1]?.summary).toContain("UNIT-A · 4 adet");
+      const mine = base + "/products/receipts/mine";
+      const proofBody = JSON.stringify(await restarted.request(mine));
+      expect(proofBody).not.toMatch(
+        /unitCost|quantityCost|reason|price|requestHash|idempotencyKey|Synthetic inventory count/i,
+      );
+      await expect(vendor.request(mine)).rejects.toMatchObject({ status: 403 });
+      await expect(visitor.request(mine)).rejects.toMatchObject({
+        status: 403,
+      });
+      await expect(
+        vendor.request(
+          "/businesses/" +
+            supplier.businessId +
+            "/products/receipts/mine?after=" +
+            restored.items[0]!.id,
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(await db.inventoryMovement.count({ where: { businessId } })).toBe(
+        3,
+      );
       const catalogPath = "/mvp/v1/catalog/" + businessId + "/products";
       expect(await visitor.request(catalogPath)).toMatchObject({ items: [] });
       expect(

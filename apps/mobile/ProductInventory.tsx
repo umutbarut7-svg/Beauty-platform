@@ -3,8 +3,15 @@ import { inventoryAccess } from "./inventory-access";
 import { ProductPictureEditor } from "./ProductPicture";
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { randomUUID } from "expo-crypto";
-import { useState } from "react";
-import { Image, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import {
+  AppState,
+  Image,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import type {
   MvpApiClient,
   InventoryUnit,
@@ -431,6 +438,15 @@ export function ProductInventory({
           </Pressable>
         )}
       </View>
+      {access.manage && !selected && (
+        <MyProofs
+          key={scope}
+          api={api}
+          actorId={authScopeKey}
+          businessId={businessId}
+          zone={timezone ?? "UTC"}
+        />
+      )}
       {!!message && (
         <Text accessibilityRole="alert" style={styles.body}>
           {message}
@@ -1675,3 +1691,95 @@ const useStyles = createThemedStyles((palette) =>
     disabled: { opacity: 0.5 },
   }),
 );
+
+function MyProofs({
+  api,
+  actorId,
+  businessId,
+  zone,
+}: {
+  api: MvpApiClient;
+  actorId: string;
+  businessId: string;
+  zone: string;
+}) {
+  const [page, setPage] = useState<businessInventory.StockProofPage | null>();
+  const [open, toggle] = useState(false);
+  const reader = useMemo(
+    () => businessInventory.stockProofReader(api, businessId, actorId, setPage),
+    [api, businessId, actorId],
+  );
+  const styles = useStyles();
+  useEffect(() => {
+    const change = (state: string | null) => {
+      if (state === "active") void reader.read();
+      else reader.clear();
+    };
+    const listener = AppState.addEventListener("change", change);
+    change(AppState.currentState);
+    return () => {
+      listener.remove();
+      reader.clear();
+    };
+  }, [reader]);
+  const action = (title: string, press: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      style={[styles.button, { minHeight: 48 }]}
+      onPress={press}
+    >
+      <Text style={styles.buttonText}>{title}</Text>
+    </Pressable>
+  );
+  return (
+    <View style={{ gap: 8 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => {
+          if (!open) void reader.read();
+          toggle(!open);
+        }}
+        style={[styles.listRefresh, { minHeight: 48 }]}
+      >
+        <Text style={styles.restockText}>
+          {open ? "Makbuzları kapat" : "Stok makbuzlarım"}
+        </Text>
+      </Pressable>
+      {open && (
+        <>
+          <Text style={styles.body}>{businessInventory.stockProofNotice}</Text>
+          {page === null ? (
+            <Text accessibilityRole="alert">Makbuzlar alınamadı.</Text>
+          ) : page === undefined ? (
+            <Text>Makbuzlar kontrol ediliyor…</Text>
+          ) : !page.items.length ? (
+            <Text>Gösterilecek makbuz bulunamadı.</Text>
+          ) : (
+            page.items.map((item) => (
+              <View key={item.id} style={{ gap: 4, paddingVertical: 8 }}>
+                <Text style={{ fontWeight: "600" }}>
+                  {new Date(item.createdAt).toLocaleString("tr-TR", {
+                    timeZone: zone,
+                  })}
+                </Text>
+                <Text>{item.summary}</Text>
+                <Text selectable style={styles.body}>
+                  Makbuz · {item.id}
+                </Text>
+              </View>
+            ))
+          )}
+          {page !== undefined &&
+            action("En son makbuzları getir", () => void reader.read())}
+          {page?.nextCursor &&
+            action(
+              "Daha eski makbuzlar",
+              () => void reader.read(page.nextCursor ?? undefined),
+            )}
+        </>
+      )}
+    </View>
+  );
+}

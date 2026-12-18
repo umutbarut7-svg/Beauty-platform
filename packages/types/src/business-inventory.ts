@@ -966,3 +966,133 @@ export function contributionTotals(
     contribution: g.incomplete ? null : g.amount.toString(),
   }));
 }
+
+// Recovery after process death needs no device copy of the inventory command.
+export type StockProof = { id: string; createdAt: string; summary: string };
+export type StockProofPage = { items: StockProof[]; nextCursor: string | null };
+export const stockProofNotice =
+  "Yalnızca bu hesapla kaydedilen işlemler gösterilir. Makbuz görünmüyorsa stok geçmişini kontrol edin. İşlemi tekrarlamayın.";
+export async function readMyStockProofs(
+  api: Api,
+  businessId: string,
+  actorId: string,
+  after?: string,
+): Promise<StockProofPage> {
+  const invalid = (): never => {
+    throw new Error("Stok makbuzu doğrulanamadı.");
+  };
+  if (!resourceId(actorId) || (after !== undefined && !resourceId(after)))
+    return invalid();
+  const data = object(
+    await api.request<unknown>(
+      base(businessId) + "/receipts/mine" + (after ? "?after=" + after : ""),
+    ),
+  );
+  if (
+    data.businessId !== businessId ||
+    data.actorId !== actorId ||
+    !Array.isArray(data.items) ||
+    data.items.length > 10
+  )
+    return invalid();
+  const sku = (v: unknown) => text(v, 128).trim() || invalid();
+  function amount(v: Record<string, unknown>) {
+    const u =
+      v.unit === "G"
+        ? "g"
+        : v.unit === "ML"
+          ? "ml"
+          : v.unit === "UNIT"
+            ? "adet"
+            : invalid();
+    const q = decimal(v.quantity);
+    if (scale(q) <= 0n) return invalid();
+    return q.replace(".", ",") + " " + u;
+  }
+  const items = data.items.map((value) => {
+    const r = object(value);
+    if (
+      !resourceId(r.id) ||
+      r.id === after ||
+      typeof r.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(r.createdAt))
+    )
+      return invalid();
+    const receipt = { id: r.id, createdAt: r.createdAt };
+    if (
+      r.kind === "movement" &&
+      (r.direction === "IN" || r.direction === "OUT")
+    ) {
+      return {
+        ...receipt,
+        summary: [
+          sku(r.sku),
+          r.direction === "IN" ? "Giriş" : "Çıkış",
+          amount(r),
+          "İşlem sonrası " + decimal(r.quantityAfter).replace(".", ","),
+        ].join(" · "),
+      };
+    }
+    if (
+      r.kind !== "import" ||
+      !Array.isArray(r.lines) ||
+      !r.lines.length ||
+      r.lines.length > 50
+    )
+      return invalid();
+    const codes = new Set<string>();
+    const lines = r.lines.map((item) => {
+      const line = object(item),
+        code = sku(line.sku);
+      if (codes.has(code)) return invalid();
+      codes.add(code);
+      return (
+        code +
+        (line.opening === null ? "" : " · " + amount(object(line.opening)))
+      );
+    });
+    return {
+      ...receipt,
+      summary: "Toplu kayıt · " + lines.length + " ürün\n" + lines.join("\n"),
+    };
+  });
+  const nextCursor = data.nextCursor;
+  if (
+    new Set(items.map((item) => item.id)).size !== items.length ||
+    (nextCursor !== null &&
+      (!resourceId(nextCursor) || nextCursor !== items.at(-1)?.id))
+  )
+    return invalid();
+  return { items, nextCursor };
+}
+
+// A previous page, logout or foreground transition may finish out of order.
+export function stockProofReader(
+  api: Api,
+  businessId: string,
+  actorId: string,
+  publish: (value: StockProofPage | null | undefined) => void,
+) {
+  let epoch = 0;
+  let inFlight: string | null = null;
+  function clear() {
+    inFlight = null;
+    epoch++;
+    publish(undefined);
+  }
+  async function read(after?: string) {
+    if (inFlight === (after ?? "")) return;
+    inFlight = after ?? "";
+    const version = ++epoch;
+    publish(undefined);
+    try {
+      const data = await readMyStockProofs(api, businessId, actorId, after);
+      if (version === epoch) publish(data);
+    } catch {
+      if (version === epoch) publish(null);
+    } finally {
+      if (version === epoch) inFlight = null;
+    }
+  }
+  return { clear, read };
+}

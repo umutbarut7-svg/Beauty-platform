@@ -1,7 +1,7 @@
 "use client";
 import { prepareThumbnail, ProductThumbnail } from "./ProductThumbnail";
 import { useFirstRead, Bars, Glyph } from "./DailyBoard";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   businessInventory as inventory,
   ApiError,
@@ -11,6 +11,7 @@ import {
   type InventoryUnit,
 } from "@beauty-platform/types";
 type Props = {
+  actorId?: string | undefined;
   api: MvpApiClient;
   businessId: string;
   timezone: string;
@@ -37,6 +38,7 @@ function date(value: string, zone: string) {
   }
 }
 export function BusinessInventory({
+  actorId,
   api,
   businessId,
   timezone,
@@ -226,6 +228,14 @@ export function BusinessInventory({
         Ürün bilgilerini ve hareket geçmişini işletme kapsamında yönetin. Stok
         giriş ve çıkışlarını mevcut miktar ve işlem geçmişine göre onaylayın.
       </p>
+      {actorId && (
+        <MyProofs
+          api={api}
+          actorId={actorId}
+          businessId={businessId}
+          timezone={timezone}
+        />
+      )}
       {btn(lowOnly ? "Tüm ürünler" : "Stokları yenile", async () => {
         setNotice("");
         await Promise.all([load(false, false), loadRecent()]);
@@ -978,5 +988,77 @@ export function BusinessInventory({
         </>
       )}
     </section>
+  );
+}
+
+function MyProofs({
+  api,
+  actorId,
+  businessId,
+  timezone,
+}: {
+  api: MvpApiClient;
+  actorId: string;
+  businessId: string;
+  timezone: string;
+}) {
+  const [page, setPage] = useState<inventory.StockProofPage | null>();
+  const reader = useMemo(
+    () => inventory.stockProofReader(api, businessId, actorId, setPage),
+    [api, businessId, actorId],
+  );
+  useEffect(() => {
+    const change = () => {
+      if (document.hidden) reader.clear();
+      else void reader.read();
+    };
+    change();
+    document.addEventListener("visibilitychange", change);
+    return () => {
+      document.removeEventListener("visibilitychange", change);
+      reader.clear();
+    };
+  }, [reader]);
+  return (
+    <details
+      onToggle={(event) => {
+        if (event.currentTarget.open) void reader.read();
+      }}
+    >
+      <summary>Stok makbuzlarım</summary>
+      <p>{inventory.stockProofNotice}</p>
+      {page === null ? (
+        <p role="alert">Makbuzlar alınamadı.</p>
+      ) : page === undefined ? (
+        <p role="status">Makbuzlar kontrol ediliyor…</p>
+      ) : !page.items.length ? (
+        <p>Gösterilecek makbuz bulunamadı.</p>
+      ) : (
+        page.items.map((item) => (
+          <article key={item.id}>
+            <strong>{date(item.createdAt, timezone)}</strong>
+            <p style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>
+              {item.summary}
+            </p>
+            <small>Makbuz · {item.id}</small>
+          </article>
+        ))
+      )}
+      <button
+        type="button"
+        disabled={page === undefined}
+        onClick={() => void reader.read()}
+      >
+        En son makbuzları getir
+      </button>
+      {page?.nextCursor && (
+        <button
+          type="button"
+          onClick={() => void reader.read(page.nextCursor ?? undefined)}
+        >
+          Daha eski makbuzlar
+        </button>
+      )}
+    </details>
   );
 }
