@@ -11,6 +11,10 @@ import {
   validateCatalogPage,
   b2bQuoteBelongsTo,
   verifyB2BQuoteReceipt,
+  b2bVariantLabel,
+  b2bQuoteVariantLabel,
+  b2bVariantKey,
+  verifyB2BRequestedVariant,
 } from "@beauty-platform/types";
 import type {
   B2BProduct,
@@ -455,6 +459,8 @@ export function BusinessB2B({
                       accessibilityLabel={
                         p.name +
                         " · " +
+                        b2bVariantLabel(p) +
+                        " · " +
                         formatPrice(p.price, p.currency) +
                         " / " +
                         units[p.unit] +
@@ -521,7 +527,7 @@ export function BusinessB2B({
                         style={styles.body}
                         numberOfLines={product ? undefined : 2}
                       >
-                        {[p.brand, p.sku].filter(Boolean).join(" · ")}
+                        {b2bVariantLabel(p)}
                       </Text>
                       {!!p.description && (
                         <Text
@@ -601,6 +607,7 @@ export function BusinessB2B({
                       supplierBusinessId: supplier.id,
                       productId: product.id,
                       quantity: amount,
+                      expectedVariant: b2bVariantKey(product),
                       note: note.trim(),
                     };
                     const receipt = await api.request<B2BQuote>(
@@ -615,6 +622,7 @@ export function BusinessB2B({
                       supplierBusinessId: supplier.id,
                       productId: product.id,
                     });
+                    verifyB2BRequestedVariant(receipt, product);
                     keys.current.delete(JSON.stringify(payload));
                     setProduct(null);
                     setQuantity("");
@@ -681,6 +689,7 @@ export function BusinessB2B({
                 </Text>
               )}
               <Text style={styles.heading}>{quote.productName} · Talep</Text>
+              <Text style={styles.body}>{b2bQuoteVariantLabel(quote)}</Text>
               <Text style={styles.body}>
                 {quote.quantity} {units[quote.unit]} ·{" "}
                 {statusNames[quote.status]}
@@ -807,7 +816,7 @@ export function BusinessB2B({
             <Pressable
               key={q.id}
               accessibilityRole="button"
-              accessibilityLabel={`${i + 1}. ${q.productName} talebini aç`}
+              accessibilityLabel={`${i + 1}. ${q.productName} · ${b2bQuoteVariantLabel(q)} talebini aç`}
               aria-pressed={quote?.id === q.id}
               disabled={busy}
               style={[styles.card, quote?.id === q.id && styles.selected]}
@@ -823,6 +832,7 @@ export function BusinessB2B({
                 {q.orderRecordedAt ? "Sipariş · " : ""}
                 {q.productName}
               </Text>
+              <Text style={styles.body}>{b2bQuoteVariantLabel(q)}</Text>
               <Text style={styles.body}>
                 {q.buyer.name} → {q.supplier.name}
               </Text>

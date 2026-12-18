@@ -8,6 +8,7 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import {
   businessInventory,
+  b2bVariantKey,
   MvpApiClient,
   recordAppointmentMaterials,
   type B2BQuote,
@@ -80,6 +81,10 @@ const verifyProcurement = async () => {
       unit: "UNIT",
       stockQuantity: 4,
       lowStockThreshold: 5,
+      brand: "Synthetic Brand",
+      modelName: "Care model",
+      seriesName: "Care series",
+      colorCode: "T-01",
     },
   });
   const source = await db.catalogProduct.create({
@@ -91,6 +96,10 @@ const verifyProcurement = async () => {
       currency: "TRY",
       unit: "UNIT",
       b2bAvailable: true,
+      brand: local.brand,
+      modelName: local.modelName,
+      seriesName: local.seriesName,
+      colorCode: local.colorCode,
     },
   });
   const category = await db.serviceCategory.create({
@@ -412,17 +421,48 @@ const verifyProcurement = async () => {
         )
       ).items.map(({ id }) => id),
     ).toEqual([local.id]);
+    const expectedVariant = b2bVariantKey({
+      sku: source.sku,
+      unit: source.unit,
+      brand: source.brand,
+      modelName: source.modelName,
+      seriesName: source.seriesName,
+      colorCode: source.colorCode,
+    });
+    const quoteInput = {
+      supplierBusinessId: supplier.businessId,
+      productId: source.id,
+      quantity: "10",
+      note: "",
+      idempotencyKey: randomUUID(),
+      expectedVariant,
+    };
+    await expect(
+      client.request(buyerScope + "/quotes", "POST", {
+        ...quoteInput,
+        expectedVariant: b2bVariantKey({
+          sku: source.sku,
+          unit: source.unit,
+          colorCode: "T-02",
+        }),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     const quote = await client.request<B2BQuote>(
       buyerScope + "/quotes",
       "POST",
-      {
-        supplierBusinessId: supplier.businessId,
-        productId: source.id,
-        quantity: "10",
-        note: "",
-        idempotencyKey: randomUUID(),
-      },
+      quoteInput,
     );
+    expect(quote.variantSnapshot).toMatchObject({
+      brand: "Synthetic Brand",
+      modelName: "Care model",
+      seriesName: "Care series",
+      colorCode: "T-01",
+    });
+    // A subsequent supplier catalogue edit must not rewrite the quote.
+    await db.catalogProduct.update({
+      where: { id: source.id },
+      data: { colorCode: "T-02", revision: { increment: 1 } },
+    });
     const offered = await vendor.request<B2BQuote>(
       vendorScope + `/quotes/${quote.id}/reply`,
       "POST",
@@ -446,6 +486,33 @@ const verifyProcurement = async () => {
         stockProductId: source.id,
       }),
     ).rejects.toMatchObject({ status: 404 });
+    expect(offered.variantSnapshot).toEqual(quote.variantSnapshot);
+    const wrong = await db.catalogProduct.create({
+      data: {
+        businessId,
+        sku: "CARE-WRONG",
+        name: local.name,
+        price: "75",
+        currency: "TRY",
+        unit: "UNIT",
+        stockQuantity: 4,
+        brand: local.brand,
+        modelName: local.modelName,
+        seriesName: local.seriesName,
+        colorCode: "T-02",
+      },
+    });
+    const matches = await client.request<{ items: { id: string }[] }>(
+      path + "/stock-products?query=Care+concentrate",
+    );
+    expect(matches.items.map(({ id }) => id)).toEqual([local.id]);
+    await expect(
+      client.request(path + "/purchase", "POST", {
+        ...purchase,
+        stockProductId: wrong.id,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await db.catalogProduct.delete({ where: { id: wrong.id } });
     const ordered = await client.request<B2BQuote>(
       path + "/purchase",
       "POST",
@@ -470,6 +537,27 @@ const verifyProcurement = async () => {
         input,
       ),
     ).rejects.toMatchObject({ status: 404 });
+    // A receiving variant edit must block the movement before stock or
+    // purchase quantities change; the same request is safe to retry.
+    await db.catalogProduct.update({
+      where: { id: local.id },
+      data: { colorCode: "T-02", revision: { increment: 1 } },
+    });
+    await expect(
+      client.request(path + "/receipts", "POST", input),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      await db.catalogProduct.findUniqueOrThrow({ where: { id: local.id } }),
+    ).toMatchObject({ stockQuantity: local.stockQuantity });
+    const unchangedOrder = await db.b2BQuoteRequest.findUniqueOrThrow({
+      where: { id: quote.id },
+    });
+    expect(unchangedOrder.receivedQuantity.toString()).toBe("0");
+    expect(unchangedOrder.revision).toBe(ordered.revision);
+    await db.catalogProduct.update({
+      where: { id: local.id },
+      data: { colorCode: local.colorCode, revision: { increment: 1 } },
+    });
     const receipt = await client.request(path + "/receipts", "POST", input);
     expect(receipt).toMatchObject({
       businessId,

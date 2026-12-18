@@ -10,6 +10,10 @@ import {
   validateCatalogPage,
   b2bQuoteBelongsTo,
   verifyB2BQuoteReceipt,
+  b2bVariantLabel,
+  b2bQuoteVariantLabel,
+  b2bVariantKey,
+  verifyB2BRequestedVariant,
 } from "@beauty-platform/types";
 import type {
   B2BProduct,
@@ -215,6 +219,7 @@ export function BusinessB2B({
       supplierBusinessId: supplier.id,
       productId: product.id,
       quantity: amount,
+      expectedVariant: b2bVariantKey(product),
       note: note.trim(),
     };
     const attempt = JSON.stringify(payload);
@@ -229,6 +234,7 @@ export function BusinessB2B({
       supplierBusinessId: supplier.id,
       productId: product.id,
     });
+    verifyB2BRequestedVariant(receipt, product);
     requests.current.delete(attempt);
     setProduct(null);
     setQuantity("");
@@ -475,9 +481,7 @@ export function BusinessB2B({
                   </span>
                   <div>
                     <h4>{item.name}</h4>
-                    <small>
-                      {[item.brand, item.sku].filter(Boolean).join(" · ")}
-                    </small>
+                    <small>{b2bVariantLabel(item)}</small>
                   </div>
                 </div>
                 {item.description && <p>{item.description}</p>}
@@ -493,6 +497,9 @@ export function BusinessB2B({
                   type="button"
                   disabled={busy}
                   aria-pressed={item.id === product?.id}
+                  aria-label={
+                    item.name + " · " + b2bVariantLabel(item) + " · Teklif iste"
+                  }
                   onClick={() => {
                     if (product?.id === item.id) return;
                     setProduct(item);
@@ -584,7 +591,8 @@ export function BusinessB2B({
       {quotes?.items.map((item) => (
         <div className="oz-guide" key={item.id}>
           <p>
-            <b>{item.productName}</b> · {item.quantity} {units[item.unit]} ·{" "}
+            <b>{item.productName}</b> · {b2bQuoteVariantLabel(item)} ·{" "}
+            {item.quantity} {units[item.unit]} ·{" "}
             {item.orderRecordedAt ? "Sipariş · " : ""}
             {statuses[item.status]} · {item.buyer.name} → {item.supplier.name}
           </p>
@@ -610,6 +618,7 @@ export function BusinessB2B({
           <h4 ref={quoteHeading} tabIndex={-1}>
             {quote.productName} · {statuses[quote.status]}
           </h4>
+          <p>{b2bQuoteVariantLabel(quote)}</p>
           {quote.buyerNote && <p>Alıcı notu: {quote.buyerNote}</p>}
           {quote.supplierNote && <p>Tedarikçi notu: {quote.supplierNote}</p>}
           {quote.quotedUnitPrice !== null && quote.currency && (

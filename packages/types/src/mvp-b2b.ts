@@ -1,6 +1,8 @@
 import { object, resourceId } from "./finance/financial-cash.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import type { InventoryUnit } from "./mvp-inventory.js";
+import { normalizeProductVariant } from "./product-variant.js";
+import { validColorCode } from "./appointment-materials.js";
 export type SupplierKind =
   "BRAND" | "MANUFACTURER" | "DISTRIBUTOR" | "WHOLESALER";
 export interface SupplierProfile {
@@ -16,7 +18,146 @@ export interface B2BSupplier {
   isVerified: boolean;
   supplierProfile: { kind: SupplierKind; description: string };
 }
-export interface B2BProduct {
+export type B2BVariantSnapshot = {
+  brand: string | null;
+  colorCode: string | null;
+  modelName: string | null;
+  seriesName: string | null;
+  lengthCm: string | null;
+  packageNetQuantity: string | null;
+};
+const variantFields = [
+  "brand",
+  "colorCode",
+  "modelName",
+  "seriesName",
+  "lengthCm",
+  "packageNetQuantity",
+] as const;
+
+// Only explicit catalogue metadata is captured. No inference from a name, SKU,
+// or historic quote; null means a field was not specified by the supplier.
+export function b2bVariantSnapshot(raw: unknown): B2BVariantSnapshot {
+  const value = object(raw);
+  const brand = value.brand ?? null;
+  const colorCode = value.colorCode ?? null;
+  const rawPackage = value.packageNetQuantity ?? null;
+  if (
+    (brand !== null &&
+      (typeof brand !== "string" ||
+        brand.length > 120 ||
+        /[\p{Cc}\p{Cf}]/u.test(brand))) ||
+    (colorCode !== null && !validColorCode(colorCode)) ||
+    (rawPackage !== null &&
+      (typeof rawPackage !== "string" ||
+        !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(rawPackage) ||
+        purchaseQuantity(rawPackage) === 0n ||
+        value.unit === "UNIT"))
+  )
+    throw new Error("B2B ürün varyantı doğrulanamadı.");
+  const variant = normalizeProductVariant({
+    modelName: value.modelName ?? undefined,
+    seriesName: value.seriesName ?? undefined,
+    lengthCm: value.lengthCm ?? undefined,
+  });
+  return {
+    brand:
+      typeof brand === "string" ? brand.normalize("NFC").trim() || null : null,
+    colorCode,
+    modelName: variant.modelName ?? null,
+    seriesName: variant.seriesName ?? null,
+    lengthCm: variant.lengthCm ?? null,
+    packageNetQuantity:
+      typeof rawPackage === "string"
+        ? rawPackage.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")
+        : null,
+  };
+}
+export function readB2BVariantSnapshot(
+  raw: unknown,
+): B2BVariantSnapshot | null {
+  // Legacy quotes have no snapshot; never reconstruct a historic variant from
+  // current mutable catalog data.
+  if (raw == null) return null;
+  const value = object(raw);
+  if (
+    Object.keys(value).length !== variantFields.length ||
+    variantFields.some(
+      (field) =>
+        !(field in value) ||
+        (value[field] !== null && typeof value[field] !== "string"),
+    )
+  )
+    throw new Error("B2B teklif varyantı doğrulanamadı.");
+  const snapshot = b2bVariantSnapshot(value);
+  if (variantFields.some((field) => snapshot[field] !== value[field]))
+    throw new Error("B2B teklif varyantı doğrulanamadı.");
+  return snapshot;
+}
+export function b2bKnownVariantMatches(
+  expected: B2BVariantSnapshot | null,
+  candidate: B2BVariantSnapshot,
+) {
+  if (!expected) return true;
+  return variantFields.every(
+    (field) =>
+      expected[field] === null ||
+      expected[field]?.toLowerCase() === candidate[field]?.toLowerCase(),
+  );
+}
+export function b2bVariantKey(
+  product: Pick<B2BProduct, "sku" | "unit"> & Partial<B2BVariantSnapshot>,
+) {
+  return JSON.stringify([
+    product.sku,
+    product.unit,
+    b2bVariantSnapshot(product),
+  ]);
+}
+export function b2bVariantLabel(
+  product: Pick<B2BProduct, "sku" | "unit"> & Partial<B2BVariantSnapshot>,
+) {
+  const v = b2bVariantSnapshot(product);
+  return [
+    v.brand,
+    v.seriesName,
+    v.modelName,
+    v.lengthCm ? v.lengthCm + " cm" : null,
+    v.colorCode,
+    v.packageNetQuantity
+      ? v.packageNetQuantity +
+        (product.unit === "G" ? " g" : " ml") +
+        " / paket"
+      : null,
+    product.sku,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+export function b2bQuoteVariantLabel(
+  quote: Pick<B2BQuote, "sku" | "unit" | "variantSnapshot">,
+) {
+  const v = readB2BVariantSnapshot(quote.variantSnapshot);
+  if (!v || !Object.values(v).some(Boolean))
+    return quote.sku + " · Varyant bilgisi belirtilmemiş";
+  return b2bVariantLabel({ ...v, sku: quote.sku, unit: quote.unit });
+}
+export function verifyB2BRequestedVariant(
+  quote: B2BQuote,
+  product: B2BProduct,
+) {
+  const snapshot = readB2BVariantSnapshot(quote.variantSnapshot);
+  if (
+    !snapshot ||
+    b2bVariantKey({ ...snapshot, sku: quote.sku, unit: quote.unit }) !==
+      b2bVariantKey(product)
+  )
+    throw new Error(
+      "Teklif ürün varyantı değişti; güncel teklifi kontrol edin.",
+    );
+}
+
+export interface B2BProduct extends Partial<B2BVariantSnapshot> {
   b2bThumbnail?: string | null;
   id: string;
   name: string;
@@ -35,6 +176,7 @@ export interface B2BQuote {
   productName: string;
   sku: string;
   unit: InventoryUnit;
+  variantSnapshot?: B2BVariantSnapshot | null;
   quantity: string;
   buyerNote: string;
   supplierNote: string | null;
@@ -109,6 +251,7 @@ export function verifyB2BQuoteReceipt(
     )
   )
     throw new Error("Teklif kayıt sonucu doğrulanamadı.");
+  readB2BVariantSnapshot(quote.variantSnapshot);
   return quote;
 }
 
@@ -156,7 +299,21 @@ export async function findPurchaseStockProducts(
       row.unit !== quote.unit
     )
       throw new Error("Teslimat ürün kapsamı doğrulanamadı.");
-    return { id: row.id, name: row.name, sku: row.sku };
+    const variant = b2bVariantSnapshot(row);
+    if (
+      !b2bKnownVariantMatches(
+        readB2BVariantSnapshot(quote.variantSnapshot),
+        variant,
+      )
+    )
+      throw new Error("Teslimat ürünü teklif varyantıyla uyuşmuyor.");
+    return {
+      id: row.id,
+      name: row.name,
+      sku: row.sku,
+      unit: quote.unit,
+      ...variant,
+    };
   });
 }
 
@@ -181,6 +338,8 @@ export async function recordAgreedPurchase(
     },
   );
   if (
+    JSON.stringify(readB2BVariantSnapshot(saved.variantSnapshot)) !==
+      JSON.stringify(readB2BVariantSnapshot(quote.variantSnapshot)) ||
     saved.stockProductId !== stockProductId ||
     saved.id !== quote.id ||
     saved.buyerBusinessId !== businessId ||
@@ -292,6 +451,7 @@ export function validateCatalogPage<T extends B2BSupplier | B2BProduct>(
       !["UNIT", "ML", "G"].includes(item.unit)
     )
       throw invalid();
+    if (scope === "products") b2bVariantSnapshot(item);
   }
 }
 

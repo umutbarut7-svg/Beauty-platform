@@ -4598,6 +4598,7 @@ model B2BQuoteRequest {
   productName        String
   sku                String
   unit               InventoryUnit
+  variantSnapshot    Json?
   quantity           Decimal        @db.Decimal(15, 3)
   buyerNote          String
   supplierNote       String?

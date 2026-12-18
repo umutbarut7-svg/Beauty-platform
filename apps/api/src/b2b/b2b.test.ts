@@ -126,6 +126,22 @@ describe("B2B quote audit", () => {
     });
   });
 
+  it("rejects a stale selected variant without creating or auditing a quote", async () => {
+    const { svc, quotes, audit } = quoteFixture();
+    await expect(
+      svc.requestQuote(user, "buyer", {
+        supplierBusinessId: "supplier",
+        productId: "product",
+        quantity: "2",
+        note: "",
+        idempotencyKey: "quote-key",
+        expectedVariant: "stale",
+      }),
+    ).rejects.toThrow("Supplier product variant changed");
+    expect(quotes.create).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it("returns only scoped committed decision receipts and rejects outdated cancellation", async () => {
     const { svc, quotes, audit } = quoteFixture();
     await expect(

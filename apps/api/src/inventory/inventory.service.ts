@@ -26,6 +26,7 @@ import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { COLOR_CODE, QUANTITY } from "./inventory-quantities.js";
 import { normalizeProductVariant } from "@beauty-platform/types";
+import { assertB2BStockVariant, b2bVariantSelect } from "../b2b/b2b-variant.js";
 import type {
   AppointmentConsumptionDto,
   ImportProductsDto,
@@ -808,6 +809,7 @@ export class InventoryService {
             receivedQuantity: true,
             revision: true,
             unit: true,
+            variantSnapshot: true,
           },
         });
         if (!purchase?.stockProductId || !purchase.orderRecordedAt)
@@ -834,10 +836,17 @@ export class InventoryService {
             unit: purchase.unit,
             isActive: true,
           },
-          select: { id: true, revision: true, stockQuantity: true },
+          select: {
+            id: true,
+            revision: true,
+            stockQuantity: true,
+            unit: true,
+            ...b2bVariantSelect,
+          },
         });
         if (!product)
           throw new ConflictException("Receiving stock product is unavailable");
+        assertB2BStockVariant(purchase.variantSnapshot, product);
         const after = product.stockQuantity.plus(quantity);
         if (after.gt(MAX_STOCK))
           throw new ConflictException("Stock limit exceeded");

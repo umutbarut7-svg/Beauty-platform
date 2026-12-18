@@ -16,6 +16,13 @@ import { PermissionsService } from "../auth/permissions.service.js";
 import { InventoryService } from "../inventory/inventory.service.js";
 import type { PurchaseDeliveryDto } from "../inventory/inventory.dto.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
+import { b2bVariantKey } from "@beauty-platform/types";
+import {
+  assertB2BStockVariant,
+  b2bVariantSelect,
+  captureB2BVariant,
+  knownB2BVariantWhere,
+} from "./b2b-variant.js";
 import type {
   B2BPageDto,
   B2BCatalogPageDto,
@@ -31,12 +38,20 @@ const supplierWhere = {
   status: "ACTIVE" as const,
   supplierProfile: { isListed: true },
 };
-const productMatch = (query: string) => ({
-  OR: [
-    { sku: { equals: query, mode: "insensitive" as const } },
-    { name: { contains: query, mode: "insensitive" as const } },
-  ],
-});
+const productMatch = (query: string): Prisma.CatalogProductWhereInput => {
+  const literal = query.replace(/[\\%_]/g, (ch) => "\\" + ch);
+  return {
+    OR: [
+      { sku: { equals: query, mode: "insensitive" } },
+      { name: { contains: literal, mode: "insensitive" } },
+      { brand: { contains: literal, mode: "insensitive" } },
+      { colorCode: { contains: literal, mode: "insensitive" } },
+      { modelName: { contains: literal, mode: "insensitive" } },
+      { seriesName: { contains: literal, mode: "insensitive" } },
+      { lengthCm: { contains: literal, mode: "insensitive" } },
+    ],
+  };
+};
 const quoteSelect = {
   id: true,
   buyerBusinessId: true,
@@ -45,6 +60,7 @@ const quoteSelect = {
   productName: true,
   sku: true,
   unit: true,
+  variantSnapshot: true,
   quantity: true,
   buyerNote: true,
   supplierNote: true,
@@ -225,7 +241,7 @@ export class B2BService {
       select: {
         id: true,
         name: true,
-        brand: true,
+        ...b2bVariantSelect,
         sku: true,
         b2bThumbnail: true,
         description: true,
@@ -260,6 +276,7 @@ export class B2BService {
           dto.productId,
           quantity.toString(),
           dto.note.trim(),
+          ...(dto.expectedVariant === undefined ? [] : [dto.expectedVariant]),
         ]),
       );
     for (let attempt = 0; attempt < 5; attempt++)
@@ -296,6 +313,18 @@ export class B2BService {
               throw new NotFoundException("Supplier product not available");
             if (product.unit === "UNIT" && !quantity.isInteger())
               throw new BadRequestException("Whole unit quantity required");
+            const variantSnapshot = captureB2BVariant(product);
+            if (
+              dto.expectedVariant !== undefined &&
+              b2bVariantKey({
+                ...variantSnapshot,
+                sku: product.sku,
+                unit: product.unit,
+              }) !== dto.expectedVariant
+            )
+              throw new ConflictException(
+                "Supplier product variant changed; reload before requesting a quote",
+              );
             const quote = await tx.b2BQuoteRequest.create({
               data: {
                 buyerBusinessId: businessId,
@@ -304,6 +333,7 @@ export class B2BService {
                 productName: product.name,
                 sku: product.sku,
                 unit: product.unit,
+                variantSnapshot,
                 quantity,
                 buyerNote: dto.note.trim(),
                 requestedBy: user.id,
@@ -365,7 +395,7 @@ export class B2BService {
     );
     const quote = await this.db.b2BQuoteRequest.findFirst({
       where: { id: quoteId, buyerBusinessId: businessId, status: "QUOTED" },
-      select: { sku: true, unit: true },
+      select: { sku: true, unit: true, variantSnapshot: true },
     });
     if (!quote) throw new NotFoundException("Quote not found");
     const rows = await this.db.catalogProduct.findMany({
@@ -373,9 +403,16 @@ export class B2BService {
         businessId,
         unit: quote.unit,
         isActive: true,
+        ...knownB2BVariantWhere(quote.variantSnapshot),
         ...productMatch(page.query?.trim() || quote.sku),
       },
-      select: { id: true, sku: true, name: true, unit: true },
+      select: {
+        id: true,
+        sku: true,
+        name: true,
+        unit: true,
+        ...b2bVariantSelect,
+      },
       take: 20,
       orderBy: [{ sku: "asc" }, { id: "asc" }],
     });
@@ -425,12 +462,13 @@ export class B2BService {
           unit: quote.unit,
           isActive: true,
         },
-        select: { id: true },
+        select: { id: true, unit: true, ...b2bVariantSelect },
       });
       if (!product)
         throw new NotFoundException(
           "Active stock product with matching unit not found",
         );
+      assertB2BStockVariant(quote.variantSnapshot, product);
       const updated = await tx.b2BQuoteRequest.updateMany({
         where: {
           ...scope,
