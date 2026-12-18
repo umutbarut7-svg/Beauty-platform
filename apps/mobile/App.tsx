@@ -810,6 +810,19 @@ export default function App() {
       value={value}
       onChangeText={change}
       secureTextEntry={secure}
+      {...(secure
+        ? {
+            autoCorrect: false,
+            autoComplete:
+              authMode === "register"
+                ? ("new-password" as const)
+                : ("current-password" as const),
+            returnKeyType: "done" as const,
+            onSubmitEditing: () => {
+              if (!busy) void run(() => authenticate(authMode));
+            },
+          }
+        : {})}
       autoCapitalize="none"
       editable={!busy}
       style={styles.input}
@@ -1546,6 +1559,7 @@ export default function App() {
                 accessibilityLabel="E-posta"
                 keyboardType="email-address"
                 autoComplete="email"
+                autoCorrect={false}
                 autoCapitalize="none"
                 value={email}
                 onChangeText={setEmail}

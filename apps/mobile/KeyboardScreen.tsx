@@ -1,5 +1,7 @@
-import type { PropsWithChildren } from "react";
+import { useSyncExternalStore, type PropsWithChildren } from "react";
 import {
+  AppState,
+  View,
   KeyboardAvoidingView,
   Platform,
   SafeAreaView,
@@ -8,8 +10,24 @@ import {
 } from "react-native";
 import { createThemedStyles } from "./ui";
 
+function subscribeVisibility(update: () => void) {
+  if (Platform.OS !== "ios") return () => {};
+  const listener = AppState.addEventListener("change", update);
+  return () => listener.remove();
+}
+function isCovered() {
+  return Platform.OS === "ios" && AppState.currentState !== "active";
+}
+
 export function KeyboardScreen({ children }: PropsWithChildren) {
   const styles = useStyles();
+  // Keep drafts mounted across permission sheets and native camera handoff.
+  // A JS visibility change alone cannot guarantee OS snapshot protection.
+  const covered = useSyncExternalStore(
+    subscribeVisibility,
+    isCovered,
+    () => false,
+  );
   return (
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView
@@ -17,7 +35,14 @@ export function KeyboardScreen({ children }: PropsWithChildren) {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         enabled={Platform.OS !== "web"}
       >
-        {children}
+        <View
+          style={[styles.content, covered && styles.concealed]}
+          pointerEvents={covered ? "none" : "auto"}
+          accessibilityElementsHidden={covered}
+          importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+        >
+          {children}
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -32,5 +57,6 @@ const useStyles = createThemedStyles((palette) =>
         Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
     },
     content: { flex: 1 },
+    concealed: { opacity: 0 },
   }),
 );
