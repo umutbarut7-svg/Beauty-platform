@@ -7,7 +7,11 @@ import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
 import { BusinessStaffFinance } from "./BusinessStaffFinance";
 import { BusinessCashDesk } from "./BusinessCashDesk";
-import { BusinessSales, type SaleAppointmentEntry } from "./BusinessSales";
+import {
+  BusinessSales,
+  type SaleAppointmentEntry,
+  type SaleCustomerEntry,
+} from "./BusinessSales";
 import { SignedTenderComparison } from "./SignedTenderComparison";
 import {
   businessInventory,
@@ -25,6 +29,7 @@ type Props = {
   businessId: string;
   actorId: string;
   appointmentEntry?: SaleAppointmentEntry;
+  retailEntry?: SaleCustomerEntry;
   timezone: string;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -45,6 +50,7 @@ export function BusinessFinance({
   businessId,
   actorId,
   appointmentEntry,
+  retailEntry,
   timezone,
   busy,
   run,
@@ -489,6 +495,7 @@ export function BusinessFinance({
           />
           <BusinessSales
             appointmentEntry={appointmentEntry}
+            retailEntry={retailEntry}
             api={api}
             businessId={businessId}
             actorId={actorId}

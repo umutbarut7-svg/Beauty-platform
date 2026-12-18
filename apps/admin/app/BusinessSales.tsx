@@ -19,7 +19,13 @@ export type SaleAppointmentEntry = {
   appointment: a.DayAppointment;
   revision: number;
 };
+export type SaleCustomerEntry = {
+  businessId: string;
+  customerId: string;
+  revision: number;
+};
 type Props = {
+  retailEntry?: SaleCustomerEntry;
   appointmentEntry?: SaleAppointmentEntry;
   api: MvpApiClient;
   businessId: string;
@@ -128,6 +134,7 @@ export function BusinessSales({
   actorId,
   timezone,
   appointmentEntry,
+  retailEntry,
   busy,
   run,
 }: Props) {
@@ -156,6 +163,7 @@ export function BusinessSales({
       ReturnType<typeof t.searchSaleCustomers>
     > | null>(null),
     [customer, setCustomer] = useState<t.SaleCustomer | null>(null);
+  const [fixedCustomerId, setFixedCustomerId] = useState<string | null>(null);
   const [discount, setDiscount] = useState("");
   const [amount, setAmount] = useState(""),
     [method, setMethod] = useState<col.Method | "">("");
@@ -179,13 +187,43 @@ export function BusinessSales({
     setRefundAmounts({});
   }
   const appliedEntry = useRef<number | null>(null);
+  const appliedRetailEntry = useRef<number | null>(null);
   useEffect(() => {
-    if (
-      !appointmentEntry ||
-      busy ||
-      appliedEntry.current === appointmentEntry.revision
-    )
+    if (!retailEntry) {
+      appliedRetailEntry.current = null;
       return;
+    }
+    if (busy || appliedRetailEntry.current === retailEntry.revision) return;
+    appliedRetailEntry.current = retailEntry.revision;
+    if (retailEntry.businessId !== businessId) return;
+    if (draft || evidence) {
+      setNotice(
+        "Önce açık işlem hazırlığını tamamlayın ya da kapatın; ardından müşteri kartından tekrar açın.",
+      );
+      return;
+    }
+    void run(async () => {
+      setMode("new-retail");
+      setJournal(null);
+      clearSale();
+      setFixedCustomerId(retailEntry.customerId);
+      setNotice("Müşteri ve bekleyen finansal işlemler doğrulanıyor.");
+      const [verified, currentJournal] = await Promise.all([
+        t.readSaleCustomer(api, businessId, retailEntry.customerId),
+        r.readSalesRecovery(api, businessId, actorId),
+      ]);
+      setCustomer(verified);
+      setJournal(currentJournal);
+      setNotice("");
+    });
+  }, [retailEntry, busy]);
+
+  useEffect(() => {
+    if (!appointmentEntry) {
+      appliedEntry.current = null;
+      return;
+    }
+    if (busy || appliedEntry.current === appointmentEntry.revision) return;
     appliedEntry.current = appointmentEntry.revision;
     const appointment = appointmentEntry.appointment;
     if (
@@ -222,6 +260,7 @@ export function BusinessSales({
     </button>
   );
   function clearSale() {
+    setFixedCustomerId(null);
     setDiscount("");
     clearReturn();
     setScope(null);
@@ -302,6 +341,10 @@ export function BusinessSales({
       setCounts({});
     }
     setDraft(null);
+    if (fixedCustomerId !== null) {
+      setCustomer(null);
+      setCustomer(await t.readSaleCustomer(api, businessId, fixedCustomerId));
+    }
     const next = await t.readSaleProducts(
       api,
       businessId,
@@ -322,6 +365,12 @@ export function BusinessSales({
       const appointmentId = scope && !scope.retail ? scope.appointmentId : null;
       if (!appointmentId && mode !== "new-retail")
         throw new Error("Satış seçin.");
+      if (
+        mode === "new-retail" &&
+        fixedCustomerId !== null &&
+        customer?.id !== fixedCustomerId
+      )
+        throw new Error("Müşteri kaydı doğrulanamadı.");
       const selected = products.products
         .filter((p) => counts[p.productId]?.trim())
         .map((p) => t.selectProduct(p, counts[p.productId]!.trim()));
@@ -462,12 +511,14 @@ export function BusinessSales({
       target = receipt.command.appointmentId
         ? { businessId, appointmentId: receipt.command.appointmentId }
         : { businessId, ticketId: receipt.resultId, retail: true };
+      setFixedCustomerId(null);
       setMode(target.retail ? "retail" : "appointment");
     }
     if (receipt && receipt.command.kind === "collection") {
       target = receipt.command.retail
         ? { businessId, ticketId: receipt.command.saleId, retail: true }
         : { businessId, appointmentId: receipt.command.saleId };
+      setFixedCustomerId(null);
       setMode(target.retail ? "retail" : "appointment");
     }
     if (
@@ -927,65 +978,75 @@ export function BusinessSales({
           </p>
           {mode === "new-retail" && (
             <>
-              <p>Müşteri: {customer?.label ?? "Anonim satış"}</p>
-              <label>
-                CRM müşteri arama
-                <input
-                  maxLength={100}
-                  disabled={busy}
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
+              <p>
+                Müşteri:{" "}
+                {customer?.label ??
+                  (fixedCustomerId === null
+                    ? "Anonim satış"
+                    : "Müşteri kaydı doğrulanmayı bekliyor")}
+              </p>
+              {fixedCustomerId === null && (
+                <>
+                  <label>
+                    CRM müşteri arama
+                    <input
+                      maxLength={100}
+                      disabled={busy}
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setCustomers(null);
+                        setCustomer(null);
+                      }}
+                    />
+                  </label>
+                  {btn("Müşteriyi ara", async () => {
                     setCustomers(null);
                     setCustomer(null);
-                  }}
-                />
-              </label>
-              {btn("Müşteriyi ara", async () => {
-                setCustomers(null);
-                setCustomer(null);
-                setCustomers(
-                  await t.searchSaleCustomers(api, businessId, search),
-                );
-              })}
-              {customers?.items.map((x) => (
-                <button
-                  type="button"
-                  key={x.id}
-                  disabled={busy}
-                  aria-pressed={customer?.id === x.id}
-                  onClick={() => setCustomer(x)}
-                >
-                  {x.label}
-                </button>
-              ))}
-              {customers?.nextPage &&
-                btn("Daha fazla müşteri", async () => {
-                  const old = customers;
-                  const next = await t.searchSaleCustomers(
-                    api,
-                    businessId,
-                    search,
-                    old.nextPage!,
-                  );
-                  setCustomers({
-                    items: [
-                      ...old.items,
-                      ...next.items.filter(
-                        (x) => !old.items.some((y) => y.id === x.id),
-                      ),
-                    ],
-                    nextPage: next.nextPage,
-                  });
-                })}
-              {customer && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setCustomer(null)}
-                >
-                  Anonim satış
-                </button>
+                    setCustomers(
+                      await t.searchSaleCustomers(api, businessId, search),
+                    );
+                  })}
+                  {customers?.items.map((x) => (
+                    <button
+                      type="button"
+                      key={x.id}
+                      disabled={busy}
+                      aria-pressed={customer?.id === x.id}
+                      onClick={() => setCustomer(x)}
+                    >
+                      {x.label}
+                    </button>
+                  ))}
+                  {customers?.nextPage &&
+                    btn("Daha fazla müşteri", async () => {
+                      const old = customers;
+                      const next = await t.searchSaleCustomers(
+                        api,
+                        businessId,
+                        search,
+                        old.nextPage!,
+                      );
+                      setCustomers({
+                        items: [
+                          ...old.items,
+                          ...next.items.filter(
+                            (x) => !old.items.some((y) => y.id === x.id),
+                          ),
+                        ],
+                        nextPage: next.nextPage,
+                      });
+                    })}
+                  {customer && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setCustomer(null)}
+                    >
+                      Anonim satış
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}
@@ -1149,7 +1210,16 @@ export function BusinessSales({
           </p>
           {btn("Onayla ve kaydet", async () => {
             const d = draft;
-            if (window.confirm(describe(d.command) + " · Onaylıyor musunuz?"))
+            if (window.confirm(describe(d.command) + " · Onaylıyor musunuz?")) {
+              if (
+                d.command.kind === "ticket" &&
+                mode === "new-retail" &&
+                fixedCustomerId !== null
+              ) {
+                if (d.command.businessCustomerId !== fixedCustomerId)
+                  throw new Error("Müşteri bağlantısı değişti.");
+                await t.readSaleCustomer(api, businessId, fixedCustomerId);
+              }
               await mutate(
                 () =>
                   r.submitSalesRecovery(
@@ -1161,6 +1231,7 @@ export function BusinessSales({
                   ),
                 "Finansal işlem makbuzu doğrulandı.",
               );
+            }
           })}
           <button type="button" disabled={busy} onClick={() => setDraft(null)}>
             Vazgeç

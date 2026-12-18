@@ -28,6 +28,7 @@ type Props = {
   authScopeKey: string;
   businessId: string;
   appointmentId: string | null;
+  fixedCustomerId?: string;
   pendingStore: Map<string, TicketDraft>;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -35,7 +36,11 @@ type Props = {
   renderCollection?: (ticketId: string) => ReactNode;
 };
 export function SalesTicket(props: Props) {
-  if (!props.authScopeKey.trim()) return null;
+  if (
+    !props.authScopeKey.trim() ||
+    (props.appointmentId && props.fixedCustomerId !== undefined)
+  )
+    return null;
   return (
     <SalesRecoveryGate {...props}>
       <Panel
@@ -43,6 +48,7 @@ export function SalesTicket(props: Props) {
           props.authScopeKey,
           props.businessId,
           props.appointmentId,
+          props.fixedCustomerId,
         ])}
         {...props}
       />
@@ -55,6 +61,7 @@ function Panel({
   authScopeKey,
   businessId,
   appointmentId,
+  fixedCustomerId,
   pendingStore,
   busy,
   run,
@@ -114,13 +121,25 @@ function Panel({
     if (locked.current || pendingStore.has(scopeKey)) return;
     locked.current = true;
     const current = ++epoch.current;
+    if (fixedCustomerId !== undefined && !more) {
+      setCustomer(null);
+      setLoaded(false);
+      setProducts([]);
+      setCounts({});
+      setDraft(null);
+    }
     try {
+      const fixedCustomer =
+        fixedCustomerId !== undefined
+          ? await salesTicket.readSaleCustomer(api, businessId, fixedCustomerId)
+          : null;
       const result = await readSaleProducts(
         api,
         businessId,
         more ? (cursor ?? undefined) : undefined,
       );
       if (current === epoch.current) {
+        if (fixedCustomer) setCustomer(fixedCustomer);
         const ids = new Set(products.map((row) => row.productId));
         setProducts(
           more
@@ -171,6 +190,7 @@ function Panel({
   async function searchCustomers(more = false) {
     if (
       appointmentId ||
+      fixedCustomerId !== undefined ||
       locked.current ||
       pendingStore.has(scopeKey) ||
       draft ||
@@ -215,7 +235,8 @@ function Panel({
       locked.current ||
       pendingStore.has(scopeKey) ||
       saved ||
-      !loaded
+      !loaded ||
+      (fixedCustomerId !== undefined && customer?.id !== fixedCustomerId)
     )
       return;
     try {
@@ -240,16 +261,27 @@ function Panel({
     }
   }
   async function confirm(command: TicketDraft) {
-    if (!writable || locked.current) return;
+    if (
+      !writable ||
+      locked.current ||
+      (fixedCustomerId !== undefined &&
+        command.businessCustomerId !== fixedCustomerId)
+    )
+      return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command))
       return;
     locked.current = true;
     const current = ++epoch.current;
-    setDraft(null);
-    setUncertain(command);
     setMessage("");
+    let dispatched = false;
     try {
+      if (fixedCustomerId !== undefined)
+        await salesTicket.readSaleCustomer(api, businessId, fixedCustomerId);
+      if (current !== epoch.current) return;
+      setDraft(null);
+      setUncertain(command);
+      dispatched = true;
       const result = await createRecoveredTicket(
         api,
         businessId,
@@ -271,8 +303,17 @@ function Panel({
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;
       if (current === epoch.current) {
-        invalidateRecovery?.();
-        setMessage("Kurtarma kayıtlarını kontrol edin; yeni adisyon açmayın.");
+        if (dispatched) {
+          invalidateRecovery?.();
+          setMessage(
+            "Kurtarma kayıtlarını kontrol edin; yeni adisyon açmayın.",
+          );
+        } else {
+          setDraft(null);
+          setCustomer(null);
+          setLoaded(false);
+          setMessage("Müşteri kaydı doğrulanamadı. Adisyon gönderilmedi.");
+        }
         throw error;
       }
     } finally {
@@ -360,7 +401,13 @@ function Panel({
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
       {writable && !saved && !draft && !uncertain && (
         <>
-          {!appointmentId && (
+          {fixedCustomerId !== undefined && (
+            <Text>
+              Müşteri:{" "}
+              {customer?.label ?? "Müşteri kaydı doğrulanmayı bekliyor"}
+            </Text>
+          )}
+          {!appointmentId && fixedCustomerId === undefined && (
             <>
               <Text>Müşteri: {customer?.label ?? "Anonim satış"}</Text>
               <TextInput
@@ -518,7 +565,10 @@ function Panel({
               {formatMinorUnits(subtotal.amountMinor, "TRY")}
             </Text>
           )}
-          {loaded && link("Adisyonu hazırla", prepare)}
+          {loaded &&
+            (fixedCustomerId === undefined ||
+              customer?.id === fixedCustomerId) &&
+            link("Adisyonu hazırla", prepare)}
         </>
       )}
       {writable && draft && (
@@ -559,14 +609,17 @@ function Panel({
           {link("Vazgeç", () => setDraft(null))}
         </>
       )}
-      {writable && uncertain && (
-        <>
-          {link(
-            "Aynı adisyon isteğini doğrula",
-            () => void run(() => confirm(uncertain)),
-          )}
-        </>
-      )}
+      {writable &&
+        uncertain &&
+        (fixedCustomerId === undefined ||
+          uncertain.businessCustomerId === fixedCustomerId) && (
+          <>
+            {link(
+              "Aynı adisyon isteğini doğrula",
+              () => void run(() => confirm(uncertain)),
+            )}
+          </>
+        )}
       {saved && (
         <>
           {saved.discountPercent && (
@@ -578,6 +631,7 @@ function Panel({
           {lines(saved)}
           {writable &&
             !appointmentId &&
+            fixedCustomerId === undefined &&
             link("Yeni satış hazırla", () => {
               setSaved(null);
               setLoaded(false);
@@ -594,41 +648,46 @@ function Panel({
       )}
       {!appointmentId && (
         <>
-          <ProductOrders
-            api={api}
-            mode="staff"
-            businessId={businessId}
-            run={run}
-            busy={busy || !!draft || !!uncertain}
-            writable={writable}
-            openTicket={async (id) => setSelectedTicketId(id)}
-          />
-          {link(
-            "Perakende adisyon geçmişini yükle",
-            () => void run(() => loadHistory()),
-          )}
-          {history?.items.map((row) => (
-            <View key={row.id} style={{ gap: 4 }}>
-              <Text>{new Date(row.createdAt).toLocaleString("tr-TR")}</Text>
-              {row.ticket ? (
-                <>
-                  {lines(row.ticket)}
-                  {link("Bu adisyonun tahsilatını aç", () =>
-                    setSelectedTicketId(row.id),
-                  )}
-                </>
-              ) : (
-                <Text>
-                  Diğer para birimindeki adisyon; detay henüz desteklenmiyor.
-                </Text>
+          {fixedCustomerId === undefined && (
+            <>
+              <ProductOrders
+                api={api}
+                mode="staff"
+                businessId={businessId}
+                run={run}
+                busy={busy || !!draft || !!uncertain}
+                writable={writable}
+                openTicket={async (id) => setSelectedTicketId(id)}
+              />
+              {link(
+                "Perakende adisyon geçmişini yükle",
+                () => void run(() => loadHistory()),
               )}
-            </View>
-          ))}
-          {history?.nextCursor &&
-            link(
-              "Daha eski adisyonlar",
-              () => void run(() => loadHistory(true)),
-            )}
+              {history?.items.map((row) => (
+                <View key={row.id} style={{ gap: 4 }}>
+                  <Text>{new Date(row.createdAt).toLocaleString("tr-TR")}</Text>
+                  {row.ticket ? (
+                    <>
+                      {lines(row.ticket)}
+                      {link("Bu adisyonun tahsilatını aç", () =>
+                        setSelectedTicketId(row.id),
+                      )}
+                    </>
+                  ) : (
+                    <Text>
+                      Diğer para birimindeki adisyon; detay henüz
+                      desteklenmiyor.
+                    </Text>
+                  )}
+                </View>
+              ))}
+              {history?.nextCursor &&
+                link(
+                  "Daha eski adisyonlar",
+                  () => void run(() => loadHistory(true)),
+                )}
+            </>
+          )}
           {saved &&
             link("Son adisyonun tahsilatını aç", () =>
               setSelectedTicketId(saved.id),

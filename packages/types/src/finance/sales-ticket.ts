@@ -420,6 +420,45 @@ export async function readRetailTickets(
 }
 
 export type SaleCustomer = { id: string; label: string };
+function parseSaleCustomer(value: unknown, businessId: string): SaleCustomer {
+  const c = object(value);
+  if (!resourceId(c.id) || c.businessId !== businessId || c.archivedAt != null)
+    throw new Error("Invalid retail customer");
+  const text = (v: unknown) =>
+    typeof v === "string" ? v.trim().slice(0, 254) : "";
+  const name = [text(c.firstName), text(c.lastName)].filter(Boolean).join(" ");
+  const contact =
+    text(c.phone) ||
+    text(c.email) ||
+    text(c.accountEmail) ||
+    text(c.alternateEmail);
+  return {
+    id: c.id,
+    label:
+      [name, contact].filter(Boolean).join(" · ") ||
+      "Müşteri profili · " + c.id,
+  };
+}
+
+// A CRM handoff never falls back to anonymous sales or a similarly named customer.
+export async function readSaleCustomer(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customerId: string,
+): Promise<SaleCustomer> {
+  if (!resourceId(businessId) || !resourceId(customerId))
+    throw new Error("Invalid retail customer scope");
+  const detail = object(
+    await api.request<unknown>(
+      "/businesses/" + businessId + "/customers/" + customerId,
+    ),
+  );
+  const customer = parseSaleCustomer(detail.customer, businessId);
+  if (customer.id !== customerId || object(detail.customer).archivedAt !== null)
+    throw new Error("Invalid retail customer");
+  return customer;
+}
+
 export async function searchSaleCustomers(
   api: Pick<MvpApiClient, "request">,
   businessId: string,
@@ -456,31 +495,10 @@ export async function searchSaleCustomers(
     throw new Error("Invalid customer page");
   const ids = new Set<string>();
   const items = r.items.map((value: unknown): SaleCustomer => {
-    const c = object(value);
-    if (
-      !resourceId(c.id) ||
-      c.businessId !== businessId ||
-      ids.has(c.id) ||
-      c.archivedAt != null
-    )
-      throw new Error("Invalid retail customer");
-    ids.add(c.id);
-    const text = (v: unknown) =>
-      typeof v === "string" ? v.trim().slice(0, 254) : "";
-    const name = [text(c.firstName), text(c.lastName)]
-      .filter(Boolean)
-      .join(" ");
-    const contact =
-      text(c.phone) ||
-      text(c.email) ||
-      text(c.accountEmail) ||
-      text(c.alternateEmail);
-    return {
-      id: c.id,
-      label:
-        [name, contact].filter(Boolean).join(" · ") ||
-        "Müşteri profili · " + c.id,
-    };
+    const customer = parseSaleCustomer(value, businessId);
+    if (ids.has(customer.id)) throw new Error("Invalid retail customer");
+    ids.add(customer.id);
+    return customer;
   });
   return { items, nextPage: page < r.pages ? page + 1 : null };
 }

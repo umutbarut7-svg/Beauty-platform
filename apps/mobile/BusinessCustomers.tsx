@@ -424,6 +424,7 @@ function CustomerCard({
   authScopeKey,
   pendingNotes,
   onStartVisit,
+  renderRetailSale,
 }: {
   api: MvpApiClient;
   businessId: string;
@@ -437,9 +438,11 @@ function CustomerCard({
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
   onStartVisit?: (id: string) => void;
+  renderRetailSale?: (id: string) => ReactNode;
 }) {
   const palette = useOrzellPalette();
   const { customer, summary } = detail;
+  const [retailOpen, setRetailOpen] = useState(false);
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
   const [activity, setActivity] = useState<{
     section: CustomerActivitySection;
@@ -555,6 +558,25 @@ function CustomerCard({
     }
   }
 
+  if (retailOpen && renderRetailSale)
+    return (
+      <>
+        {button(
+          "Müşteri kartına dön",
+          async () => {
+            setRetailOpen(false);
+            setActivity(null);
+            await refreshProfile();
+          },
+          true,
+        )}
+        <Text style={{ fontSize: 20, fontWeight: "700" }}>
+          {customerLabel(customer)}
+        </Text>
+        {renderRetailSale(customer.id)}
+      </>
+    );
+
   if (selected)
     return (
       <>
@@ -626,6 +648,8 @@ function CustomerCard({
           )}
         </View>
       </View>
+      {renderRetailSale &&
+        button("Ürün adisyonu aç", async () => setRetailOpen(true))}
       {onStartVisit &&
         button("Yeni ziyaret / adisyon hazırlığı", async () =>
           onStartVisit(customer.id),
@@ -891,6 +915,7 @@ export function BusinessCustomers({
   pendingCustomers,
   initialCustomerId,
   onStartVisit,
+  renderRetailSale,
   button,
   input,
 }: {
@@ -902,6 +927,7 @@ export function BusinessCustomers({
   pendingCustomers: Map<string, CustomerCreate>;
   initialCustomerId?: string;
   onStartVisit?: (id: string) => void;
+  renderRetailSale?: (id: string) => ReactNode;
   button: ActionButton;
   input: (
     label: string,
@@ -1040,6 +1066,7 @@ export function BusinessCustomers({
         retailAvailable={result?.retailActivityVersion === 1}
         canReadInventory={canReadInventory}
         onStartVisit={onStartVisit}
+        renderRetailSale={renderRetailSale}
         button={button}
         back={() => setDetail(null)}
       />

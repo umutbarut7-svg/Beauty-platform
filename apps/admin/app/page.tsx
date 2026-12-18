@@ -12,7 +12,7 @@ import {
 } from "./business-contract";
 import { DailyBoard, Glyph } from "./DailyBoard";
 import { BusinessConnections } from "./BusinessConnections";
-import type { SaleAppointmentEntry } from "./BusinessSales";
+import type { SaleAppointmentEntry, SaleCustomerEntry } from "./BusinessSales";
 import { BusinessFinance } from "./BusinessFinance";
 import { BusinessCrm } from "./BusinessCrm";
 import { BusinessInventory } from "./BusinessInventory";
@@ -96,6 +96,7 @@ export default function HomePage() {
     [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<WorkspaceMode>("simple");
   const [saleEntry, setSaleEntry] = useState<SaleAppointmentEntry>();
+  const [retailEntry, setRetailEntry] = useState<SaleCustomerEntry>();
   const [bookingEntry, setBookingEntry] = useState<{
     businessId: string;
     customerId: string;
@@ -125,6 +126,7 @@ export default function HomePage() {
 
   function selectBusiness(business: Business | null) {
     setSaleEntry(undefined);
+    setRetailEntry(undefined);
     setCrmEntry(undefined);
     setBookingEntry(undefined);
     setRestock(undefined);
@@ -554,6 +556,7 @@ export default function HomePage() {
                         appointment.status !== "COMPLETED"
                       )
                         return;
+                      setRetailEntry(undefined);
                       setSaleEntry((previous) => ({
                         appointment,
                         revision: (previous?.revision ?? 0) + 1,
@@ -587,6 +590,23 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessCrm
+                    onStartRetail={
+                      selected.canWriteFinance === true &&
+                      selected.canReadFinance === true
+                        ? (customerId) => {
+                            setSaleEntry(undefined);
+                            setRetailEntry((previous) => ({
+                              businessId: selected.id,
+                              customerId,
+                              revision: Math.max(
+                                Date.now(),
+                                (previous?.revision ?? 0) + 1,
+                              ),
+                            }));
+                            visitArea("finance", "business-sales-heading");
+                          }
+                        : undefined
+                    }
                     onStartVisit={
                       selected.canManageAppointments === true
                         ? (customerId) => {
@@ -623,6 +643,11 @@ export default function HomePage() {
                   {selected.canReadFinance && (
                     <BusinessFinance
                       writable={selected.canWriteFinance === true}
+                      retailEntry={
+                        retailEntry?.businessId === selected.id
+                          ? retailEntry
+                          : undefined
+                      }
                       appointmentEntry={
                         saleEntry?.appointment.businessId === selected.id
                           ? saleEntry

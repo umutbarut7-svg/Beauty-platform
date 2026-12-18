@@ -14,6 +14,7 @@ type Props = {
   timezone: string;
   canReadInventory?: boolean;
   onStartVisit?: (customerId: string) => void;
+  onStartRetail?: (customerId: string) => void;
   entry?: { customerId: string; revision: number };
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -201,6 +202,7 @@ export function BusinessCrm({
   timezone,
   canReadInventory = false,
   onStartVisit,
+  onStartRetail,
   entry,
   busy: parentBusy,
   run,
@@ -589,6 +591,15 @@ export function BusinessCrm({
               </p>
             </div>
           </div>
+          {onStartRetail && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onStartRetail(detail.customer.id)}
+            >
+              Ürün adisyonu aç
+            </button>
+          )}
           {onStartVisit && (
             <button
               type="button"
