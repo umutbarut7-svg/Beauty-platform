@@ -1,11 +1,14 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { businessToday } from "./business-contract";
 import {
   businessAppointments as a,
   type MvpApiClient,
 } from "@beauty-platform/types";
 type Props = {
   api: MvpApiClient;
+  entry?: a.BookingCustomerEntry;
+  onEntryHandled?: (revision: number) => void;
   businessId: string;
   timezone: string;
   busy: boolean;
@@ -20,6 +23,8 @@ const time = (v: string, z: string) =>
   }).format(new Date(v));
 export function ManagerBooking({
   api,
+  entry,
+  onEntryHandled,
   businessId,
   timezone,
   busy,
@@ -51,6 +56,39 @@ export function ManagerBooking({
     setSlot(null);
     setAgreed(false);
   }
+  const appliedEntry = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !entry ||
+      entry.businessId !== businessId ||
+      busy ||
+      appliedEntry.current === entry.revision
+    )
+      return;
+    appliedEntry.current = entry.revision;
+    onEntryHandled?.(entry.revision);
+    if (pending || open) {
+      setNotice(
+        "Önce açık randevu taslağını tamamlayın veya kapatın. Sonra müşteri kartından tekrar açın.",
+      );
+      return;
+    }
+    const id = entry.customerId;
+    void run(async () => {
+      setNotice("");
+      const page = await a.readBookingCustomer(api, businessId, id);
+      const catalogue = await a.readBookingOptions(api, businessId);
+      setCustomers(page);
+      setCustomer(id);
+      setOptions(catalogue);
+      setChoice("");
+      setLocation("");
+      setSearch("");
+      setDay(businessToday(timezone));
+      resetQuote();
+      setOpen(true);
+    });
+  }, [entry, businessId, busy]);
   async function submit(command: a.BookingCommand, newDay: string) {
     setPending({ command, day: newDay });
     resetQuote();

@@ -13,6 +13,7 @@ import { DateTime } from "luxon";
 import { PrismaClient, type DayOfWeek } from "@prisma/client";
 import {
   businessInventory,
+  businessAppointments,
   productOrders,
   businessWeek,
   salonImport,
@@ -2654,6 +2655,12 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         "Müşteriler",
         sourceInput.replace("a".repeat(64), "b".repeat(64)),
       ),
+    ).rejects.toThrow(/Tekrarlanan veya farklı/);
+    await expect(
+      client.request(base + "/setup-import/preview", "POST", {
+        sheet: "Müşteriler",
+        input: sourceInput.replace("a".repeat(64), "b".repeat(64)),
+      }),
     ).rejects.toMatchObject({ status: 400 });
     await expect(
       salonImport.preview(
@@ -2669,6 +2676,74 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     expect(sourceSearch.items.map((p) => p.id)).toEqual(
       expect.arrayContaining(preserved.slice(0, 3).map((p) => p.customerId)),
     );
+    const quick = await client.request<{ resultId: string }>(
+      base + "/customers/confirmed",
+      "POST",
+      { requestId: randomUUID(), firstName: "ŞİĞÜL" },
+    );
+    const createdQuick = await db.businessCustomer.findUniqueOrThrow({
+      where: { id: quick.resultId },
+    });
+    expect(createdQuick).toMatchObject({
+      firstName: "ŞİĞÜL",
+      lastName: null,
+      phone: null,
+      email: null,
+      userCustomerId: null,
+      marketingConsent: false,
+    });
+    const partialName = await client.request<{ items: { id: string }[] }>(
+      base + "/customers?search=igul",
+    );
+    expect(partialName.items.map((item) => item.id)).toContain(quick.resultId);
+    const priorGate = process.env.ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID;
+    try {
+      delete process.env.ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID;
+      await expect(
+        businessAppointments.readBookingCustomer(
+          client,
+          businessId,
+          quick.resultId,
+        ),
+      ).rejects.toThrow(/izinli randevu/);
+      process.env.ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID = businessId;
+      const chosen = await businessAppointments.readBookingCustomer(
+        client,
+        businessId,
+        quick.resultId,
+      );
+      expect(chosen.items[0]).toMatchObject({
+        id: quick.resultId,
+        accountKind: "CRM_ONLY",
+      });
+      const importedChosen = await businessAppointments.readBookingCustomer(
+        client,
+        businessId,
+        preserved[3]!.customerId,
+      );
+      expect(importedChosen.items[0]).toMatchObject({
+        id: preserved[3]!.customerId,
+        accountKind: "CRM_ONLY",
+      });
+      await expect(
+        businessAppointments.readBookingCustomer(
+          visitor,
+          businessId,
+          quick.resultId,
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        businessAppointments.readBookingCustomer(
+          vendor,
+          supplier.businessId,
+          quick.resultId,
+        ),
+      ).rejects.toThrow(/izinli randevu/);
+    } finally {
+      if (priorGate === undefined)
+        delete process.env.ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID;
+      else process.env.ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID = priorGate;
+    }
     await expect(
       client.request(base + "/products/import", "POST", {
         idempotencyKey: randomUUID(),

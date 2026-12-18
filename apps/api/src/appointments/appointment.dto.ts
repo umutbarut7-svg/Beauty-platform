@@ -118,7 +118,8 @@ export class CreateAppointmentDto {
   @IsOptional() @IsString() @MaxLength(64) customerTimezone?: string;
 }
 export class ManagerBookingSearchDto {
-  @IsString() @Matches(/^.{2,100}$/) search!: string;
+  @IsOptional() @IsString() @Matches(/^.{2,100}$/) search?: string;
+  @IsOptional() @IsString() @Matches(ID) customerId?: string;
 }
 export class ManagerBookingSlotsDto {
   @IsOptional() @IsIn(["LINKED", "CRM_ONLY"]) accountKind?:

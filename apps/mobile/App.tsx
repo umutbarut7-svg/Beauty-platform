@@ -437,6 +437,11 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     businessId: string;
     day: string;
   } | null>(null);
+  const [bookingEntry, setBookingEntry] = useState<{
+    businessId: string;
+    customerId: string;
+    revision: number;
+  } | null>(null);
   const [crmEntry, setCrmEntry] = useState<{
     businessId: string;
     customerId: string;
@@ -578,6 +583,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     setBookingCursor(null);
     setAgendaDate(null);
     setCrmEntry(null);
+    setBookingEntry(null);
     setVisitTarget(null);
     setVisitReason("");
     setVisitHistory(null);
@@ -741,6 +747,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     if (busy) return;
     setNotice("");
     setCrmEntry(null);
+    setBookingEntry(null);
     setSelected(null);
     setResult(null);
     setResultRead("idle");
@@ -4040,6 +4047,22 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                     api={api}
                     businessId={business.id}
                     canReadInventory={business.canReadInventory === true}
+                    onStartVisit={
+                      business.canManageAppointments === true
+                        ? (customerId) => {
+                            setCrmEntry(null);
+                            setSelected(null);
+                            setResult(null);
+                            setResultRead("idle");
+                            setBookingEntry({
+                              businessId: business.id,
+                              customerId,
+                              revision: Date.now(),
+                            });
+                            setScreen("bookings");
+                          }
+                        : undefined
+                    }
                     authScopeKey={user.id}
                     initialCustomerId={
                       crmEntry?.businessId === business.id
@@ -4612,6 +4635,16 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                       }
                       authScopeKey={user.id}
                       pendingBookings={pendingManagerBookings.current}
+                      bookingEntry={
+                        bookingEntry?.businessId === business.id
+                          ? bookingEntry
+                          : undefined
+                      }
+                      onBookingEntryHandled={(revision) =>
+                        setBookingEntry((current) =>
+                          current?.revision === revision ? null : current,
+                        )
+                      }
                       day={
                         agendaDate?.businessId === business.id
                           ? agendaDate.day

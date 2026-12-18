@@ -13,6 +13,7 @@ type Props = {
   businessId: string;
   timezone: string;
   canReadInventory?: boolean;
+  onStartVisit?: (customerId: string) => void;
   entry?: { customerId: string; revision: number };
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -199,6 +200,7 @@ export function BusinessCrm({
   businessId,
   timezone,
   canReadInventory = false,
+  onStartVisit,
   entry,
   busy: parentBusy,
   run,
@@ -493,8 +495,9 @@ export function BusinessCrm({
             />
           </label>
           <p>
-            Telefon veya e-posta gerekir. Pazarlama izinleri açılmaz; yeni
-            platform hesabı oluşturulmaz.
+            Yalnız ad ile işletme CRM kaydı oluşturabilirsiniz. Soyad ve
+            iletişim isteğe bağlıdır; pazarlama izni veya platform hesabı
+            açılmaz.
           </p>
           <button
             type="button"
@@ -586,6 +589,15 @@ export function BusinessCrm({
               </p>
             </div>
           </div>
+          {onStartVisit && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onStartVisit(detail.customer.id)}
+            >
+              Yeni ziyaret / adisyon hazırlığı
+            </button>
+          )}
           <div className="oz-crm-stats">
             <div>
               <small>Tamamlanan</small>
@@ -656,11 +668,7 @@ export function BusinessCrm({
               </p>
               <button
                 type="button"
-                disabled={
-                  busy ||
-                  !nameEdit.firstName.trim() ||
-                  !nameEdit.lastName.trim()
-                }
+                disabled={busy || !nameEdit.firstName.trim()}
                 onClick={() => {
                   if (
                     !window.confirm("Müşteri adı ve soyadı değiştirilsin mi?")

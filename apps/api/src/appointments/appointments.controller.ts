@@ -92,7 +92,12 @@ export class AppointmentsController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() query: ManagerBookingSearchDto,
   ) {
-    return this.appointments.managerCustomers(user, businessId, query.search);
+    return this.appointments.managerCustomers(
+      user,
+      businessId,
+      query.search,
+      query.customerId,
+    );
   }
   @Get("appointments/manager-options") managerOptions(
     @CurrentUser() user: AuthenticatedUser,

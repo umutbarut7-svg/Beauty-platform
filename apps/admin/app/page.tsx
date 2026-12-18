@@ -96,6 +96,11 @@ export default function HomePage() {
     [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<WorkspaceMode>("simple");
   const [saleEntry, setSaleEntry] = useState<SaleAppointmentEntry>();
+  const [bookingEntry, setBookingEntry] = useState<{
+    businessId: string;
+    customerId: string;
+    revision: number;
+  }>();
   const [crmEntry, setCrmEntry] = useState<{
     businessId: string;
     customerId: string;
@@ -121,6 +126,7 @@ export default function HomePage() {
   function selectBusiness(business: Business | null) {
     setSaleEntry(undefined);
     setCrmEntry(undefined);
+    setBookingEntry(undefined);
     setRestock(undefined);
     setWorkspace(workspaceFor(business));
   }
@@ -518,6 +524,16 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessAppointments
+                    bookingEntry={
+                      bookingEntry?.businessId === selected.id
+                        ? bookingEntry
+                        : undefined
+                    }
+                    onBookingEntryHandled={(revision) =>
+                      setBookingEntry((current) =>
+                        current?.revision === revision ? undefined : current,
+                      )
+                    }
                     onRestock={openRestock}
                     onOpenCustomer={(appointment) => {
                       if (
@@ -571,6 +587,21 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessCrm
+                    onStartVisit={
+                      selected.canManageAppointments === true
+                        ? (customerId) => {
+                            setBookingEntry((prior) => ({
+                              businessId: selected.id,
+                              customerId,
+                              revision: Math.max(
+                                Date.now(),
+                                (prior?.revision ?? 0) + 1,
+                              ),
+                            }));
+                            visitArea("appointments");
+                          }
+                        : undefined
+                    }
                     entry={
                       crmEntry?.businessId === selected.id
                         ? crmEntry

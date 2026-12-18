@@ -30,6 +30,8 @@ export function ExpertDay({
   canManageAppointments,
   authScopeKey,
   pendingBookings,
+  bookingEntry,
+  onBookingEntryHandled,
 }: {
   api: MvpApiClient;
   businessId: string;
@@ -39,6 +41,8 @@ export function ExpertDay({
   canManageAppointments: boolean;
   authScopeKey: string;
   pendingBookings: ManagerBookingStore;
+  bookingEntry?: appointments.BookingCustomerEntry;
+  onBookingEntryHandled?: (revision: number) => void;
   day: string;
   onDayChange: (day: string) => void;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -377,6 +381,8 @@ export function ExpertDay({
       )}
       {canManageAppointments && (
         <ManagerBooking
+          entry={bookingEntry}
+          onEntryHandled={onBookingEntryHandled}
           api={api}
           authScopeKey={authScopeKey}
           businessId={businessId}

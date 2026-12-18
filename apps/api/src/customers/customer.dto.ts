@@ -40,7 +40,7 @@ export class ConfirmedCustomerCreateDto {
   )
   requestId!: string;
   @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
-  @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
+  @IsOptional() @IsString() @MaxLength(100) lastName?: string;
   @IsOptional() @IsString() @Matches(PHONE) phone?: string;
   @IsOptional() @IsEmail() @MaxLength(254) email?: string;
 }
@@ -62,7 +62,7 @@ export class UpdateBusinessCustomerDto {
 }
 export class RevisionCustomerNameDto {
   @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
-  @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
+  @IsString() @MaxLength(100) lastName!: string;
   @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
   expectedUpdatedAt!: string;

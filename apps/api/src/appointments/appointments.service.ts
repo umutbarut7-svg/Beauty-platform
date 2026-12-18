@@ -40,6 +40,7 @@ import type {
   UpdateAppointmentDto,
   UpdateStaffTimeOffDto,
 } from "./appointment.dto.js";
+import { crmNameMatchIds } from "../customers/crm-search.js";
 import { AvailabilityService } from "./availability.service.js";
 import { CategoryEngineService } from "../categories/category-engine.service.js";
 import { GlobalizationService } from "../globalization/globalization.service.js";
@@ -196,7 +197,8 @@ export class AppointmentsService {
   async managerCustomers(
     user: AuthenticatedUser,
     businessId: string,
-    search: string,
+    search?: string,
+    customerId?: string,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -208,9 +210,16 @@ export class AppointmentsService {
       businessId,
       "customer:read",
     );
-    const term = search.trim().replace(/[\\%_]/g, "\\$&");
-    if (search.trim().length < 2 || search.length > 100)
+    if (
+      !!search === !!customerId ||
+      (search && (search.trim().length < 2 || search.length > 100))
+    )
       throw new BadRequestException("Invalid customer search");
+    const term = search?.trim().replace(/[\\%_]/g, "\\$&") ?? "";
+    const nameIds = search
+      ? await crmNameMatchIds(this.prisma, businessId, search.trim())
+      : [];
+    const digits = /^[+\d ()-]+$/.test(term) ? term.replace(/\D/g, "") : "";
     const rows = await this.prisma.businessCustomer.findMany({
       where: {
         businessId,
@@ -224,33 +233,58 @@ export class AppointmentsService {
                 ? [
                     {
                       userCustomerId: null,
-                      OR: [{ phone: { not: null } }, { email: { not: null } }],
+                      OR: [
+                        { phone: { not: null } },
+                        { email: { not: null } },
+                        {
+                          AND: [
+                            { firstName: { not: null } },
+                            { firstName: { not: "" } },
+                          ],
+                        },
+                      ],
                     },
                   ]
                 : []),
             ],
           },
         ],
-        OR: [
-          { firstName: { startsWith: term, mode: "insensitive" } },
-          { lastName: { startsWith: term, mode: "insensitive" } },
-          { email: { startsWith: term, mode: "insensitive" } },
-          { phone: { startsWith: term } },
-          {
-            userCustomer: {
-              user: { email: { startsWith: term, mode: "insensitive" } },
-            },
-          },
-        ],
+        ...(customerId
+          ? { id: customerId }
+          : {
+              OR: [
+                ...(nameIds.length ? [{ id: { in: nameIds } }] : []),
+                ...(digits.length >= 3
+                  ? [
+                      { phone: { contains: digits } },
+                      {
+                        fullSalonSource: {
+                          is: { phoneDigits: { contains: digits } },
+                        },
+                      },
+                    ]
+                  : []),
+                { firstName: { startsWith: term, mode: "insensitive" } },
+                { lastName: { startsWith: term, mode: "insensitive" } },
+                { email: { startsWith: term, mode: "insensitive" } },
+                { phone: { startsWith: term } },
+                {
+                  userCustomer: {
+                    user: { email: { startsWith: term, mode: "insensitive" } },
+                  },
+                },
+              ],
+            }),
       },
       orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
-      take: 51,
+      take: customerId ? 1 : 51,
       select: {
         id: true,
         firstName: true,
         lastName: true,
         phone: true,
         email: true,
+        fullSalonSource: { select: { rowNumber: true } },
         userCustomer: { select: { user: { select: { email: true } } } },
       },
     });
@@ -268,6 +302,7 @@ export class AppointmentsService {
             lastName: true;
             phone: true;
             email: true;
+            fullSalonSource: { select: { rowNumber: true } };
             userCustomer: { select: { user: { select: { email: true } } } };
           };
         }>) => ({
@@ -378,7 +413,16 @@ export class AppointmentsService {
             ? [
                 {
                   userCustomerId: null,
-                  OR: [{ phone: { not: null } }, { email: { not: null } }],
+                  OR: [
+                    { phone: { not: null } },
+                    { email: { not: null } },
+                    {
+                      AND: [
+                        { firstName: { not: null } },
+                        { firstName: { not: "" } },
+                      ],
+                    },
+                  ],
                 },
               ]
             : []),

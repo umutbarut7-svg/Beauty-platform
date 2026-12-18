@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { randomUUID } from "expo-crypto";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
@@ -23,6 +23,8 @@ import {
 
 type Props = {
   api: MvpApiClient;
+  entry?: a.BookingCustomerEntry;
+  onEntryHandled?: (revision: number) => void;
   authScopeKey: string;
   businessId: string;
   timezone: string;
@@ -35,6 +37,8 @@ type Props = {
 
 export function ManagerBooking({
   api,
+  entry,
+  onEntryHandled,
   authScopeKey,
   businessId,
   timezone,
@@ -149,6 +153,38 @@ export function ManagerBooking({
       ),
     );
   }
+  const appliedEntry = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !entry ||
+      entry.businessId !== businessId ||
+      busy ||
+      appliedEntry.current === entry.revision
+    )
+      return;
+    appliedEntry.current = entry.revision;
+    onEntryHandled?.(entry.revision);
+    if (pending || open || store.has(scope)) {
+      setNotice("Önce açık randevu taslağını tamamlayın ya da kapatın.");
+      return;
+    }
+    const id = entry.customerId;
+    void run(async () => {
+      setNotice("");
+      const page = await a.readBookingCustomer(api, businessId, id);
+      const catalogue = await a.readBookingOptions(api, businessId);
+      setCustomers(page);
+      setCustomerId(id);
+      setOptions(catalogue);
+      setSearch("");
+      setDay(agendaDay);
+      setServiceId("");
+      setStaffId("");
+      setLocationId("");
+      resetQuote();
+      setOpen(true);
+    });
+  }, [entry, businessId, busy]);
   async function submit(value: PendingManagerBooking) {
     setPending(value);
     setReviewedPending(false);

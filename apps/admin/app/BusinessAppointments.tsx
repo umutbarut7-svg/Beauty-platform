@@ -19,6 +19,8 @@ type Props = {
   businessId: string;
   timezone: string;
   canManageOperations: boolean;
+  bookingEntry?: appointments.BookingCustomerEntry;
+  onBookingEntryHandled?: (revision: number) => void;
   canManageInventory?: boolean;
   canManageSchedule: boolean;
   canCollect: boolean;
@@ -48,6 +50,8 @@ export function BusinessAppointments({
   businessId,
   timezone,
   canManageOperations,
+  bookingEntry,
+  onBookingEntryHandled,
   canManageInventory = false,
   canManageSchedule,
   canCollect,
@@ -274,6 +278,8 @@ export function BusinessAppointments({
       {message && <p role="status">{message}</p>}
       {canManageOperations && (
         <ManagerBooking
+          entry={bookingEntry}
+          onEntryHandled={onBookingEntryHandled}
           api={api}
           businessId={businessId}
           timezone={timezone}

@@ -6,7 +6,7 @@ import {
 } from "./business-customers.js";
 const key = "12345678-1234-4123-8123-123456789abc";
 describe("confirmed CRM creation", () => {
-  it("requires contacts, names and a valid operation ID", () => {
+  it("supports name-only CRM creation and requires a valid operation ID", () => {
     const draft = {
       firstName: " Ada ",
       lastName: "Lovelace",
@@ -20,8 +20,11 @@ describe("confirmed CRM creation", () => {
         email: "ada@example.test",
       },
     });
+    expect(
+      prepareCustomerCreate("a", key, { ...draft, lastName: "", email: "" }),
+    ).toMatchObject({ data: { firstName: "Ada", lastName: "" } });
     expect(() =>
-      prepareCustomerCreate("a", key, { ...draft, email: "" }),
+      prepareCustomerCreate("a", key, { ...draft, firstName: "" }),
     ).toThrow();
     expect(() => prepareCustomerCreate("a", "bad", draft)).toThrow();
     expect(() => prepareNoteCreate("a", "c", key, " ")).toThrow();

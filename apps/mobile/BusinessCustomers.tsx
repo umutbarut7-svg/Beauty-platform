@@ -358,10 +358,7 @@ function CustomerProfileEdit({
             ? button("Bu müşterinin profil değişikliğini kaydet", save)
             : button("Profil değişikliğini gözden geçir", async () => {
                 if (edit.kind === "name") {
-                  if (
-                    !edit.draft.firstName.trim() ||
-                    !edit.draft.lastName.trim()
-                  ) {
+                  if (!edit.draft.firstName.trim()) {
                     setMessage("Ad ve soyad girin.");
                     return;
                   }
@@ -426,6 +423,7 @@ function CustomerCard({
   refreshProfile,
   authScopeKey,
   pendingNotes,
+  onStartVisit,
 }: {
   api: MvpApiClient;
   businessId: string;
@@ -438,6 +436,7 @@ function CustomerCard({
   refreshProfile: () => Promise<void>;
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
+  onStartVisit?: (id: string) => void;
 }) {
   const palette = useOrzellPalette();
   const { customer, summary } = detail;
@@ -627,6 +626,10 @@ function CustomerCard({
           )}
         </View>
       </View>
+      {onStartVisit &&
+        button("Yeni ziyaret / adisyon hazırlığı", async () =>
+          onStartVisit(customer.id),
+        )}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {[
           { label: "Tamamlanan", value: String(summary.completedAppointments) },
@@ -887,6 +890,7 @@ export function BusinessCustomers({
   pendingNotes,
   pendingCustomers,
   initialCustomerId,
+  onStartVisit,
   button,
   input,
 }: {
@@ -897,6 +901,7 @@ export function BusinessCustomers({
   pendingNotes: Map<string, NoteCreate>;
   pendingCustomers: Map<string, CustomerCreate>;
   initialCustomerId?: string;
+  onStartVisit?: (id: string) => void;
   button: ActionButton;
   input: (
     label: string,
@@ -1034,6 +1039,7 @@ export function BusinessCustomers({
         activityAvailable={activityAvailable}
         retailAvailable={result?.retailActivityVersion === 1}
         canReadInventory={canReadInventory}
+        onStartVisit={onStartVisit}
         button={button}
         back={() => setDetail(null)}
       />
@@ -1082,7 +1088,7 @@ export function BusinessCustomers({
           {(
             [
               ["firstName", "Ad", 100],
-              ["lastName", "Soyad", 100],
+              ["lastName", "Soyad (isteğe bağlı)", 100],
               ["phone", "Telefon", 26],
               ["email", "E-posta", 254],
             ] as const
@@ -1123,7 +1129,7 @@ export function BusinessCustomers({
                   setCreateMessage("");
                 } catch {
                   setCreateMessage(
-                    "Ad, soyad ve geçerli telefon veya e-posta girin.",
+                    "Ad gerekli. Soyad ve iletişim isteğe bağlı; girilen iletişim bilgisi geçerli olmalı.",
                   );
                 }
               })}
