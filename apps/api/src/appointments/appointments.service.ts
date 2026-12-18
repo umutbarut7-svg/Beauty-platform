@@ -8,7 +8,10 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
-import { expertConsultationFields } from "@beauty-platform/types";
+import {
+  EXPERT_CONSULTATION_NOTE,
+  expertConsultationFields,
+} from "@beauty-platform/types";
 import { rememberCheckout } from "../checkout-receipts.js";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
@@ -73,6 +76,19 @@ function customerAppointmentReceipt<
     restricted.staffMember = { id: restricted.staffMember.id };
   }
   return restricted;
+}
+
+// The fixed customer request is not an editable staff note or an expert
+// approval. Generic business appointment edits cannot create or erase it.
+function assertConsultationRequestUnchanged(current: unknown, next: unknown) {
+  if (
+    next !== undefined &&
+    (current === EXPERT_CONSULTATION_NOTE) !==
+      (next === EXPERT_CONSULTATION_NOTE)
+  )
+    throw new ForbiddenException(
+      "Customer consultation request cannot be changed through business appointment edits",
+    );
 }
 
 @Injectable()
@@ -651,6 +667,16 @@ export class AppointmentsService {
       dto.customerId !== actor.customer?.id
     )
       throw new ForbiddenException("Customers can only book for themselves");
+    if (
+      dto.customerNote === EXPERT_CONSULTATION_NOTE &&
+      (managerBooking ||
+        !actor.customer ||
+        customerId !== actor.customer.id ||
+        (actor.manages && !dto.bookForSelf))
+    )
+      throw new ForbiddenException(
+        "Only the customer may request expert consultation",
+      );
     if (customerId) {
       const customer = await this.prisma.customer.findUnique({
         where: { id: customerId },
@@ -1188,6 +1214,10 @@ export class AppointmentsService {
       throw new ConflictException(
         "Use confirmed rescheduling for basket appointments",
       );
+    assertConsultationRequestUnchanged(
+      appointment.customerNote,
+      dto.customerNote,
+    );
     if (!reschedules)
       return this.prisma.appointment.update({
         where: {
@@ -1257,6 +1287,10 @@ export class AppointmentsService {
               throw new ForbiddenException(
                 "Staff can only update their own appointments",
               );
+            assertConsultationRequestUnchanged(
+              current.customerNote,
+              dto.customerNote,
+            );
             if (["COMPLETED", "CANCELLED", "NO_SHOW"].includes(current.status))
               throw new ConflictException(
                 "Terminal appointments cannot be rescheduled",

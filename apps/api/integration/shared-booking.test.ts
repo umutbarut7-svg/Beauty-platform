@@ -50,7 +50,7 @@ const jwt = new JwtService({
 const token = (id: string, role = "CUSTOMER") =>
   jwt.sign({ sub: id, email: `${id}@example.test`, role, type: "access" });
 function request(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH",
   path: string,
   actor: string | null = userId,
   payload?: unknown,
@@ -484,6 +484,22 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       customerNote: EXPERT_CONSULTATION_NOTE,
     });
     expect(ownDetail.json()).not.toHaveProperty("internalNote");
+    // Treat the explicit request as customer-owned: even the business owner
+    // cannot erase it through a generic booking patch.
+    expect(
+      (
+        await request("PATCH", ownDetailPath, ownerId, {
+          customerNote: "synthetic replacement",
+        })
+      ).statusCode,
+    ).toBe(403);
+    // Rejection must not mutate the stored request or the independent note.
+    expect(
+      await db.appointment.findUnique({ where: { id: created.id } }),
+    ).toMatchObject({
+      customerNote: EXPERT_CONSULTATION_NOTE,
+      internalNote: "synthetic business-only note",
+    });
     expect((await request("GET", ownDetailPath, strangerId)).statusCode).toBe(
       404,
     );
@@ -627,6 +643,26 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
         .join(" "),
     ).toEqual([201, 201]);
     expect(results[0]!.json().id).toBe(results[1]!.json().id);
+    const id = results[0]!.json().id;
+    const path = `/businesses/${businessId}/appointments/${id}`;
+    expect(results[0]!.json()).not.toHaveProperty("requestsExpertConsultation");
+    expect(
+      (
+        await request("PATCH", path, ownerId, {
+          customerNote: EXPERT_CONSULTATION_NOTE,
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await request("PATCH", path, ownerId, {
+          customerNote: "ordinary synthetic booking note",
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await db.appointment.findUnique({ where: { id } })).toMatchObject({
+      customerNote: "ordinary synthetic booking note",
+    });
     expect(await db.appointment.count({ where: { businessId } })).toBe(2);
     expect(
       await db.idempotencyRecord.count({

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { EXPERT_CONSULTATION_NOTE } from "@beauty-platform/types";
 import { describe, expect, it, vi } from "vitest";
 import { AppointmentsService } from "./appointments.service.js";
 
@@ -288,6 +289,62 @@ describe("AppointmentsService", () => {
       status: "PENDING",
     });
   });
+  it("accepts only a self-booking actor for the reserved consultation request", async () => {
+    const { service, prisma, history } = fixture();
+    const create = vi.spyOn(prisma.appointment, "create");
+    const input = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-member",
+      startsAt: "2030-01-07T10:00:00.000Z",
+      customerNote: EXPERT_CONSULTATION_NOTE,
+    };
+    await expect(
+      service.create(owner, "business", { ...input, customerId: "customer" }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(create).not.toHaveBeenCalled();
+    expect(history).toHaveLength(0);
+    await expect(
+      service.create(customerUser, "business", { ...input, bookForSelf: true }),
+    ).resolves.toMatchObject({
+      customerId: "customer",
+      customerNote: EXPERT_CONSULTATION_NOTE,
+    });
+  });
+  it.each([owner, staffUser])(
+    "prevents a business editor from inventing or erasing the customer consultation request ($role)",
+    async (actor) => {
+      const { service, appointment, prisma } = fixture();
+      const update = vi.spyOn(prisma.appointment, "update");
+      for (const startsAt of [undefined, "2030-01-07T10:00:00.000Z"]) {
+        appointment.customerNote = "ordinary note";
+        await expect(
+          service.update(actor, "business", "appointment", {
+            startsAt,
+            customerNote: EXPERT_CONSULTATION_NOTE,
+          }),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(appointment.customerNote).toBe("ordinary note");
+        appointment.customerNote = EXPERT_CONSULTATION_NOTE;
+        await expect(
+          service.update(actor, "business", "appointment", {
+            startsAt,
+            customerNote: "",
+          }),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(appointment.customerNote).toBe(EXPERT_CONSULTATION_NOTE);
+      }
+      expect(update).not.toHaveBeenCalled();
+      await expect(
+        service.update(actor, "business", "appointment", {
+          internalNote: "Expert discussion preparation",
+        }),
+      ).resolves.toMatchObject({
+        customerNote: EXPERT_CONSULTATION_NOTE,
+        internalNote: "Expert discussion preparation",
+      });
+    },
+  );
   it("commits the confirmed native quote and rejects stale terms before writing CRM or appointment data", async () => {
     const { service, profiles, history } = fixture({ unlinkedStaff: true });
     const booking = {
