@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+  CameraSettingsRequired,
   pickVisualPhoto,
   scopedVisualConsent,
   scopedVisualPhoto,
@@ -73,4 +74,21 @@ it("accepts only a valid photo and consent from the selected area and exact revi
   expect(scopedVisualPhoto({ id: "photo-1", area: "SKIN" }, "NAIL")).toBe(
     false,
   );
+});
+
+it("offers settings only for blocked camera permission, never for a stale decision", async () => {
+  const blocked = fixture(false, false);
+  await expect(
+    pickVisualPhoto(blocked, "camera", "ios", () => true),
+  ).rejects.toBeInstanceOf(CameraSettingsRequired);
+  const retryable = fixture(false, true);
+  await expect(
+    pickVisualPhoto(retryable, "camera", "ios", () => true),
+  ).rejects.not.toBeInstanceOf(CameraSettingsRequired);
+  const current = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  await expect(
+    pickVisualPhoto(blocked, "camera", "ios", current),
+  ).resolves.toBeNull();
+  expect(blocked.launchCameraAsync).not.toHaveBeenCalled();
+  expect(retryable.launchCameraAsync).not.toHaveBeenCalled();
 });

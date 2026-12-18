@@ -2,6 +2,14 @@ import type * as ImagePicker from "expo-image-picker";
 import { PhotoPreparationError } from "./photo-upload";
 
 export type VisualPhotoSource = "camera" | "gallery";
+export class CameraSettingsRequired extends PhotoPreparationError {
+  constructor() {
+    super(
+      "Kamera izni kapalı. Cihaz ayarlarından izin verin veya galeriden fotoğraf seçin.",
+    );
+  }
+}
+
 type Picker = Pick<
   typeof ImagePicker,
   | "launchCameraAsync"
@@ -31,12 +39,12 @@ export async function pickVisualPhoto(
       );
     const permission = await picker.requestCameraPermissionsAsync();
     if (!current()) return null;
-    if (!permission.granted)
+    if (!permission.granted) {
+      if (permission.canAskAgain === false) throw new CameraSettingsRequired();
       throw new PhotoPreparationError(
-        permission.canAskAgain
-          ? "Kamera izni verilmedi. Galeriden fotoğraf seçebilir veya tekrar izin verebilirsiniz."
-          : "Kamera izni kapalı. Cihaz ayarlarından izin verin veya galeriden fotoğraf seçin.",
+        "Kamera izni verilmedi. Galeriden fotoğraf seçebilir veya tekrar izin verebilirsiniz.",
       );
+    }
     return picker.launchCameraAsync(options);
   }
   return picker.launchImageLibraryAsync({

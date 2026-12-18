@@ -41,6 +41,7 @@ import {
 } from "./visual-report-view";
 import {
   AppState,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -49,6 +50,7 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import {
+  CameraSettingsRequired,
   pickVisualPhoto,
   scopedVisualConsent,
   scopedVisualPhoto,
@@ -273,7 +275,9 @@ export function VisualJourney({
   >("checking");
   const [matchingRefresh, setMatchingRefresh] = useState(0);
   const [message, setMessage] = useState("");
-  const [uploadMessage, setUploadMessage] = useState("");
+  const [uploadMessage, setUploadMessage] = useState<
+    string | CameraSettingsRequired
+  >("");
   const [withdrawing, setWithdrawing] = useState(false);
   const withdrawalPending = useRef(false);
   function revoke(id: string) {
@@ -879,11 +883,13 @@ export function VisualJourney({
           "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın.",
         );
       setUploadMessage(
-        error instanceof PhotoPreparationError
-          ? error.message
-          : error instanceof ApiError && error.status === 400
-            ? "Fotoğraf uygun değil. Net, eşit aydınlatılmış, kısa kenarı en az 320 piksel bir kare seç."
-            : "Fotoğraf yüklenemedi. Yeniden deneyin.",
+        error instanceof CameraSettingsRequired
+          ? error
+          : error instanceof PhotoPreparationError
+            ? error.message
+            : error instanceof ApiError && error.status === 400
+              ? "Fotoğraf uygun değil. Net, eşit aydınlatılmış, kısa kenarı en az 320 piksel bir kare seç."
+              : "Fotoğraf yüklenemedi. Yeniden deneyin.",
       );
       if (!(error instanceof PhotoPreparationError)) throw error;
     } finally {
@@ -1117,9 +1123,33 @@ export function VisualJourney({
                   accessibilityRole="alert"
                   accessibilityLiveRegion="polite"
                 >
-                  {uploadMessage}
+                  {typeof uploadMessage === "string"
+                    ? uploadMessage
+                    : uploadMessage.message}
                 </Text>
               ) : null}
+              {uploadMessage instanceof CameraSettingsRequired &&
+                Platform.OS !== "web" &&
+                button(
+                  "Kamera izni için uygulama ayarlarını aç",
+                  async () => {
+                    const epoch = generation.current;
+                    setAccepted(false);
+                    setUploadMessage(
+                      "Ayarları kontrol ettikten sonra izni onaylayıp yeniden fotoğraf seçin.",
+                    );
+                    try {
+                      await Linking.openSettings();
+                    } catch {
+                      if (epoch === generation.current)
+                        setUploadMessage(
+                          "Ayarlar açılamadı. Cihaz ayarlarından ORZELL kamera iznini kontrol edin veya galeriden fotoğraf seçin.",
+                        );
+                    }
+                  },
+                  true,
+                  "Ayarları aç",
+                )}
             </>
           )}
         </>
