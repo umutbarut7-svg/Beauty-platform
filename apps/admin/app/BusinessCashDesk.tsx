@@ -75,6 +75,10 @@ export function BusinessCashDesk({
     setMoveReason("");
     setNotice("");
   }
+  const pendingOpening = r.reviewPreparedOpening(
+    data,
+    journal?.pending ?? null,
+  );
   const openingReview = c.openingCountReview(data, amount);
   const writable =
     !!data &&
@@ -122,7 +126,11 @@ export function BusinessCashDesk({
               countedMinor,
               varianceReason: why,
             }
-          : { kind: "open", amountMinor: countedMinor };
+          : {
+              kind: "open",
+              amountMinor: countedMinor,
+              lastClosedId: data.lastClosed?.id ?? null,
+            };
       }
       setDraft({
         requestId: crypto.randomUUID(),
@@ -397,18 +405,24 @@ export function BusinessCashDesk({
               ? "İşlem gönderilmiş olabilir. Fiziksel hareketi tekrarlamayın."
               : "Henüz gönderilmemiş hazırlık."}
           </p>
-          {btn("Aynı kayıtla işlemi doğrula / tamamla", async () => {
-            const op = journal.pending!;
-            if (
-              window.confirm(
-                "Yalnızca mevcut sunucu kaydı işlenecek. Fiziksel hareket tekrarlanmayacak. Onaylıyor musunuz?",
+          {pendingOpening && (
+            <p role={pendingOpening.blocked ? "alert" : "status"}>
+              {pendingOpening.message}
+            </p>
+          )}
+          {!pendingOpening?.blocked &&
+            btn("Aynı kayıtla işlemi doğrula / tamamla", async () => {
+              const op = journal.pending!;
+              if (
+                window.confirm(
+                  "Yalnızca mevcut sunucu kaydı işlenecek. Fiziksel hareket tekrarlanmayacak. Onaylıyor musunuz?",
+                )
               )
-            )
-              await act(
-                () => r.executeRecovery(api, businessId, actorId, op),
-                "Kasa işlem makbuzu doğrulandı.",
-              );
-          })}
+                await act(
+                  () => r.executeRecovery(api, businessId, actorId, op),
+                  "Kasa işlem makbuzu doğrulandı.",
+                );
+            })}
           {journal.pending.status === "PREPARED" &&
             btn("Gönderilmemiş hazırlığı iptal et", async () => {
               const op = journal.pending!;

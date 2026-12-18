@@ -4,6 +4,7 @@ import {
   ApiError,
   formatMinorUnits,
   financialCash,
+  cashRecovery,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -196,11 +197,13 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
       );
     }
   }
+  const pendingOpening = cashRecovery.reviewPreparedOpening(data, recovery);
   async function act(action: "confirm" | "resume" | "cancel") {
     if (
       locked.current ||
       !checked ||
       otherPending ||
+      (action === "resume" && pendingOpening?.blocked) ||
       (action === "confirm" ? !draft || recovery : !recovery)
     )
       return;
@@ -555,22 +558,19 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
               ? "İşlem daha önce gönderilmiş olabilir. Fiziksel işlemi tekrar yapmayın."
               : "İşlem kaydı hazırlandı, henüz gönderilmedi."}
           </Text>
-          {recovery.status === "PREPARED" &&
-          recovery.command.kind === "open" &&
-          recovery.command.lastClosedId !== undefined &&
-          (!data ||
-            data.current ||
-            (data.lastClosed?.id ?? null) !== recovery.command.lastClosedId) ? (
-            <Text accessibilityRole="alert">
-              Kasa durumu değişti. Gönderilmemiş açılışı iptal edin ve nakdi
-              yeniden sayın.
+          {pendingOpening && (
+            <Text
+              accessibilityRole={pendingOpening.blocked ? "alert" : "text"}
+              accessibilityLiveRegion="polite"
+            >
+              {pendingOpening.message}
             </Text>
-          ) : (
+          )}
+          {!pendingOpening?.blocked &&
             link(
               "Aynı işlemi doğrula / tamamla",
               () => void run(() => act("resume")),
-            )
-          )}
+            )}
           {recovery.status === "PREPARED" &&
             link(
               "Gönderilmemiş kaydı iptal et",

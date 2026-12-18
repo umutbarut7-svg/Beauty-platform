@@ -1,6 +1,8 @@
 import type { MvpApiClient } from "../mvp-client.js";
 import {
   object,
+  openingCountReview,
+  type CashSnapshot,
   resourceId,
   type CashCommand,
   type CashMovementCommand,
@@ -95,6 +97,42 @@ export function parseRecovery(
   };
 }
 export type Recovery = ReturnType<typeof parseRecovery>;
+// Only undispatched preparations can be replaced. A dispatched operation
+// must keep its original recovery path, including receipts from older clients.
+export function reviewPreparedOpening(
+  desk: CashSnapshot | null,
+  operation: Recovery | null,
+) {
+  if (
+    !operation ||
+    operation.status !== "PREPARED" ||
+    operation.command.kind !== "open"
+  )
+    return null;
+  const { lastClosedId, amountMinor } = operation.command;
+  if (
+    !desk ||
+    desk.current ||
+    desk.currency !== "TRY" ||
+    lastClosedId === undefined ||
+    (desk.lastClosed?.id ?? null) !== lastClosedId
+  ) {
+    return {
+      blocked: true,
+      message:
+        "Önceki kapanış doğrulanamadı. Gönderilmemiş açılışı iptal edin ve nakdi yeniden sayın.",
+    };
+  }
+  const digits = amountMinor.padStart(3, "0");
+  const message = openingCountReview(
+    desk,
+    digits.slice(0, -2) + "," + digits.slice(-2),
+  );
+  return {
+    blocked: !message,
+    message: message ?? "Açılış sayımı doğrulanamadı.",
+  };
+}
 export async function readCashRecovery(
   api: Api,
   businessId: string,
