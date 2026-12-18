@@ -1421,6 +1421,7 @@ export class MonetizationService {
     amountMinor: string,
     currency: string,
     requestId?: string,
+    review?: { operationId: string; lastClosedId: string | null },
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -1435,6 +1436,8 @@ export class MonetizationService {
     )
       throw new BadRequestException("Invalid cash opening request");
     const create = async (tx: PrismaService) => {
+      if (review && !requestId)
+        throw new BadRequestException("Missing opening request");
       if (requestId !== undefined) {
         await tx.$queryRawUnsafe(
           "SELECT pg_advisory_xact_lock(hashtext($1))::text",
@@ -1459,6 +1462,22 @@ export class MonetizationService {
           return this.cashShiftReceipt(prior);
         }
       }
+      if (review && requestId) {
+        // A competing cancellation must not open the till.
+        const claim = await tx.cashRecoveryOperation.updateMany({
+          where: {
+            id: review.operationId,
+            businessId,
+            actorId: user.id,
+            domain: "CASH",
+            requestId,
+            status: "PREPARED",
+          },
+          data: { status: "DISPATCHED" },
+        });
+        if (claim.count !== 1)
+          throw new ConflictException("Cash opening changed");
+      }
       const business = await tx.business.findUnique({
         where: { id: businessId },
         select: { currency: true },
@@ -1477,6 +1496,22 @@ export class MonetizationService {
           ...(requestId !== undefined ? { openingRequestId: requestId } : {}),
         },
       });
+      if (review) {
+        // The unique openBusinessId now excludes a concurrent new opening.
+        // Check after insert so any previous open/close winner is visible
+        // under READ COMMITTED. Throwing rolls back the shift and claim.
+        const last = await tx.cashShift.findFirst({
+          where: { businessId, openBusinessId: null },
+          orderBy: [{ closedAt: "desc" }, { id: "desc" }],
+          select: { id: true },
+        });
+        if ((last?.id ?? null) !== review.lastClosedId)
+          throw new ConflictException("Previous cash closing changed");
+        await tx.cashRecoveryOperation.update({
+          where: { id: review.operationId },
+          data: { status: "COMPLETED" },
+        });
+      }
       await this.audit.record(
         {
           businessId,

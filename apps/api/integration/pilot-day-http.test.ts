@@ -2635,6 +2635,45 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         }
       });
     }
+    // An owner may still have yesterday's preview open after another
+    // terminal has opened and closed a whole shift.
+    const journalPath = financial + "/cash-recovery";
+    const stageOpening = (lastClosedId: string | null) =>
+      client.request<{ id: string }>(journalPath, "POST", {
+        requestId: randomUUID(),
+        command: { kind: "open", amountMinor: "8500", lastClosedId },
+      });
+    const executeOpening = (id: string) =>
+      client.request(journalPath + "/" + id + "/execute", "POST");
+    const staleOpening = await stageOpening(null);
+    await expect(executeOpening(staleOpening.id)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(
+      await db.cashShift.count({
+        where: { businessId, openBusinessId: businessId },
+      }),
+    ).toBe(0);
+    expect(await client.request(journalPath)).toMatchObject({
+      operation: { id: staleOpening.id, status: "PREPARED" },
+    });
+    await client.request(
+      journalPath + "/" + staleOpening.id + "/cancel",
+      "POST",
+    );
+    const nextOpening = await stageOpening(shift.id);
+    const [nextReceipt, concurrentOpening] = await Promise.all([
+      executeOpening(nextOpening.id),
+      executeOpening(nextOpening.id),
+    ]);
+    expect(concurrentOpening).toEqual(nextReceipt);
+    expect(nextReceipt).toMatchObject({ status: "COMPLETED" });
+    expect(await executeOpening(nextOpening.id)).toEqual(nextReceipt);
+    expect(
+      await db.cashShift.count({
+        where: { businessId, openBusinessId: businessId, openingMinor: 8500n },
+      }),
+    ).toBe(1);
   } finally {
     await app?.close();
     vi.unstubAllEnvs();

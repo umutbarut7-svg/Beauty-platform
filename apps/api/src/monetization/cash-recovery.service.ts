@@ -17,7 +17,7 @@ const id = (v: unknown): v is string =>
 const amount = (v: unknown): v is string =>
   typeof v === "string" && /^(0|[1-9]\d{0,17})$/.test(v);
 type Command =
-  | { kind: "open"; amountMinor: string }
+  | { kind: "open"; amountMinor: string; lastClosedId?: string | null }
   | {
       kind: "close";
       shiftId: string;
@@ -36,6 +36,17 @@ export function parseCashRecoveryCommand(value: unknown): Command {
     throw new BadRequestException("Invalid cash recovery command");
   const v = value as Record<string, unknown>;
   const keys = Object.keys(v).sort().join(",");
+  if (
+    v.kind === "open" &&
+    keys === "amountMinor,kind,lastClosedId" &&
+    amount(v.amountMinor) &&
+    (v.lastClosedId === null || id(v.lastClosedId))
+  )
+    return {
+      kind: "open",
+      amountMinor: v.amountMinor,
+      lastClosedId: v.lastClosedId,
+    };
   if (v.kind === "open" && keys === "amountMinor,kind" && amount(v.amountMinor))
     return { kind: "open", amountMinor: v.amountMinor };
   if (
@@ -229,6 +240,24 @@ export class CashRecoveryService {
     if (!pending.includes(row.status))
       throw new ConflictException("Operation not executable");
     const command = parseCashRecoveryCommand(row.command);
+    if (command.kind === "open" && command.lastClosedId !== undefined) {
+      // This path commits the journal and opening together. A changed
+      // closing balance leaves a cancellable PREPARED record, never a hold.
+      await this.cash.openCashShift(
+        user,
+        businessId,
+        command.amountMinor,
+        "TRY",
+        row.requestId,
+        { operationId, lastClosedId: command.lastClosedId },
+      );
+      const completed = await this.db.cashRecoveryOperation.findFirst({
+        where: { ...scope, status: "COMPLETED" },
+      });
+      if (!completed)
+        throw new ConflictException("Recovery completion unavailable");
+      return receipt(completed);
+    }
     // Claim before dispatch. A lost response leaves a durable hold. Concurrent
     // resumes use the underlying immutable request key / closing identity.
     const marked = await this.db.cashRecoveryOperation.updateMany({

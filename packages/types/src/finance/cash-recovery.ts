@@ -7,12 +7,25 @@ import {
 } from "./financial-cash.js";
 type Api = Pick<MvpApiClient, "request">;
 export type RecoveryCommand =
-  CashCommand | ({ kind: "movement" } & Omit<CashMovementCommand, "requestId">);
+  | (Extract<CashCommand, { kind: "open" }> & { lastClosedId?: string | null })
+  | Extract<CashCommand, { kind: "close" }>
+  | ({ kind: "movement" } & Omit<CashMovementCommand, "requestId">);
 const amount = (v: unknown): v is string =>
   typeof v === "string" && /^(0|[1-9]\d{0,17})$/.test(v);
 export function parseRecoveryCommand(input: unknown): RecoveryCommand {
   const v = object(input),
     keys = Object.keys(v).sort().join(",");
+  if (
+    v.kind === "open" &&
+    keys === "amountMinor,kind,lastClosedId" &&
+    amount(v.amountMinor) &&
+    (v.lastClosedId === null || resourceId(v.lastClosedId))
+  )
+    return {
+      kind: "open",
+      amountMinor: v.amountMinor,
+      lastClosedId: v.lastClosedId,
+    };
   if (v.kind === "open" && keys === "amountMinor,kind" && amount(v.amountMinor))
     return { kind: "open", amountMinor: v.amountMinor };
   if (

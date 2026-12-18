@@ -178,7 +178,11 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
               countedMinor: count,
               varianceReason: why,
             }
-          : { kind: "open", amountMinor: count };
+          : {
+              kind: "open",
+              amountMinor: count,
+              lastClosedId: data.lastClosed?.id ?? null,
+            };
       }
       setDraft({
         requestId:
@@ -551,9 +555,21 @@ function Panel({ api, businessId, authScopeKey, busy, run }: Props) {
               ? "İşlem daha önce gönderilmiş olabilir. Fiziksel işlemi tekrar yapmayın."
               : "İşlem kaydı hazırlandı, henüz gönderilmedi."}
           </Text>
-          {link(
-            "Aynı işlemi doğrula / tamamla",
-            () => void run(() => act("resume")),
+          {recovery.status === "PREPARED" &&
+          recovery.command.kind === "open" &&
+          recovery.command.lastClosedId !== undefined &&
+          (!data ||
+            data.current ||
+            (data.lastClosed?.id ?? null) !== recovery.command.lastClosedId) ? (
+            <Text accessibilityRole="alert">
+              Kasa durumu değişti. Gönderilmemiş açılışı iptal edin ve nakdi
+              yeniden sayın.
+            </Text>
+          ) : (
+            link(
+              "Aynı işlemi doğrula / tamamla",
+              () => void run(() => act("resume")),
+            )
           )}
           {recovery.status === "PREPARED" &&
             link(
