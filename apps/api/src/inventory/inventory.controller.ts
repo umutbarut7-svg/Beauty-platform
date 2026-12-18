@@ -19,6 +19,7 @@ import {
   ContributionPageDto,
   ImportProductsDto,
   ProductPageDto,
+  ProductLookupDto,
   MaterialProductPageDto,
   MaterialRecipeDto,
   MaterialCorrectionPreviewDto,
@@ -43,6 +44,15 @@ export class InventoryController {
       page.after,
       page.lowStock === "true",
     );
+  }
+  @Get("lookup")
+  @Header("Cache-Control", "private, no-store")
+  lookup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Query() query: ProductLookupDto,
+  ) {
+    return this.inventory.lookupBySku(user, businessId, query.sku);
   }
   @Post("import") importProducts(
     @CurrentUser() user: AuthenticatedUser,

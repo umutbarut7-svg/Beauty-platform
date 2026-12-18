@@ -1,3 +1,5 @@
+import { captureLocalProductBarcode } from "./local-product-barcode";
+import { deviceBarcodeDecoder } from "./device-barcode";
 import { ProductQuickCreate } from "./ProductQuickCreate";
 import {
   openingConfirmed,
@@ -9,7 +11,7 @@ import { inventoryAccess } from "./inventory-access";
 import { ProductPictureEditor } from "./ProductPicture";
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
   Image,
@@ -141,6 +143,16 @@ export function ProductInventory({
   );
   const [cursor, setCursor] = useState<string | null>(null);
   const [lowOnly, setLowOnly] = useState(false);
+  const [skuSearch, setSkuSearch] = useState("");
+  const [appliedSku, setAppliedSku] = useState<string | null>(null);
+  const lookupEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      lookupEpoch.current++;
+    },
+    [businessId, authScopeKey, api],
+  );
+
   const [cost, setCost] = useState<{
     product: businessInventory.ProductCost;
     amount: string;
@@ -247,7 +259,41 @@ export function ProductInventory({
       setRecentFailed(true);
     }
   }
+  async function findSku(input: string) {
+    const sku = input.trim();
+    const version = ++lookupEpoch.current;
+    setCost(null);
+    setSelected(null);
+    setHistory(null);
+    setProducts([]);
+    setCursor(null);
+    setLoaded(false);
+    setAppliedSku(sku);
+    setLowOnly(false);
+    const product = await businessInventory.readProductBySku(
+      api,
+      businessId,
+      sku,
+    );
+    if (version !== lookupEpoch.current) return;
+    setProducts(product ? [product] : []);
+    setLoaded(true);
+  }
+  async function scanSku() {
+    if (!deviceBarcodeDecoder) return;
+    const version = ++lookupEpoch.current;
+    const code = await captureLocalProductBarcode(
+      deviceBarcodeDecoder,
+      () => version === lookupEpoch.current,
+    );
+    if (code && version === lookupEpoch.current) {
+      setSkuSearch(code);
+      await findSku(code);
+    }
+  }
   async function load(more = false, lowStock = lowOnly) {
+    if (!more) setAppliedSku(null);
+
     if (more && !cursor) return;
     setCost(null);
     const page = await businessInventory.readProducts(
@@ -279,14 +325,20 @@ export function ProductInventory({
     }
   }
   async function refreshProduct(productId: string) {
-    const index = products.findIndex((product) => product.id === productId);
-    const previous = products[index - 1];
-    const page = await businessInventory.readProducts(
+    const before = products.find((product) => product.id === productId);
+    if (!before) {
+      if (appliedSku !== null) await findSku(appliedSku);
+      else await load(false, lowOnly);
+      return;
+    }
+    const result = await businessInventory.readProductBySku(
       api,
       businessId,
-      previous?.id,
+      before.sku,
     );
-    const current = page.items.find((product) => product.id === productId);
+    if (result && result.id !== productId)
+      throw new Error("Ürün kartı değişti; listeyi yenileyin.");
+    const current = result;
     setProducts((items) =>
       current
         ? items.map((product) => (product.id === productId ? current : product))
@@ -443,7 +495,12 @@ export function ProductInventory({
             disabled={busy}
             onPress={() =>
               void run(async () => {
-                await Promise.all([load(false, lowOnly), loadRecent()]);
+                await Promise.all([
+                  appliedSku !== null
+                    ? findSku(appliedSku)
+                    : load(false, lowOnly),
+                  loadRecent(),
+                ]);
               })
             }
             style={styles.listRefresh}
@@ -539,6 +596,14 @@ export function ProductInventory({
       )}
       {!selected && (
         <>
+          {field("Barkod veya ürün kodu", skuSearch, setSkuSearch)}
+          {button("Ürünü bul", () => findSku(skuSearch))}
+          {deviceBarcodeDecoder && button("Kamerayla barkod bul", scanSku)}
+          {appliedSku !== null &&
+            button("Tüm ürünlere dön", async () => {
+              setSkuSearch("");
+              await load(false, false);
+            })}
           {!loaded && button("Stokları getir", () => load(false, false))}
           {loaded && (
             <View style={styles.listFilters}>
@@ -644,9 +709,11 @@ export function ProductInventory({
             <>
               {!products.length && (
                 <Text style={styles.body}>
-                  {lowOnly
-                    ? "Kritik stok seviyesinde ürün yok."
-                    : "Henüz ürün eklenmedi."}
+                  {appliedSku !== null
+                    ? "Bu barkod veya ürün kodu bulunamadı."
+                    : lowOnly
+                      ? "Kritik stok seviyesinde ürün yok."
+                      : "Henüz ürün eklenmedi."}
                 </Text>
               )}
               {products.map((product) => {
@@ -696,6 +763,7 @@ export function ProductInventory({
                         <StockIcon value={product.b2bThumbnail} />
                         <View style={styles.productIdentity}>
                           <Text style={styles.heading}>{product.name}</Text>
+                          <Text style={styles.body}>{product.sku}</Text>
                           <Text style={styles.body}>
                             {productVariantLabel(product)}
                           </Text>
@@ -793,6 +861,7 @@ export function ProductInventory({
                 <Text accessibilityRole="header" style={styles.heading}>
                   {selected.name}
                 </Text>
+                <Text style={styles.body}>{selected.sku}</Text>
                 <Text style={styles.body}>{productVariantLabel(selected)}</Text>
               </View>
             </View>

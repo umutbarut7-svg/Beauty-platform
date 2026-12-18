@@ -453,3 +453,56 @@ it("checks only the selected public products without disclosing remaining quanti
     );
   expect(findMany).toHaveBeenCalledTimes(1);
 });
+
+it("looks up exact catalog SKU using the authorized tenant index without exposing unit costs", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  const sku = "0123456789012";
+  const row = {
+    id: "product",
+    businessId: "salon-a",
+    sku,
+    name: "Bakım",
+    unit: "UNIT",
+    isActive: false,
+  };
+  const findUnique = vi
+    .fn()
+    .mockResolvedValueOnce(row)
+    .mockResolvedValueOnce(null);
+  const assertBusinessAccess = vi.fn();
+  const service = new InventoryService(
+    { catalogProduct: { findUnique } } as never,
+    { assertBusinessAccess } as never,
+  );
+  await expect(
+    service.lookupBySku(user, "salon-a", sku),
+  ).resolves.toMatchObject({
+    businessId: "salon-a",
+    sku,
+    product: row,
+  });
+  expect(findUnique).toHaveBeenCalledExactlyOnceWith({
+    where: { businessId_sku: { businessId: "salon-a", sku } },
+    omit: { unitCost: true, costCurrency: true },
+  });
+  expect(assertBusinessAccess).toHaveBeenCalledExactlyOnceWith(
+    user,
+    "salon-a",
+    "inventory:read",
+  );
+  await expect(
+    service.lookupBySku(user, "salon-a", "missing"),
+  ).resolves.toEqual({
+    businessId: "salon-a",
+    sku: "missing",
+    product: null,
+  });
+  await expect(
+    service.lookupBySku(user, "salon-a", "../x"),
+  ).rejects.toMatchObject({ status: 400 });
+  assertBusinessAccess.mockRejectedValueOnce(new Error("forbidden"));
+  await expect(service.lookupBySku(user, "foreign", sku)).rejects.toThrow(
+    "forbidden",
+  );
+  expect(findUnique).toHaveBeenCalledTimes(2);
+});

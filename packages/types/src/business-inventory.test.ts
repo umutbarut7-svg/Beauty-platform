@@ -379,3 +379,37 @@ describe("shared inventory card quantities", () => {
     });
   });
 });
+
+it("looks up the exact SKU across the tenant catalogue without losing leading zeros", async () => {
+  const { readProductBySku } = await import("./business-inventory.js");
+  const sku = "0123456789012";
+  const item = { ...product, sku, isActive: false };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ businessId: "a", sku, product: item })
+    .mockResolvedValueOnce({ businessId: "a", sku, product: null });
+  await expect(
+    readProductBySku({ request }, "a", " " + sku + " "),
+  ).resolves.toMatchObject({
+    id: "p",
+    sku,
+    isActive: false,
+  });
+  await expect(readProductBySku({ request }, "a", sku)).resolves.toBeNull();
+  expect(request.mock.calls).toEqual([
+    ["/businesses/a/products/lookup?sku=" + sku],
+    ["/businesses/a/products/lookup?sku=" + sku],
+  ]);
+  for (const invalid of [
+    { businessId: "b", sku, product: null },
+    { businessId: "a", sku: "other", product: null },
+    { businessId: "a", sku, product: { ...item, businessId: "b" } },
+    { businessId: "a", sku, product: { ...item, sku: "other" } },
+  ]) {
+    request.mockResolvedValueOnce(invalid);
+    await expect(readProductBySku({ request }, "a", sku)).rejects.toThrow();
+  }
+  request.mockClear();
+  await expect(readProductBySku({ request }, "a", "../x")).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});

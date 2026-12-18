@@ -113,6 +113,23 @@ export class InventoryService {
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
+  async lookupBySku(user: AuthenticatedUser, businessId: string, sku: string) {
+    await this.access(user, businessId);
+    if (
+      typeof sku !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sku)
+    )
+      throw new BadRequestException("Invalid product code");
+    const row = await this.db.catalogProduct.findUnique({
+      where: { businessId_sku: { businessId, sku } },
+      omit: { unitCost: true, costCurrency: true },
+    });
+    return {
+      businessId,
+      sku,
+      product: row ? { ...row, ...optionalStockVariant(row) } : null,
+    };
+  }
   async serviceContribution(
     user: AuthenticatedUser,
     businessId: string,

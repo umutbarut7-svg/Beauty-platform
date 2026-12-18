@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { File, Paths } from "expo-file-system";
-import { captureProductBarcode } from "./product-barcode";
+import { captureLocalProductBarcode } from "./local-product-barcode";
 import { deviceBarcodeDecoder } from "./device-barcode";
 import { Pressable, TextInput, View } from "react-native";
 import { StudioIcon } from "./StudioIcon";
@@ -42,27 +41,7 @@ export function ProductQuickCreate({
     setScanning(true);
     setError("");
     try {
-      const picker = await import("expo-image-picker");
-      const code = await captureProductBarcode(
-        picker,
-        decode,
-        (uri) => {
-          // Delete only the image picker’s newly captured local cache file.
-          try {
-            const prefix = Paths.cache.uri.replace(/\/$/, "") + "/";
-            if (
-              uri.startsWith(prefix) &&
-              !/(?:\.\.|%2e|%2f|%5c)/i.test(uri.slice(prefix.length))
-            ) {
-              const file = new File(uri);
-              if (file.exists) file.delete();
-            }
-          } catch {
-            /* Temporary cache retention is handled by the OS. */
-          }
-        },
-        current,
-      );
+      const code = await captureLocalProductBarcode(decode, current);
       if (current() && code) change("sku", code);
     } catch (e) {
       if (current())

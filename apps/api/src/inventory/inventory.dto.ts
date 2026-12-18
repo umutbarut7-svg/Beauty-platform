@@ -33,6 +33,9 @@ export class ProductPageDto {
   @IsOptional() @IsIn(["true"]) lowStock?: "true";
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) after?: string;
 }
+export class ProductLookupDto {
+  @IsString() @Matches(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/) sku!: string;
+}
 export class MaterialProductPageDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) after?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) q?: string;

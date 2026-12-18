@@ -123,6 +123,28 @@ export async function readProducts(
     (v) => parseProduct(v, businessId),
   );
 }
+// Exact tenant-scoped indexed lookup, independent of catalogue page/cursor.
+// Retain code case and barcode leading zeroes; never guess a similar SKU.
+export async function readProductBySku(
+  api: Api,
+  businessId: string,
+  input: string,
+) {
+  const sku = input.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sku))
+    throw new Error("Geçerli barkod veya ürün kodu girin.");
+  const result = object(
+    await api.request<unknown>(
+      base(businessId) + "/lookup?" + new URLSearchParams({ sku }),
+    ),
+  );
+  if (result.businessId !== businessId || result.sku !== sku)
+    throw new Error("Inventory lookup scope mismatch");
+  if (result.product === null) return null;
+  const product = parseProduct(result.product, businessId);
+  if (product.sku !== sku) throw new Error("Inventory lookup code mismatch");
+  return product;
+}
 function parsePackaging(input: unknown): StockPackaging {
   const row = object(input);
   if (

@@ -2774,7 +2774,7 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         idempotencyKey: randomUUID(),
         products: [
           {
-            sku: "PACK-TEST",
+            sku: "0123456789012",
             name: "Synthetic tube",
             modelName: "Synthetic model",
             seriesName: "Synthetic series",
@@ -2797,6 +2797,28 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       seriesName: "Synthetic series",
       lengthCm: "50-65",
     });
+    const barcode = "0123456789012";
+    const lookupPath = base + "/products/lookup?sku=" + barcode;
+    const barcodeLookup = await client.request<{
+      product: Record<string, unknown>;
+    }>(lookupPath);
+    expect(barcodeLookup.product).toMatchObject({
+      id: packId,
+      sku: barcode,
+      businessId,
+      packageNetQuantity: "25",
+    });
+    expect(barcodeLookup.product).not.toHaveProperty("unitCost");
+    expect(barcodeLookup.product).not.toHaveProperty("costCurrency");
+    await expect(
+      businessInventory.readProductBySku(vendor, supplier.businessId, barcode),
+    ).resolves.toBeNull();
+    await expect(visitor.request(lookupPath)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      client.request(base + "/products/lookup?sku=../invalid"),
+    ).rejects.toMatchObject({ status: 400 });
     const path = base + "/products/" + packId + "/movements";
     const command = {
       expectedRevision: 0,
@@ -2819,6 +2841,15 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       packaging: command.packaging,
     });
     expect(await client.request(path, "POST", command)).toEqual(movement);
+    await expect(
+      businessInventory.readProductBySku(client, businessId, barcode),
+    ).resolves.toMatchObject({
+      id: packId,
+      sku: barcode,
+      stockQuantity: "55.125",
+      revision: 1,
+    });
+
     expect(await client.request(path + "/page")).toMatchObject({
       items: [
         {

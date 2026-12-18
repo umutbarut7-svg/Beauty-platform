@@ -54,6 +54,9 @@ export function BusinessInventory({
     null,
   );
   const [lowOnly, setLowOnly] = useState(false);
+  const [skuSearch, setSkuSearch] = useState("");
+  const [appliedSku, setAppliedSku] = useState<string | null>(null);
+
   const [recent, setRecent] = useState<inventory.RecentStockMovement[] | null>(
     null,
   );
@@ -99,7 +102,22 @@ export function BusinessInventory({
       setRecentFailed(true);
     }
   }
+  async function findSku(input = skuSearch) {
+    const sku = input.trim();
+    setCost(null);
+    setSelected(null);
+    setHistory(null);
+    setEdit(null);
+    setStockDraft(null);
+    setPage(null);
+    setLowOnly(false);
+    setAppliedSku(sku);
+    const product = await inventory.readProductBySku(api, businessId, sku);
+    setPage({ items: product ? [product] : [], nextCursor: null });
+  }
   async function load(more = false, lowStock = lowOnly) {
+    if (!more) setAppliedSku(null);
+
     if (!more) setLowOnly(lowStock);
     setCost(null);
     if (more && !page?.nextCursor) return;
@@ -175,7 +193,7 @@ export function BusinessInventory({
     setNotice(
       "Stok hareketi kaydedildi. İşlem sonrası stok: " + receipt.quantityAfter,
     );
-    await load();
+    await (appliedSku !== null ? findSku(appliedSku) : load());
   }
   async function submitImport(
     command: inventory.ConfirmedProductImport,
@@ -208,7 +226,7 @@ export function BusinessInventory({
     setPendingImport(null);
     setPaste("");
     setImportNotice(items.length + " ürün kaydedildi.");
-    await load();
+    await (appliedSku !== null ? findSku(appliedSku) : load());
   }
   const initial = useFirstRead(async () => {
     await Promise.all([load(false, false), loadRecent()]);
@@ -242,6 +260,22 @@ export function BusinessInventory({
         await Promise.all([load(false, false), loadRecent()]);
       })}
       {btn("Eksilen stokları göster", () => load(false, true))}
+      <label>
+        Barkod veya ürün kodu
+        <input
+          value={skuSearch}
+          maxLength={64}
+          disabled={busy}
+          onChange={(e) => setSkuSearch(e.target.value)}
+        />
+      </label>
+      {btn("Ürünü bul", findSku)}
+      {appliedSku !== null &&
+        btn("Tüm ürünlere dön", async () => {
+          setSkuSearch("");
+          await load(false, false);
+        })}
+
       <section aria-label="Son stok hareketleri">
         <h4>Son stok hareketleri</h4>
         {btn(recent ? "Hareketleri yenile" : "Hareketleri getir", loadRecent)}
@@ -496,7 +530,9 @@ export function BusinessInventory({
         <>
           {!page.items.length && (
             <div role="status">
-              {lowOnly ? (
+              {appliedSku !== null ? (
+                "Bu barkod veya ürün kodu bulunamadı."
+              ) : lowOnly ? (
                 <>
                   Kritik seviyede ürün yok.{" "}
                   {btn("Tüm ürünlere dön", () => load(false, false))}
@@ -831,7 +867,7 @@ export function BusinessInventory({
                 );
                 await inventory.editProduct(api, businessId, product, draft);
                 setNotice("Ürün bilgileri kaydedildi.");
-                await load();
+                await (appliedSku !== null ? findSku(appliedSku) : load());
               });
             }}
           >
