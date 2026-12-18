@@ -62,6 +62,7 @@ it("only serves a published completed visit's owner and rechecks consent after s
         consent: expect.objectContaining({
           ownerId: "owner",
           revokedAt: null,
+          purpose: "SELF_ANALYSIS",
           policyVersion: "test",
         }),
       }),

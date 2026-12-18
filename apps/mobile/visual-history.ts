@@ -1,9 +1,15 @@
 import type {
   MvpVisualSessionSummary,
   VisualArea,
+  VisualPhotoPurpose,
 } from "@beauty-platform/types";
 
-type Consent = { id: string; area: VisualArea; expiresAt: string };
+type Consent = {
+  id: string;
+  area: VisualArea;
+  expiresAt: string;
+  purpose?: VisualPhotoPurpose;
+};
 const identifier = (id: unknown) =>
   typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 function time(value: unknown) {
@@ -43,10 +49,21 @@ export function activePhotoConsents(
   area: VisualArea,
   now = Date.now(),
 ) {
-  return scoped<Consent>(raw, area, 50, now).map(({ id, expiresAt }) => ({
-    id,
-    expiresAt,
-  }));
+  return scoped<Consent>(raw, area, 50, now).map(
+    ({ id, expiresAt, purpose }) => {
+      if (
+        purpose !== undefined &&
+        purpose !== "SELF_ANALYSIS" &&
+        purpose !== "DESIRED_LOOK"
+      )
+        invalid();
+      return {
+        id,
+        expiresAt,
+        ...(purpose === "DESIRED_LOOK" ? { purpose } : {}),
+      };
+    },
+  );
 }
 export function activeConsultations(
   raw: unknown,

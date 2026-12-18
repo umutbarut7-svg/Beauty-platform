@@ -1,5 +1,9 @@
 import {
   REUSABLE_VISUAL_NOTICE,
+  DESIRED_LOOK_NOTICE,
+  type DesiredLookPhotoCapability,
+  type DesiredLookPhotoPreview,
+  type VisualPhotoPurpose,
   type VisualArea,
 } from "@beauty-platform/types";
 import { Prisma } from "@prisma/client";
@@ -33,6 +37,7 @@ import {
   assertMvpEnabled,
   configuredInteger,
   photoPolicy,
+  targetPhotoPolicy,
   visionConfigured,
   visionModel,
 } from "./providers/provider-config.js";
@@ -41,7 +46,11 @@ import {
   loadVisualReference,
   selectAppearanceReference,
 } from "./providers/visual-reference-library.js";
-import type { PhotoConsentDto, VisualSessionDto } from "./visual.dto.js";
+import type {
+  PhotoConsentDto,
+  TargetPhotoConsentDto,
+  VisualSessionDto,
+} from "./visual.dto.js";
 
 type VisualSessionSummaryRow = {
   id: string;
@@ -63,9 +72,11 @@ function requireArea(value: unknown): VisualArea {
 function consentPolicy(
   policy: NonNullable<ReturnType<typeof photoPolicy>>,
   area: VisualArea = "HAIR",
+  purpose: VisualPhotoPurpose = "SELF_ANALYSIS",
 ) {
   return {
     area,
+    purpose,
     policyVersion: policy.version,
     noticeHash: createHash("sha256").update(policy.notice).digest("hex"),
   };
@@ -279,6 +290,85 @@ export class VisualService {
       throw new ServiceUnavailableException("VISUAL_WORKFLOW_UNAVAILABLE");
     return policy;
   }
+  targetCapability(requested: unknown = "HAIR"): DesiredLookPhotoCapability {
+    const area = isArea(requested) ? requested : null;
+    const policy = area ? targetPhotoPolicy(area) : null;
+    const available =
+      !!area &&
+      process.env.MVP_DESIRED_LOOK_DRAFT_ENABLED === "true" &&
+      !!policy?.notice.includes(DESIRED_LOOK_NOTICE) &&
+      this.capability(area).available;
+    return {
+      area,
+      purpose: "DESIRED_LOOK",
+      available,
+      policy:
+        available && policy
+          ? {
+              version: policy.version,
+              notice: policy.notice,
+              retentionHours: policy.retentionHours,
+            }
+          : null,
+      reason: available
+        ? "PRIVATE_TARGET_PREVIEW_ONLY"
+        : "DESIRED_LOOK_POLICY_ACCEPTANCE_REQUIRED",
+      comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED",
+    };
+  }
+  private enabledPhotoPurpose(area: VisualArea, purpose: VisualPhotoPurpose) {
+    if (purpose === "SELF_ANALYSIS") return this.enabled(area);
+    const policy = targetPhotoPolicy(area);
+    if (!policy || !this.targetCapability(area).available)
+      throw new ServiceUnavailableException("DESIRED_LOOK_UNAVAILABLE");
+    return policy;
+  }
+  async targetConsent(user: AuthenticatedUser, dto: TargetPhotoConsentDto) {
+    const area = requireArea(dto.area);
+    const policy = this.enabledPhotoPurpose(area, "DESIRED_LOOK");
+    if (
+      dto.accepted !== true ||
+      dto.rightsConfirmed !== true ||
+      dto.policyVersion !== policy.version ||
+      dto.acceptedNotice !== policy.notice
+    )
+      throw new ConflictException("PHOTO_NOTICE_CHANGED");
+    await this.storage.assertPrivateBucket();
+    const row = await this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, user.id);
+      if (
+        await tx.accountDeletionRequest.findUnique({
+          where: { userId: user.id },
+          select: { id: true },
+        })
+      )
+        throw new ConflictException("ACCOUNT_DELETION_PENDING");
+      const consent = await tx.mvpPhotoConsent.create({
+        data: {
+          ownerId: user.id,
+          ...consentPolicy(policy, area, "DESIRED_LOOK"),
+          reusable: false,
+          expiresAt: new Date(Date.now() + policy.retentionHours * 3600000),
+          auditExpiresAt: new Date(Date.now() + policy.auditDays * 86400000),
+        },
+      });
+      await this.event(
+        tx,
+        user.id,
+        consent.id,
+        "photo.target.consent.granted",
+        consent.auditExpiresAt,
+      );
+      return consent;
+    });
+    return {
+      id: row.id,
+      area,
+      purpose: "DESIRED_LOOK" as const,
+      policyVersion: row.policyVersion,
+      expiresAt: row.expiresAt,
+    };
+  }
   private lock(tx: PrismaService, ownerId: string) {
     return tx.$queryRawUnsafe(
       "SELECT pg_advisory_xact_lock(hashtext($1))::text",
@@ -313,7 +403,13 @@ export class VisualService {
       },
       orderBy: { createdAt: "desc" },
       take: 50,
-      select: { id: true, area: true, policyVersion: true, expiresAt: true },
+      select: {
+        id: true,
+        area: true,
+        policyVersion: true,
+        expiresAt: true,
+        purpose: true,
+      },
     });
   }
   private reusableConsent(
@@ -411,8 +507,10 @@ export class VisualService {
     photoId: string,
     db = this.db,
     area: VisualArea = "HAIR",
+    purpose: VisualPhotoPurpose = "SELF_ANALYSIS",
   ) {
-    const policy = photoPolicy(area);
+    const policy =
+      purpose === "SELF_ANALYSIS" ? photoPolicy(area) : targetPhotoPolicy(area);
     if (!policy) return null;
     return db.mvpPhoto.findFirst({
       where: {
@@ -423,9 +521,14 @@ export class VisualService {
         expiresAt: { gt: new Date() },
         consent: {
           revokedAt: null,
-          expiresAt: { gt: new Date() },
+          expiresAt: {
+            gt: new Date(),
+            ...(purpose === "DESIRED_LOOK"
+              ? { lte: new Date(Date.now() + policy.retentionHours * 3600000) }
+              : {}),
+          },
           ownerId,
-          ...consentPolicy(policy, area),
+          ...consentPolicy(policy, area, purpose),
         },
       },
       include: { consent: true },
@@ -435,17 +538,25 @@ export class VisualService {
     user: AuthenticatedUser,
     id: string,
     requested: unknown = "HAIR",
+    purpose: VisualPhotoPurpose = "SELF_ANALYSIS",
   ) {
     const area = requireArea(requested);
-    const policy = this.enabled(area);
+    const policy = this.enabledPhotoPurpose(area, purpose);
     const valid = await this.db.mvpPhotoConsent.findFirst({
       where: {
         id,
         ownerId: user.id,
-        ...consentPolicy(policy, area),
-        ...uploadableConsent(policy),
+        ...consentPolicy(policy, area, purpose),
+        ...(purpose === "SELF_ANALYSIS"
+          ? uploadableConsent(policy)
+          : { reusable: false, photos: { none: {} } }),
         revokedAt: null,
-        expiresAt: { gt: new Date() },
+        expiresAt: {
+          gt: new Date(),
+          ...(purpose === "DESIRED_LOOK"
+            ? { lte: new Date(Date.now() + policy.retentionHours * 3600000) }
+            : {}),
+        },
       },
       select: { id: true },
     });
@@ -457,9 +568,10 @@ export class VisualService {
     bytes: Buffer,
     mime: string,
     requested: unknown = "HAIR",
+    purpose: VisualPhotoPurpose = "SELF_ANALYSIS",
   ) {
     const area = requireArea(requested);
-    const policy = this.enabled(area);
+    const policy = this.enabledPhotoPurpose(area, purpose);
     if (
       !(
         await this.abuse.consume(
@@ -476,13 +588,28 @@ export class VisualService {
         where: {
           id: consentId,
           ownerId: user.id,
-          ...consentPolicy(policy, area),
-          ...uploadableConsent(policy),
+          ...consentPolicy(policy, area, purpose),
+          ...(purpose === "SELF_ANALYSIS"
+            ? uploadableConsent(policy)
+            : { reusable: false }),
           revokedAt: null,
-          expiresAt: { gt: new Date() },
+          expiresAt: {
+            gt: new Date(),
+            ...(purpose === "DESIRED_LOOK"
+              ? { lte: new Date(Date.now() + policy.retentionHours * 3600000) }
+              : {}),
+          },
         },
       });
       if (!consent) throw new NotFoundException("PHOTO_CONSENT_UNAVAILABLE");
+      if (
+        purpose === "DESIRED_LOOK" &&
+        (await tx.mvpPhoto.findFirst({
+          where: { ownerId: user.id, consentId },
+          select: { id: true },
+        }))
+      )
+        throw new ConflictException("TARGET_PHOTO_CONSENT_ALREADY_USED");
       const photo = await tx.mvpPhoto.create({
         data: {
           ownerId: user.id,
@@ -506,12 +633,33 @@ export class VisualService {
     try {
       if (Date.now() > new Date(photo.uploadExpiresAt).getTime() - 30000)
         throw new ServiceUnavailableException("PHOTO_UPLOAD_EXPIRED");
+      if (purpose === "DESIRED_LOOK") {
+        this.enabledPhotoPurpose(area, purpose);
+        if (
+          !(await this.activePhoto(user.id, photo.id, this.db, area, purpose))
+        )
+          throw new NotFoundException("PHOTO_UNAVAILABLE");
+      }
       await this.storage.put(photo.objectKey, jpeg);
-      if (!(await this.activePhoto(user.id, photo.id, this.db, area))) {
+      if (
+        purpose === "DESIRED_LOOK" &&
+        !this.targetCapability(area).available
+      ) {
         await this.storage.erase(photo.objectKey);
         throw new NotFoundException("PHOTO_UNAVAILABLE");
       }
-      return { id: photo.id, expiresAt: photo.expiresAt, area };
+      if (
+        !(await this.activePhoto(user.id, photo.id, this.db, area, purpose))
+      ) {
+        await this.storage.erase(photo.objectKey);
+        throw new NotFoundException("PHOTO_UNAVAILABLE");
+      }
+      return {
+        id: photo.id,
+        expiresAt: photo.expiresAt,
+        area,
+        ...(purpose === "DESIRED_LOOK" ? { purpose } : {}),
+      };
     } catch (error) {
       await this.db.mvpPhoto.updateMany({
         where: { id: photo.id, ownerId: user.id },
@@ -519,6 +667,80 @@ export class VisualService {
       });
       throw error;
     }
+  }
+  async targetPreview(
+    user: AuthenticatedUser,
+    sessionId: string,
+    targetPhotoId: string,
+    requested: unknown = "HAIR",
+  ): Promise<DesiredLookPhotoPreview> {
+    const area = requireArea(requested);
+    this.enabledPhotoPurpose(area, "DESIRED_LOOK");
+    const session = await this.get(user, sessionId, this.db, area);
+    if (
+      session.status !== "PLAN" ||
+      session.provider !== "OPENAI" ||
+      !session.model
+    )
+      throw new BadRequestException("VISUAL_PLAN_REQUIRED");
+    const photo = await this.activePhoto(
+      user.id,
+      targetPhotoId,
+      this.db,
+      area,
+      "DESIRED_LOOK",
+    );
+    if (!photo) throw new NotFoundException("PHOTO_UNAVAILABLE");
+    if (
+      !(
+        await this.abuse.consume(
+          { scope: "ACTOR", limit: 60, windowMs: 3600000 },
+          "target-preview:" + user.id,
+        )
+      ).allowed
+    )
+      throw new HttpException("PHOTO_READ_LIMIT_REACHED", 429);
+    const jpeg = await this.storage.sanitizedJpeg(
+      photo.objectKey,
+      photo.bytes,
+      photo.mime,
+      true,
+    );
+    // Target stays separate from the current user's self/session and Passport
+    // photos. No provider is invoked by this private preview.
+    const fresh = await this.activePhoto(
+      user.id,
+      targetPhotoId,
+      this.db,
+      area,
+      "DESIRED_LOOK",
+    );
+    const current = await this.get(user, sessionId, this.db, area);
+    this.enabledPhotoPurpose(area, "DESIRED_LOOK");
+    if (
+      !fresh ||
+      fresh.objectKey !== photo.objectKey ||
+      current.status !== "PLAN" ||
+      current.provider !== session.provider ||
+      current.model !== session.model ||
+      current.attempts !== session.attempts ||
+      current.expiresAt.getTime() !== session.expiresAt.getTime()
+    )
+      throw new NotFoundException("PHOTO_UNAVAILABLE");
+    const expiresAt = new Date(
+      Math.min(current.expiresAt.getTime(), fresh.expiresAt.getTime()),
+    );
+    if (expiresAt.getTime() <= Date.now())
+      throw new NotFoundException("PHOTO_UNAVAILABLE");
+    return {
+      area,
+      sessionId,
+      targetPhotoId,
+      attempts: current.attempts,
+      expiresAt: expiresAt.toISOString(),
+      jpeg: jpeg.toString("base64"),
+      comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED",
+    };
   }
   async create(user: AuthenticatedUser, dto: VisualSessionDto) {
     const area = requireArea(dto.area === undefined ? "HAIR" : dto.area);

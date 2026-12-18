@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { VisualService } from "../src/mvp/visual.service.js";
 import {
   REUSABLE_VISUAL_NOTICE,
+  DESIRED_LOOK_NOTICE,
   type VisualArea,
 } from "@beauty-platform/types";
 import {
@@ -278,6 +279,100 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     ).toMatchObject({ status: "PLAN" });
     expect(
       await visual.get(a, nail.session.id, undefined, "NAIL"),
+    ).toMatchObject({ status: "PLAN" });
+    // The target is an independently authorized photo, not a self-analysis
+    // or Passport photo. No comparison or provider invocation occurs.
+    const targetNotice = {
+      area: "HAIR" as const,
+      accepted: true as const,
+      rightsConfirmed: true as const,
+      policyVersion: "target-v1",
+      acceptedNotice: DESIRED_LOOK_NOTICE,
+    };
+    vi.stubEnv("MVP_DESIRED_LOOK_DRAFT_ENABLED", "false");
+    expect(visual.targetCapability("HAIR").available).toBe(false);
+    await expect(visual.targetConsent(a, targetNotice)).rejects.toMatchObject({
+      status: 503,
+    });
+    set({
+      MVP_DESIRED_LOOK_DRAFT_ENABLED: "true",
+      MVP_HAIR_TARGET_PHOTO_POLICY_REVIEWED: "true",
+      MVP_HAIR_TARGET_PHOTO_POLICY_VERSION: "target-v1",
+      MVP_HAIR_TARGET_PHOTO_NOTICE: DESIRED_LOOK_NOTICE,
+      MVP_HAIR_TARGET_PHOTO_RETENTION_HOURS: "1",
+      MVP_HAIR_TARGET_PHOTO_AUDIT_RETENTION_DAYS: "1",
+    });
+    expect(visual.targetCapability("HAIR").available).toBe(true);
+    expect(visual.targetCapability("SKIN").available).toBe(false);
+    await expect(
+      visual.targetConsent(a, {
+        ...targetNotice,
+        rightsConfirmed: false,
+      } as never),
+    ).rejects.toMatchObject({ status: 409 });
+    const targetGrant = await visual.targetConsent(a, targetNotice);
+    await expect(
+      visual.assertUploadConsent(a, targetGrant.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.assertUploadConsent(a, hair.consent.id, "HAIR", "DESIRED_LOOK"),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.assertUploadConsent(b, targetGrant.id, "HAIR", "DESIRED_LOOK"),
+    ).rejects.toMatchObject({ status: 404 });
+    const target = await visual.upload(
+      a,
+      targetGrant.id,
+      jpeg,
+      "image/jpeg",
+      "HAIR",
+      "DESIRED_LOOK",
+    );
+    expect(target.purpose).toBe("DESIRED_LOOK");
+    await expect(
+      visual.assertUploadConsent(a, targetGrant.id, "HAIR", "DESIRED_LOOK"),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.upload(
+        a,
+        targetGrant.id,
+        jpeg,
+        "image/jpeg",
+        "HAIR",
+        "DESIRED_LOOK",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      visual.create(a, {
+        area: "HAIR",
+        photoId: target.id,
+        intent: "Bakım",
+        target: "Hedef",
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.targetPreview(b, hair.session.id, target.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.targetPreview(a, hair.session.id, hair.photo.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    const beforePreview = ai.analyzeForActor.mock.calls.length;
+    expect(
+      await visual.targetPreview(a, hair.session.id, target.id, "HAIR"),
+    ).toMatchObject({
+      targetPhotoId: target.id,
+      sessionId: hair.session.id,
+      area: "HAIR",
+      comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED",
+      jpeg: jpeg.toString("base64"),
+    });
+    expect(ai.analyzeForActor).toHaveBeenCalledTimes(beforePreview);
+    await visual.withdraw(a, targetGrant.id);
+    await expect(
+      visual.targetPreview(a, hair.session.id, target.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(
+      await visual.get(a, hair.session.id, undefined, "HAIR"),
     ).toMatchObject({ status: "PLAN" });
     // Explicit durable consent: old single-use grants and old notice hashes
     // never gain new scope. Concurrent grants reuse the same expiry and ID.

@@ -68,6 +68,7 @@ it("selects only a current owner, area and exact notice scoped reusable grant wi
       where: {
         ownerId: "owner",
         area: "HAIR",
+        purpose: "SELF_ANALYSIS",
         reusable: true,
         revokedAt: null,
         policyVersion: version,

@@ -25,28 +25,24 @@ function fixture(row = candidate("saç kesimi")) {
   const db = {
     staffProfileService: { findMany: vi.fn().mockResolvedValue([row]) },
     appointment: {
-      groupBy: vi
-        .fn()
-        .mockResolvedValue([
-          {
-            businessId: "business",
-            staffId: "staff",
-            serviceId: "service",
-            _count: { _all: 3 },
-          },
-        ]),
+      groupBy: vi.fn().mockResolvedValue([
+        {
+          businessId: "business",
+          staffId: "staff",
+          serviceId: "service",
+          _count: { _all: 3 },
+        },
+      ]),
     },
     staffRating: {
-      groupBy: vi
-        .fn()
-        .mockResolvedValue([
-          {
-            businessId: "business",
-            staffId: "staff",
-            _avg: { score: 4 },
-            _count: { _all: 2 },
-          },
-        ]),
+      groupBy: vi.fn().mockResolvedValue([
+        {
+          businessId: "business",
+          staffId: "staff",
+          _avg: { score: 4 },
+          _count: { _all: 2 },
+        },
+      ]),
     },
   };
   return db;

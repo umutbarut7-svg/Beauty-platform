@@ -22,6 +22,7 @@ import { VerificationService } from "./verification.service.js";
 import {
   IndexCatalogDto,
   PhotoConsentDto,
+  TargetPhotoConsentDto,
   RefreshVisualMatchesDto,
   SemanticQueryDto,
   VerificationDecisionDto,
@@ -125,6 +126,41 @@ export class VisualController {
   ) {
     return this.visual.withdraw(user, id);
   }
+  @Get("visual/targets/policy")
+  @Header("Cache-Control", "private, no-store")
+  targetPolicy(@Query("area") area?: string) {
+    return this.visual.targetCapability(area);
+  }
+  @Post("visual/targets/consents")
+  targetConsent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: TargetPhotoConsentDto,
+  ) {
+    return this.visual.targetConsent(user, dto);
+  }
+  @Post("visual/targets/upload/:consentId")
+  async uploadTarget(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("consentId", ResourceIdPipe) id: string,
+    @Req() req: { file(options: unknown): Promise<MultipartFile | undefined> },
+    @Query("area") area?: string,
+  ) {
+    if (!this.visual.targetCapability(area).available)
+      throw new ServiceUnavailableException("DESIRED_LOOK_UNAVAILABLE");
+    await this.visual.assertUploadConsent(user, id, area, "DESIRED_LOOK");
+    const { bytes, mime } = await this.readPhoto(req);
+    return this.visual.upload(user, id, bytes, mime, area, "DESIRED_LOOK");
+  }
+  @Get("visual/sessions/:sessionId/target/:photoId/preview")
+  @Header("Cache-Control", "private, no-store")
+  targetPreview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) id: string,
+    @Param("photoId", ResourceIdPipe) photoId: string,
+    @Query("area") area?: string,
+  ) {
+    return this.visual.targetPreview(user, id, photoId, area);
+  }
   @Post("photos/upload/:consentId") async upload(
     @CurrentUser() user: AuthenticatedUser,
     @Param("consentId", ResourceIdPipe) id: string,
@@ -134,6 +170,12 @@ export class VisualController {
     if (!this.visual.capability(area).available)
       throw new ServiceUnavailableException("VISUAL_WORKFLOW_UNAVAILABLE");
     await this.visual.assertUploadConsent(user, id, area);
+    const { bytes, mime } = await this.readPhoto(req);
+    return this.visual.upload(user, id, bytes, mime, area);
+  }
+  private async readPhoto(req: {
+    file(options: unknown): Promise<MultipartFile | undefined>;
+  }) {
     let file: MultipartFile | undefined;
     let bytes: Buffer;
     try {
@@ -151,7 +193,7 @@ export class VisualController {
     } catch {
       throw new BadRequestException("PHOTO_UPLOAD_INVALID");
     }
-    return this.visual.upload(user, id, bytes, file.mimetype, area);
+    return { bytes, mime: file.mimetype };
   }
   @Post("visual/sessions") create(
     @CurrentUser() user: AuthenticatedUser,

@@ -28,6 +28,22 @@ export function validPhotoPolicy(
 }
 // A reviewed notice must expressly cover future photos in the same area and
 // purpose; old single-use grants are never upgraded automatically.
+export type VisualPhotoPurpose = "SELF_ANALYSIS" | "DESIRED_LOOK";
+export const DESIRED_LOOK_NOTICE =
+  "Hedef görünüm görselini kullanma hakkım ve gerekiyorsa görseldeki kişinin izni var. Bu fotoğraf sadece hedef görünüm danışmanlığı için kullanılabilir.";
+export interface DesiredLookPhotoCapability extends PhotoCapability {
+  purpose: "DESIRED_LOOK";
+  comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED";
+}
+export interface DesiredLookPhotoPreview {
+  area: VisualArea;
+  sessionId: string;
+  targetPhotoId: string;
+  attempts: number;
+  expiresAt: string;
+  jpeg: string;
+  comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED";
+}
 export const REUSABLE_VISUAL_NOTICE =
   "Bu izin, süresi dolana veya geri çekilene kadar aynı alandaki yeni kozmetik AI danışmanlık fotoğraflarım için de geçerlidir.";
 export interface ReusableVisualConsent {

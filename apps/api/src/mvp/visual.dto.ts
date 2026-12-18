@@ -28,6 +28,13 @@ export class PhotoConsentDto {
   @MaxLength(10000)
   acceptedNotice?: string;
 }
+export class TargetPhotoConsentDto {
+  @IsIn(["HAIR", "SKIN", "NAIL"]) area!: VisualArea;
+  @IsString() @MinLength(1) @MaxLength(100) policyVersion!: string;
+  @IsIn([true]) accepted!: true;
+  @IsIn([true]) rightsConfirmed!: true;
+  @IsString() @MinLength(1) @MaxLength(10000) acceptedNotice!: string;
+}
 export class VisualSessionDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsIn(["HAIR", "SKIN", "NAIL"])

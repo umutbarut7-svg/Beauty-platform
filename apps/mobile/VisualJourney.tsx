@@ -18,6 +18,7 @@ import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
 import { withCurrentPlan, withMatchedService } from "./report-action";
 import { reportServiceTerm } from "./care-catalog";
 import { ReportPhoto } from "./ReportPhoto";
+import { DesiredLookCard } from "./DesiredLookCard";
 import type { ReactNode } from "react";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import {
@@ -352,7 +353,7 @@ export function VisualJourney({
     );
   }
   const [activeConsents, setActiveConsents] = useState<
-    Array<{ id: string; expiresAt: string }>
+    Array<{ id: string; expiresAt: string; purpose?: "DESIRED_LOOK" }>
   >([]);
   useEffect(() => {
     const expiry = Math.min(
@@ -1150,11 +1151,14 @@ export function VisualJourney({
             .map((consent, index) => (
               <View key={consent.id}>
                 <Text>
-                  Fotoğraf izni {index + 1} · Son kullanım:{" "}
+                  {consent.purpose === "DESIRED_LOOK"
+                    ? "Hedef görünüm izni"
+                    : "Fotoğraf izni"}{" "}
+                  {index + 1} · Son kullanım:{" "}
                   {new Date(consent.expiresAt).toLocaleString("tr-TR")}
                 </Text>
                 {button(
-                  `Fotoğraf izni ${index + 1} için geri çek`,
+                  `${consent.purpose === "DESIRED_LOOK" ? "Hedef görünüm izni" : "Fotoğraf izni"} ${index + 1} için geri çek`,
                   async () => {
                     try {
                       await revoke(consent.id);
@@ -1378,6 +1382,13 @@ export function VisualJourney({
               </>
             )}
           </View>
+          {verifiedReport && session.status === "PLAN" && (
+            <DesiredLookCard
+              key={session.id + "-" + session.attempts}
+              session={session}
+              api={api}
+            />
+          )}
           {!currentReport &&
             button("Analiz durumunu yenile", () => refreshSession(false))}
           {verifiedReport &&

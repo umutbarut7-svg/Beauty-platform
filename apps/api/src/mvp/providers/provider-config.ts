@@ -12,6 +12,12 @@ export function configuredInteger(name: string, min: number, max: number) {
 // a previously accepted hair notice is never valid for another area.
 export function photoPolicy(area: VisualArea = "HAIR") {
   const prefix = area === "HAIR" ? "MVP_PHOTO_" : "MVP_" + area + "_PHOTO_";
+  return reviewedPhotoPolicy(prefix);
+}
+export function targetPhotoPolicy(area: VisualArea) {
+  return reviewedPhotoPolicy("MVP_" + area + "_TARGET_PHOTO_");
+}
+function reviewedPhotoPolicy(prefix: string) {
   if (process.env[prefix + "POLICY_REVIEWED"] !== "true") return null;
   const version = process.env[prefix + "POLICY_VERSION"];
   const notice = process.env[prefix + "NOTICE"];
