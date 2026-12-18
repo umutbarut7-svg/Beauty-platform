@@ -86,3 +86,32 @@ it.each([
     ).toMatchObject({ counted, rounding, openValue: cost + ",00 TL" });
   },
 );
+
+it("keeps optional brand and distinct SKU variant in the measured opening without changing its valuation", () => {
+  const source =
+    "A\tHair\t2\t120\tADET\t\tVARYANT\tSynthetic\t7.1\tWavy\tSeries\t50-65\nB\tPowder\t1\t20\t100\t5\tVARYANT\tBrand\t8.2";
+  const preview = previewSupplyOpening(source);
+  expect(preview.products[0]).toMatchObject({
+    brand: "Synthetic",
+    colorCode: "7.1",
+    modelName: "Wavy",
+    seriesName: "Series",
+    lengthCm: "50-65",
+    openingQuantity: "2",
+    unitCost: "120.000000",
+  });
+  expect(preview.products[1]).toMatchObject({
+    brand: "Brand",
+    colorCode: "8.2",
+    openingQuantity: "105.000",
+    packageNetQuantity: "100",
+  });
+  expect(preview.counted).toBe("261,00 TL");
+  expect(preview.converted).toBe("261,00 TL");
+  expect(() =>
+    previewSupplyOpening("A\tHair\t2\t120\tADET\t\tBrand\t7.1"),
+  ).toThrow();
+  expect(() =>
+    previewSupplyOpening("A\tHair\t2\t120\tADET\t1\tVARYANT\tBrand"),
+  ).toThrow();
+});

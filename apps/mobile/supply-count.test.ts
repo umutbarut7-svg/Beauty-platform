@@ -26,3 +26,23 @@ it.each([
 ])("rejects invalid recount for %s", (sku, count, loose) => {
   expect(() => recountSupply(source, sku, count, loose)).toThrow();
 });
+
+it("preserves variant identity and the blank open-gram cell through a physical recount", () => {
+  const row =
+    "powder\tPack\t3\t30,00\t100\t25\tVARYANT\tSynthetic\t7.1\tModel\tSeries\t50-65";
+  const next = recountSupply(row, "POWDER", "2", "");
+  expect(next.input).toBe(
+    "powder\tPack\t2\t30,00\t100\t\tVARYANT\tSynthetic\t7.1\tModel\tSeries\t50-65",
+  );
+  expect(next.products[0]).toMatchObject({
+    brand: "Synthetic",
+    colorCode: "7.1",
+    modelName: "Model",
+    seriesName: "Series",
+    lengthCm: "50-65",
+    packageNetQuantity: "100",
+    openingQuantity: "200.000",
+    unitCost: "0.300000",
+  });
+  expect(next.counted).toBe("60,00 TL");
+});

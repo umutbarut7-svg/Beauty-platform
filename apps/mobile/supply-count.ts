@@ -15,7 +15,9 @@ export function recountSupply(
   const rows = source.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
   const cells = rows[index]!.split("\t");
   cells[2] = count.trim();
-  if (loose.trim()) cells[5] = loose.trim();
+  // The optional VARYANT tail starts at column seven. Keep an empty
+  // sixth cell when clearing open grams so the product identity cannot shift.
+  if (loose.trim() || cells.length > 6) cells[5] = loose.trim();
   else cells.length = 5;
   rows[index] = cells.join("\t");
   const input = rows.join("\n");

@@ -332,6 +332,8 @@ export function BusinessInventory({
           eşiğidir. Ardından açılış miktarını ve birim maliyeti
           ekleyebilirsiniz. Maliyet ürünün para birimindedir ve finans yetkisi
           gerektirir. Boş miktar sıfır, boş maliyet bilinmiyor kabul edilir.
+          Dokuzuncu sütundan sonra VARYANT, renk kodu, model, seri, uzunluk (cm)
+          ve net paket miktarı (g / ml) ekleyebilirsiniz. Boş hücreleri koruyun.
           Ürünler işletmeye özel kaydedilir.
         </p>
 
@@ -413,7 +415,7 @@ export function BusinessInventory({
                       <tr>
                         <th>Kod</th>
                         <th>Ürün</th>
-                        <th>Marka</th>
+                        <th>Marka ve varyant</th>
                         <th>Fiyat</th>
                         <th>Birim</th>
                         <th>Eşik</th>
@@ -426,7 +428,23 @@ export function BusinessInventory({
                         <tr key={p.sku}>
                           <td>{p.sku}</td>
                           <td>{p.name}</td>
-                          <td>{p.brand ?? "—"}</td>
+                          <td>
+                            {[
+                              p.brand,
+                              p.seriesName,
+                              p.modelName,
+                              p.colorCode,
+                              p.lengthCm ? p.lengthCm + " cm" : undefined,
+                              p.packageNetQuantity
+                                ? p.packageNetQuantity +
+                                  " " +
+                                  units[p.unit] +
+                                  " / paket"
+                                : undefined,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "—"}
+                          </td>
                           <td>
                             {p.price} {p.currency}
                           </td>

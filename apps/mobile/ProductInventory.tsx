@@ -1273,7 +1273,10 @@ export function ProductInventory({
                   edilen ürünlerde altıncı sütuna tüm açık ambalajlarda kalan
                   net gramı ekleyebilirsin. Açık paketleri tam paket sayısına
                   dahil etme. Satışa kapalı kayıtlar için satış fiyatı ve eşik
-                  sıfırdır. Gram maliyeti altı ondalığa yuvarlanır.
+                  sıfırdır. Gram maliyeti altı ondalığa yuvarlanır. Varyantlı
+                  ürünlerde altıncı sütundan sonra VARYANT, marka, renk kodu,
+                  model, seri ve uzunluk (cm) sütunlarını kullan; boş hücreleri
+                  koru.
                 </Text>
               ) : (
                 <Text style={styles.body}>
@@ -1282,7 +1285,9 @@ export function ProductInventory({
                   {access.writeCost
                     ? " Sonuna açılış miktarı ve birim maliyet ekleyebilirsin. Boş maliyet bilinmiyor kabul edilir."
                     : " Sonuna açılış miktarını ekleyebilirsin. Maliyet sütununu boş bırak."}{" "}
-                  Boş stok sıfır kabul edilir.
+                  Boş stok sıfır kabul edilir. Dokuzuncu sütundan sonra VARYANT,
+                  renk kodu, model, seri, uzunluk (cm) ve net paket miktarı (g /
+                  ml) ekleyebilirsin; boş hücreleri koru.
                 </Text>
               )}
               <TextInput
@@ -1421,14 +1426,20 @@ export function ProductInventory({
                         paddingTop: 10,
                       }}
                     >
+                      <Text style={styles.heading}>{p.name}</Text>
                       <Text style={styles.body}>
-                        {p.sku} · {p.name} ·{" "}
+                        {productVariantLabel({ ...p, brand: p.brand ?? null })}
+                      </Text>
+                      <Text style={styles.body}>
                         {supplies
                           ? p.packageNetQuantity
                             ? p.packageNetQuantity.replace(".", ",") +
                               " g / paket"
                             : "Adet"
                           : formatPrice(p.price, p.currency)}
+                        {!supplies && p.packageNetQuantity
+                          ? ` · ${p.packageNetQuantity.replace(".", ",")} ${unitLabel[p.unit]} / paket`
+                          : ""}
                         {"\n"}Açılış{" "}
                         {p.openingQuantity?.replace(".", ",") ?? "0"}{" "}
                         {unitLabel[p.unit]}

@@ -1,8 +1,52 @@
 import type { ProductImportRow, InventoryUnit } from "./mvp-inventory.js";
+import { normalizeProductVariant } from "./product-variant.js";
+
+// The explicit marker keeps legacy 7–9 and 5–6 column layouts unambiguous.
+// Optional later cells may be blank; never infer colour, length or package size.
+function variantTail(
+  cells: string[],
+  index: number,
+  unit: string,
+  supplies: boolean,
+) {
+  if (!cells.some(Boolean)) return {};
+  const [marker, ...tail] = cells;
+  const [brand, colorCode, modelName, seriesName, lengthCm, rawPackage] =
+    supplies ? [...tail, ""] : ["", ...tail];
+  const packageNetQuantity = (rawPackage ?? "").replace(",", ".");
+  if (
+    marker !== "VARYANT" ||
+    tail.length > 5 ||
+    !tail.some(Boolean) ||
+    (brand &&
+      (brand.length > 120 ||
+        /[\p{Cc}\p{Cf}]/u.test(brand) ||
+        /^[-+=@]/.test(brand))) ||
+    (colorCode && !/^[A-Za-z0-9][A-Za-z0-9. /+_-]{0,39}$/.test(colorCode)) ||
+    (packageNetQuantity &&
+      (supplies ||
+        unit === "UNIT" ||
+        !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(packageNetQuantity) ||
+        Number(packageNetQuantity) <= 0))
+  )
+    throw new Error(`${index + 1}. satırdaki VARYANT sütunlarını kontrol et.`);
+  try {
+    return {
+      ...(brand ? { brand } : {}),
+      ...(colorCode ? { colorCode } : {}),
+      ...normalizeProductVariant({ modelName, seriesName, lengthCm }),
+      ...(packageNetQuantity ? { packageNetQuantity } : {}),
+    };
+  } catch {
+    throw new Error(
+      `${index + 1}. satırdaki model, seri ve uzunluğu kontrol et.`,
+    );
+  }
+}
 
 /** Tab-separated paste from a sheet; decimals accept a comma, never thousands separators. */
 export function parseProductRows(text: string): ProductImportRow[] {
-  const lines = text.trim().split(/\r?\n/);
+  const lines = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
   if (!text.trim() || text.length > 50000 || lines.length > 50)
     throw new Error("Tek seferde 1–50 ürün ekleyebilirsin.");
   const seen = new Set<string>();
@@ -26,7 +70,7 @@ export function parseProductRows(text: string): ProductImportRow[] {
       lowStockThreshold = rawThreshold.replace(",", ".");
     if (
       columns.length < 7 ||
-      columns.length > 9 ||
+      columns.length > 15 ||
       (openingQuantity !== "" &&
         (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(openingQuantity) ||
           (unit === "UNIT" && !Number.isInteger(Number(openingQuantity))))) ||
@@ -59,6 +103,7 @@ export function parseProductRows(text: string): ProductImportRow[] {
       lowStockThreshold,
       ...(openingQuantity ? { openingQuantity } : {}),
       ...(unitCost ? { unitCost } : {}),
+      ...variantTail(columns.slice(9), index, unit, false),
     };
   });
 }
@@ -90,7 +135,7 @@ export function previewSupplyOpening(text: string) {
     const loose = (cells[5] ?? "").replace(",", ".");
     if (
       cells.length < 5 ||
-      cells.length > 6 ||
+      cells.length > 12 ||
       (loose !== "" &&
         (pieces || !/^(0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(loose))) ||
       !/^(0|[1-9]\d{0,11})$/.test(count) ||
@@ -137,6 +182,7 @@ export function previewSupplyOpening(text: string) {
     converted += micros * amount;
     return {
       ...base,
+      ...variantTail(cells.slice(6), index, pieces ? "UNIT" : "G", true),
       openingQuantity: pieces ? count : decimal(amount, 3),
       unitCost: decimal(micros, 6),
       ...(!pieces ? { packageNetQuantity: grams } : {}),
