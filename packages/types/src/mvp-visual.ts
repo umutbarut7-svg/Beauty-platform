@@ -70,6 +70,59 @@ export interface VisualComparison {
   area: VisualArea;
   items: Array<{ sessionId: string; attempts: number; storedAt: string }>;
 }
+// Exact, non-clinical public catalogue labels; no free-form diagnosis or
+// medical procedure is admitted to the photo-report expert directory.
+export const VISUAL_COSMETIC_SERVICE_TERMS = {
+  HAIR: [
+    "saç kesimi",
+    "saç bakımı",
+    "saç boyama",
+    "komple boya",
+    "dip boya",
+    "dip açma boyama",
+    "cila",
+    "babylight",
+    "transparan boya",
+    "balyaj",
+    "ombre",
+    "sombre",
+    "facelight",
+    "fön",
+    "topuz",
+    "mikro kaynak",
+    "bant kaynak",
+    "hayalet kaynak",
+    "V-Light kaynak",
+  ],
+  SKIN: ["cilt bakımı", "yüz bakımı", "nem bakımı"],
+  NAIL: ["manikür", "pedikür", "nail art", "kalıcı oje", "tırnak bakımı"],
+} as const;
+export function visualCosmeticServiceTerm(area: VisualArea, query: string) {
+  if (typeof query !== "string") return undefined;
+  const normalized = query.trim().normalize("NFC").toLocaleLowerCase("tr-TR");
+  return VISUAL_COSMETIC_SERVICE_TERMS[area]?.find(
+    (label) => label.toLocaleLowerCase("tr-TR") === normalized,
+  );
+}
+export interface VisualExpertOptions {
+  area: VisualArea;
+  sessionId: string;
+  serviceTerm: string | null;
+  status: "OPTIONS" | "NO_MATCH" | "CONSULTATION_UNCLEAR";
+  truncated: boolean;
+  items: Array<{
+    businessId: string;
+    businessName: string;
+    serviceId: string;
+    serviceName: string;
+    staffId: string;
+    staffName: string;
+    completedAppointments: number;
+    rating: { average: number; count: number } | null;
+    approvedPortfolioCount: number;
+    cities: string[];
+  }>;
+}
 export interface SemanticMatches {
   provider: "OPENAI_PGVECTOR";
   status: "MATCHED" | "NO_MATCH";

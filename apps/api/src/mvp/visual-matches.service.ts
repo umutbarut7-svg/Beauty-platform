@@ -11,6 +11,8 @@ import { createHash, randomUUID } from "node:crypto";
 import type {
   SemanticMatches,
   VisualMatchingStatus,
+  VisualArea,
+  VisualExpertOptions,
 } from "@beauty-platform/types";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -18,6 +20,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { SemanticService } from "./semantic.service.js";
 import { VisualService } from "./visual.service.js";
 import { validateVisualPlan } from "./providers/openai-beauty.provider.js";
+import { cosmeticExpertOptions } from "./visual-expert-options.js";
 import { visualCatalogFilter } from "./visual-service-compatibility.js";
 import type { RefreshVisualMatchesDto } from "./visual.dto.js";
 
@@ -100,6 +103,58 @@ export class VisualMatchesService {
         ),
       });
     }) as Promise<T>;
+  }
+
+  async experts(
+    user: AuthenticatedUser,
+    id: string,
+    area: unknown = "HAIR",
+  ): Promise<VisualExpertOptions> {
+    if (area !== "HAIR" && area !== "SKIN" && area !== "NAIL")
+      throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `mvp-photo:${user.id}`,
+      );
+      const session = await this.visual.get(user, id, tx, area as VisualArea);
+      if (
+        session.status !== "PLAN" ||
+        session.provider !== "OPENAI" ||
+        !session.model ||
+        session.attempts < 1
+      )
+        throw new BadRequestException("VISUAL_PLAN_REQUIRED");
+      const query = validateVisualPlan(session.output).searchQuery;
+      if (area === "HAIR") {
+        const request = await tx.mvpPhotoAnalysis.findFirst({
+          where: {
+            id,
+            ownerId: user.id,
+            status: "PLAN",
+            expiresAt: { gt: new Date() },
+          },
+          select: { intent: true, target: true },
+        });
+        if (!request) throw new ConflictException("VISUAL_SESSION_CHANGED");
+        const filter = visualCatalogFilter(
+          request.intent,
+          request.target,
+          query,
+        );
+        if (!filter)
+          return {
+            area,
+            sessionId: id,
+            serviceTerm: null,
+            status: "CONSULTATION_UNCLEAR",
+            truncated: false,
+            items: [],
+          };
+        return cosmeticExpertOptions(tx, area, id, query, filter);
+      }
+      return cosmeticExpertOptions(tx, area, id, query);
+    });
   }
 
   private async project(

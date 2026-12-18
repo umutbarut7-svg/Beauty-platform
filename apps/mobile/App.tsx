@@ -3687,12 +3687,13 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                     clearDiscoveryResults();
                                     setDiscoveryQuery(query);
                                   }}
-                                  choose={(catalog, serviceId) =>
+                                  choose={(catalog, serviceId, staffId) =>
                                     choose(
                                       catalog,
                                       serviceId,
-                                      undefined,
+                                      staffId,
                                       catalog,
+                                      !!staffId,
                                     )
                                   }
                                   restoreContext={(

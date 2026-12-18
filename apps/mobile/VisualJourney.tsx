@@ -13,6 +13,7 @@ import {
   photoTransferWindow,
   withUploadConsent,
 } from "./visual-upload-consent";
+import { VisualExpertOptionsCard } from "./VisualExpertOptionsCard";
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
 import { withCurrentPlan, withMatchedService } from "./report-action";
 import { reportServiceTerm } from "./care-catalog";
@@ -239,7 +240,11 @@ export function VisualJourney({
   restoreContext: (intent: string, target: string) => void;
   run: (action: () => Promise<void>) => Promise<void>;
   report: (error: unknown) => void;
-  choose: (catalog: MvpCatalog, serviceId: string) => Promise<void>;
+  choose: (
+    catalog: MvpCatalog,
+    serviceId: string,
+    staffId?: string,
+  ) => Promise<void>;
 }) {
   const detail = areaDetails[area];
   const query = area === "HAIR" ? "" : "?area=" + area;
@@ -1732,6 +1737,24 @@ export function VisualJourney({
                     {button("Yeni hizmetlerle tekrar ara", refreshMatches)}
                   </>
                 )}
+              <VisualExpertOptionsCard
+                key={session.id + ":" + session.attempts}
+                api={api}
+                session={session}
+                busy={busy || withdrawing}
+                scope={() => {
+                  const epoch = generation.current,
+                    visibility = reportVisibility.current;
+                  return () =>
+                    epoch === generation.current &&
+                    visibility === reportVisibility.current &&
+                    (!AppState.currentState ||
+                      AppState.currentState === "active");
+                }}
+                choose={(catalog, serviceId, staffId) =>
+                  choose(catalog, serviceId, staffId)
+                }
+              />
               {area === "HAIR" &&
                 matchRead === "ready" &&
                 matches?.items.map((match) => (

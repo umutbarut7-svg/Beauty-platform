@@ -203,6 +203,15 @@ export class VisualController {
       dto.area,
     );
   }
+  @Get("visual/sessions/:sessionId/experts")
+  @Header("Cache-Control", "private, no-store")
+  expertOptions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) id: string,
+    @Query("area") area?: string,
+  ) {
+    return this.visualMatches.experts(user, id, area);
+  }
   @Get("visual/sessions/:sessionId/matches")
   @Header("Cache-Control", "no-store")
   savedMatches(

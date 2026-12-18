@@ -1,4 +1,8 @@
-import { discoveryCategories } from "@beauty-platform/types";
+import {
+  discoveryCategories,
+  VISUAL_COSMETIC_SERVICE_TERMS,
+  visualCosmeticServiceTerm,
+} from "@beauty-platform/types";
 import type { Area } from "./care-plan";
 
 function normalize(value: string) {
@@ -12,37 +16,17 @@ function normalize(value: string) {
 }
 // Closed list of literal non-clinical requests. Never interpret a concern,
 // a photo, a diagnosis or a negative preference as a request for treatment.
-const terms: Record<Area, string[]> = {
-  hair: [
-    "saç kesimi",
-    "saç bakımı",
-    "saç boyama",
-    "komple boya",
-    "dip boya",
-    "dip açma boyama",
-    "cila",
-    "babylight",
-    "transparan boya",
-    "balyaj",
-    "ombre",
-    "sombre",
-    "facelight",
-    "fön",
-    "topuz",
-    "mikro kaynak",
-    "bant kaynak",
-    "hayalet kaynak",
-    "V-Light kaynak",
-  ],
-  skin: ["cilt bakımı", "yüz bakımı", "nem bakımı"],
-  nail: ["manikür", "pedikür", "nail art", "kalıcı oje", "tırnak bakımı"],
+const terms: Record<Area, readonly string[]> = {
+  hair: VISUAL_COSMETIC_SERVICE_TERMS.HAIR,
+  skin: VISUAL_COSMETIC_SERVICE_TERMS.SKIN,
+  nail: VISUAL_COSMETIC_SERVICE_TERMS.NAIL,
 };
 // Never copy free-form provider output into discovery. Only a canonical,
 // non-clinical label from the selected area may prefill the editable field.
 export function reportServiceTerm(area: Area, query: string) {
-  const candidate = query.trim().normalize("NFC").toLocaleLowerCase("tr-TR");
-  return terms[area].find(
-    (label) => label.toLocaleLowerCase("tr-TR") === candidate,
+  return visualCosmeticServiceTerm(
+    area === "hair" ? "HAIR" : area === "skin" ? "SKIN" : "NAIL",
+    query,
   );
 }
 function isExactGoal(area: Area, goal: string) {
