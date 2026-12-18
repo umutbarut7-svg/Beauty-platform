@@ -23,6 +23,7 @@ import {
   IndexCatalogDto,
   PhotoConsentDto,
   TargetPhotoConsentDto,
+  DesiredLookDraftDto,
   RefreshVisualMatchesDto,
   SemanticQueryDto,
   VerificationDecisionDto,
@@ -150,6 +151,24 @@ export class VisualController {
     await this.visual.assertUploadConsent(user, id, area, "DESIRED_LOOK");
     const { bytes, mime } = await this.readPhoto(req);
     return this.visual.upload(user, id, bytes, mime, area, "DESIRED_LOOK");
+  }
+  @Get("visual/sessions/:sessionId/target")
+  @Header("Cache-Control", "private, no-store")
+  readDesiredLook(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) sessionId: string,
+    @Query("area") area?: string,
+  ) {
+    return this.visual.desiredLookDraft(user, sessionId, area);
+  }
+  @Post("visual/sessions/:sessionId/target")
+  @Header("Cache-Control", "private, no-store")
+  linkDesiredLook(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) sessionId: string,
+    @Body() dto: DesiredLookDraftDto,
+  ) {
+    return this.visual.linkDesiredLook(user, sessionId, dto);
   }
   @Get("visual/sessions/:sessionId/target/:photoId/preview")
   @Header("Cache-Control", "private, no-store")

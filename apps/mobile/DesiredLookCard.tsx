@@ -10,7 +10,11 @@ import {
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { StudioIcon } from "./StudioIcon";
-import { desiredLookPolicy, desiredLookPreviewUri } from "./desired-look-view";
+import {
+  desiredLookPolicy,
+  desiredLookPreviewUri,
+  readDesiredLookDraft,
+} from "./desired-look-view";
 import {
   pickVisualPhoto,
   scopedVisualConsent,
@@ -249,6 +253,26 @@ export function DesiredLookCard({
             !activeWindow(photo.expiresAt)
           )
             return null;
+          const linked = readDesiredLookDraft(
+            session,
+            await api.request(
+              "/mvp/v1/visual/sessions/" +
+                encodeURIComponent(session.id) +
+                "/target",
+              "POST",
+              {
+                area: session.area,
+                expectedAttempt: session.attempts,
+                targetPhotoId: photo.id,
+              },
+            ),
+          );
+          if (
+            !current() ||
+            linked.draft?.targetPhotoId !== photo.id ||
+            linked.draft.consentId !== receipt.id
+          )
+            return null;
           return photo;
         },
         () =>
@@ -272,7 +296,7 @@ export function DesiredLookCard({
         setGrant(receipt.id);
         setTargetId(result.id);
         setStatus(
-          "Özel hedef fotoğrafı yüklendi. Canlı AI karşılaştırması henüz doğrulanmadı.",
+          "Özel hedef fotoğrafı bu danışmanlığa bağlandı. Canlı AI karşılaştırması henüz doğrulanmadı.",
         );
       }
     } catch {
@@ -285,6 +309,47 @@ export function DesiredLookCard({
         setBusy(false);
         if (newGrant) setGrant(newGrant);
       }
+    }
+  }
+
+  async function restoreDraft() {
+    if (busy || grant) return;
+    const id = ++epoch.current;
+    release();
+    setImage(undefined);
+    setPolicy(null);
+    setAccepted(false);
+    setRights(false);
+    setBusy(true);
+    setStatus("");
+    const current = () =>
+      epoch.current === id &&
+      activeWindow(session.expiresAt) &&
+      (AppState.currentState == null || AppState.currentState === "active");
+    try {
+      const value = readDesiredLookDraft(
+        session,
+        await api.request(
+          "/mvp/v1/visual/sessions/" +
+            encodeURIComponent(session.id) +
+            "/target?area=" +
+            session.area,
+        ),
+      );
+      if (!current()) return;
+      if (!value.draft) {
+        setStatus("Bu danışmanlığa bağlı geçerli hedef fotoğrafı yok.");
+        return;
+      }
+      setGrant(value.draft.consentId);
+      setTargetId(value.draft.targetPhotoId);
+      setStatus(
+        "Özel hedef taslağı hazır. Canlı AI karşılaştırması doğrulanmadı.",
+      );
+    } catch {
+      if (current()) setStatus("Kayıtlı hedefe erişim doğrulanamadı.");
+    } finally {
+      if (current()) setBusy(false);
     }
   }
 
@@ -386,6 +451,8 @@ export function DesiredLookCard({
       </Text>
       {!grant && (
         <>
+          {!image &&
+            action("Kayıtlı hedefi getir", () => void restoreDraft(), busy)}
           <Pressable
             accessibilityRole="checkbox"
             accessibilityState={{ checked: rights }}

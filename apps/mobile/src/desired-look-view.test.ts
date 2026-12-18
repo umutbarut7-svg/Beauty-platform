@@ -1,6 +1,10 @@
 import { expect, it } from "vitest";
 import { DESIRED_LOOK_NOTICE } from "@beauty-platform/types";
-import { desiredLookPolicy, desiredLookPreviewUri } from "../desired-look-view";
+import {
+  desiredLookPolicy,
+  desiredLookPreviewUri,
+  readDesiredLookDraft,
+} from "../desired-look-view";
 import { activePhotoConsents } from "../visual-history";
 const policy = {
   version: "target-v1",
@@ -85,4 +89,44 @@ it("only renders the exact current target, area, report attempt and bounded expi
     expect(
       desiredLookPreviewUri(session, "target", { ...preview, ...patch }, now),
     ).toBeNull();
+});
+
+it("restores only a current linked draft and never another report or expired receipt", () => {
+  const session = {
+    id: "report",
+    area: "NAIL" as const,
+    status: "PLAN",
+    attempts: 1,
+    expiresAt: "2027-01-01T00:00:00Z",
+    provider: "OPENAI",
+    model: "fixture",
+    output: null,
+  };
+  const now = Date.parse("2026-12-18T20:00:00Z");
+  const linked = {
+    sessionId: session.id,
+    area: session.area,
+    attempts: 1,
+    comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED",
+    draft: {
+      targetPhotoId: "target",
+      consentId: "grant",
+      expiresAt: session.expiresAt,
+    },
+  };
+  expect(readDesiredLookDraft(session, linked, now)).toEqual(linked);
+  expect(
+    readDesiredLookDraft(session, { ...linked, draft: null }, now).draft,
+  ).toBeNull();
+  for (const patch of [
+    { sessionId: "other" },
+    { area: "HAIR" },
+    { attempts: 2 },
+    { comparisonStatus: "PLAN" },
+    { draft: { ...linked.draft, targetPhotoId: "../other" } },
+    { draft: { ...linked.draft, expiresAt: "2027-02-01T00:00:00Z" } },
+  ])
+    expect(() =>
+      readDesiredLookDraft(session, { ...linked, ...patch }, now),
+    ).toThrow();
 });

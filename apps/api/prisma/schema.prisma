@@ -4893,49 +4893,68 @@ model MvpPhotoConsent {
 }
 
 model MvpPhoto {
-  passportLink    PassportPhoto?
-  id              String             @id @default(uuid())
-  ownerId         String
-  consentId       String
-  objectKey       String             @unique
-  mime            String
-  bytes           Int
-  uploadExpiresAt DateTime
-  expiresAt       DateTime
-  revokedAt       DateTime?
-  deletedAt       DateTime?
-  createdAt       DateTime           @default(now())
-  owner           User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  consent         MvpPhotoConsent    @relation(fields: [ownerId, consentId], references: [ownerId, id], onDelete: Restrict)
-  analyses        MvpPhotoAnalysis[]
+  passportLink     PassportPhoto?
+  desiredLookDraft MvpDesiredLookDraft?
+  id               String               @id @default(uuid())
+  ownerId          String
+  consentId        String
+  objectKey        String               @unique
+  mime             String
+  bytes            Int
+  uploadExpiresAt  DateTime
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime             @default(now())
+  owner            User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  consent          MvpPhotoConsent      @relation(fields: [ownerId, consentId], references: [ownerId, id], onDelete: Restrict)
+  analyses         MvpPhotoAnalysis[]
 
   @@unique([ownerId, id])
   @@index([expiresAt, deletedAt])
 }
 
 model MvpPhotoAnalysis {
-  id                String   @id @default(uuid())
+  desiredLookDraft  MvpDesiredLookDraft?
+  id                String               @id @default(uuid())
   ownerId           String
   photoId           String
-  intent            String   @db.VarChar(1000)
-  target            String   @db.VarChar(1000)
+  intent            String               @db.VarChar(1000)
+  target            String               @db.VarChar(1000)
   answers           Json
-  status            String   @default("CREATED")
+  status            String               @default("CREATED")
   output            Json?
   provider          String?
   model             String?
-  attempts          Int      @default(0)
+  attempts          Int                  @default(0)
   matchingStatus    String?
-  referenceRevision String?  @db.VarChar(64)
+  referenceRevision String?              @db.VarChar(64)
   matchingRequestId String?
   matchingOutput    Json?
   expiresAt         DateTime
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-  owner             User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  photo             MvpPhoto @relation(fields: [ownerId, photoId], references: [ownerId, id], onDelete: Restrict)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  owner             User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  photo             MvpPhoto             @relation(fields: [ownerId, photoId], references: [ownerId, id], onDelete: Restrict)
 
+  @@unique([ownerId, id])
   @@index([ownerId, expiresAt])
+}
+
+// Owner-scoped reference only, never a copy of the private JPEG or AI output.
+model MvpDesiredLookDraft {
+  ownerId       String
+  sessionId     String
+  targetPhotoId String
+  attempts      Int
+  expiresAt     DateTime
+  createdAt     DateTime         @default(now())
+  session       MvpPhotoAnalysis @relation(fields: [ownerId, sessionId], references: [ownerId, id], onDelete: Cascade)
+  targetPhoto   MvpPhoto         @relation(fields: [ownerId, targetPhotoId], references: [ownerId, id], onDelete: Cascade)
+
+  @@id([ownerId, sessionId])
+  @@unique([ownerId, targetPhotoId])
+  @@index([expiresAt])
 }
 
 // Read-only, operator-reviewed releases: never a store for customer photos

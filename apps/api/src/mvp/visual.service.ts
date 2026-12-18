@@ -2,6 +2,7 @@ import {
   REUSABLE_VISUAL_NOTICE,
   DESIRED_LOOK_NOTICE,
   type DesiredLookPhotoCapability,
+  type DesiredLookDraftReceipt,
   type DesiredLookPhotoPreview,
   type VisualPhotoPurpose,
   type VisualArea,
@@ -27,6 +28,7 @@ import { requestContext } from "../infrastructure/request-context.js";
 import { AISafetyEngine } from "../ai/ai-safety.service.js";
 import {
   OpenAiBeautyProvider,
+  validateVisualPlan,
   type VisualPlan,
 } from "./providers/openai-beauty.provider.js";
 import {
@@ -49,6 +51,7 @@ import {
 import type {
   PhotoConsentDto,
   TargetPhotoConsentDto,
+  DesiredLookDraftDto,
   VisualSessionDto,
 } from "./visual.dto.js";
 
@@ -668,6 +671,147 @@ export class VisualService {
       throw error;
     }
   }
+  private async targetDraftSource(
+    user: AuthenticatedUser,
+    sessionId: string,
+    area: VisualArea,
+    tx: PrismaService,
+  ) {
+    this.enabledPhotoPurpose(area, "DESIRED_LOOK");
+    const session = await this.get(user, sessionId, tx, area);
+    if (
+      session.status !== "PLAN" ||
+      session.provider !== "OPENAI" ||
+      !session.model ||
+      session.attempts < 1 ||
+      session.attempts > 3 ||
+      validateVisualPlan(session.output, area).status !== "PLAN"
+    )
+      throw new BadRequestException("VISUAL_PLAN_REQUIRED");
+    return session;
+  }
+  private async targetDraftIn(
+    user: AuthenticatedUser,
+    sessionId: string,
+    area: VisualArea,
+    tx: PrismaService,
+  ): Promise<DesiredLookDraftReceipt> {
+    const source = await this.targetDraftSource(user, sessionId, area, tx);
+    const base = {
+      area,
+      sessionId,
+      attempts: source.attempts,
+      comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED" as const,
+      draft: null,
+    };
+    const row = await tx.mvpDesiredLookDraft.findFirst({
+      where: {
+        ownerId: user.id,
+        sessionId,
+        attempts: source.attempts,
+        expiresAt: { gt: new Date() },
+      },
+    });
+    if (!row) return base;
+    const target = await this.activePhoto(
+      user.id,
+      row.targetPhotoId,
+      tx,
+      area,
+      "DESIRED_LOOK",
+    );
+    if (
+      !target ||
+      row.expiresAt.getTime() >
+        Math.min(
+          source.expiresAt.getTime(),
+          target.expiresAt.getTime(),
+          target.consent.expiresAt.getTime(),
+        )
+    )
+      return base;
+    return {
+      ...base,
+      draft: {
+        targetPhotoId: target.id,
+        consentId: target.consentId,
+        expiresAt: row.expiresAt.toISOString(),
+      },
+    };
+  }
+  async desiredLookDraft(
+    user: AuthenticatedUser,
+    sessionId: string,
+    requested: unknown = "HAIR",
+  ) {
+    const area = requireArea(requested);
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, user.id);
+      return this.targetDraftIn(user, sessionId, area, tx);
+    });
+  }
+  async linkDesiredLook(
+    user: AuthenticatedUser,
+    sessionId: string,
+    dto: DesiredLookDraftDto,
+  ): Promise<DesiredLookDraftReceipt> {
+    const area = requireArea(dto.area);
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, user.id);
+      const session = await this.targetDraftSource(user, sessionId, area, tx);
+      if (session.attempts !== dto.expectedAttempt)
+        throw new ConflictException("VISUAL_SESSION_CHANGED");
+      const target = await this.activePhoto(
+        user.id,
+        dto.targetPhotoId,
+        tx,
+        area,
+        "DESIRED_LOOK",
+      );
+      if (!target) throw new NotFoundException("PHOTO_UNAVAILABLE");
+      const previous = await this.targetDraftIn(user, sessionId, area, tx);
+      if (previous.draft?.targetPhotoId === target.id) return previous;
+      if (previous.draft)
+        throw new ConflictException("DESIRED_LOOK_ALREADY_LINKED");
+      // Inactive/expired older associations never block a new one. No
+      // active target associated with another report may be repurposed.
+      await tx.mvpDesiredLookDraft.deleteMany({
+        where: { ownerId: user.id, sessionId },
+      });
+      if (
+        await tx.mvpDesiredLookDraft.findFirst({
+          where: { ownerId: user.id, targetPhotoId: target.id },
+        })
+      )
+        throw new ConflictException("DESIRED_LOOK_ALREADY_LINKED");
+      const expiresAt = new Date(
+        Math.min(
+          session.expiresAt.getTime(),
+          target.expiresAt.getTime(),
+          target.consent.expiresAt.getTime(),
+        ),
+      );
+      if (expiresAt.getTime() <= Date.now())
+        throw new NotFoundException("PHOTO_UNAVAILABLE");
+      await tx.mvpDesiredLookDraft.create({
+        data: {
+          ownerId: user.id,
+          sessionId,
+          targetPhotoId: target.id,
+          attempts: session.attempts,
+          expiresAt,
+        },
+      });
+      await this.event(
+        tx,
+        user.id,
+        sessionId,
+        "photo.target.draft.linked",
+        target.consent.auditExpiresAt,
+      );
+      return this.targetDraftIn(user, sessionId, area, tx);
+    });
+  }
   async targetPreview(
     user: AuthenticatedUser,
     sessionId: string,
@@ -683,6 +827,9 @@ export class VisualService {
       !session.model
     )
       throw new BadRequestException("VISUAL_PLAN_REQUIRED");
+    const linked = await this.desiredLookDraft(user, sessionId, area);
+    if (linked.draft?.targetPhotoId !== targetPhotoId)
+      throw new NotFoundException("PHOTO_UNAVAILABLE");
     const photo = await this.activePhoto(
       user.id,
       targetPhotoId,
@@ -716,9 +863,12 @@ export class VisualService {
       "DESIRED_LOOK",
     );
     const current = await this.get(user, sessionId, this.db, area);
+    const currentLink = await this.desiredLookDraft(user, sessionId, area);
     this.enabledPhotoPurpose(area, "DESIRED_LOOK");
     if (
       !fresh ||
+      currentLink.draft?.targetPhotoId !== targetPhotoId ||
+      currentLink.attempts !== session.attempts ||
       fresh.objectKey !== photo.objectKey ||
       current.status !== "PLAN" ||
       current.provider !== session.provider ||
@@ -728,7 +878,11 @@ export class VisualService {
     )
       throw new NotFoundException("PHOTO_UNAVAILABLE");
     const expiresAt = new Date(
-      Math.min(current.expiresAt.getTime(), fresh.expiresAt.getTime()),
+      Math.min(
+        current.expiresAt.getTime(),
+        fresh.expiresAt.getTime(),
+        Date.parse(currentLink.draft.expiresAt),
+      ),
     );
     if (expiresAt.getTime() <= Date.now())
       throw new NotFoundException("PHOTO_UNAVAILABLE");

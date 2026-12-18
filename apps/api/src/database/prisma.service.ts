@@ -51,6 +51,7 @@ const { PrismaClient } = PrismaPackage as unknown as {
     mvpPhoto: PrismaPackage.PrismaClient["mvpPhoto"];
     passportPhoto: PrismaPackage.PrismaClient["passportPhoto"];
     mvpPhotoAnalysis: PrismaPackage.PrismaClient["mvpPhotoAnalysis"];
+    mvpDesiredLookDraft: PrismaPackage.PrismaClient["mvpDesiredLookDraft"];
     mvpVisualReferenceRelease: PrismaPackage.PrismaClient["mvpVisualReferenceRelease"];
     mvpPrivacyEvent: PrismaPackage.PrismaClient["mvpPrivacyEvent"];
     mvpVerificationRequest: PrismaPackage.PrismaClient["mvpVerificationRequest"];

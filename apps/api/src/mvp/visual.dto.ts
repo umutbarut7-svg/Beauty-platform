@@ -35,6 +35,11 @@ export class TargetPhotoConsentDto {
   @IsIn([true]) rightsConfirmed!: true;
   @IsString() @MinLength(1) @MaxLength(10000) acceptedNotice!: string;
 }
+export class DesiredLookDraftDto {
+  @IsIn(["HAIR", "SKIN", "NAIL"]) area!: VisualArea;
+  @IsInt() @Min(1) @Max(3) expectedAttempt!: number;
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) targetPhotoId!: string;
+}
 export class VisualSessionDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsIn(["HAIR", "SKIN", "NAIL"])

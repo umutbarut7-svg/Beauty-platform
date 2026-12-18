@@ -356,6 +356,70 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     await expect(
       visual.targetPreview(a, hair.session.id, hair.photo.id, "HAIR"),
     ).rejects.toMatchObject({ status: 404 });
+    // The source/target association is mandatory and durable, not an
+    // arbitrary preview of any other target owned by this account.
+    await expect(
+      visual.targetPreview(a, hair.session.id, target.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(
+      (await visual.desiredLookDraft(a, hair.session.id, "HAIR")).draft,
+    ).toBeNull();
+    const dto = {
+      area: "HAIR" as const,
+      expectedAttempt: 1,
+      targetPhotoId: target.id,
+    };
+    await expect(
+      visual.linkDesiredLook(b, hair.session.id, dto),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.linkDesiredLook(a, hair.session.id, {
+        ...dto,
+        expectedAttempt: 2,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      visual.linkDesiredLook(a, hair.session.id, {
+        ...dto,
+        targetPhotoId: hair.photo.id,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    // Even direct internal DB insertion cannot assign a self-analysis photo.
+    await expect(
+      db.mvpDesiredLookDraft.create({
+        data: {
+          ownerId: a.id,
+          sessionId: hair.session.id,
+          targetPhotoId: hair.photo.id,
+          attempts: 1,
+          expiresAt: new Date(Date.now() + 30000),
+        },
+      }),
+    ).rejects.toThrow();
+    const linkedDraft = await visual.linkDesiredLook(a, hair.session.id, dto);
+    expect(linkedDraft.draft).toMatchObject({
+      targetPhotoId: target.id,
+      consentId: targetGrant.id,
+    });
+    expect(await visual.linkDesiredLook(a, hair.session.id, dto)).toEqual(
+      linkedDraft,
+    );
+    expect(await visual.desiredLookDraft(a, hair.session.id, "HAIR")).toEqual(
+      linkedDraft,
+    );
+    const another = await visual.create(a, {
+      area: "HAIR",
+      photoId: hair.photo.id,
+      intent: "Bakım",
+      target: "Hedef",
+    });
+    await visual.analyze(a, another.id, [], 0, "HAIR");
+    await expect(
+      visual.linkDesiredLook(a, another.id, dto),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      visual.targetPreview(a, another.id, target.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
     const beforePreview = ai.analyzeForActor.mock.calls.length;
     expect(
       await visual.targetPreview(a, hair.session.id, target.id, "HAIR"),
@@ -368,12 +432,45 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     });
     expect(ai.analyzeForActor).toHaveBeenCalledTimes(beforePreview);
     await visual.withdraw(a, targetGrant.id);
+    expect(
+      await db.mvpDesiredLookDraft.count({ where: { ownerId: a.id } }),
+    ).toBe(0);
+    expect(
+      (await visual.desiredLookDraft(a, hair.session.id, "HAIR")).draft,
+    ).toBeNull();
     await expect(
       visual.targetPreview(a, hair.session.id, target.id, "HAIR"),
     ).rejects.toMatchObject({ status: 404 });
     expect(
       await visual.get(a, hair.session.id, undefined, "HAIR"),
     ).toMatchObject({ status: "PLAN" });
+    const newTargetGrant = await visual.targetConsent(a, targetNotice);
+    const newTargetPhoto = await visual.upload(
+      a,
+      newTargetGrant.id,
+      jpeg,
+      "image/jpeg",
+      "HAIR",
+      "DESIRED_LOOK",
+    );
+    await visual.linkDesiredLook(a, hair.session.id, {
+      ...dto,
+      targetPhotoId: newTargetPhoto.id,
+    });
+    await visual.withdraw(a, hair.consent.id);
+    expect(
+      await db.mvpDesiredLookDraft.count({ where: { ownerId: a.id } }),
+    ).toBe(0);
+    await expect(
+      visual.desiredLookDraft(a, hair.session.id, "HAIR"),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(
+      await db.mvpPhotoConsent.findUniqueOrThrow({
+        where: { id: newTargetGrant.id },
+        select: { revokedAt: true },
+      }),
+    ).toEqual({ revokedAt: null });
+    await visual.withdraw(a, newTargetGrant.id);
     // Explicit durable consent: old single-use grants and old notice hashes
     // never gain new scope. Concurrent grants reuse the same expiry and ID.
     const reusableNotice =

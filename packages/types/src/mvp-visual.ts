@@ -36,6 +36,13 @@ export interface DesiredLookPhotoCapability extends PhotoCapability {
   purpose: "DESIRED_LOOK";
   comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED";
 }
+export interface DesiredLookDraftReceipt {
+  area: VisualArea;
+  sessionId: string;
+  attempts: number;
+  comparisonStatus: "PROVIDER_ACCEPTANCE_REQUIRED";
+  draft: null | { targetPhotoId: string; consentId: string; expiresAt: string };
+}
 export interface DesiredLookPhotoPreview {
   area: VisualArea;
   sessionId: string;
