@@ -40,6 +40,11 @@ export class DesiredLookDraftDto {
   @IsInt() @Min(1) @Max(3) expectedAttempt!: number;
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) targetPhotoId!: string;
 }
+export class DesiredLookCompareDto extends DesiredLookDraftDto {
+  @IsString() @MinLength(1) @MaxLength(100) policyVersion!: string;
+  @IsString() @MinLength(1) @MaxLength(10000) acceptedNotice!: string;
+  @IsIn([true]) accepted!: true;
+}
 export class VisualSessionDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsIn(["HAIR", "SKIN", "NAIL"])

@@ -70,3 +70,64 @@ export function deriveDesiredLookComparison(
     items,
   };
 }
+
+export function readDesiredLookComparison(
+  area: VisualArea,
+  raw: unknown,
+): DesiredLookComparison | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as DesiredLookComparison;
+  if (
+    Object.keys(r).sort().join() !== "area,items,schema,status" ||
+    r.schema !== DESIRED_LOOK_COMPARISON_SCHEMA ||
+    r.area !== area ||
+    !Array.isArray(r.items)
+  )
+    return null;
+  const fields = Object.keys(visualFindingFields(area));
+  if (
+    r.items.length !== fields.length ||
+    !r.items.every(
+      (row, i) =>
+        row &&
+        Object.keys(row).sort().join() ===
+          "current,difference,feature,target" &&
+        row.feature === fields[i],
+    )
+  )
+    return null;
+  const derived = deriveDesiredLookComparison(area, {
+    area,
+    current: Object.fromEntries(r.items.map((x) => [x.feature, x.current])),
+    target: Object.fromEntries(r.items.map((x) => [x.feature, x.target])),
+  });
+  if (
+    !derived ||
+    derived.status !== r.status ||
+    !derived.items.every((x, i) => x.difference === r.items[i]?.difference)
+  )
+    return null;
+  return derived;
+}
+export interface DesiredLookComparisonCapability {
+  area: VisualArea | null;
+  available: boolean;
+  policy: null | { version: string; notice: string; retentionHours: number };
+  reason: "COMPARISON_READY_FOR_AUTHORIZATION" | "PROVIDER_ACCEPTANCE_REQUIRED";
+}
+export interface DesiredLookComparisonReceipt {
+  area: VisualArea;
+  sessionId: string;
+  targetPhotoId: string;
+  attempts: number;
+  status:
+    | "NOT_REQUESTED"
+    | "RUNNING"
+    | "READY"
+    | "FAILED"
+    | "EXPIRED"
+    | "POLICY_CHANGED"
+    | "REVOKED";
+  expiresAt: string;
+  comparison: DesiredLookComparison | null;
+}

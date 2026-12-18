@@ -10,6 +10,7 @@ import {
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { StudioIcon } from "./StudioIcon";
+import { DesiredLookComparisonCard } from "./DesiredLookComparisonCard";
 import {
   desiredLookPolicy,
   desiredLookPreviewUri,
@@ -296,7 +297,7 @@ export function DesiredLookCard({
         setGrant(receipt.id);
         setTargetId(result.id);
         setStatus(
-          "Özel hedef fotoğrafı bu danışmanlığa bağlandı. Canlı AI karşılaştırması henüz doğrulanmadı.",
+          "Özel hedef fotoğrafı bu danışmanlığa bağlandı. Karşılaştırma koşulları ayrıca doğrulanır.",
         );
       }
     } catch {
@@ -344,7 +345,7 @@ export function DesiredLookCard({
       setGrant(value.draft.consentId);
       setTargetId(value.draft.targetPhotoId);
       setStatus(
-        "Özel hedef taslağı hazır. Canlı AI karşılaştırması doğrulanmadı.",
+        "Özel hedef taslağı hazır. Karşılaştırma koşulları ayrıca doğrulanır.",
       );
     } catch {
       if (current()) setStatus("Kayıtlı hedefe erişim doğrulanamadı.");
@@ -541,6 +542,14 @@ export function DesiredLookCard({
         targetId &&
         !image &&
         action("Özel hedef fotoğrafını göster", () => void preview(), busy)}
+      {grant && targetId && (
+        <DesiredLookComparisonCard
+          key={targetId}
+          session={session}
+          targetId={targetId}
+          api={api}
+        />
+      )}
       {grant && action("Hedef iznini geri çek", () => void withdraw(), busy)}
       {status ? <Text accessibilityRole="alert">{status}</Text> : null}
     </View>

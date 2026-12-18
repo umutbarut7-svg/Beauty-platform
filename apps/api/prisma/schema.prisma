@@ -4943,18 +4943,28 @@ model MvpPhotoAnalysis {
 
 // Owner-scoped reference only, never a copy of the private JPEG or AI output.
 model MvpDesiredLookDraft {
-  ownerId       String
-  sessionId     String
-  targetPhotoId String
-  attempts      Int
-  expiresAt     DateTime
-  createdAt     DateTime         @default(now())
-  session       MvpPhotoAnalysis @relation(fields: [ownerId, sessionId], references: [ownerId, id], onDelete: Cascade)
-  targetPhoto   MvpPhoto         @relation(fields: [ownerId, targetPhotoId], references: [ownerId, id], onDelete: Cascade)
+  ownerId                 String
+  sessionId               String
+  targetPhotoId           String
+  attempts                Int
+  expiresAt               DateTime
+  comparisonStatus        String?          @db.VarChar(16)
+  comparisonRequestId     String?          @db.VarChar(64)
+  comparisonPolicyVersion String?          @db.VarChar(100)
+  comparisonNoticeHash    String?          @db.VarChar(64)
+  comparisonAcceptedAt    DateTime?
+  comparisonExpiresAt     DateTime?
+  comparisonOutput        Json?
+  comparisonProvider      String?          @db.VarChar(24)
+  comparisonModel         String?          @db.VarChar(128)
+  createdAt               DateTime         @default(now())
+  session                 MvpPhotoAnalysis @relation(fields: [ownerId, sessionId], references: [ownerId, id], onDelete: Cascade)
+  targetPhoto             MvpPhoto         @relation(fields: [ownerId, targetPhotoId], references: [ownerId, id], onDelete: Cascade)
 
   @@id([ownerId, sessionId])
   @@unique([ownerId, targetPhotoId])
   @@index([expiresAt])
+  @@index([comparisonExpiresAt])
 }
 
 // Read-only, operator-reviewed releases: never a store for customer photos

@@ -50,6 +50,22 @@ export class PhotoMaintenanceService {
         matchingOutput: Prisma.DbNull,
       },
     });
+    await this.db.mvpDesiredLookDraft.deleteMany({
+      where: { expiresAt: { lte: now } },
+    });
+    await this.db.mvpDesiredLookDraft.updateMany({
+      where: {
+        expiresAt: { gt: now },
+        comparisonExpiresAt: { lte: now },
+        comparisonStatus: { in: ["RUNNING", "READY", "FAILED"] },
+      },
+      data: {
+        comparisonStatus: "EXPIRED",
+        comparisonOutput: Prisma.DbNull,
+        comparisonProvider: null,
+        comparisonModel: null,
+      },
+    });
     const photos = await this.db.mvpPhoto.findMany({
       where: {
         deletedAt: null,

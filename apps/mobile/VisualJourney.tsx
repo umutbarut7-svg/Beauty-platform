@@ -353,6 +353,7 @@ export function VisualJourney({
       api.request(`/mvp/v1/photos/consents/${id}/withdraw`, "POST"),
     );
   }
+  const [targetRevision, setTargetRevision] = useState(0);
   const [activeConsents, setActiveConsents] = useState<
     Array<{ id: string; expiresAt: string; purpose?: "DESIRED_LOOK" }>
   >([]);
@@ -1178,6 +1179,8 @@ export function VisualJourney({
                           (item) => item.consentId !== consent.id,
                         ) ?? null,
                     );
+                    if (consent.purpose === "DESIRED_LOOK")
+                      setTargetRevision((value) => value + 1);
                     setActiveConsents((current) =>
                       current.filter((c) => c.id !== consent.id),
                     );
@@ -1385,7 +1388,7 @@ export function VisualJourney({
           </View>
           {verifiedReport && session.status === "PLAN" && (
             <DesiredLookCard
-              key={session.id + "-" + session.attempts}
+              key={session.id + "-" + session.attempts + "-" + targetRevision}
               session={session}
               api={api}
             />

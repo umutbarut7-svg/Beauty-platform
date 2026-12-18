@@ -14,6 +14,9 @@ export function photoPolicy(area: VisualArea = "HAIR") {
   const prefix = area === "HAIR" ? "MVP_PHOTO_" : "MVP_" + area + "_PHOTO_";
   return reviewedPhotoPolicy(prefix);
 }
+export function targetComparisonPolicy(area: VisualArea) {
+  return reviewedPhotoPolicy("MVP_" + area + "_TARGET_COMPARE_");
+}
 export function targetPhotoPolicy(area: VisualArea) {
   return reviewedPhotoPolicy("MVP_" + area + "_TARGET_PHOTO_");
 }

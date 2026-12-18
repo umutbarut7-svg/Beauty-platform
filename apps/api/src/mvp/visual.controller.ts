@@ -24,6 +24,7 @@ import {
   PhotoConsentDto,
   TargetPhotoConsentDto,
   DesiredLookDraftDto,
+  DesiredLookCompareDto,
   RefreshVisualMatchesDto,
   SemanticQueryDto,
   VerificationDecisionDto,
@@ -169,6 +170,38 @@ export class VisualController {
     @Body() dto: DesiredLookDraftDto,
   ) {
     return this.visual.linkDesiredLook(user, sessionId, dto);
+  }
+  @Get("visual/targets/comparison-policy")
+  @Header("Cache-Control", "private, no-store")
+  comparisonPolicy(@Query("area") area?: string) {
+    return this.visual.comparisonCapability(area);
+  }
+  @Get("visual/sessions/:sessionId/target/comparison")
+  @Header("Cache-Control", "private, no-store")
+  desiredLookComparison(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) sessionId: string,
+    @Query("area") area?: string,
+  ) {
+    return this.visual.desiredLookComparison(user, sessionId, area);
+  }
+  @Post("visual/sessions/:sessionId/target/comparison")
+  @Header("Cache-Control", "private, no-store")
+  compareDesiredLook(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) sessionId: string,
+    @Body() dto: DesiredLookCompareDto,
+  ) {
+    return this.visual.compareDesiredLook(user, sessionId, dto);
+  }
+  @Post("visual/sessions/:sessionId/target/comparison/withdraw")
+  @Header("Cache-Control", "private, no-store")
+  withdrawDesiredLookComparison(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) sessionId: string,
+    @Body() dto: DesiredLookDraftDto,
+  ) {
+    return this.visual.withdrawDesiredLookComparison(user, sessionId, dto);
   }
   @Get("visual/sessions/:sessionId/target/:photoId/preview")
   @Header("Cache-Control", "private, no-store")

@@ -301,6 +301,7 @@ export class OpenAiBeautyProvider {
     resource: "responses" | "embeddings",
     body: unknown,
     context?: ProviderCostContext,
+    beforeSend?: () => Promise<void>,
   ) {
     if (context) {
       if (
@@ -314,12 +315,16 @@ export class OpenAiBeautyProvider {
       return runCostedProviderCall(
         this.budget,
         context,
-        () => this.request(resource, body, context),
+        async () => {
+          await beforeSend?.();
+          return this.request(resource, body, context);
+        },
         resource,
       );
     }
     if (!this.testTransportEnabled())
       throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
+    await beforeSend?.();
     return this.request(resource, body);
   }
 
@@ -439,6 +444,7 @@ export class OpenAiBeautyProvider {
       targetJpeg: Buffer;
     },
     actor: ProviderActor,
+    beforeSend?: () => Promise<void>,
   ) {
     const area = input.area;
     if (!this.canCompareDesiredLook(area))
@@ -548,6 +554,7 @@ export class OpenAiBeautyProvider {
         },
       },
       context,
+      beforeSend,
     );
     const verified = visualResponse(result, model);
     const comparison = deriveDesiredLookComparison(area, verified.plan);

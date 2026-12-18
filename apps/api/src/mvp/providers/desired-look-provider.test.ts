@@ -124,7 +124,13 @@ it.each(["HAIR", "SKIN", "NAIL"] as const)(
     ).rejects.toThrow("PHOTO_QUALITY_INSUFFICIENT");
     expect(budget.reserve).not.toHaveBeenCalled();
     expect(transport).not.toHaveBeenCalled();
-    const result = await provider.compareDesiredLookForActor(input, actor);
+    const recheck = vi.fn(async () => {});
+    const result = await provider.compareDesiredLookForActor(
+      input,
+      actor,
+      recheck,
+    );
+    expect(recheck).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       provider: "OPENAI",
       model,
@@ -172,6 +178,19 @@ it.each(["HAIR", "SKIN", "NAIL"] as const)(
       }),
     ).rejects.toThrow("DESIRED_LOOK_OUTPUT_INVALID");
     expect(budget.settle).toHaveBeenCalledTimes(2);
+    // Consent may disappear after admission/hold, immediately before transport.
+    await expect(
+      provider.compareDesiredLookForActor(
+        input,
+        { ...actor, event: { kind: "visual", id: "revoked-before-send" } },
+        async () => {
+          throw new Error("consent withdrawn");
+        },
+      ),
+    ).rejects.toThrow("consent withdrawn");
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(budget.settle).toHaveBeenCalledTimes(2);
+    expect(budget.markUnknown).toHaveBeenCalledWith("OPENAI", "hold");
     vi.stubEnv("NODE_ENV", "production");
     await expect(
       provider.compareDesiredLookForActor(input, actor),

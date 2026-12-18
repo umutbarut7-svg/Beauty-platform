@@ -1,6 +1,10 @@
 import {
   REUSABLE_VISUAL_NOTICE,
   DESIRED_LOOK_NOTICE,
+  DESIRED_LOOK_COMPARISON_NOTICE,
+  readDesiredLookComparison,
+  type DesiredLookComparisonCapability,
+  type DesiredLookComparisonReceipt,
   type DesiredLookPhotoCapability,
   type DesiredLookDraftReceipt,
   type DesiredLookPhotoPreview,
@@ -40,10 +44,14 @@ import {
   configuredInteger,
   photoPolicy,
   targetPhotoPolicy,
+  targetComparisonPolicy,
   visionConfigured,
   visionModel,
 } from "./providers/provider-config.js";
-import { providerCostContext } from "./providers/provider-cost-context.js";
+import {
+  providerCostContext,
+  desiredLookCostContext,
+} from "./providers/provider-cost-context.js";
 import {
   loadVisualReference,
   selectAppearanceReference,
@@ -52,6 +60,7 @@ import type {
   PhotoConsentDto,
   TargetPhotoConsentDto,
   DesiredLookDraftDto,
+  DesiredLookCompareDto,
   VisualSessionDto,
 } from "./visual.dto.js";
 
@@ -811,6 +820,467 @@ export class VisualService {
       );
       return this.targetDraftIn(user, sessionId, area, tx);
     });
+  }
+  comparisonCapability(
+    requested: unknown = "HAIR",
+  ): DesiredLookComparisonCapability {
+    const area = isArea(requested) ? requested : null;
+    const policy = area ? targetComparisonPolicy(area) : null;
+    let available = false;
+    if (
+      area &&
+      policy?.notice.includes(DESIRED_LOOK_COMPARISON_NOTICE) &&
+      this.targetCapability(area).available &&
+      this.ai.canCompareDesiredLook(area)
+    ) {
+      try {
+        desiredLookCostContext(
+          process.env["OPENAI_" + area + "_TARGET_COMPARISON_MODEL"]!.trim(),
+          { actorId: "readiness", event: { kind: "visual", id: "readiness" } },
+          area,
+        );
+        available = true;
+      } catch {
+        /* Incomplete independent pricing remains unavailable. */
+      }
+    }
+    return {
+      area,
+      available,
+      policy:
+        available && policy
+          ? {
+              version: policy.version,
+              notice: policy.notice,
+              retentionHours: policy.retentionHours,
+            }
+          : null,
+      reason: available
+        ? "COMPARISON_READY_FOR_AUTHORIZATION"
+        : "PROVIDER_ACCEPTANCE_REQUIRED",
+    };
+  }
+  private enabledComparison(area: VisualArea) {
+    const policy = targetComparisonPolicy(area);
+    if (!policy || !this.comparisonCapability(area).available)
+      throw new ServiceUnavailableException(
+        "DESIRED_LOOK_PROVIDER_ACCEPTANCE_REQUIRED",
+      );
+    return {
+      ...policy,
+      hash: createHash("sha256").update(policy.notice).digest("hex"),
+    };
+  }
+  private async comparisonIn(
+    user: AuthenticatedUser,
+    sessionId: string,
+    area: VisualArea,
+    tx: PrismaService,
+  ) {
+    const policy = this.enabledComparison(area);
+    const linked = await this.targetDraftIn(user, sessionId, area, tx);
+    if (!linked.draft)
+      throw new NotFoundException("DESIRED_LOOK_DRAFT_UNAVAILABLE");
+    const row = await tx.mvpDesiredLookDraft.findFirst({
+      where: {
+        ownerId: user.id,
+        sessionId,
+        targetPhotoId: linked.draft.targetPhotoId,
+        attempts: linked.attempts,
+        expiresAt: { gt: new Date() },
+      },
+    });
+    if (!row) throw new NotFoundException("DESIRED_LOOK_DRAFT_UNAVAILABLE");
+    const base = {
+      area,
+      sessionId,
+      targetPhotoId: row.targetPhotoId,
+      attempts: row.attempts,
+      expiresAt: row.expiresAt.toISOString(),
+      comparison: null,
+    };
+    let receipt: DesiredLookComparisonReceipt = {
+      ...base,
+      status: "NOT_REQUESTED",
+    };
+    if (row.comparisonStatus !== null) {
+      if (row.comparisonStatus === "REVOKED")
+        receipt = { ...base, status: "REVOKED" };
+      else if (
+        row.comparisonPolicyVersion !== policy.version ||
+        row.comparisonNoticeHash !== policy.hash
+      )
+        receipt = { ...base, status: "POLICY_CHANGED" };
+      else if (
+        !row.comparisonExpiresAt ||
+        row.comparisonExpiresAt.getTime() <= Date.now() ||
+        row.comparisonExpiresAt.getTime() >
+          Date.now() + policy.retentionHours * 3600000 ||
+        row.comparisonStatus === "EXPIRED"
+      )
+        receipt = { ...base, status: "EXPIRED" };
+      else {
+        const expiresAt = row.comparisonExpiresAt.toISOString();
+        if (row.comparisonStatus === "READY") {
+          const comparison = readDesiredLookComparison(
+            area,
+            row.comparisonOutput,
+          );
+          receipt =
+            comparison &&
+            row.comparisonProvider === "OPENAI" &&
+            row.comparisonModel
+              ? { ...base, expiresAt, status: "READY", comparison }
+              : { ...base, expiresAt, status: "FAILED" };
+        } else if (
+          row.comparisonStatus === "RUNNING" &&
+          row.comparisonAcceptedAt &&
+          Date.now() - row.comparisonAcceptedAt.getTime() < 120000
+        )
+          receipt = { ...base, expiresAt, status: "RUNNING" };
+        else receipt = { ...base, expiresAt, status: "FAILED" };
+      }
+    }
+    return { row, receipt, policy };
+  }
+  async desiredLookComparison(
+    user: AuthenticatedUser,
+    sessionId: string,
+    requested: unknown = "HAIR",
+  ) {
+    const area = requireArea(requested);
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, user.id);
+      return (await this.comparisonIn(user, sessionId, area, tx)).receipt;
+    });
+  }
+  // Comparison permission can be withdrawn without withdrawing the target
+  // photo grant, even while the provider or its policy is disabled.
+  async withdrawDesiredLookComparison(
+    user: AuthenticatedUser,
+    sessionId: string,
+    dto: DesiredLookDraftDto,
+  ) {
+    const area = requireArea(dto.area);
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, user.id);
+      const row = await tx.mvpDesiredLookDraft.findFirst({
+        where: {
+          ownerId: user.id,
+          sessionId,
+          targetPhotoId: dto.targetPhotoId,
+          attempts: dto.expectedAttempt,
+          targetPhoto: { consent: { area, purpose: "DESIRED_LOOK" } },
+        },
+        include: { targetPhoto: { include: { consent: true } } },
+      });
+      if (!row) throw new NotFoundException("DESIRED_LOOK_DRAFT_UNAVAILABLE");
+      if (row.comparisonStatus === null)
+        return { status: "NOT_REQUESTED" as const };
+      if (row.comparisonStatus !== "REVOKED") {
+        await tx.mvpDesiredLookDraft.updateMany({
+          where: {
+            ownerId: user.id,
+            sessionId,
+            targetPhotoId: dto.targetPhotoId,
+            attempts: dto.expectedAttempt,
+          },
+          data: {
+            comparisonStatus: "REVOKED",
+            comparisonOutput: Prisma.DbNull,
+            comparisonProvider: null,
+            comparisonModel: null,
+          },
+        });
+        await this.event(
+          tx,
+          user.id,
+          sessionId,
+          "photo.target.comparison.withdrawn",
+          row.targetPhoto.consent.auditExpiresAt,
+        );
+      }
+      return {
+        status: "REVOKED" as const,
+        comparisonOutputCleared: true as const,
+      };
+    });
+  }
+  private async comparisonAssets(
+    user: AuthenticatedUser,
+    sessionId: string,
+    area: VisualArea,
+    requestId: string,
+  ) {
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, user.id);
+      const state = await this.comparisonIn(user, sessionId, area, tx);
+      if (
+        state.receipt.status !== "RUNNING" ||
+        state.row.comparisonRequestId !== requestId
+      )
+        throw new NotFoundException("DESIRED_LOOK_COMPARISON_UNAVAILABLE");
+      const source = await tx.mvpPhotoAnalysis.findFirst({
+        where: {
+          ownerId: user.id,
+          id: sessionId,
+          status: "PLAN",
+          attempts: state.row.attempts,
+        },
+        select: { photoId: true },
+      });
+      if (!source) throw new NotFoundException("PHOTO_UNAVAILABLE");
+      const current = await this.activePhoto(user.id, source.photoId, tx, area);
+      const target = await this.activePhoto(
+        user.id,
+        state.row.targetPhotoId,
+        tx,
+        area,
+        "DESIRED_LOOK",
+      );
+      if (!current || !target) throw new NotFoundException("PHOTO_UNAVAILABLE");
+      return { current, target };
+    });
+  }
+  async compareDesiredLook(
+    user: AuthenticatedUser,
+    sessionId: string,
+    dto: DesiredLookCompareDto,
+  ): Promise<DesiredLookComparisonReceipt> {
+    const area = requireArea(dto.area);
+    const claim = await this.db.$transaction(async (tx: PrismaService) => {
+      await this.lock(tx, user.id);
+      const { row, receipt, policy } = await this.comparisonIn(
+        user,
+        sessionId,
+        area,
+        tx,
+      );
+      if (
+        dto.accepted !== true ||
+        dto.policyVersion !== policy.version ||
+        dto.acceptedNotice !== policy.notice
+      )
+        throw new ConflictException("PHOTO_NOTICE_CHANGED");
+      if (
+        dto.expectedAttempt !== row.attempts ||
+        dto.targetPhotoId !== row.targetPhotoId
+      )
+        throw new ConflictException("VISUAL_SESSION_CHANGED");
+      // The same pair and notice can never silently create another provider hold.
+      if (row.comparisonStatus !== null) return { requestId: null, receipt };
+      if (
+        await tx.accountDeletionRequest.findUnique({
+          where: { userId: user.id },
+          select: { id: true },
+        })
+      )
+        throw new ConflictException("ACCOUNT_DELETION_PENDING");
+      const target = await this.activePhoto(
+        user.id,
+        row.targetPhotoId,
+        tx,
+        area,
+        "DESIRED_LOOK",
+      );
+      if (!target) throw new NotFoundException("PHOTO_UNAVAILABLE");
+      const acceptedAt = new Date();
+      const expiresAt = new Date(
+        Math.min(
+          row.expiresAt.getTime(),
+          acceptedAt.getTime() + policy.retentionHours * 3600000,
+        ),
+      );
+      if (expiresAt.getTime() <= acceptedAt.getTime())
+        throw new NotFoundException("PHOTO_UNAVAILABLE");
+      const requestId = createHash("sha256")
+        .update(
+          JSON.stringify([
+            sessionId,
+            row.attempts,
+            row.targetPhotoId,
+            policy.version,
+            policy.hash,
+          ]),
+        )
+        .digest("hex");
+      const count = await tx.mvpDesiredLookDraft.updateMany({
+        where: {
+          ownerId: user.id,
+          sessionId,
+          targetPhotoId: row.targetPhotoId,
+          attempts: row.attempts,
+          comparisonStatus: null,
+        },
+        data: {
+          comparisonStatus: "RUNNING",
+          comparisonRequestId: requestId,
+          comparisonPolicyVersion: policy.version,
+          comparisonNoticeHash: policy.hash,
+          comparisonAcceptedAt: acceptedAt,
+          comparisonExpiresAt: expiresAt,
+        },
+      });
+      if (count.count !== 1)
+        throw new ConflictException("VISUAL_SESSION_CHANGED");
+      await this.event(
+        tx,
+        user.id,
+        sessionId,
+        "photo.target.comparison.authorized",
+        new Date(
+          Math.min(
+            target.consent.auditExpiresAt.getTime(),
+            acceptedAt.getTime() + policy.auditDays * 86400000,
+          ),
+        ),
+      );
+      return {
+        requestId,
+        receipt: {
+          ...receipt,
+          status: "RUNNING" as const,
+          expiresAt: expiresAt.toISOString(),
+        },
+      };
+    });
+    if (!claim.requestId) return claim.receipt;
+    const requestId = claim.requestId;
+    try {
+      await this.guard.consume(user.id, {
+        purpose: "DESIRED_LOOK_COMPARISON",
+        area,
+      });
+      const assets = await this.comparisonAssets(
+        user,
+        sessionId,
+        area,
+        requestId,
+      );
+      const [currentJpeg, targetJpeg] = await Promise.all([
+        this.storage.sanitizedJpeg(
+          assets.current.objectKey,
+          assets.current.bytes,
+          assets.current.mime,
+          true,
+        ),
+        this.storage.sanitizedJpeg(
+          assets.target.objectKey,
+          assets.target.bytes,
+          assets.target.mime,
+          true,
+        ),
+      ]);
+      const fresh = await this.comparisonAssets(
+        user,
+        sessionId,
+        area,
+        requestId,
+      );
+      if (
+        fresh.current.id !== assets.current.id ||
+        fresh.target.id !== assets.target.id ||
+        fresh.current.objectKey !== assets.current.objectKey ||
+        fresh.target.objectKey !== assets.target.objectKey
+      )
+        throw new NotFoundException("PHOTO_UNAVAILABLE");
+      const result = await this.ai.compareDesiredLookForActor(
+        { area, currentJpeg, targetJpeg },
+        { actorId: user.id, event: { kind: "visual", id: requestId } },
+        async () => {
+          await this.guard.assertEnabled("MVP_VISUAL");
+          const finalAssets = await this.comparisonAssets(
+            user,
+            sessionId,
+            area,
+            requestId,
+          );
+          if (
+            finalAssets.current.objectKey !== fresh.current.objectKey ||
+            finalAssets.target.objectKey !== fresh.target.objectKey
+          )
+            throw new NotFoundException("PHOTO_UNAVAILABLE");
+        },
+      );
+      const comparison = readDesiredLookComparison(area, result.comparison);
+      if (
+        !comparison ||
+        result.provider !== "OPENAI" ||
+        result.model !==
+          process.env["OPENAI_" + area + "_TARGET_COMPARISON_MODEL"]?.trim()
+      )
+        throw new ServiceUnavailableException("DESIRED_LOOK_OUTPUT_INVALID");
+      this.guard.assertOutput(comparison);
+      return await this.db.$transaction(async (tx: PrismaService) => {
+        await this.lock(tx, user.id);
+        const state = await this.comparisonIn(user, sessionId, area, tx);
+        if (
+          state.receipt.status !== "RUNNING" ||
+          state.row.comparisonRequestId !== requestId ||
+          state.row.targetPhotoId !== fresh.target.id
+        )
+          throw new NotFoundException("DESIRED_LOOK_COMPARISON_UNAVAILABLE");
+        const source = await tx.mvpPhotoAnalysis.findFirst({
+          where: {
+            ownerId: user.id,
+            id: sessionId,
+            status: "PLAN",
+            attempts: state.row.attempts,
+            photoId: fresh.current.id,
+          },
+          select: { photoId: true },
+        });
+        const finalSource = source
+          ? await this.activePhoto(user.id, source.photoId, tx, area)
+          : null;
+        const finalTarget = await this.activePhoto(
+          user.id,
+          state.row.targetPhotoId,
+          tx,
+          area,
+          "DESIRED_LOOK",
+        );
+        if (
+          !finalSource ||
+          !finalTarget ||
+          finalSource.objectKey !== fresh.current.objectKey ||
+          finalTarget.objectKey !== fresh.target.objectKey
+        )
+          throw new NotFoundException("PHOTO_UNAVAILABLE");
+        const updated = await tx.mvpDesiredLookDraft.updateMany({
+          where: {
+            ownerId: user.id,
+            sessionId,
+            comparisonRequestId: requestId,
+            comparisonStatus: "RUNNING",
+            comparisonExpiresAt: { gt: new Date() },
+          },
+          data: {
+            comparisonStatus: "READY",
+            comparisonOutput: { ...comparison },
+            comparisonProvider: result.provider,
+            comparisonModel: result.model,
+          },
+        });
+        if (updated.count !== 1)
+          throw new ConflictException("VISUAL_SESSION_CHANGED");
+        return (await this.comparisonIn(user, sessionId, area, tx)).receipt;
+      });
+    } catch (error) {
+      await this.db.mvpDesiredLookDraft
+        .updateMany({
+          where: {
+            ownerId: user.id,
+            sessionId,
+            comparisonRequestId: requestId,
+            comparisonStatus: "RUNNING",
+            expiresAt: { gt: new Date() },
+          },
+          data: { comparisonStatus: "FAILED" },
+        })
+        .catch(() => undefined);
+      throw error;
+    }
   }
   async targetPreview(
     user: AuthenticatedUser,

@@ -5,6 +5,9 @@ import { VisualService } from "../src/mvp/visual.service.js";
 import {
   REUSABLE_VISUAL_NOTICE,
   DESIRED_LOOK_NOTICE,
+  DESIRED_LOOK_COMPARISON_NOTICE,
+  deriveDesiredLookComparison,
+  visualFindingFields,
   type VisualArea,
 } from "@beauty-platform/types";
 import {
@@ -92,6 +95,39 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
   };
   const revision = reviewReferenceManifest(manifest, "NAIL").revision;
   const ai = {
+    canCompareDesiredLook: vi.fn(
+      (area: VisualArea) =>
+        area === "HAIR" &&
+        process.env.MVP_VISUAL_HAIR_TARGET_COMPARISON_FIXTURE === "true",
+    ),
+    compareDesiredLookForActor: vi.fn(
+      async (
+        input: {
+          area: VisualArea;
+          currentJpeg: Buffer;
+          targetJpeg: Buffer;
+        },
+        actor: { actorId: string },
+        beforeSend: () => Promise<void>,
+      ) => {
+        expect(actor.actorId).toBe(a.id);
+        await beforeSend();
+        const values = Object.fromEntries(
+          Object.entries(visualFindingFields(input.area)).map(
+            ([key, field]) => [key, Object.keys(field.values)[0]],
+          ),
+        );
+        return {
+          provider: "OPENAI" as const,
+          model: "synthetic-compare",
+          comparison: deriveDesiredLookComparison(input.area, {
+            area: input.area,
+            current: values,
+            target: values,
+          })!,
+        };
+      },
+    ),
     canRequest: vi.fn(() => true),
     analyzeForActor: vi.fn(
       async (input: {
@@ -114,7 +150,11 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
       }),
     ),
   };
-  const guard = { consume: vi.fn(async () => {}), assertOutput: vi.fn() };
+  const guard = {
+    consume: vi.fn(async () => {}),
+    assertOutput: vi.fn(),
+    assertEnabled: vi.fn(async () => {}),
+  };
   const abuse = { consume: vi.fn(async () => ({ allowed: true })) };
   const visual = new VisualService(
     db as never,
@@ -431,6 +471,97 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
       jpeg: jpeg.toString("base64"),
     });
     expect(ai.analyzeForActor).toHaveBeenCalledTimes(beforePreview);
+    // Separate reviewed pair authorization and independent metering. This is
+    // a synthetic transport receipt, never a real appearance assessment.
+    expect(visual.comparisonCapability("HAIR").available).toBe(false);
+    const compareDto = {
+      ...dto,
+      policyVersion: "compare-v1",
+      acceptedNotice: DESIRED_LOOK_COMPARISON_NOTICE,
+      accepted: true as const,
+    };
+    await expect(
+      visual.compareDesiredLook(a, hair.session.id, compareDto),
+    ).rejects.toMatchObject({ status: 503 });
+    set({
+      MVP_VISUAL_HAIR_TARGET_COMPARISON_FIXTURE: "true",
+      OPENAI_HAIR_TARGET_COMPARISON_MODEL: "synthetic-compare",
+      MVP_HAIR_TARGET_COMPARE_POLICY_REVIEWED: "true",
+      MVP_HAIR_TARGET_COMPARE_POLICY_VERSION: "compare-v1",
+      MVP_HAIR_TARGET_COMPARE_NOTICE: DESIRED_LOOK_COMPARISON_NOTICE,
+      MVP_HAIR_TARGET_COMPARE_RETENTION_HOURS: "1",
+      MVP_HAIR_TARGET_COMPARE_AUDIT_RETENTION_DAYS: "1",
+      MVP_AI_PUBLIC_HAIR_TARGET_COMPARISON_COST_CONFIGURATION_ID:
+        "separate-compare-rate",
+      MVP_AI_HAIR_TARGET_COMPARISON_MAX_INPUT_TOKENS: "8192",
+    });
+    expect(visual.comparisonCapability("HAIR").available).toBe(true);
+    expect(
+      (await visual.desiredLookComparison(a, hair.session.id, "HAIR")).status,
+    ).toBe("NOT_REQUESTED");
+    await expect(
+      visual.compareDesiredLook(a, hair.session.id, {
+        ...compareDto,
+        acceptedNotice: "self consent",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      visual.compareDesiredLook(a, hair.session.id, {
+        ...compareDto,
+        targetPhotoId: hair.photo.id,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      visual.compareDesiredLook(b, hair.session.id, compareDto),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(ai.compareDesiredLookForActor).not.toHaveBeenCalled();
+    const comparisonReceipt = await visual.compareDesiredLook(
+      a,
+      hair.session.id,
+      compareDto,
+    );
+    expect(comparisonReceipt).toMatchObject({
+      status: "READY",
+      targetPhotoId: target.id,
+      comparison: { area: "HAIR", status: "CONSULTATION" },
+    });
+    expect(
+      await visual.desiredLookComparison(a, hair.session.id, "HAIR"),
+    ).toEqual(comparisonReceipt);
+    expect(
+      await visual.compareDesiredLook(a, hair.session.id, compareDto),
+    ).toEqual(comparisonReceipt);
+    expect(ai.compareDesiredLookForActor).toHaveBeenCalledTimes(1);
+    vi.stubEnv(
+      "MVP_HAIR_TARGET_COMPARE_NOTICE",
+      DESIRED_LOOK_COMPARISON_NOTICE + " New scope",
+    );
+    expect(
+      await visual.desiredLookComparison(a, hair.session.id, "HAIR"),
+    ).toMatchObject({ status: "POLICY_CHANGED", comparison: null });
+    vi.stubEnv(
+      "MVP_HAIR_TARGET_COMPARE_NOTICE",
+      DESIRED_LOOK_COMPARISON_NOTICE,
+    );
+    vi.stubEnv("MVP_VISUAL_HAIR_TARGET_COMPARISON_FIXTURE", "false");
+    expect(
+      await visual.withdrawDesiredLookComparison(a, hair.session.id, dto),
+    ).toEqual({ status: "REVOKED", comparisonOutputCleared: true });
+    expect(
+      await db.mvpDesiredLookDraft.findFirst({
+        where: { ownerId: a.id, sessionId: hair.session.id },
+        select: { comparisonOutput: true, comparisonStatus: true },
+      }),
+    ).toEqual({ comparisonOutput: null, comparisonStatus: "REVOKED" });
+    expect(
+      (await visual.desiredLookDraft(a, hair.session.id, "HAIR")).draft
+        ?.targetPhotoId,
+    ).toBe(target.id);
+    vi.stubEnv("MVP_VISUAL_HAIR_TARGET_COMPARISON_FIXTURE", "true");
+    expect(
+      await visual.compareDesiredLook(a, hair.session.id, compareDto),
+    ).toMatchObject({ status: "REVOKED", comparison: null });
+    expect(ai.compareDesiredLookForActor).toHaveBeenCalledTimes(1);
     await visual.withdraw(a, targetGrant.id);
     expect(
       await db.mvpDesiredLookDraft.count({ where: { ownerId: a.id } }),
@@ -457,7 +588,17 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
       ...dto,
       targetPhotoId: newTargetPhoto.id,
     });
-    await visual.withdraw(a, hair.consent.id);
+    storage.sanitizedJpeg.mockImplementationOnce(async () => {
+      await visual.withdraw(a, hair.consent.id);
+      return jpeg;
+    });
+    await expect(
+      visual.compareDesiredLook(a, hair.session.id, {
+        ...compareDto,
+        targetPhotoId: newTargetPhoto.id,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(ai.compareDesiredLookForActor).toHaveBeenCalledTimes(1);
     expect(
       await db.mvpDesiredLookDraft.count({ where: { ownerId: a.id } }),
     ).toBe(0);
