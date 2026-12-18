@@ -25,6 +25,7 @@ import {
 } from "./local-venues";
 import { ActionButton } from "./ActionButton";
 import { PassportTimeline } from "./PassportTimeline";
+import { passportConsultationArea } from "./passport-view";
 import { ExpertPortfolio } from "./ExpertPortfolio";
 import { ExpertDay } from "./ExpertDay";
 import type { ManagerBookingStore } from "./manager-booking";
@@ -3828,6 +3829,15 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                 <PassportTimeline
                   initialSection={passportStart}
                   initialArea={passportArea}
+                  navigationBusy={busy}
+                  onConsultation={(selectedArea) => {
+                    const target = passportConsultationArea(selectedArea);
+                    if (busy || !target || mode !== "customer") return;
+                    setChoice(target);
+                    setReportFocused(target);
+                    setPlanFirst(false);
+                    openDock("consultation");
+                  }}
                   key={user.id}
                   api={api}
                   items={passport}

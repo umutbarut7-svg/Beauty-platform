@@ -27,7 +27,11 @@ export function PassportTimeline({
   moreRecords,
   initialSection = "history",
   initialArea = "HAIR",
+  onConsultation,
+  navigationBusy = false,
 }: {
+  onConsultation?: (area: VisualArea) => void;
+  navigationBusy?: boolean;
   initialSection?: "history" | "photos";
   initialArea?: VisualArea;
   api: MvpApiClient;
@@ -110,7 +114,19 @@ export function PassportTimeline({
       )}
       {section === "history" && ready && !items.length && emptyHistory}
       {section === "photos" && (
-        <PassportVisualComparison api={api} initialArea={initialArea} />
+        <PassportVisualComparison
+          api={api}
+          initialArea={initialArea}
+          navigationBusy={navigationBusy}
+          onConsultation={
+            onConsultation
+              ? (area) => {
+                  dispatch({ type: "clearRecords" });
+                  onConsultation(area);
+                }
+              : undefined
+          }
+        />
       )}
       {section === "photos" && ready && !items.length && (
         <Text style={styles.meta}>Henüz kayıtlı bakım sonucu yok.</Text>

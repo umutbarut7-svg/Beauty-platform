@@ -15,9 +15,13 @@ type Frames = NonNullable<ReturnType<typeof comparisonFrames>>;
 export function PassportVisualComparison({
   api,
   initialArea = "HAIR",
+  onConsultation,
+  navigationBusy = false,
 }: {
   api: MvpApiClient;
   initialArea?: VisualArea;
+  onConsultation?: (area: VisualArea) => void;
+  navigationBusy?: boolean;
 }) {
   const p = useOrzellPalette();
   const [area, setArea] = useState<VisualArea>(initialArea);
@@ -247,6 +251,33 @@ export function PassportVisualComparison({
               : "İki özel fotoğrafı aç"}
         </Text>
       </Pressable>
+      {onConsultation && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            labels[area] + " hedef görünüm ve danışmanlık panelini aç"
+          }
+          accessibilityState={{ disabled: busy || navigationBusy }}
+          disabled={busy || navigationBusy}
+          onPress={() => {
+            close();
+            onConsultation(area);
+          }}
+          style={{
+            minHeight: 44,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            marginTop: 8,
+          }}
+        >
+          <StudioIcon name="spark" size={17} />
+          <Text style={{ color: p.lavender, fontWeight: "600", flex: 1 }}>
+            Hedef görünüm ve danışmanlıklarım
+          </Text>
+          <Text style={{ color: p.muted }}>›</Text>
+        </Pressable>
+      )}
     </View>
   );
 }

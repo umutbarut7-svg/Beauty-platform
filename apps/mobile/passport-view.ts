@@ -1,3 +1,19 @@
+import type { Area } from "./care-plan";
+
+// The Passport hands off only the selected area, never photo IDs, signed
+// preview URLs, targets, report content or any authorization token.
+export function passportConsultationArea(value: unknown): Area | null {
+  switch (value) {
+    case "HAIR":
+      return "hair";
+    case "SKIN":
+      return "skin";
+    case "NAIL":
+      return "nail";
+    default:
+      return null;
+  }
+}
 export type PassportSection = "history" | "photos" | "products" | "program";
 export type PassportView = {
   section: PassportSection;

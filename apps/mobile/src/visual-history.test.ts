@@ -11,6 +11,17 @@ const row = {
   createdAt: "2026-12-09T10:00:00Z",
   expiresAt: "2026-12-11T10:00:00Z",
 };
+it("does not retain unrelated photo, reference or provider output fields from consultation summaries", () => {
+  const privateExtra = {
+    ...row,
+    photoUrl: "private",
+    referencePhoto: "private",
+    providerOutput: { raw: "private" },
+  };
+  expect(activeConsultations({ items: [privateExtra] }, "NAIL", now)).toEqual([
+    row,
+  ]);
+});
 it("limits history to live grants in the requested area", () => {
   expect(activeConsultations({ items: [row] }, "NAIL", now)).toEqual([row]);
   expect(activePhotoConsents([row], "NAIL", now)).toEqual([

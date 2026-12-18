@@ -1,5 +1,24 @@
 import { expect, it } from "vitest";
-import { initialPassportView, passportView } from "./passport-view";
+import {
+  initialPassportView,
+  passportConsultationArea,
+  passportView,
+} from "./passport-view";
+it("hands off only an explicitly selected supported area from Passport", () => {
+  expect(["HAIR", "SKIN", "NAIL"].map(passportConsultationArea)).toEqual([
+    "hair",
+    "skin",
+    "nail",
+  ]);
+  for (const invalid of [
+    "hair",
+    "MEDICAL",
+    undefined,
+    null,
+    { area: "HAIR", photoId: "private" },
+  ])
+    expect(passportConsultationArea(invalid)).toBeNull();
+});
 
 it("opens private photos only after a deliberate result selection", () => {
   const initial = initialPassportView;

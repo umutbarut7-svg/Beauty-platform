@@ -84,6 +84,27 @@ export function activeConsultations(
       )
     )
       invalid();
-    return row;
+    // Only the approved summary crosses into client state; never preserve an
+    // unexpected raw image URL, reference asset, or provider response.
+    const {
+      id,
+      area,
+      status,
+      expiresAt,
+      createdAt,
+      intent,
+      target,
+      consentId,
+    } = row;
+    return {
+      id,
+      area,
+      status,
+      expiresAt,
+      createdAt,
+      intent,
+      target,
+      consentId,
+    };
   });
 }
