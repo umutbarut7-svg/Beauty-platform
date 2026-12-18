@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { PrismaService } from "../src/database/prisma.service.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -25,7 +27,7 @@ import {
   receivePurchase,
 } from "@beauty-platform/types";
 import { hash } from "bcryptjs";
-import { afterAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { AppModule } from "../src/app.module.js";
 
 const databaseUrl = process.env.STAGE32_TEST_DATABASE_URL;
@@ -36,8 +38,40 @@ if (
 )
   throw new Error("Salon day acceptance requires disposable CI PostgreSQL");
 
-const db = new PrismaClient({ datasourceUrl: databaseUrl });
-afterAll(() => db.$disconnect());
+const hosted =
+  process.env.GITHUB_ACTIONS === "true" &&
+  process.env.RUNNER_ENVIRONMENT === "github-hosted";
+const source = "pilot_" + randomUUID().replaceAll("-", "");
+const url = hosted
+  ? databaseUrl.replace("beauty_platform_ci", source)
+  : databaseUrl;
+const db = new PrismaClient({ datasourceUrl: url });
+function recovery(action: "prepare" | "verify" | "cleanup") {
+  execFileSync(
+    "python3",
+    [
+      "-B",
+      resolve(process.cwd(), "integration/pilot-recovery.py"),
+      action,
+      source,
+    ],
+    { stdio: "inherit", timeout: 80000 },
+  );
+}
+let prepared = false;
+beforeAll(() => {
+  if (hosted) {
+    recovery("prepare");
+    prepared = true;
+  }
+}, 90000);
+afterAll(async () => {
+  try {
+    await db.$disconnect();
+  } finally {
+    if (prepared) recovery("cleanup");
+  }
+}, 90000);
 
 it(
   "reconciles one salon day through discovery, booking, consumption, split payment, staff earnings and B2B delivery",
@@ -54,6 +88,12 @@ it(
   () => salonDay("supplies"),
   30_000,
 );
+if (hosted)
+  it(
+    "restores and reconciles the complete synthetic day on a second database",
+    () => recovery("verify"),
+    90000,
+  );
 async function salonDay(scenario: "day" | "cart" | "supplies") {
   // Keep the disposable tenant within business hours even on midnight CI runs.
   // No overrides of the database clock or system time.
@@ -216,7 +256,14 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
   try {
     const module = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(PrismaService)
+      .useValue(
+        new (PrismaService as unknown as typeof PrismaClient)({
+          datasourceUrl: url,
+        }),
+      )
+      .compile();
     app = module.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
     );
