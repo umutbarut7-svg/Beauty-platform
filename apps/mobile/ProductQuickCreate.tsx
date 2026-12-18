@@ -98,7 +98,15 @@ export function ProductQuickCreate({
         editable={!locked}
         onChangeText={(value) => change(key, value)}
         maxLength={
-          key === "name" || key === "brand" ? 120 : key === "sku" ? 64 : 40
+          key === "name" || key === "brand"
+            ? 120
+            : key === "sku"
+              ? 64
+              : key === "modelName" || key === "seriesName"
+                ? 80
+                : key === "lengthCm"
+                  ? 12
+                  : 40
         }
         autoCorrect={false}
         style={{
@@ -192,6 +200,9 @@ export function ProductQuickCreate({
           )}
           {field("name", "Ürün adı")}
           {field("brand", "Marka (isteğe bağlı)")}
+          {field("modelName", "Model (isteğe bağlı)")}
+          {field("seriesName", "Seri (isteğe bağlı)")}
+          {field("lengthCm", "Uzunluk (cm, ör. 50-65)")}
           {field("colorCode", "Renk kodu (isteğe bağlı)")}
           <View
             accessibilityRole="radiogroup"
@@ -256,6 +267,9 @@ export function ProductQuickCreate({
               </Text>
               <Text style={{ color: p.muted }}>
                 {preview.row.brand ? preview.row.brand + " · " : ""}
+                {preview.row.seriesName ? preview.row.seriesName + " · " : ""}
+                {preview.row.modelName ? preview.row.modelName + " · " : ""}
+                {preview.row.lengthCm ? preview.row.lengthCm + " cm · " : ""}
                 {preview.row.colorCode
                   ? "Renk " + preview.row.colorCode + " · "
                   : ""}

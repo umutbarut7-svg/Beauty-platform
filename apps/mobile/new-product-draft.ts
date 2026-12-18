@@ -1,4 +1,7 @@
-import type { InventoryUnit } from "@beauty-platform/types";
+import {
+  normalizeProductVariant,
+  type InventoryUnit,
+} from "@beauty-platform/types";
 import { parseProductRows } from "./product-import";
 
 export type NewProductDraft = {
@@ -6,6 +9,9 @@ export type NewProductDraft = {
   name: string;
   brand: string;
   colorCode: string;
+  modelName: string;
+  seriesName: string;
+  lengthCm: string;
   unit: InventoryUnit;
   packageNet: string;
   price: string;
@@ -18,6 +24,9 @@ export const emptyProductDraft = (): NewProductDraft => ({
   name: "",
   brand: "",
   colorCode: "",
+  modelName: "",
+  seriesName: "",
+  lengthCm: "",
   unit: "UNIT",
   packageNet: "",
   price: "0",
@@ -65,6 +74,7 @@ export function previewNewProduct(
     paste,
     row: {
       ...row,
+      ...normalizeProductVariant(draft),
       ...(colorCode ? { colorCode } : {}),
       ...(packageNetQuantity ? { packageNetQuantity } : {}),
     },

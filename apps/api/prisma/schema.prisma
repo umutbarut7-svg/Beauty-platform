@@ -4446,6 +4446,9 @@ model CatalogProduct {
   sku                 String
   name                String
   colorCode           String?                     @db.VarChar(40)
+  modelName           String?                     @db.VarChar(80)
+  seriesName          String?                     @db.VarChar(80)
+  lengthCm            String?                     @db.VarChar(7)
   packageNetQuantity  Decimal?                    @db.Decimal(15, 3)
   brand               String?
   description         String?

@@ -6,6 +6,7 @@ import {
   businessInventory as inventory,
   ApiError,
   parseProductRows,
+  productVariantLabel,
   type ProductImportRow,
   type MvpApiClient,
   type InventoryUnit,
@@ -518,10 +519,7 @@ export function BusinessInventory({
                   className={level.restock ? "oz-stock-critical" : undefined}
                 >
                   <h4>{p.name}</h4>
-                  <p>
-                    {p.brand ? p.brand + " · " : ""}
-                    {p.sku}
-                  </p>
+                  <p>{productVariantLabel(p)}</p>
                   <p>
                     {new Intl.NumberFormat("tr-TR", {
                       style: "currency",

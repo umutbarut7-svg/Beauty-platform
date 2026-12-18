@@ -38,6 +38,7 @@ import {
   formatMinorUnits,
   b2bPicture,
   businessInventory,
+  productVariantLabel,
 } from "@beauty-platform/types";
 export const unitLabel = { UNIT: "adet", ML: "ml", G: "g" };
 const stockStatusLabels = {
@@ -696,9 +697,7 @@ export function ProductInventory({
                         <View style={styles.productIdentity}>
                           <Text style={styles.heading}>{product.name}</Text>
                           <Text style={styles.body}>
-                            {[product.brand, product.colorCode, product.sku]
-                              .filter(Boolean)
-                              .join(" · ")}
+                            {productVariantLabel(product)}
                           </Text>
                           <Text style={styles.price}>
                             {formatPrice(product.price, product.currency)}
@@ -794,11 +793,7 @@ export function ProductInventory({
                 <Text accessibilityRole="header" style={styles.heading}>
                   {selected.name}
                 </Text>
-                <Text style={styles.body}>
-                  {[selected.brand, selected.colorCode, selected.sku]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
+                <Text style={styles.body}>{productVariantLabel(selected)}</Text>
               </View>
             </View>
             <View style={styles.metrics}>

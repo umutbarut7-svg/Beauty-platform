@@ -25,6 +25,7 @@ import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { COLOR_CODE, QUANTITY } from "./inventory-quantities.js";
+import { normalizeProductVariant } from "@beauty-platform/types";
 import type {
   AppointmentConsumptionDto,
   ImportProductsDto,
@@ -439,22 +440,37 @@ export class InventoryService {
       if (p.openingQuantity !== undefined)
         this.quantity(p.openingQuantity, p.unit);
     }
-    const products = dto.products.map((p) => ({
-      ...p,
-      sku: p.sku.toUpperCase(),
-      name: p.name.trim(),
-      brand: p.brand?.trim(),
-      ...(p.colorCode !== undefined
-        ? { colorCode: this.colorCode(p.colorCode) }
-        : {}),
-      ...(p.packageNetQuantity !== undefined
-        ? { packageNetQuantity: this.packageNet(p.packageNetQuantity, p.unit) }
-        : {}),
-      description: p.description?.trim(),
-      price: new Prisma.Decimal(p.price).toFixed(2),
-      lowStockThreshold: this.quantity(p.lowStockThreshold, p.unit).toString(),
-      isPublic: p.isPublic ?? false,
-    }));
+    const products = dto.products.map((p) => {
+      const { modelName, seriesName, lengthCm, ...base } = p;
+      let variant: ReturnType<typeof normalizeProductVariant>;
+      try {
+        variant = normalizeProductVariant({ modelName, seriesName, lengthCm });
+      } catch {
+        throw new BadRequestException("Invalid product variant");
+      }
+      return {
+        ...base,
+        ...variant,
+        sku: p.sku.toUpperCase(),
+        name: p.name.trim(),
+        brand: p.brand?.trim(),
+        ...(p.colorCode !== undefined
+          ? { colorCode: this.colorCode(p.colorCode) }
+          : {}),
+        ...(p.packageNetQuantity !== undefined
+          ? {
+              packageNetQuantity: this.packageNet(p.packageNetQuantity, p.unit),
+            }
+          : {}),
+        description: p.description?.trim(),
+        price: new Prisma.Decimal(p.price).toFixed(2),
+        lowStockThreshold: this.quantity(
+          p.lowStockThreshold,
+          p.unit,
+        ).toString(),
+        isPublic: p.isPublic ?? false,
+      };
+    });
     if (
       products.some((p) => !p.name) ||
       new Set(products.map((p) => p.sku)).size !== products.length

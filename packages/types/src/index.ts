@@ -307,6 +307,10 @@ export * as businessInventory from "./business-inventory.js";
 export * as businessAppointments from "./business-appointments.js";
 
 export { parseProductRows } from "./product-import.js";
+export {
+  normalizeProductVariant,
+  productVariantLabel,
+} from "./product-variant.js";
 
 export * as businessSchedule from "./business-schedule.js";
 

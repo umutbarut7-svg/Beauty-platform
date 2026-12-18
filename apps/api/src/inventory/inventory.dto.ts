@@ -56,6 +56,9 @@ export class ProductInput {
   @IsString() @MinLength(1) @MaxLength(120) name!: string;
   @IsOptional() @IsString() @MaxLength(120) brand?: string;
   @IsOptional() @IsString() @Matches(COLOR_CODE) colorCode?: string;
+  @IsOptional() @IsString() @MaxLength(80) modelName?: string;
+  @IsOptional() @IsString() @MaxLength(80) seriesName?: string;
+  @IsOptional() @IsString() @MaxLength(12) lengthCm?: string;
   @IsOptional()
   @IsString()
   @Matches(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$|^$/)

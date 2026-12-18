@@ -8,6 +8,9 @@ export interface CatalogProduct {
   name: string;
   brand: string | null;
   colorCode?: string | null;
+  modelName?: string | null;
+  seriesName?: string | null;
+  lengthCm?: string | null;
   packageNetQuantity?: string | null;
   description: string | null;
   price: string;
@@ -43,6 +46,9 @@ export interface ProductImportRow {
   name: string;
   brand?: string;
   colorCode?: string;
+  modelName?: string;
+  seriesName?: string;
+  lengthCm?: string;
   packageNetQuantity?: string;
   price: string;
   currency: string;

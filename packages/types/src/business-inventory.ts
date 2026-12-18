@@ -7,6 +7,7 @@ import type {
 } from "./mvp-inventory.js";
 import { object, resourceId, currencyCode } from "./finance/financial-cash.js";
 import { parseProductRows, parseSupplyOpening } from "./product-import.js";
+import { normalizeProductVariant } from "./product-variant.js";
 type Api = Pick<MvpApiClient, "request">;
 const decimal = (v: unknown): string => {
   if (typeof v !== "string" || !/^\d{1,16}(?:\.\d{1,3})?$/.test(v))
@@ -73,6 +74,11 @@ export function parseProduct(
     ...(p.colorCode !== undefined
       ? { colorCode: optional(p.colorCode, 40) }
       : {}),
+    ...normalizeProductVariant({
+      modelName: p.modelName ?? undefined,
+      seriesName: p.seriesName ?? undefined,
+      lengthCm: p.lengthCm ?? undefined,
+    }),
     ...(p.packageNetQuantity !== undefined
       ? {
           packageNetQuantity:

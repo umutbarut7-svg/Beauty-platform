@@ -2440,6 +2440,27 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         "Existing\tClient\t\t\tSADECE_CRM",
       ),
     ).rejects.toThrow(/çakışma/);
+    await expect(
+      client.request(base + "/products/import", "POST", {
+        idempotencyKey: randomUUID(),
+        products: [
+          {
+            sku: "VARIANT-INVALID",
+            name: "Synthetic invalid",
+            price: "1",
+            currency: "TRY",
+            unit: "UNIT",
+            lowStockThreshold: "0",
+            lengthCm: "65-50",
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(
+      await db.catalogProduct.count({
+        where: { businessId, sku: "VARIANT-INVALID" },
+      }),
+    ).toBe(0);
     // Confirmed net package quantity and measured partial contents. No real
     // costs, no inferred per-variant count and no fractional sealed packages.
     const pack = await client.request<{ ids: string[] }>(
@@ -2451,6 +2472,9 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
           {
             sku: "PACK-TEST",
             name: "Synthetic tube",
+            modelName: "Synthetic model",
+            seriesName: "Synthetic series",
+            lengthCm: "50–65",
             price: "1",
             currency: "TRY",
             unit: "G",
@@ -2461,6 +2485,14 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       },
     );
     const packId = pack.ids[0]!;
+    expect(
+      await db.catalogProduct.findUniqueOrThrow({ where: { id: packId } }),
+    ).toMatchObject({
+      businessId,
+      modelName: "Synthetic model",
+      seriesName: "Synthetic series",
+      lengthCm: "50-65",
+    });
     const path = base + "/products/" + packId + "/movements";
     const command = {
       expectedRevision: 0,
