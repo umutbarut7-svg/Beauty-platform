@@ -4,6 +4,10 @@ import { lstat, open, realpath, unlink } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import sharp from "sharp";
 import type { VisualArea } from "@beauty-platform/types";
+import {
+  APPEARANCE_ALGORITHM,
+  appearanceDescriptor,
+} from "./visual-appearance-descriptor.js";
 import { reviewReferenceManifest } from "./visual-reference-library.js";
 
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
@@ -278,7 +282,14 @@ export async function preflightVisualReferenceBundle(input: {
       ).toString("utf8"),
     );
     const reviewed = reviewReferenceManifest(manifest, input.area);
-    const { entries } = manifest as { entries: ReviewedEntry[] };
+    const { entries, appearanceIndex } = manifest as {
+      entries: ReviewedEntry[];
+      appearanceIndex?: {
+        validationIndexSha256: string;
+        evaluationEvidenceSha256: string;
+        descriptors: { id: string; values: number[] }[];
+      };
+    };
     // Only hashes of an independently held, non-personal holdout set.
     // No reference image belonging to that exact-byte set is admitted here.
     const exclusionBytes = await readPrivate(
@@ -289,7 +300,22 @@ export async function preflightVisualReferenceBundle(input: {
       JSON.parse(exclusionBytes.toString("utf8")),
       input.area,
     );
-    if (input.requireDecodedPixelIndex && !exclusions.pixels) throw reject();
+    if (
+      (input.requireDecodedPixelIndex || appearanceIndex) &&
+      !exclusions.pixels
+    )
+      throw reject();
+    if (
+      appearanceIndex &&
+      (digest(exclusionBytes) !== appearanceIndex.validationIndexSha256 ||
+        digest(
+          await readPrivate(
+            join(root, "appearance-evaluation.bin"),
+            MAX_DOCUMENT_BYTES,
+          ),
+        ) !== appearanceIndex.evaluationEvidenceSha256)
+    )
+      throw reject();
     const seenPixels = new Set<string>();
     for (const entry of entries) {
       if (exclusions.bytes.has(entry.assetSha256)) throw reject();
@@ -308,6 +334,14 @@ export async function preflightVisualReferenceBundle(input: {
         );
         if (digest(evidence) !== entry[field]) throw reject();
       }
+      if (appearanceIndex) {
+        const actual = await appearanceDescriptor(input.area, asset);
+        const expected = appearanceIndex.descriptors.find(
+          (row) => row.id === entry.id,
+        )?.values;
+        if (!actual || JSON.stringify(actual) !== JSON.stringify(expected))
+          throw reject();
+      }
     }
     return {
       status: exclusions.pixels
@@ -319,6 +353,7 @@ export async function preflightVisualReferenceBundle(input: {
       validationIndexSha256: digest(exclusionBytes),
       exactHoldoutDigestOverlap: false,
       decodedPixelOverlapChecked: !!exclusions.pixels,
+      ...(appearanceIndex ? { appearanceDescriptorsVerified: true } : {}),
       humanReviewVerified: false,
       independentQualityValidated: false,
       releaseApproved: false,
@@ -327,6 +362,140 @@ export async function preflightVisualReferenceBundle(input: {
   } catch {
     // Filesystem/decoder/JSON errors may contain paths, content or identifiers.
     // Never emit them or individual references in console or CI logs.
+    throw reject();
+  }
+}
+
+// Local preparation only. Old label permission is insufficient. A separately
+// authorized, owner-only proof bundle must cover every exact source entry.
+// The resulting draft contains no images, source addresses or quality claims;
+// the independent reviewer must evaluate, calibrate and approve a new release.
+export async function prepareVisualAppearanceDraft(input: {
+  directory: string;
+  repository: string;
+  area: VisualArea;
+}) {
+  try {
+    const checked = await preflightVisualReferenceBundle({
+      ...input,
+      requireDecodedPixelIndex: true,
+    });
+    const root = await privateDir(input.directory);
+    const doc = JSON.parse(
+      (
+        await readPrivate(join(root, "manifest.json"), MAX_DOCUMENT_BYTES)
+      ).toString("utf8"),
+    );
+    if (
+      Object.hasOwn(doc, "appearanceIndex") ||
+      reviewReferenceManifest(doc, input.area).revision !== checked.revision
+    )
+      throw reject();
+    const authorization = JSON.parse(
+      (
+        await readPrivate(
+          join(root, "appearance-authorization.json"),
+          MAX_DOCUMENT_BYTES,
+        )
+      ).toString("utf8"),
+    );
+    const entries = doc.entries as ReviewedEntry[];
+    if (
+      !authorization ||
+      Object.keys(authorization).sort().join(",") !==
+        "area,entries,permission,referenceRevision" ||
+      authorization.area !== input.area ||
+      authorization.referenceRevision !== checked.revision ||
+      authorization.permission !==
+        "NONIDENTIFYING_APPEARANCE_FEATURES_REVIEWED" ||
+      !Array.isArray(authorization.entries) ||
+      authorization.entries.length !== entries.length
+    )
+      throw reject();
+    const proofs = new Map<
+      string,
+      { permissionEvidenceSha256: string; privacyEvidenceSha256: string }
+    >();
+    for (const row of authorization.entries) {
+      if (
+        !row ||
+        Object.keys(row).sort().join(",") !==
+          "id,permissionEvidenceSha256,privacyEvidenceSha256" ||
+        typeof row.id !== "string" ||
+        !entries.some((entry) => entry.id === row.id) ||
+        proofs.has(row.id) ||
+        !/^[a-f0-9]{64}$/.test(row.permissionEvidenceSha256) ||
+        !/^[a-f0-9]{64}$/.test(row.privacyEvidenceSha256)
+      )
+        throw reject();
+      proofs.set(row.id, row);
+    }
+    const descriptors = [];
+    for (const entry of entries) {
+      const dir = await privateDir(join(root, entry.id));
+      if (dir !== join(root, entry.id)) throw reject();
+      const proof = proofs.get(entry.id)!;
+      if (
+        digest(
+          await readPrivate(
+            join(dir, "appearance-permission.bin"),
+            MAX_DOCUMENT_BYTES,
+          ),
+        ) !== proof.permissionEvidenceSha256 ||
+        digest(
+          await readPrivate(
+            join(dir, "appearance-privacy.bin"),
+            MAX_DOCUMENT_BYTES,
+          ),
+        ) !== proof.privacyEvidenceSha256
+      )
+        throw reject();
+      const bytes = await readPrivate(join(dir, "asset.bin"), MAX_ASSET_BYTES);
+      if (digest(bytes) !== entry.assetSha256) throw reject();
+      const values = await appearanceDescriptor(input.area, bytes);
+      if (!values) throw reject();
+      descriptors.push({ id: entry.id, values });
+    }
+    const draft = Buffer.from(
+      JSON.stringify({
+        dataset: "REFERENCE_APPEARANCE_DRAFT",
+        area: input.area,
+        referenceRevision: checked.revision,
+        validationIndexSha256: checked.validationIndexSha256,
+        algorithm: APPEARANCE_ALGORITHM,
+        descriptors,
+        releaseApproved: false,
+        independentQualityValidated: false,
+      }),
+    );
+    const path = join(root, "appearance-draft.json");
+    const file = await open(
+      path,
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        constants.O_EXCL |
+        constants.O_NOFOLLOW,
+      0o600,
+    );
+    try {
+      await file.writeFile(draft);
+      await file.sync();
+    } catch (error) {
+      await file.close();
+      await unlink(path);
+      throw error;
+    }
+    await file.close();
+    return {
+      status: "APPEARANCE_DRAFT_PREPARED" as const,
+      area: input.area,
+      referenceCount: descriptors.length,
+      humanReviewVerified: false,
+      independentQualityValidated: false,
+      releaseApproved: false,
+      providerValidated: false,
+    };
+  } catch {
     throw reject();
   }
 }

@@ -1,3 +1,12 @@
+import { createHash } from "node:crypto";
+import sharp from "sharp";
+import {
+  APPEARANCE_ALGORITHM,
+  APPEARANCE_NOTICE,
+  appearanceDescriptor,
+  appearanceDistance,
+  validAppearanceDescriptor,
+} from "./visual-appearance-descriptor.js";
 import { afterEach, expect, it, vi } from "vitest";
 import type { VisualArea } from "@beauty-platform/types";
 import { MetricsService } from "../../infrastructure/metrics.service.js";
@@ -6,6 +15,7 @@ import {
   loadVisualReference,
   referenceForDispatch,
   reviewReferenceManifest,
+  selectAppearanceReference,
 } from "./visual-reference-library.js";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -198,5 +208,154 @@ it.each(["HAIR", "SKIN", "NAIL"] as const)(
       provider.analyzeForActor({ ...input, reference }, { actorId: "owner" }),
     ).rejects.toThrow("AI_COST_ADMISSION_REQUIRED");
     expect(transport).toHaveBeenCalledTimes(1);
+  },
+);
+
+// Synthetic patterns, never customer images, licenses or validated labels.
+async function pattern(kind: "stripes" | "checks") {
+  const data = Buffer.alloc(64 * 64 * 3);
+  for (let y = 0; y < 64; y++)
+    for (let x = 0; x < 64; x++) {
+      const value = (kind === "stripes" ? Math.floor(x / 8) % 2 : (x + y) % 2)
+        ? 200
+        : 40;
+      data.fill(value, (y * 64 + x) * 3, (y * 64 + x + 1) * 3);
+    }
+  return sharp(data, { raw: { width: 64, height: 64, channels: 3 } })
+    .png()
+    .toBuffer();
+}
+
+it.each(["HAIR", "SKIN", "NAIL"] as const)(
+  "retrieves only locally similar %s references using separately accepted policy",
+  async (area) => {
+    const doc = fixture(area);
+    const stripes = await pattern("stripes"),
+      checks = await pattern("checks");
+    const a = (await appearanceDescriptor(area, stripes))!;
+    const b = (await appearanceDescriptor(area, checks))!;
+    expect(validAppearanceDescriptor(area, a)).toBe(true);
+    expect(validAppearanceDescriptor(area, b)).toBe(true);
+    expect(appearanceDistance(area, a, a)).toBe(0);
+    expect(appearanceDistance(area, a, b)).toBeGreaterThan(0.1);
+    const otherTags = {
+      HAIR: "straight texture",
+      SKIN: "cosmetic hydration context",
+      NAIL: "polish appearance",
+    };
+    const notice = APPEARANCE_NOTICE;
+    const policyVersion = "synthetic-appearance-v2",
+      noticeHash = createHash("sha256").update(notice).digest("hex");
+    const index = {
+      algorithm: APPEARANCE_ALGORITHM,
+      validationIndexSha256: "1".repeat(64),
+      evaluationEvidenceSha256: "2".repeat(64),
+      policyVersion,
+      noticeHash,
+      maxDistance: 0.1,
+      descriptors: [
+        { id: "fixture", values: a },
+        { id: "other", values: b },
+      ],
+    };
+    const first = {
+      ...doc.entries[0]!,
+      permission: "NONIDENTIFYING_APPEARANCE_FEATURES_REVIEWED",
+    };
+    const indexed = {
+      ...doc,
+      entries: [
+        first,
+        {
+          ...first,
+          id: "other",
+          assetSha256: "9".repeat(64),
+          tags: [otherTags[area]],
+        },
+      ],
+      appearanceIndex: index,
+    };
+    const reviewed = reviewReferenceManifest(indexed, area);
+    const prefix = area === "HAIR" ? "MVP_PHOTO_" : "MVP_" + area + "_PHOTO_";
+    for (const [key, value] of Object.entries({
+      [prefix + "POLICY_REVIEWED"]: "true",
+      [prefix + "POLICY_VERSION"]: policyVersion,
+      [prefix + "NOTICE"]: notice,
+      [prefix + "RETENTION_HOURS"]: "24",
+      [prefix + "AUDIT_RETENTION_DAYS"]: "30",
+      ["MVP_VISUAL_" + area + "_REFERENCE_DIGEST"]: reviewed.revision,
+    }))
+      vi.stubEnv(key, value);
+    expect(reviewed.tags).toEqual([]);
+    expect(() =>
+      reviewReferenceManifest({ ...indexed, entries: doc.entries }, area),
+    ).toThrow();
+    expect(() =>
+      reviewReferenceManifest(
+        {
+          ...indexed,
+          appearanceIndex: {
+            ...index,
+            descriptors: [
+              { id: "fixture", values: a },
+              { id: "fixture", values: b },
+            ],
+          },
+        },
+        area,
+      ),
+    ).toThrow();
+    const consent = { policyVersion, noticeHash };
+    await expect(
+      selectAppearanceReference(reviewed, stripes, consent),
+    ).rejects.toThrow();
+    const admitted = await loadVisualReference(dbFor(indexed) as never, area);
+    expect(() => referenceForDispatch(area, admitted, stripes)).toThrow();
+    await expect(
+      selectAppearanceReference(admitted, stripes, {
+        ...consent,
+        policyVersion: "old",
+      }),
+    ).rejects.toThrow();
+    await expect(
+      selectAppearanceReference(admitted, stripes, {
+        ...consent,
+        noticeHash: "0".repeat(64),
+      }),
+    ).rejects.toThrow();
+    const stripeMatch = await selectAppearanceReference(
+      admitted,
+      stripes,
+      consent,
+    );
+    expect(referenceForDispatch(area, stripeMatch, stripes)).toEqual([
+      tags[area],
+    ]);
+    expect(Object.keys(stripeMatch!).sort()).toEqual([
+      "area",
+      "revision",
+      "tags",
+    ]);
+    expect(() => referenceForDispatch(area, stripeMatch, checks)).toThrow();
+    const checkMatch = await selectAppearanceReference(
+      admitted,
+      checks,
+      consent,
+    );
+    expect(referenceForDispatch(area, checkMatch, checks)).toEqual([
+      otherTags[area],
+    ]);
+    const malformed = Buffer.from("not an image");
+    const abstention = await selectAppearanceReference(
+      admitted,
+      malformed,
+      consent,
+    );
+    expect(referenceForDispatch(area, abstention, malformed)).toBeUndefined();
+    expect(abstention?.revision).toBe(reviewed.revision);
+    vi.stubEnv(prefix + "NOTICE", "Unrelated photo notice");
+    await expect(
+      selectAppearanceReference(admitted, stripes, consent),
+    ).rejects.toThrow();
   },
 );

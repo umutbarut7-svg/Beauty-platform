@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { ServiceUnavailableException } from "@nestjs/common";
 import type { VisualArea } from "@beauty-platform/types";
+import {
+  APPEARANCE_ALGORITHM,
+  APPEARANCE_NOTICE,
+  appearanceDescriptor,
+  appearanceDistance,
+  validAppearanceDescriptor,
+} from "./visual-appearance-descriptor.js";
+import { photoPolicy } from "./provider-config.js";
 import type { PrismaService } from "../../database/prisma.service.js";
 
 const tagSets = {
@@ -80,6 +88,18 @@ function tagsFor(area: VisualArea) {
   return new Set<string>(tagSets[area]);
 }
 const admitted = new WeakSet<object>();
+type AppearanceIndex = {
+  policyVersion: string;
+  noticeHash: string;
+  maxDistance: number;
+  descriptors: ReadonlyArray<{
+    id: string;
+    values: readonly number[];
+    tags: readonly string[];
+  }>;
+};
+const indices = new WeakMap<object, AppearanceIndex>();
+const selected = new WeakMap<object, string>();
 export type ReviewedVisualReference = Readonly<{
   area: VisualArea;
   revision: string;
@@ -93,7 +113,15 @@ export function reviewReferenceManifest(
   raw: unknown,
   area: VisualArea,
 ): ReviewedVisualReference {
-  const doc = object(raw, ["dataset", "area", "version", "entries"]);
+  const featureIndex =
+    !!raw && typeof raw === "object" && Object.hasOwn(raw, "appearanceIndex");
+  const doc = object(raw, [
+    "dataset",
+    "area",
+    "version",
+    "entries",
+    ...(featureIndex ? ["appearanceIndex"] : []),
+  ]);
   if (
     doc.dataset !== "REFERENCE" ||
     doc.area !== area ||
@@ -107,6 +135,7 @@ export function reviewReferenceManifest(
   const tags = new Set<string>();
   const ids = new Set<string>();
   const assetDigests = new Set<string>();
+  const entryTags = new Map<string, readonly string[]>();
   for (const item of doc.entries as unknown[]) {
     const e = object(item, [
       "id",
@@ -140,7 +169,10 @@ export function reviewReferenceManifest(
       !hash(e.expertReviewSha256) ||
       !opaque(e.expertRef) ||
       e.purpose !== "COSMETIC_CONTEXT" ||
-      e.permission !== "NONIDENTIFYING_LABELS_REVIEWED" ||
+      e.permission !==
+        (featureIndex
+          ? "NONIDENTIFYING_APPEARANCE_FEATURES_REVIEWED"
+          : "NONIDENTIFYING_LABELS_REVIEWED") ||
       !Array.isArray(e.tags) ||
       !e.tags.length ||
       e.tags.length > 4 ||
@@ -149,14 +181,67 @@ export function reviewReferenceManifest(
     )
       throw deny();
     ids.add(e.id);
+    entryTags.set(e.id, Object.freeze([...(e.tags as string[])]));
     assetDigests.add(e.assetSha256);
     for (const tag of e.tags as string[]) tags.add(tag);
   }
-  return Object.freeze({
+  const reviewed = Object.freeze({
     area,
     revision: createHash("sha256").update(sortedJson(doc)).digest("hex"),
-    tags: Object.freeze([...tags].sort()),
+    tags: Object.freeze(featureIndex ? [] : [...tags].sort()),
   });
+  if (featureIndex) {
+    const index = object(doc.appearanceIndex, [
+      "algorithm",
+      "validationIndexSha256",
+      "evaluationEvidenceSha256",
+      "policyVersion",
+      "noticeHash",
+      "maxDistance",
+      "descriptors",
+    ]);
+    if (
+      index.algorithm !== APPEARANCE_ALGORITHM ||
+      !hash(index.validationIndexSha256) ||
+      !hash(index.evaluationEvidenceSha256) ||
+      !opaque(index.policyVersion) ||
+      !hash(index.noticeHash) ||
+      typeof index.maxDistance !== "number" ||
+      !Number.isFinite(index.maxDistance) ||
+      index.maxDistance < 0 ||
+      index.maxDistance > 1 ||
+      !Array.isArray(index.descriptors) ||
+      index.descriptors.length !== ids.size
+    )
+      throw deny();
+    const seen = new Set<string>();
+    const descriptors = index.descriptors.map((item: unknown) => {
+      const row = object(item, ["id", "values"]);
+      if (
+        !opaque(row.id) ||
+        !entryTags.has(row.id) ||
+        seen.has(row.id) ||
+        !validAppearanceDescriptor(area, row.values)
+      )
+        throw deny();
+      seen.add(row.id);
+      return Object.freeze({
+        id: row.id,
+        values: Object.freeze([...row.values]),
+        tags: entryTags.get(row.id)!,
+      });
+    });
+    indices.set(
+      reviewed,
+      Object.freeze({
+        policyVersion: index.policyVersion,
+        noticeHash: index.noticeHash,
+        maxDistance: index.maxDistance,
+        descriptors: Object.freeze(descriptors),
+      }),
+    );
+  }
+  return reviewed;
 }
 function configuredDigest(area: VisualArea) {
   return process.env["MVP_VISUAL_" + area + "_REFERENCE_DIGEST"];
@@ -186,9 +271,58 @@ export async function loadVisualReference(
   admitted.add(reviewed);
   return reviewed;
 }
+// Reuse the exact separately reviewed consent notice, never the old label-only
+// permission implicitly. The customer descriptor is ephemeral and never logged,
+// persisted, returned or sent to the provider.
+export async function selectAppearanceReference(
+  context: ReviewedVisualReference | undefined,
+  jpeg: Buffer,
+  consent: { policyVersion: string; noticeHash: string } | undefined,
+) {
+  if (!context) return undefined;
+  const index = indices.get(context);
+  if (!index) return context;
+  const policy = photoPolicy(context.area);
+  if (
+    !admitted.has(context) ||
+    context.revision !== configuredDigest(context.area) ||
+    !policy?.notice.includes(APPEARANCE_NOTICE) ||
+    policy.version !== index.policyVersion ||
+    createHash("sha256").update(policy.notice).digest("hex") !==
+      index.noticeHash ||
+    consent?.policyVersion !== index.policyVersion ||
+    consent.noticeHash !== index.noticeHash
+  )
+    throw deny();
+  const values = await appearanceDescriptor(context.area, jpeg);
+  const closest = values
+    ? index.descriptors
+        .map((row) => ({
+          row,
+          distance: appearanceDistance(context.area, row.values, values),
+        }))
+        .filter((item) => item.distance <= index.maxDistance)
+        .sort(
+          (a, b) =>
+            a.distance - b.distance || a.row.id.localeCompare(b.row.id, "en"),
+        )
+        .slice(0, 3)
+    : [];
+  const result = Object.freeze({
+    area: context.area,
+    revision: context.revision,
+    tags: Object.freeze(
+      [...new Set(closest.flatMap((item) => item.row.tags))].sort(),
+    ),
+  });
+  admitted.add(result);
+  selected.set(result, createHash("sha256").update(jpeg).digest("hex"));
+  return result;
+}
 export function referenceForDispatch(
   area: VisualArea,
   context?: ReviewedVisualReference,
+  jpeg?: Buffer,
 ) {
   if (!context) {
     if (configuredDigest(area)) throw deny();
@@ -199,10 +333,15 @@ export function referenceForDispatch(
     context.area !== area ||
     !hash(context.revision) ||
     context.revision !== configuredDigest(area) ||
-    !context.tags.length ||
+    indices.has(context) ||
+    (selected.has(context) &&
+      (!jpeg ||
+        selected.get(context) !==
+          createHash("sha256").update(jpeg).digest("hex"))) ||
+    (!selected.has(context) && !context.tags.length) ||
     new Set(context.tags).size !== context.tags.length ||
     context.tags.some((tag) => !tagsFor(area).has(tag))
   )
     throw deny();
-  return context.tags;
+  return context.tags.length ? context.tags : undefined;
 }

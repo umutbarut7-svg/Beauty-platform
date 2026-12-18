@@ -400,7 +400,11 @@ export class OpenAiBeautyProvider {
       )
         throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
     }
-    const referenceTags = referenceForDispatch(area, input.reference);
+    const referenceTags = referenceForDispatch(
+      area,
+      input.reference,
+      input.jpeg,
+    );
     const instructions =
       areaInstructions(area) +
       (referenceTags

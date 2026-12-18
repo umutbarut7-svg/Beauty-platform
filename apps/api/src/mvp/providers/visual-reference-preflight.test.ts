@@ -15,10 +15,15 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { afterEach, expect, it } from "vitest";
 import type { VisualArea } from "@beauty-platform/types";
+import {
+  APPEARANCE_ALGORITHM,
+  appearanceDescriptor,
+} from "./visual-appearance-descriptor.js";
 import { reviewReferenceManifest } from "./visual-reference-library.js";
 import {
   preflightVisualReferenceBundle,
   buildVisualValidationIndex,
+  prepareVisualAppearanceDraft,
 } from "./visual-reference-preflight.js";
 
 const roots: string[] = [];
@@ -374,4 +379,159 @@ it("rejects unverified holdout bytes and duplicate decoded pixels without creati
     "VISUAL_REFERENCE_PREFLIGHT_REJECTED",
   );
   await expect(stat(indexPath)).rejects.toThrow();
+});
+
+it("binds locally decoded appearance descriptors and separate evaluation evidence to the reviewed manifest", async () => {
+  const f = await fixture();
+  const pixels = Buffer.alloc(64 * 64 * 3);
+  for (let i = 0; i < pixels.length; i += 3)
+    pixels.fill(Math.floor(i / 24) % 2 ? 200 : 40, i, i + 3);
+  const asset = await sharp(pixels, {
+    raw: { width: 64, height: 64, channels: 3 },
+  })
+    .png()
+    .toBuffer();
+  const descriptor = (await appearanceDescriptor(f.area, asset))!;
+  expect(descriptor).toBeDefined();
+  await privateFile(join(f.entryDir, "asset.bin"), asset);
+  const exclusions = Buffer.from(
+    JSON.stringify({
+      dataset: "VALIDATION",
+      area: f.area,
+      assetSha256: ["f".repeat(64)],
+      decodedPixelSha256: ["e".repeat(64)],
+    }),
+  );
+  const evidence = Buffer.from("synthetic independent evaluation fixture only");
+  await privateFile(
+    join(f.directory, "validation-exclusions.json"),
+    exclusions,
+  );
+  await privateFile(join(f.directory, "appearance-evaluation.bin"), evidence);
+  const manifest = {
+    ...f.manifest,
+    entries: [
+      {
+        ...f.manifest.entries[0]!,
+        assetSha256: hash(asset),
+        permission: "NONIDENTIFYING_APPEARANCE_FEATURES_REVIEWED",
+      },
+    ],
+    appearanceIndex: {
+      algorithm: APPEARANCE_ALGORITHM,
+      validationIndexSha256: hash(exclusions),
+      evaluationEvidenceSha256: hash(evidence),
+      policyVersion: "synthetic-v2",
+      noticeHash: "d".repeat(64),
+      maxDistance: 0.1,
+      descriptors: [{ id: f.manifest.entries[0]!.id, values: descriptor }],
+    },
+  };
+  const save = () =>
+    privateFile(join(f.directory, "manifest.json"), JSON.stringify(manifest));
+  await save();
+  expect(await f.check()).toMatchObject({
+    appearanceDescriptorsVerified: true,
+    independentQualityValidated: false,
+    releaseApproved: false,
+    providerValidated: false,
+  });
+  await privateFile(join(f.directory, "appearance-evaluation.bin"), "altered");
+  await expect(f.check()).rejects.toThrow(
+    "VISUAL_REFERENCE_PREFLIGHT_REJECTED",
+  );
+  await privateFile(join(f.directory, "appearance-evaluation.bin"), evidence);
+  manifest.appearanceIndex.descriptors[0]!.values = [
+    8064, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4096,
+  ];
+  await save();
+  await expect(f.check()).rejects.toThrow(
+    "VISUAL_REFERENCE_PREFLIGHT_REJECTED",
+  );
+  manifest.appearanceIndex.descriptors[0]!.values = descriptor;
+  await save();
+  await f.saveExclusions(["f".repeat(64)]);
+  await expect(f.check()).rejects.toThrow(
+    "VISUAL_REFERENCE_PREFLIGHT_REJECTED",
+  );
+});
+
+it("prepares an exclusive private feature draft only with separately bound permission and privacy proofs", async () => {
+  const f = await fixture();
+  const pixels = Buffer.alloc(64 * 64 * 3);
+  for (let i = 0; i < pixels.length; i += 3)
+    pixels.fill(Math.floor(i / 24) % 2 ? 200 : 40, i, i + 3);
+  const asset = await sharp(pixels, {
+    raw: { width: 64, height: 64, channels: 3 },
+  })
+    .png()
+    .toBuffer();
+  f.manifest.entries[0]!.assetSha256 = hash(asset);
+  await privateFile(join(f.entryDir, "asset.bin"), asset);
+  await f.saveManifest();
+  await privateFile(
+    join(f.directory, "validation-exclusions.json"),
+    JSON.stringify({
+      dataset: "VALIDATION",
+      area: f.area,
+      assetSha256: ["f".repeat(64)],
+      decodedPixelSha256: ["e".repeat(64)],
+    }),
+  );
+  const prepare = () => prepareVisualAppearanceDraft(f);
+  await expect(prepare()).rejects.toThrow(
+    "VISUAL_REFERENCE_PREFLIGHT_REJECTED",
+  );
+  const permission = Buffer.from("synthetic feature permission"),
+    privacy = Buffer.from("synthetic privacy fixture");
+  await privateFile(join(f.entryDir, "appearance-permission.bin"), permission);
+  await privateFile(join(f.entryDir, "appearance-privacy.bin"), privacy);
+  const auth = {
+    area: f.area,
+    referenceRevision: reviewReferenceManifest(f.manifest, f.area).revision,
+    permission: "NONIDENTIFYING_APPEARANCE_FEATURES_REVIEWED",
+    entries: [
+      {
+        id: f.manifest.entries[0]!.id,
+        permissionEvidenceSha256: hash(permission),
+        privacyEvidenceSha256: hash(privacy),
+      },
+    ],
+  };
+  await privateFile(
+    join(f.directory, "appearance-authorization.json"),
+    JSON.stringify(auth),
+  );
+  await privateFile(join(f.entryDir, "appearance-privacy.bin"), "changed");
+  await expect(prepare()).rejects.toThrow(
+    "VISUAL_REFERENCE_PREFLIGHT_REJECTED",
+  );
+  await privateFile(join(f.entryDir, "appearance-privacy.bin"), privacy);
+  expect(await prepare()).toEqual({
+    status: "APPEARANCE_DRAFT_PREPARED",
+    area: f.area,
+    referenceCount: 1,
+    humanReviewVerified: false,
+    independentQualityValidated: false,
+    releaseApproved: false,
+    providerValidated: false,
+  });
+  const draftPath = join(f.directory, "appearance-draft.json");
+  expect((await stat(draftPath)).mode & 0o777).toBe(0o600);
+  const draft = await readFile(draftPath, "utf8");
+  expect(JSON.parse(draft)).toMatchObject({
+    dataset: "REFERENCE_APPEARANCE_DRAFT",
+    descriptors: [
+      {
+        id: f.manifest.entries[0]!.id,
+        values: await appearanceDescriptor(f.area, asset),
+      },
+    ],
+    releaseApproved: false,
+  });
+  expect(draft).not.toContain("example.test");
+  await expect(prepare()).rejects.toThrow(
+    "VISUAL_REFERENCE_PREFLIGHT_REJECTED",
+  );
+  expect(await readFile(draftPath, "utf8")).toBe(draft);
 });

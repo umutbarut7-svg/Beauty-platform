@@ -34,7 +34,10 @@ import {
   visionModel,
 } from "./providers/provider-config.js";
 import { providerCostContext } from "./providers/provider-cost-context.js";
-import { loadVisualReference } from "./providers/visual-reference-library.js";
+import {
+  loadVisualReference,
+  selectAppearanceReference,
+} from "./providers/visual-reference-library.js";
 import type { PhotoConsentDto, VisualSessionDto } from "./visual.dto.js";
 
 type VisualSessionSummaryRow = {
@@ -734,11 +737,30 @@ export class VisualService {
         photo.mime,
         true,
       );
-      const reference = await loadVisualReference(this.db, area);
+      const release = await loadVisualReference(this.db, area);
       // Storage, sanitization and reference review can finish after withdrawal.
       // Re-check the customer consent immediately before disclosure.
-      if (!(await this.activePhoto(user.id, session.photoId, this.db, area)))
-        throw new NotFoundException("PHOTO_UNAVAILABLE");
+      const fresh = await this.activePhoto(
+        user.id,
+        session.photoId,
+        this.db,
+        area,
+      );
+      if (!fresh) throw new NotFoundException("PHOTO_UNAVAILABLE");
+      const reference = await selectAppearanceReference(
+        release,
+        jpeg,
+        fresh.consent,
+      );
+      if (
+        reference !== release &&
+        ((await loadVisualReference(this.db, area))?.revision !==
+          reference?.revision ||
+          !(await this.activePhoto(user.id, session.photoId, this.db, area)))
+      )
+        throw new ServiceUnavailableException(
+          "VISUAL_REFERENCE_REVIEW_REQUIRED",
+        );
       const result = await this.ai.analyzeForActor(
         {
           jpeg,
