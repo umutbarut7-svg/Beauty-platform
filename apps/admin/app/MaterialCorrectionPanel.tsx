@@ -3,6 +3,8 @@ import { useRef, useState } from "react";
 import styles from "./material-correction.module.css";
 import {
   ApiError,
+  correctionReviewGroups,
+  materialProductLabel,
   formatMinorUnits,
   confirmMaterialCorrection,
   findMaterialCorrection,
@@ -14,6 +16,119 @@ import {
 } from "@beauty-platform/types";
 
 const units = { G: "g", ML: "ml", UNIT: "adet" };
+export function MaterialCorrectionReview({
+  state,
+  preview,
+}: {
+  state: Pick<MaterialCorrectionHistory, "items">;
+  preview: MaterialCorrectionPreview;
+}) {
+  return (
+    <>
+      {correctionReviewGroups(state, preview).map((group) => (
+        <section
+          key={group.productId}
+          className={styles.stock}
+          aria-label={materialProductLabel(group.item)}
+        >
+          <h6>{materialProductLabel(group.item)}</h6>
+          <ul className={styles.rows}>
+            {group.lines.map(({ line, serviceName }) => (
+              <li key={line.movementId} className={styles.line}>
+                <div>
+                  <span>Sarf</span>
+                  {serviceName && <small>{serviceName}</small>}
+                </div>
+                <div className={styles.amount}>
+                  <strong>
+                    {line.before} → {line.after} {units[line.unit]}
+                  </strong>
+                  <small>
+                    Stok {line.direction === "IN" ? "+" : "−"}
+                    {line.difference} {units[line.unit]}
+                  </small>
+                </div>
+              </li>
+            ))}
+            {group.stock && (
+              <li className={styles.line}>
+                <span>Stok · Önce → Sonra</span>
+                <strong className={styles.amount}>
+                  {group.stock.stockBefore} → {group.stock.stockAfter}{" "}
+                  {units[group.stock.unit]}
+                </strong>
+              </li>
+            )}
+            {group.cost && preview.costPreview?.status === "AVAILABLE" && (
+              <li className={styles.line}>
+                <span>Sarf maliyeti</span>
+                <strong className={styles.amount}>
+                  {formatMinorUnits(
+                    group.cost.beforeMinor,
+                    preview.costPreview.currency,
+                    preview.costPreview.minorUnit,
+                  )}{" "}
+                  →{" "}
+                  {formatMinorUnits(
+                    group.cost.afterMinor,
+                    preview.costPreview.currency,
+                    preview.costPreview.minorUnit,
+                  )}
+                </strong>
+              </li>
+            )}
+            {!group.lines.length && (
+              <li className={styles.note}>Bu ürünün sarfı değişmiyor.</li>
+            )}
+          </ul>
+          {group.stock && !group.stock.available && (
+            <p role="alert" className={styles.notice}>
+              Stok sınırı aşılıyor.
+            </p>
+          )}
+        </section>
+      ))}
+      {preview.costPreview?.status === "AVAILABLE" &&
+        (() => {
+          const cost = preview.costPreview;
+          const money = (value: string) =>
+            formatMinorUnits(value, cost.currency, cost.minorUnit);
+          return (
+            <section
+              className={styles.costTotal}
+              aria-label="Toplam sarf maliyeti"
+            >
+              <p className={styles.note}>
+                Toplam sarf maliyeti · {cost.currency}
+              </p>
+              <strong className={styles.totalAmount}>
+                {money(cost.beforeMinor)} → {money(cost.afterMinor)}
+              </strong>
+              <div className={styles.line}>
+                <span>Maliyet farkı</span>
+                <strong className={styles.amount}>
+                  {money(cost.deltaMinor)}
+                </strong>
+              </div>
+            </section>
+          );
+        })()}
+      {preview.costPreview?.status === "UNAVAILABLE" && (
+        <p role="status" className={styles.note}>
+          Maliyet veya para birimi doğrulanamadı; maliyet toplamı gösterilmiyor.
+        </p>
+      )}
+      <p className={styles.reason}>
+        <strong>Gerekçe:</strong> {preview.reason}
+      </p>
+      <p className={preview.available ? styles.note : styles.notice}>
+        {preview.available
+          ? "İlk fişin maliyetleri ve toplam yuvarlama korunur; tahsilat ve prim değişmez."
+          : "Stok sınırı aşılıyor; bu liste onaylanamaz."}
+      </p>
+    </>
+  );
+}
 export function MaterialCorrectionPanel({
   api,
   businessId,
@@ -167,113 +282,7 @@ export function MaterialCorrectionPanel({
           ) : preview ? (
             <>
               <h6>Onaydan önce kontrol edin</h6>
-              <ul className={styles.rows}>
-                {preview.lines.map((line) => {
-                  const item = state.items.find(
-                    (item) => item.movementId === line.movementId,
-                  );
-                  return (
-                    <li key={line.movementId} className={styles.line}>
-                      <div>
-                        <strong>
-                          {item?.productName}
-                          {item?.colorCode ? " · " + item.colorCode : ""}
-                        </strong>
-                        <small>{item?.serviceName}</small>
-                      </div>
-                      <div className={styles.amount}>
-                        <strong>
-                          {line.before} → {line.after} {units[line.unit]}
-                        </strong>
-                        <small>
-                          Stok {line.direction === "IN" ? "+" : "−"}
-                          {line.difference} {units[line.unit]}
-                        </small>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className={styles.stock}>
-                <h6>Güncel stok → Onay sonrası</h6>
-                <ul className={styles.rows}>
-                  {preview.products.map((product) => (
-                    <li key={product.productId} className={styles.line}>
-                      <span>
-                        {
-                          state.items.find(
-                            (item) => item.productId === product.productId,
-                          )?.productName
-                        }
-                      </span>
-                      <strong className={styles.amount}>
-                        {product.stockBefore} → {product.stockAfter}{" "}
-                        {units[product.unit]}
-                      </strong>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              {preview.costPreview?.status === "AVAILABLE" &&
-                (() => {
-                  const cost = preview.costPreview;
-                  const money = (value: string) =>
-                    formatMinorUnits(value, cost.currency, cost.minorUnit);
-                  return (
-                    <div className={styles.stock}>
-                      <h6>Sarf maliyeti · {cost.currency}</h6>
-                      <ul className={styles.rows}>
-                        {cost.products.map((product) => {
-                          const item = state.items.find(
-                            (item) => item.productId === product.productId,
-                          );
-                          return (
-                            <li key={product.productId} className={styles.line}>
-                              <span>
-                                {item?.productName}
-                                {item?.colorCode ? " · " + item.colorCode : ""}
-                              </span>
-                              <strong className={styles.amount}>
-                                {money(product.beforeMinor)} →{" "}
-                                {money(product.afterMinor)}
-                              </strong>
-                            </li>
-                          );
-                        })}
-                        <li className={styles.line}>
-                          <strong>Toplam</strong>
-                          <strong className={styles.amount}>
-                            {money(cost.beforeMinor)} → {money(cost.afterMinor)}
-                          </strong>
-                        </li>
-                        <li className={styles.line}>
-                          <span>Maliyet farkı</span>
-                          <strong className={styles.amount}>
-                            {money(cost.deltaMinor)}
-                          </strong>
-                        </li>
-                      </ul>
-                      <p className={styles.note}>
-                        İlk fişin kayıtlı maliyetleri. Ürünlere dağıtılan
-                        yuvarlama toplamı korur.
-                      </p>
-                    </div>
-                  );
-                })()}
-              {preview.costPreview?.status === "UNAVAILABLE" && (
-                <p role="status" className={styles.note}>
-                  Maliyet veya para birimi doğrulanamadı; maliyet toplamı
-                  gösterilmiyor.
-                </p>
-              )}
-              <p className={styles.reason}>
-                <strong>Gerekçe:</strong> {preview.reason}
-              </p>
-              <p className={preview.available ? styles.note : styles.notice}>
-                {preview.available
-                  ? "Maliyet ilk fişin birim maliyetiyle güncellenir. Tahsilat ve prim değişmez."
-                  : "Stok sınırı aşılıyor; bu liste onaylanamaz."}
-              </p>
+              <MaterialCorrectionReview state={state} preview={preview} />
               <div className={styles.actions}>
                 <button
                   type="button"
@@ -299,10 +308,7 @@ export function MaterialCorrectionPanel({
                   {state.items.map((line) => (
                     <label className={styles.line} key={line.movementId}>
                       <span>
-                        <strong>
-                          {line.productName}
-                          {line.colorCode ? " · " + line.colorCode : ""}
-                        </strong>
+                        <strong>{materialProductLabel(line)}</strong>
                         <small>{line.serviceName}</small>
                         {line.originalQuantity !== line.quantity && (
                           <small>
@@ -315,8 +321,9 @@ export function MaterialCorrectionPanel({
                           aria-label={
                             line.serviceName +
                             " " +
-                            line.productName +
-                            " yeni miktar"
+                            materialProductLabel(line) +
+                            " yeni miktar, " +
+                            units[line.unit]
                           }
                           inputMode="decimal"
                           disabled={busy}
@@ -385,10 +392,7 @@ export function MaterialCorrectionPanel({
                       return (
                         <li className={styles.line} key={line.movementId}>
                           <span>
-                            <strong>
-                              {item?.productName}
-                              {item?.colorCode ? " · " + item.colorCode : ""}
-                            </strong>
+                            <strong>{materialProductLabel(item)}</strong>
                             <small>{item?.serviceName}</small>
                           </span>
                           <strong className={styles.amount}>

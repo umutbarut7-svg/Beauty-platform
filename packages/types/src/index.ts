@@ -412,6 +412,7 @@ export * as businessWeek from "./business-week.js";
 export * from "./customer-formulas.js";
 
 export * from "./material-corrections.js";
+export * from "./material-correction-review.js";
 
 export * from "./visual-findings.js";
 export * from "./desired-look-comparison.js";
