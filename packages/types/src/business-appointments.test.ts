@@ -28,6 +28,31 @@ const day = {
   nextCursor: null,
 };
 describe("business appointment operations", () => {
+  it("keeps an explicit consultation request scoped to the visit without decoding other notes", () => {
+    const parse = (item: unknown) =>
+      parseAppointmentDay({ ...day, items: [item] }, "a", day.day, day.timezone)
+        .items[0];
+    expect(
+      parse({
+        ...row,
+        requestsExpertConsultation: true,
+        customerNote: "private",
+      }),
+    ).toMatchObject({ requestsExpertConsultation: true });
+    expect(parse({ ...row, customerNote: "private" })).not.toHaveProperty(
+      "customerNote",
+    );
+    expect(() =>
+      parse({ ...row, requestsExpertConsultation: "true" }),
+    ).toThrow();
+    expect(() =>
+      parse({
+        ...row,
+        businessId: "foreign",
+        requestsExpertConsultation: true,
+      }),
+    ).toThrow();
+  });
   it("uses business-local day and rejects foreign rows", () => {
     expect(
       parseAppointmentDay(day, "a", day.day, day.timezone).items[0]?.id,

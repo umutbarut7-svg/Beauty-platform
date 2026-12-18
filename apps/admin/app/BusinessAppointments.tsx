@@ -475,6 +475,12 @@ export function BusinessAppointments({
                           {item.locationName ?? "Konum belirtilmedi"} · Randevu
                           bedeli: {item.price} {item.currency}
                         </p>
+                        {item.requestsExpertConsultation && (
+                          <p>
+                            İşleme başlamadan önce kişisel uzman değerlendirmesi
+                            talebi.
+                          </p>
+                        )}
                         {item.requestedProducts?.map((p) => (
                           <p key={p.productId}>
                             Ürün talebi · {p.name}

@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import { expertConsultationFields } from "@beauty-platform/types";
 import { rememberCheckout } from "../checkout-receipts.js";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
@@ -157,6 +158,7 @@ export class AppointmentsService {
         price: true,
         currency: true,
         bookingLabel: true,
+        customerNote: true,
         requestedProducts: true,
         service: { select: { name: true } },
         location: { select: { id: true, name: true } },
@@ -170,10 +172,21 @@ export class AppointmentsService {
       timezone: business.timezone,
       items: rows
         .slice(0, 50)
-        .map((row: { bookingLabel?: string | null; id: string }) =>
-          row.bookingLabel
-            ? { ...row, service: { name: row.bookingLabel } }
-            : row,
+        .map(
+          ({
+            customerNote,
+            ...row
+          }: {
+            bookingLabel?: string | null;
+            id: string;
+            customerNote?: string | null;
+          }) => ({
+            ...row,
+            ...expertConsultationFields(customerNote),
+            ...(row.bookingLabel
+              ? { service: { name: row.bookingLabel } }
+              : {}),
+          }),
         ),
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };

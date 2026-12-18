@@ -1,3 +1,4 @@
+import { readExpertConsultationFields } from "./appointment-consultation.js";
 import { productSelection, type RequestedProduct } from "./booking-basket.js";
 import { parseGoogleRating, type GoogleRating } from "./google-places.js";
 import type { MvpApiClient } from "./mvp-client.js";
@@ -18,6 +19,7 @@ const revision = (v: unknown): v is string =>
 const status = (v: unknown): v is AppointmentStatus =>
   APPOINTMENT_STATUSES.some((s) => s === v);
 export type OwnBooking = HistoricalService & {
+  requestsExpertConsultation?: true;
   requestedProducts?: RequestedProduct[];
   staffName?: string;
   staffScore?: number | null;
@@ -83,6 +85,7 @@ export function parseOwnBookings(raw: unknown, actorId: string) {
         : {};
     return {
       ...productSelection(x.requestedProducts),
+      ...readExpertConsultationFields(x.requestsExpertConsultation),
       ...expert,
       ...(googleRating ? { googleRating } : {}),
       ...(x.status === "COMPLETED" ? readHistoricalService(x) : {}),

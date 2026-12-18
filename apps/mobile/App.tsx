@@ -49,6 +49,8 @@ import {
 } from "react-native";
 import {
   googlePlaces,
+  EXPERT_CONSULTATION_NOTE,
+  expertConsultationFields,
   ApiError,
   type businessInventory,
   financialReconciliation,
@@ -429,6 +431,21 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
   const [pendingSlot, setPendingSlot] = useState<CustomerBookingSlot | null>(
     null,
   );
+  const [consultationChoice, setConsultationChoice] = useState<{
+    actorId: string;
+    businessId: string;
+    serviceId: string;
+    locationId: string;
+    slot: CustomerBookingSlot;
+  } | null>(null);
+  const consultationRequested =
+    user?.role === "CUSTOMER" &&
+    !!consultationChoice &&
+    consultationChoice.actorId === user.id &&
+    consultationChoice.businessId === catalog?.id &&
+    consultationChoice.serviceId === serviceId &&
+    consultationChoice.locationId === locationId &&
+    consultationChoice.slot === pendingSlot;
   const [bookings, setBookings] = useState<MobileBooking[]>([]);
   const [bookingCursor, setBookingCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<MobileBooking | null>(null);
@@ -558,6 +575,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     setName("");
     setCreatingBusiness(false);
     resetBasket();
+    setConsultationChoice(null);
     setServiceId("");
     setLocationId("");
     setStaffId("");
@@ -1092,6 +1110,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     setSlots([]);
     setPendingSlot(null);
     resetBasket();
+    setConsultationChoice(null);
     setServiceId("");
     setStaffId("");
     setLocationId("");
@@ -3140,7 +3159,11 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                         selected: pendingSlot === slot,
                                       }}
                                       disabled={busy}
-                                      onPress={() => setPendingSlot(slot)}
+                                      onPress={() => {
+                                        if (pendingSlot !== slot)
+                                          setConsultationChoice(null);
+                                        setPendingSlot(slot);
+                                      }}
                                       style={[
                                         styles.timeChip,
                                         pendingSlot === slot &&
@@ -3262,10 +3285,53 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                     )}
                                   </Text>
                                 )}
+                                {user.role === "CUSTOMER" && (
+                                  <Pressable
+                                    accessibilityRole="checkbox"
+                                    accessibilityState={{
+                                      checked: consultationRequested,
+                                      disabled: busy,
+                                    }}
+                                    disabled={busy}
+                                    style={[
+                                      styles.timeChip,
+                                      consultationRequested &&
+                                        styles.choiceSelected,
+                                    ]}
+                                    onPress={() =>
+                                      setConsultationChoice(
+                                        consultationRequested
+                                          ? null
+                                          : {
+                                              actorId: user.id,
+                                              businessId: catalog.id,
+                                              serviceId,
+                                              locationId,
+                                              slot: pendingSlot,
+                                            },
+                                      )
+                                    }
+                                  >
+                                    <Text style={styles.fieldLabel}>
+                                      {consultationRequested ? "✓ " : ""}İşlem
+                                      öncesi uzman değerlendirmesi iste
+                                    </Text>
+                                    <Text style={styles.small}>
+                                      Yalnız bu istek işletmeye iletilir.
+                                      Fotoğraf veya AI raporu paylaşılmaz.
+                                    </Text>
+                                  </Pressable>
+                                )}
                                 {button("Randevuyu onayla", async () => {
-                                  let created: MvpBooking;
+                                  let created: MvpBooking & {
+                                    customerNote?: string | null;
+                                  };
                                   try {
-                                    created = await api.request<MvpBooking>(
+                                    created = await api.request<
+                                      MvpBooking & {
+                                        customerNote?: string | null;
+                                      }
+                                    >(
                                       `/businesses/${catalog.id}/appointments`,
                                       "POST",
                                       {
@@ -3304,6 +3370,12 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                             }
                                           : {}),
                                         bookForSelf: true,
+                                        ...(consultationRequested
+                                          ? {
+                                              customerNote:
+                                                EXPERT_CONSULTATION_NOTE,
+                                            }
+                                          : {}),
                                         startsAt: pendingSlot.startsAt,
                                         confirmedQuote: {
                                           ...pendingSlot.quote,
@@ -3372,13 +3444,25 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                   setSlots([]);
                                   setPendingSlot(null);
                                   recheckCheckout((n) => n + 1);
-                                  setSelected(created);
+                                  setConsultationChoice(null);
+                                  const { customerNote, ...booking } = created;
+                                  const verifiedConsultation =
+                                    created.businessId === catalog.id
+                                      ? expertConsultationFields(customerNote)
+                                      : {};
+                                  setSelected({
+                                    ...booking,
+                                    ...verifiedConsultation,
+                                  });
                                   setResult(null);
                                   setResultRead("idle");
                                   setSummary("");
                                   setScreen("bookings");
                                   setNotice(
-                                    "Randevun kaydedildi. İşletmenin yanıtını Randevular ekranından takip edebilirsin.",
+                                    consultationRequested &&
+                                      !verifiedConsultation.requestsExpertConsultation
+                                      ? "Randevun kaydedildi; uzman değerlendirme isteği doğrulanamadı. Tekrar randevu oluşturmadan kaydı kontrol et."
+                                      : "Randevun kaydedildi. İşletmenin yanıtını Randevular ekranından takip edebilirsin.",
                                   );
                                 })}
                               </View>
@@ -4775,6 +4859,12 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                     <Text style={styles.heading}>
                       {selected.bookingLabel ?? selected.service.name}
                     </Text>
+                    {selected.requestsExpertConsultation && (
+                      <Text style={styles.body}>
+                        İşlem öncesi kişisel uzman değerlendirmesi talebi. Uzman
+                        onayı veya sonuç garantisi değildir.
+                      </Text>
+                    )}
                     {selected.requestedProducts?.map((p) => (
                       <Text key={p.productId} style={styles.body}>
                         Ürün talebi · {p.name}

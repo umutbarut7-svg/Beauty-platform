@@ -304,6 +304,7 @@ export * as recoveryReview from "./finance/recovery-review.js";
 export * as businessCustomers from "./business-customers.js";
 export * as businessInventory from "./business-inventory.js";
 
+export * from "./appointment-consultation.js";
 export * as businessAppointments from "./business-appointments.js";
 
 export { parseProductRows } from "./product-import.js";

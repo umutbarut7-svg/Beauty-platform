@@ -1,3 +1,4 @@
+import { readExpertConsultationFields } from "./appointment-consultation.js";
 import { productSelection } from "./booking-basket.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import {
@@ -51,6 +52,7 @@ export function parseDayAppointment(input: unknown, businessId: string) {
     throw new Error("Invalid appointment professional");
   return {
     ...productSelection(r.requestedProducts),
+    ...readExpertConsultationFields(r.requestsExpertConsultation),
     ...(expertId !== undefined ? { expertId } : {}),
     ...(locationId !== undefined ? { locationId } : {}),
     id: r.id,

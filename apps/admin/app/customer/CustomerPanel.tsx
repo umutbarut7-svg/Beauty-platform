@@ -505,6 +505,12 @@ export function CustomerPanel({
                   <h3>
                     {b.serviceName} · {b.businessName}
                   </h3>
+                  {b.requestsExpertConsultation && (
+                    <p>
+                      İşlem öncesi uzman değerlendirmesi talebi. Uzman onayı
+                      değildir.
+                    </p>
+                  )}
                   {b.requestedProducts?.map((p) => (
                     <p key={p.productId}>
                       Ürün talebi · {p.name}

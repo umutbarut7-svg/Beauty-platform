@@ -51,6 +51,7 @@ export function SharedBooking({
     [],
   );
   const [measure, setMeasure] = useState(false);
+  const [consultation, setConsultation] = useState(false);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -70,6 +71,7 @@ export function SharedBooking({
   const [startsAt, setStartsAt] = useState("");
   const [receipts, setReceipts] = useState<SharedBookingReceipt[]>([]);
   function clearQuote() {
+    setConsultation(false);
     setMeasure(false);
     setQuote(null);
     setStartsAt("");
@@ -697,7 +699,10 @@ export function SharedBooking({
                     disabled={busy}
                     aria-label={time(slot.startsAt)}
                     aria-pressed={startsAt === slot.startsAt}
-                    onClick={() => setStartsAt(slot.startsAt)}
+                    onClick={() => {
+                      if (startsAt !== slot.startsAt) setConsultation(false);
+                      setStartsAt(slot.startsAt);
+                    }}
                   >
                     {new Intl.DateTimeFormat("tr-TR", {
                       timeZone: timezone,
@@ -713,7 +718,10 @@ export function SharedBooking({
                     aria-label="Uygun saat"
                     disabled={busy}
                     value={startsAt}
-                    onChange={(e) => setStartsAt(e.target.value)}
+                    onChange={(e) => {
+                      setConsultation(false);
+                      setStartsAt(e.target.value);
+                    }}
                   >
                     <option value="">Saat seçin</option>
                     {quote.slots.map((slot) => (
@@ -772,6 +780,17 @@ export function SharedBooking({
                     )}
                     <small>Bu adımda ödeme alınmaz.</small>
                   </div>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={consultation}
+                      disabled={busy}
+                      onChange={(e) => setConsultation(e.target.checked)}
+                    />
+                    İşlem öncesi uzman değerlendirmesi iste (isteğe bağlı).
+                    Yalnız bu istek işletmeye iletilir; fotoğraf veya AI raporu
+                    paylaşılmaz.
+                  </label>
                   {campaignReference && (
                     <label>
                       <input
@@ -795,6 +814,9 @@ export function SharedBooking({
                             measure,
                           ),
                           ...quantityFields,
+                          ...(consultation
+                            ? { requestsExpertConsultation: true }
+                            : {}),
                           idempotencyKey: globalThis.crypto.randomUUID(),
                           businessId: target.businessId,
                           serviceId: target.serviceId,
@@ -856,7 +878,10 @@ export function SharedBooking({
                         setReceipts([receipt]);
                         setMeasure(false);
                         setMessage(
-                          "Randevu talebiniz alındı. İşletme onayı bekleniyor.",
+                          (receipt.requestsExpertConsultation === true) !==
+                            consultation
+                            ? "Randevu kaydedildi; uzman değerlendirme isteği doğrulanamadı. Yeni randevu göndermeden kaydınızı kontrol edin."
+                            : "Randevu talebiniz alındı. İşletme onayı bekleniyor.",
                         );
                         clearBasket();
                         await existingSession?.onBookingsChanged();
@@ -922,6 +947,9 @@ export function SharedBooking({
                       ? "Randevu iptal edildi"
                       : "Randevu durumu güncellendi"}
               </p>
+              {receipt.requestsExpertConsultation && (
+                <p>İşlem öncesi uzman değerlendirmesi talebi.</p>
+              )}
               <p>Kayıt: {receipt.id}</p>
               {["PENDING", "CONFIRMED"].includes(receipt.status) && (
                 <button

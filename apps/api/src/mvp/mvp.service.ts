@@ -10,6 +10,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { expertConsultationFields } from "@beauty-platform/types";
 import { googleRatingFor } from "../discovery/google-rating.js";
 import { publicAvatar } from "../businesses/staff-public-avatar.js";
 import { publicPortfolio } from "../discovery/public-portfolio.js";
@@ -272,6 +273,7 @@ export class MvpService {
       business: { select: { name: true, timezone: true } },
       serviceId: true,
       bookingLabel: true,
+      customerNote: true,
       requestedProducts: true,
       staffId: true,
       staff: { select: { displayName: true } },
@@ -331,7 +333,16 @@ export class MvpService {
     return {
       actorId: user.id,
       items: items.map(
-        ({ serviceId, staffId, staff, staffRating, locationId, ...row }) => ({
+        ({
+          serviceId,
+          staffId,
+          staff,
+          staffRating,
+          locationId,
+          customerNote,
+          ...row
+        }) => ({
+          ...expertConsultationFields(customerNote),
           ...(pilot &&
           row.status === "COMPLETED" &&
           row.businessId === pilot.businessId &&

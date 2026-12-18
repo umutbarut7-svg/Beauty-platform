@@ -1,3 +1,7 @@
+import {
+  expertConsultationFields,
+  EXPERT_CONSULTATION_NOTE,
+} from "./appointment-consultation.js";
 import { describe, it, expect, vi } from "vitest";
 import {
   parseOwnBookings,
@@ -25,6 +29,32 @@ const row = {
 };
 const raw = { actorId: "u", items: [row], nextCursor: null };
 describe("own customer records", () => {
+  it("projects only the explicit consultation request, not a private note or AI data", () => {
+    expect(expertConsultationFields(EXPERT_CONSULTATION_NOTE)).toEqual({
+      requestsExpertConsultation: true,
+    });
+    expect(expertConsultationFields("private information")).toEqual({});
+    const item = parseOwnBookings(
+      {
+        ...raw,
+        items: [
+          { ...row, requestsExpertConsultation: true, customerNote: "private" },
+        ],
+      },
+      "u",
+    ).items[0];
+    expect(item?.requestsExpertConsultation).toBe(true);
+    expect(item).not.toHaveProperty("customerNote");
+    expect(() =>
+      parseOwnBookings(
+        { ...raw, items: [{ ...row, requestsExpertConsultation: "true" }] },
+        "u",
+      ),
+    ).toThrow();
+    expect(parseOwnBookings(raw, "u").items[0]).not.toHaveProperty(
+      "requestsExpertConsultation",
+    );
+  });
   it("rejects another actor, duplicate ids and invalid cursors", () => {
     expect(parseOwnBookings(raw, "u").items[0]?.id).toBe("a");
     expect(() => parseOwnBookings(raw, "other")).toThrow();

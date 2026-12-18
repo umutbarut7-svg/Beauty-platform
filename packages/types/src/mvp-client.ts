@@ -209,6 +209,7 @@ export interface MvpCatalog {
   }>;
 }
 export interface MvpBooking {
+  requestsExpertConsultation?: true;
   id: string;
   businessId: string;
   status: string;

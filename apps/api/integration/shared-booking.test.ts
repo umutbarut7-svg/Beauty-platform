@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { EXPERT_CONSULTATION_NOTE } from "@beauty-platform/types";
 import { randomUUID, randomBytes } from "node:crypto";
 import {
   CampaignReferenceService,
@@ -310,6 +311,9 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     for (const extra of [
       { customerId: "another-customer" },
       { resultId: "private-photo" },
+      { requestsExpertConsultation: "true" },
+      { requestsExpertConsultation: null },
+      { customerNote: "private-photo" },
       { expectedPrice: "-1" },
     ])
       expect(
@@ -410,7 +414,10 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     expect(await db.appointment.count({ where: { businessId } })).toBe(0);
   });
   it("persists exactly one pending self-booking, exposes it to the business, and permits only owner cancellation", async () => {
-    const inputs = [body(), body()];
+    const inputs = [body(), body()].map((input) => ({
+      ...input,
+      requestsExpertConsultation: true,
+    }));
     const attempts = await Promise.all(
       inputs.map((input) =>
         request("POST", "/discovery/shared-service/bookings", userId, input),
@@ -430,7 +437,9 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       price: "1700.25",
       currency: "TRY",
       status: "PENDING",
+      requestsExpertConsultation: true,
     });
+    expect(created).not.toHaveProperty("customerNote");
     const winningInput =
       inputs[attempts.findIndex((response) => response.statusCode === 201)]!;
     const replay = await request(
@@ -441,6 +450,15 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     );
     expect(replay.statusCode).toBe(201);
     expect(replay.json().id).toBe(created.id);
+    expect(replay.json().requestsExpertConsultation).toBe(true);
+    expect(
+      (
+        await request("POST", "/discovery/shared-service/bookings", userId, {
+          ...winningInput,
+          requestsExpertConsultation: false,
+        })
+      ).statusCode,
+    ).toBe(409);
     expect(
       (
         await request("POST", "/discovery/shared-service/bookings", userId, {
@@ -461,15 +479,33 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     );
     expect(business.statusCode).toBe(200);
     expect(business.json()).toContainEqual(
-      expect.objectContaining({ id: created.id, status: "PENDING" }),
+      expect.objectContaining({
+        id: created.id,
+        status: "PENDING",
+        customerNote: EXPERT_CONSULTATION_NOTE,
+      }),
     );
+    const businessDay = await request(
+      "GET",
+      `/businesses/${businessId}/appointments/day?day=${date}`,
+      ownerId,
+    );
+    expect(businessDay.statusCode).toBe(200);
+    const dayVisit = businessDay
+      .json()
+      .items.find((item: { id: string }) => item.id === created.id);
+    expect(dayVisit).toMatchObject({ requestsExpertConsultation: true });
+    expect(dayVisit).not.toHaveProperty("customerNote");
     await db.business.update({
       where: { id: businessId },
       data: { isPublic: false },
     });
     const minePath = `/discovery/shared-service/bookings?businessId=${businessId}&serviceId=${serviceId}`;
     expect((await request("GET", minePath)).json().items).toContainEqual(
-      expect.objectContaining({ id: created.id }),
+      expect.objectContaining({
+        id: created.id,
+        requestsExpertConsultation: true,
+      }),
     );
     expect((await request("GET", minePath, strangerId)).json().items).toEqual(
       [],

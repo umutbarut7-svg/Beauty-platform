@@ -1,5 +1,9 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { sharedBookingEnabled } from "@beauty-platform/types";
+import {
+  EXPERT_CONSULTATION_NOTE,
+  expertConsultationFields,
+  sharedBookingEnabled,
+} from "@beauty-platform/types";
 import { createHash } from "node:crypto";
 import {
   campaignLinksEnabled,
@@ -44,6 +48,7 @@ const receiptSelect = {
   price: true,
   currency: true,
   status: true,
+  customerNote: true,
 };
 interface BookingRow {
   id: string;
@@ -56,6 +61,7 @@ interface BookingRow {
   price: unknown;
   currency: string;
   status: string;
+  customerNote?: string | null;
 }
 function receipt(row: BookingRow) {
   return {
@@ -69,6 +75,7 @@ function receipt(row: BookingRow) {
     price: String(row.price),
     currency: row.currency,
     status: row.status,
+    ...expertConsultationFields(row.customerNote),
   };
 }
 const minor = (value: string) => {
@@ -227,6 +234,9 @@ export class SharedBookingService {
         minor(input.expectedPrice).toString(),
         input.expectedCurrency,
         input.expectedDurationMinutes,
+        ...(input.requestsExpertConsultation === true
+          ? ["expert-consultation-v1"]
+          : []),
         ...(hasBasket
           ? [
               [
@@ -280,6 +290,9 @@ export class SharedBookingService {
             locationId: input.locationId,
             startsAt: input.startsAt,
             bookForSelf: true,
+            ...(input.requestsExpertConsultation === true
+              ? { customerNote: EXPERT_CONSULTATION_NOTE }
+              : {}),
             ...(counted ? { serviceQuantities: input.serviceQuantities } : {}),
             ...(hasBasket
               ? { additionalServiceIds: extras, requestedProducts: products }

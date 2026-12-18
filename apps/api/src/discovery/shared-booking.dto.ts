@@ -2,6 +2,7 @@ import { Type } from "class-transformer";
 import { RequestedProductDto } from "../appointments/appointment.dto.js";
 import {
   IsArray,
+  IsBoolean,
   ArrayUnique,
   ArrayMaxSize,
   IsObject,
@@ -38,6 +39,9 @@ export class SharedAvailabilityQueryDto extends SharedBookingTargetDto {
   date!: string;
 }
 export class SharedCreateBookingDto extends SharedBookingTargetDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsBoolean()
+  requestsExpertConsultation?: boolean;
   @ValidateIf((_o, v) => v !== undefined)
   @IsArray()
   @ArrayMaxSize(3)
