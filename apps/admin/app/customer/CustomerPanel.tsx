@@ -10,6 +10,7 @@ import { CustomerDemands } from "./CustomerDemands";
 import { LaunchInterestPanel } from "./LaunchInterestPanel";
 import {
   ApiError,
+  appointmentMessaging,
   MvpApiClient,
   googlePlaces,
   campaignLinks,
@@ -544,6 +545,11 @@ export function CustomerPanel({
                       await loadBookings();
                       setNotice("İptal kaydı doğrulandı.");
                     })}
+                  {appointmentMessagingEnabled &&
+                    b.status === "PENDING" &&
+                    b.requestsExpertConsultation && (
+                      <p>Uzman görüşmesi randevu onaylandıktan sonra açılır.</p>
+                    )}
                   {appointmentMessagingEnabled && b.status !== "PENDING" && (
                     <AppointmentConversation
                       key={JSON.stringify([actor, b.businessId, b.id])}
@@ -551,12 +557,10 @@ export function CustomerPanel({
                       actorId={actor}
                       businessId={b.businessId}
                       appointmentId={b.id}
-                      canSend={[
-                        "CONFIRMED",
-                        "CHECKED_IN",
-                        "IN_PROGRESS",
-                        "COMPLETED",
-                      ].includes(b.status)}
+                      canSend={appointmentMessaging.canSendForAppointment(
+                        b.status,
+                      )}
+                      expertConsultation={b.requestsExpertConsultation === true}
                       busy={busy}
                       run={run}
                     />

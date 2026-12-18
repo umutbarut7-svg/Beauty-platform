@@ -73,7 +73,10 @@ export function BusinessConversations({
                 actorId={actorId}
                 businessId={businessId}
                 conversationId={item.id}
-                canSend
+                canSend={appointmentMessaging.canSendInConversation(item)}
+                expertConsultation={
+                  item.appointment?.requestsExpertConsultation === true
+                }
                 busy={busy}
                 run={run}
                 onRead={(count) =>

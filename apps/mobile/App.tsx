@@ -51,6 +51,7 @@ import {
 import {
   googlePlaces,
   EXPERT_CONSULTATION_NOTE,
+  appointmentMessaging,
   expertConsultationFields,
   ApiError,
   type businessInventory,
@@ -4937,13 +4938,29 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                     )}
                     {showAppointmentMessaging &&
                       mode === "customer" &&
-                      selected.own && (
+                      selected.own &&
+                      selected.status === "PENDING" &&
+                      selected.requestsExpertConsultation && (
+                        <Text style={styles.body}>
+                          Uzman görüşmesi randevu onaylandıktan sonra açılır.
+                        </Text>
+                      )}
+                    {showAppointmentMessaging &&
+                      mode === "customer" &&
+                      selected.own &&
+                      selected.status !== "PENDING" && (
                         <ConversationSafety
                           key={JSON.stringify([user.id, selected.id])}
                           api={api}
                           actorId={user.id}
                           businessId={selected.businessId}
                           appointmentId={selected.id}
+                          canSend={appointmentMessaging.canSendForAppointment(
+                            selected.status,
+                          )}
+                          expertConsultation={
+                            selected.requestsExpertConsultation === true
+                          }
                           busy={busy}
                           run={run}
                         />

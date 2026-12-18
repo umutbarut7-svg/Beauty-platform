@@ -11,6 +11,8 @@ type Props = {
   businessId: string;
   actorId: string;
   appointmentId?: string;
+  canSend?: boolean;
+  expertConsultation?: boolean;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -27,6 +29,8 @@ export function ConversationSafety({
   businessId,
   actorId,
   appointmentId,
+  canSend,
+  expertConsultation,
   busy,
   run,
 }: Props) {
@@ -40,6 +44,11 @@ export function ConversationSafety({
   const [notice, setNotice] = useState("");
   const [action, setAction] = useState<SafetyAction | null>(null);
   const writeKey = useRef<string | null>(null);
+  const editable =
+    !!thread &&
+    (appointmentId
+      ? canSend === true
+      : appointmentMessaging.canSendInConversation(thread));
 
   async function readMessages(id: string, nextPage = 1) {
     const next = await client.read(id, nextPage);
@@ -90,13 +99,17 @@ export function ConversationSafety({
     if (appointmentId) {
       await select(await client.openAppointment(appointmentId));
     } else {
-      setThreads(await client.list());
+      const next = await client.list();
+      setThreads(next);
+      setThread((current) =>
+        current ? (next.find((item) => item.id === current.id) ?? null) : null,
+      );
     }
   }
 
   async function send() {
     const text = body.trim();
-    if (!thread || !text) return;
+    if (!thread || !editable || !text) return;
     writeKey.current ??= `chat-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2)}`;
@@ -136,9 +149,17 @@ export function ConversationSafety({
 
   return (
     <View style={{ gap: 12 }}>
-      <Text accessibilityRole="header">Mesajlar</Text>
+      <Text accessibilityRole="header">
+        {expertConsultation ? "Uzman görüşmesi" : "Mesajlar"}
+      </Text>
       {button(
-        appointmentId ? "Randevu mesajlarını aç" : "Konuşmaları yükle",
+        appointmentId
+          ? canSend
+            ? expertConsultation
+              ? "Uzmanla değerlendirmeyi görüş"
+              : "Randevu mesajlarını aç"
+            : "Geçmiş mesajları aç"
+          : "Konuşmaları yükle",
         open,
       )}
       {threads.map((item) => (
@@ -187,19 +208,23 @@ export function ConversationSafety({
             button("Eski mesajları göster", () =>
               readMessages(thread.id, page + 1),
             )}
-          <TextInput
-            accessibilityLabel="Mesaj metni"
-            placeholder="Mesaj yaz"
-            multiline
-            maxLength={5000}
-            editable={!busy}
-            value={body}
-            onChangeText={(next) => {
-              writeKey.current = null;
-              setBody(next);
-            }}
-          />
-          {body.trim() && button("Mesajı gönder", send)}
+          {editable && (
+            <>
+              <TextInput
+                accessibilityLabel="Mesaj metni"
+                placeholder="Mesaj yaz"
+                multiline
+                maxLength={5000}
+                editable={!busy}
+                value={body}
+                onChangeText={(next) => {
+                  writeKey.current = null;
+                  setBody(next);
+                }}
+              />
+              {body.trim() && button("Mesajı gönder", send)}
+            </>
+          )}
         </>
       )}
     </View>

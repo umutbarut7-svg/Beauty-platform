@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from "@nestjs/common";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EXPERT_CONSULTATION_NOTE } from "@beauty-platform/types";
 import { MessagingService } from "./messaging.service.js";
 const user: any = { id: "u", role: "STAFF" };
 function fixture(member = true, blocked = false, appointment = false) {
@@ -210,6 +211,52 @@ describe("MessagingService", () => {
       },
       data: { archivedAt: expect.any(Date) },
     });
+  });
+
+  it("projects the appointment lifecycle and fixed consultation request without exposing the customer's raw note", async () => {
+    vi.stubEnv("ORZELL_APPOINTMENT_MESSAGING_ENABLED", "true");
+    const service = fixture();
+    const appointment = {
+      startsAt: new Date("2030-01-07T10:00:00Z"),
+      status: "CONFIRMED",
+      service: { name: "Synthetic service" },
+    };
+    service.listQuery.mockResolvedValue([
+      {
+        id: "consultation",
+        status: "ACTIVE",
+        appointmentId: "a",
+        appointment: { ...appointment, customerNote: EXPERT_CONSULTATION_NOTE },
+        _count: { messages: 1 },
+      },
+      {
+        id: "ordinary",
+        status: "ACTIVE",
+        appointmentId: "b",
+        appointment: {
+          ...appointment,
+          status: "CANCELLED",
+          customerNote: "private note",
+        },
+        _count: { messages: 0 },
+      },
+    ]);
+    expect(await service.list(user, "b")).toEqual([
+      {
+        id: "consultation",
+        status: "ACTIVE",
+        appointmentId: "a",
+        appointment: { ...appointment, requestsExpertConsultation: true },
+        unreadCount: 1,
+      },
+      {
+        id: "ordinary",
+        status: "ACTIVE",
+        appointmentId: "b",
+        appointment: { ...appointment, status: "CANCELLED" },
+        unreadCount: 0,
+      },
+    ]);
   });
 
   it("counts only the current participant's visible unread receipts", async () => {
