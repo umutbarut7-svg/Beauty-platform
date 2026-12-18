@@ -45,6 +45,12 @@ function fixture(
     startsAt: new Date(Date.now() + 86400000),
     endsAt: new Date(Date.now() + 90000000),
     status: "CONFIRMED",
+    internalNote: "synthetic internal note",
+    customerNote: "synthetic customer request",
+    staffMember: {
+      id: "staff-member",
+      user: { id: "staff-user", email: "private-staff@example.test" },
+    },
     updatedAt: new Date("2026-12-09T10:00:00Z"),
   };
   const prisma: any = {
@@ -230,6 +236,40 @@ describe("AppointmentsService", () => {
     expect(staffFixture.getListWhere()).toMatchObject({
       staffMemberId: "staff-member",
     });
+  });
+  it("redacts internal business notes and staff account contact from customer-scoped reads without modifying the record", async () => {
+    const { service, prisma, appointment } = fixture();
+    vi.spyOn(prisma.appointment, "findMany").mockResolvedValue([appointment]);
+    const list = await service.list(customerUser, "business");
+    const own = await service.get(customerUser, "business", "appointment");
+    for (const row of [list[0], own]) {
+      expect(row).not.toHaveProperty("internalNote");
+      expect(row?.staffMember).toEqual({ id: "staff-member" });
+      expect(row?.customerNote).toBe("synthetic customer request");
+    }
+    expect(await service.get(owner, "business", "appointment")).toMatchObject({
+      internalNote: "synthetic internal note",
+      staffMember: { user: { email: "private-staff@example.test" } },
+    });
+    expect(
+      await service.get(staffUser, "business", "appointment"),
+    ).toMatchObject({
+      internalNote: "synthetic internal note",
+    });
+    expect(appointment.internalNote).toBe("synthetic internal note");
+  });
+  it("keeps private business fields out of the owning customer's cancellation receipt", async () => {
+    const { service, appointment, history } = fixture();
+    const result = await service.cancel(
+      customerUser,
+      "business",
+      "appointment",
+      {},
+    );
+    expect(result).not.toHaveProperty("internalNote");
+    expect(result.staffMember).toEqual({ id: "staff-member" });
+    expect(appointment.internalNote).toBe("synthetic internal note");
+    expect(history).toHaveLength(1);
   });
   it("creates a customer-owned appointment using assignment pricing", async () => {
     const { service } = fixture();

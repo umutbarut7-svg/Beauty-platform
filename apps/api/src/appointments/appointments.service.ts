@@ -55,6 +55,26 @@ import {
 // PostgreSQL returns void from this lock function, which Prisma cannot decode.
 const APPOINTMENT_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext($1))::text";
 
+// Customer ownership authorizes access to the booking, not private business
+// notes or an assigned professional's account email. Copy the receipt so
+// redaction never mutates persisted data or an authorized business response.
+function customerAppointmentReceipt<
+  T extends {
+    internalNote?: unknown;
+    staffMember?: { id: string } | null;
+  },
+>(row: T) {
+  const restricted: Omit<T, "internalNote" | "staffMember"> & {
+    internalNote?: unknown;
+    staffMember?: { id: string } | null;
+  } = { ...row };
+  delete restricted.internalNote;
+  if (restricted.staffMember) {
+    restricted.staffMember = { id: restricted.staffMember.id };
+  }
+  return restricted;
+}
+
 @Injectable()
 export class AppointmentsService {
   constructor(
@@ -88,12 +108,15 @@ export class AppointmentsService {
 
   async list(user: AuthenticatedUser, businessId: string) {
     const scope = await this.actorScope(user, businessId);
-    return this.prisma.appointment.findMany({
+    const rows = await this.prisma.appointment.findMany({
       where: { businessId, ...scope },
       include: this.includes(),
       orderBy: { startsAt: "desc" },
       take: 200,
     });
+    return scope.customerId !== undefined
+      ? rows.map(customerAppointmentReceipt)
+      : rows;
   }
   async businessDay(
     user: AuthenticatedUser,
@@ -202,7 +225,9 @@ export class AppointmentsService {
       include: this.includes(),
     });
     if (!value) throw new NotFoundException("Appointment not found");
-    return value;
+    return scope.customerId !== undefined
+      ? customerAppointmentReceipt(value)
+      : value;
   }
   private offlineBookingEnabled(businessId: string) {
     return process.env.ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID === businessId;
@@ -1007,7 +1032,10 @@ export class AppointmentsService {
       );
     for (let attempt = 0; ; attempt++) {
       try {
-        return await book();
+        const created = await book();
+        return !actor.manages || dto.bookForSelf
+          ? customerAppointmentReceipt(created)
+          : created;
       } catch (error) {
         const prismaError = error as {
           code?: string;
@@ -1569,7 +1597,7 @@ export class AppointmentsService {
       !Number.isFinite(Date.parse(expectedUpdatedAt))
     )
       throw new ForbiddenException("Customer cancellation denied");
-    return this.transitionAppointment(
+    const cancelled = await this.transitionAppointment(
       user,
       businessId,
       appointmentId,
@@ -1605,6 +1633,7 @@ export class AppointmentsService {
       undefined,
       { status: expectedStatus, updatedAt: expectedUpdatedAt },
     );
+    return customerAppointmentReceipt(cancelled);
   }
 
   async cancel(
@@ -1614,7 +1643,7 @@ export class AppointmentsService {
     dto: CancelAppointmentDto,
   ) {
     const actor = await this.actor(user, businessId);
-    return this.transitionAppointment(
+    const cancelled = await this.transitionAppointment(
       user,
       businessId,
       appointmentId,
@@ -1642,6 +1671,11 @@ export class AppointmentsService {
       },
       dto.reason,
     );
+    return actor.manages ||
+      (actor.membership?.role === "STAFF" &&
+        actor.membership.id === cancelled.staffMemberId)
+      ? cancelled
+      : customerAppointmentReceipt(cancelled);
   }
 
   async changeStatus(

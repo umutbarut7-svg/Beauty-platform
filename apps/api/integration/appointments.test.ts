@@ -121,8 +121,33 @@ it("creates, reschedules and cancels appointments under PostgreSQL transaction l
     serviceId: service.id,
     locationId: location.id,
     startsAt: startsAt.toISOString(),
+    customerNote: "synthetic customer consultation",
+    internalNote: "customer must not set private business note",
   });
-  expect(created).toMatchObject({ businessId, startsAt, status: "PENDING" });
+  expect(created).toMatchObject({
+    businessId,
+    startsAt,
+    status: "PENDING",
+    customerNote: "synthetic customer consultation",
+  });
+  expect(created).not.toHaveProperty("internalNote");
+  expect(
+    (await db.appointment.findUniqueOrThrow({ where: { id: created.id } }))
+      .internalNote,
+  ).toBeNull();
+  await appointments.update(owner, businessId, created.id, {
+    internalNote: "synthetic business-only note",
+  });
+  expect(await appointments.get(owner, businessId, created.id)).toMatchObject({
+    internalNote: "synthetic business-only note",
+  });
+  const own = await appointments.get(customer, businessId, created.id);
+  expect(own).not.toHaveProperty("internalNote");
+  expect(own.customerNote).toBe("synthetic customer consultation");
+  const ownList = await appointments.list(customer, businessId);
+  expect(
+    ownList.find((row: { id: string }) => row.id === created.id),
+  ).not.toHaveProperty("internalNote");
   const reschedule = () =>
     appointments.update(owner, businessId, created.id, {
       staffMemberId: staff.id,
@@ -160,6 +185,12 @@ it("creates, reschedules and cancels appointments under PostgreSQL transaction l
     status: "CANCELLED",
     cancelledById: customer.id,
   });
+  expect(cancelled).not.toHaveProperty("internalNote");
+  expect(
+    (await db.appointment.findUniqueOrThrow({ where: { id: created.id } }))
+      .internalNote,
+  ).toBe("synthetic business-only note");
+
   expect(
     await db.appointmentStatusHistory.count({
       where: { businessId, appointmentId: created.id, toStatus: "CANCELLED" },

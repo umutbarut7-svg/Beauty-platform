@@ -472,6 +472,29 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       120 * 60_000,
     );
     expect(await db.appointment.count({ where: { businessId } })).toBe(1);
+    await db.appointment.update({
+      where: { id: created.id },
+      data: { internalNote: "synthetic business-only note" },
+    });
+    const ownDetailPath = `/businesses/${businessId}/appointments/${created.id}`;
+    const ownDetail = await request("GET", ownDetailPath, userId);
+    expect(ownDetail.statusCode).toBe(200);
+    expect(ownDetail.json()).toMatchObject({
+      id: created.id,
+      customerNote: EXPERT_CONSULTATION_NOTE,
+    });
+    expect(ownDetail.json()).not.toHaveProperty("internalNote");
+    expect((await request("GET", ownDetailPath, strangerId)).statusCode).toBe(
+      404,
+    );
+    const ownBookings = await request(
+      "GET",
+      `/businesses/${businessId}/appointments`,
+      userId,
+    );
+    expect(ownBookings.statusCode).toBe(200);
+    expect(ownBookings.json()).toHaveLength(1);
+    expect(ownBookings.json()[0]).not.toHaveProperty("internalNote");
     const business = await request(
       "GET",
       `/businesses/${businessId}/appointments`,
@@ -483,6 +506,7 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
         id: created.id,
         status: "PENDING",
         customerNote: EXPERT_CONSULTATION_NOTE,
+        internalNote: "synthetic business-only note",
       }),
     );
     const businessDay = await request(
