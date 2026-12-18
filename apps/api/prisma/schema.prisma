@@ -4897,6 +4897,7 @@ model MvpPhotoAnalysis {
   model             String?
   attempts          Int      @default(0)
   matchingStatus    String?
+  referenceRevision String?  @db.VarChar(64)
   matchingRequestId String?
   matchingOutput    Json?
   expiresAt         DateTime
@@ -4906,6 +4907,18 @@ model MvpPhotoAnalysis {
   photo             MvpPhoto @relation(fields: [ownerId, photoId], references: [ownerId, id], onDelete: Restrict)
 
   @@index([ownerId, expiresAt])
+}
+
+// Read-only, operator-reviewed releases: never a store for customer photos
+// or the independent validation dataset.
+model MvpVisualReferenceRelease {
+  digest     String    @id @db.VarChar(64)
+  area       String
+  manifest   Json
+  approvedAt DateTime
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
 }
 
 model MvpPrivacyEvent {

@@ -48,6 +48,10 @@ export function guidance(sheet: Sheet) {
 }
 export const key = (value: string) =>
   value.trim().normalize("NFC").replace(/ +/g, " ").toLocaleLowerCase("tr");
+// A name is not an identity. Fold Turkish dotted/dotless I together only
+// for conservative manual-review hints, including foreign names.
+export const customerNameReviewKey = (value: string) =>
+  key(value.normalize("NFC").replace(/[Iİıi]/g, "i"));
 const dayNames = [
   "Pazartesi",
   "Salı",
@@ -139,7 +143,10 @@ export function parse(sheet: Sheet, input: string) {
         (!c && !d && !crmOnly)
       )
         fail("Ad, soyad ve iletişim bilgisi veya SADECE_CRM gerekli.");
-      const name = JSON.stringify([key(a), key(b)]);
+      const name = JSON.stringify([
+        customerNameReviewKey(a),
+        customerNameReviewKey(b),
+      ]);
       if (crmOnlyNames.has(name) || (crmOnly && customerNames.has(name)))
         fail("İletişimsiz aynı adlı müşterileri elle doğrulayın.");
       customerNames.add(name);

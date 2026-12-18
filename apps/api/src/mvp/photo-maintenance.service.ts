@@ -24,6 +24,7 @@ export class PhotoMaintenanceService {
         target: "",
         answers: [],
         output: Prisma.DbNull,
+        referenceRevision: null,
         matchingStatus: null,
         matchingRequestId: null,
         matchingOutput: Prisma.DbNull,

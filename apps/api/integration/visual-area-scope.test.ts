@@ -3,6 +3,10 @@ import { PrismaClient } from "@prisma/client";
 import { expect, it, vi } from "vitest";
 import { VisualService } from "../src/mvp/visual.service.js";
 import type { VisualArea } from "@beauty-platform/types";
+import {
+  reviewReferenceManifest,
+  type ReviewedVisualReference,
+} from "../src/mvp/providers/visual-reference-library.js";
 
 const url = process.env.STAGE32_TEST_DATABASE_URL;
 if (
@@ -59,20 +63,52 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     put: vi.fn(async () => {}),
     sanitizedJpeg: vi.fn(async () => jpeg),
   };
+  // Entirely synthetic, no media files, sources or real approvals imported.
+  const manifest = {
+    dataset: "REFERENCE",
+    area: "NAIL",
+    version: randomUUID(),
+    entries: [
+      {
+        id: "synthetic-entry",
+        sourceKind: "LICENSED_WEB",
+        sourceLocator: "https://reference.example.test/fixture",
+        assetSha256: "a".repeat(64),
+        license: "SYNTHETIC-ONLY",
+        licenseEvidenceSha256: "b".repeat(64),
+        permissionEvidenceSha256: "c".repeat(64),
+        privacyEvidenceSha256: "d".repeat(64),
+        expertReviewSha256: "e".repeat(64),
+        expertRef: "synthetic-expert",
+        purpose: "COSMETIC_CONTEXT",
+        permission: "NONIDENTIFYING_LABELS_REVIEWED",
+        tags: ["visible nail shape"],
+      },
+    ],
+  };
+  const revision = reviewReferenceManifest(manifest, "NAIL").revision;
   const ai = {
     canRequest: vi.fn(() => true),
-    analyzeForActor: vi.fn(async (input: { area: VisualArea }) => ({
-      provider: "OPENAI" as const,
-      model: input.area + "-fixture",
-      plan: {
-        status: "PLAN" as const,
-        observations: ["Sentetik"],
-        questions: [],
-        steps: ["Uzmanla görüş"],
-        searchQuery: "bakım",
-        limitations: ["Sentetik kabul"],
-      },
-    })),
+    analyzeForActor: vi.fn(
+      async (input: {
+        area: VisualArea;
+        reference?: ReviewedVisualReference;
+      }) => ({
+        ...(input.reference
+          ? { referenceRevision: input.reference.revision }
+          : {}),
+        provider: "OPENAI" as const,
+        model: input.area + "-fixture",
+        plan: {
+          status: "PLAN" as const,
+          observations: ["Sentetik"],
+          questions: [],
+          steps: ["Uzmanla görüş"],
+          searchQuery: "bakım",
+          limitations: ["Sentetik kabul"],
+        },
+      }),
+    ),
   };
   const guard = { consume: vi.fn(async () => {}), assertOutput: vi.fn() };
   const abuse = { consume: vi.fn(async () => ({ allowed: true })) };
@@ -84,6 +120,16 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     abuse as never,
   );
   try {
+    await db.mvpVisualReferenceRelease.create({
+      data: {
+        digest: revision,
+        area: "NAIL",
+        manifest,
+        approvedAt: new Date(Date.now() - 1000),
+        expiresAt: new Date(Date.now() + 600000),
+      },
+    });
+    vi.stubEnv("MVP_VISUAL_NAIL_REFERENCE_DIGEST", revision);
     expect(visual.capability("HAIR").available).toBe(true);
     expect(visual.capability("SKIN").available).toBe(false);
     await expect(
@@ -154,6 +200,12 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
         item.consent.id,
       ]);
       const report = await visual.analyze(a, item.session.id, [], 0, area);
+      expect(
+        await db.mvpPhotoAnalysis.findUniqueOrThrow({
+          where: { id: item.session.id },
+          select: { referenceRevision: true },
+        }),
+      ).toEqual({ referenceRevision: area === "NAIL" ? revision : null });
       expect(report).toMatchObject({
         area,
         model: area + "-fixture",
@@ -166,6 +218,18 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
         visual.reportPreview(b, item.session.id, area),
       ).rejects.toMatchObject({ status: 404 });
     }
+    expect(
+      ai.analyzeForActor.mock.calls.map(([input]) => input.reference?.revision),
+    ).toEqual([undefined, undefined, revision]);
+    await db.mvpVisualReferenceRelease.update({
+      where: { digest: revision },
+      data: { revokedAt: new Date() },
+    });
+    const revokedReference = await create("NAIL");
+    await expect(
+      visual.analyze(a, revokedReference.session.id, [], 0, "NAIL"),
+    ).rejects.toThrow("VISUAL_REFERENCE_REVIEW_REQUIRED");
+    expect(ai.analyzeForActor).toHaveBeenCalledTimes(3);
     expect((await visual.comparison(b, "SKIN")).items).toEqual([]);
     const duplicate = await visual.create(a, {
       area: "SKIN",
@@ -221,6 +285,9 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     await db.mvpPhoto.deleteMany({ where: { ownerId: { in: owners } } });
     await db.mvpPhotoConsent.deleteMany({ where: { ownerId: { in: owners } } });
     await db.user.deleteMany({ where: { id: { in: owners } } });
+    await db.mvpVisualReferenceRelease.deleteMany({
+      where: { digest: revision },
+    });
     await db.$disconnect();
   }
 });

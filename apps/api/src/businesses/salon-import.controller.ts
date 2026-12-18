@@ -340,10 +340,10 @@ export class SalonImportController {
                 await tx.$queryRaw<{ row_index: number }[]>`
                 SELECT DISTINCT draft.row_index
                 FROM "BusinessCustomer" AS customer
-                JOIN (VALUES ${Prisma.join(rows.map(({ a, b, c, d }, index) => Prisma.sql`(${index}::int, ${setup.key(a)}::text, ${setup.key(b)}::text, ${!c && !d}::boolean)`))})
+                JOIN (VALUES ${Prisma.join(rows.map(({ a, b, c, d }, index) => Prisma.sql`(${index}::int, ${setup.customerNameReviewKey(a)}::text, ${setup.customerNameReviewKey(b)}::text, ${!c && !d}::boolean)`))})
                   AS draft(row_index, first_name, last_name, crm_only)
-                  ON lower(translate(normalize(regexp_replace(btrim(customer."firstName"), ' +', ' ', 'g')), 'Iİ', 'ıi')) = draft.first_name
-                  AND lower(translate(normalize(regexp_replace(btrim(customer."lastName"), ' +', ' ', 'g')), 'Iİ', 'ıi')) = draft.last_name
+                  ON lower(translate(normalize(regexp_replace(btrim(customer."firstName"), ' +', ' ', 'g')), 'IİıÇĞÖŞÜ', 'iiiçğöşü')) = draft.first_name
+                  AND lower(translate(normalize(regexp_replace(btrim(customer."lastName"), ' +', ' ', 'g')), 'IİıÇĞÖŞÜ', 'iiiçğöşü')) = draft.last_name
                 WHERE customer."businessId" = ${businessId}
                   AND (draft.crm_only OR (customer.phone IS NULL AND customer.email IS NULL AND customer."alternateEmail" IS NULL))
               `

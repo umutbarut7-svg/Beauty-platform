@@ -181,7 +181,7 @@ it("accepts contactless CRM only with explicit consent to that import mode, neve
   for (const invalid of [
     "Synthetic\tCustomer\t\t\tYES",
     "Synthetic\tCustomer\t05550000001\t\tSADECE_CRM",
-    input + "\nsynthetic\tCustomer\t\t\tSADECE_CRM",
+    input + "\nSYNTHETIC\tCustomer\t\t\tSADECE_CRM",
     input + "\nSynthetic\tCUSTOMER\t\tx@example.test",
     "Synthetic\tCustomer\t\tx@example.test\n" + input,
   ])

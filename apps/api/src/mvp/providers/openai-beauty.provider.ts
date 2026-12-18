@@ -27,6 +27,10 @@ import {
 } from "./provider-config.js";
 
 import { visualResponse } from "./visual-response.js";
+import {
+  referenceForDispatch,
+  type ReviewedVisualReference,
+} from "./visual-reference-library.js";
 export const MVP_PROVIDER_FETCH = Symbol("MVP_PROVIDER_FETCH");
 export interface VisualPlan {
   status: "NEEDS_INFORMATION" | "PLAN";
@@ -320,6 +324,7 @@ export class OpenAiBeautyProvider {
       target: string;
       answers: string[];
       area?: VisualArea;
+      reference?: ReviewedVisualReference;
     },
     actor: ProviderActor,
   ) {
@@ -368,6 +373,7 @@ export class OpenAiBeautyProvider {
       intent: string;
       target: string;
       answers: string[];
+      reference?: ReviewedVisualReference;
     },
     context?: ProviderCostContext,
   ) {
@@ -394,25 +400,42 @@ export class OpenAiBeautyProvider {
       )
         throw new ServiceUnavailableException("AI_COST_ADMISSION_REQUIRED");
     }
+    const referenceTags = referenceForDispatch(area, input.reference);
+    const instructions =
+      areaInstructions(area) +
+      (referenceTags
+        ? " Reviewed reference taxonomy is background vocabulary for observations and conservative care suggestions only. It is not evidence about this customer, not a retrieved image comparison, not a medical classification, and never proves a result. Ground all observations in the submitted photo and state limitations."
+        : "");
+    const textInput = JSON.stringify({
+      ...(area === "HAIR" ? {} : { area }),
+      intent: input.intent,
+      target: input.target,
+      answers: input.answers,
+      ...(referenceTags ? { reviewedReferenceTaxonomy: referenceTags } : {}),
+    });
+    // No additional image inputs or expanded cost ceilings. Live visual
+    // provider acceptance remains independently blocked.
+    if (
+      referenceTags &&
+      context &&
+      BigInt(Buffer.byteLength(instructions + textInput, "utf8")) >
+        context.maxInputTokens
+    )
+      throw new ServiceUnavailableException("AI_INPUT_BUDGET_EXCEEDED");
     const response = await this.post(
       "responses",
       {
         model: requested,
         store: false,
         max_output_tokens: VISION_MAX_OUTPUT_TOKENS,
-        instructions: areaInstructions(area),
+        instructions,
         input: [
           {
             role: "user",
             content: [
               {
                 type: "input_text",
-                text: JSON.stringify({
-                  ...(area === "HAIR" ? {} : { area }),
-                  intent: input.intent,
-                  target: input.target,
-                  answers: input.answers,
-                }),
+                text: textInput,
               },
               {
                 type: "input_image",
@@ -441,6 +464,9 @@ export class OpenAiBeautyProvider {
       plan: validateAreaVisualPlan(verified.plan, area),
       model: verified.model,
       provider: "OPENAI" as const,
+      ...(input.reference
+        ? { referenceRevision: input.reference.revision }
+        : {}),
     };
   }
 }

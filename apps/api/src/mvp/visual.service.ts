@@ -34,6 +34,7 @@ import {
   visionModel,
 } from "./providers/provider-config.js";
 import { providerCostContext } from "./providers/provider-cost-context.js";
+import { loadVisualReference } from "./providers/visual-reference-library.js";
 import type { PhotoConsentDto, VisualSessionDto } from "./visual.dto.js";
 
 type VisualSessionSummaryRow = {
@@ -733,7 +734,9 @@ export class VisualService {
         photo.mime,
         true,
       );
-      // Storage and sanitization can finish after withdrawal. Re-check before disclosure.
+      const reference = await loadVisualReference(this.db, area);
+      // Storage, sanitization and reference review can finish after withdrawal.
+      // Re-check the customer consent immediately before disclosure.
       if (!(await this.activePhoto(user.id, session.photoId, this.db, area)))
         throw new NotFoundException("PHOTO_UNAVAILABLE");
       const result = await this.ai.analyzeForActor(
@@ -743,6 +746,7 @@ export class VisualService {
           intent: session.intent,
           target: session.target,
           answers: [...previous, ...answers],
+          ...(reference ? { reference } : {}),
         },
         {
           actorId: user.id,
@@ -754,11 +758,22 @@ export class VisualService {
           },
         },
       );
+      if (result.referenceRevision !== reference?.revision)
+        throw new ServiceUnavailableException(
+          "VISUAL_REFERENCE_REVIEW_REQUIRED",
+        );
       this.guard.assertOutput(result.plan);
       await this.db.$transaction(async (tx: PrismaService) => {
         await this.lock(tx, user.id);
         if (!(await this.activePhoto(user.id, session.photoId, tx, area)))
           throw new NotFoundException("PHOTO_UNAVAILABLE");
+        if (
+          (await loadVisualReference(tx, area))?.revision !==
+          reference?.revision
+        )
+          throw new ServiceUnavailableException(
+            "VISUAL_REFERENCE_REVIEW_REQUIRED",
+          );
         const committed = await tx.mvpPhotoAnalysis.updateMany({
           where: {
             id,
@@ -772,6 +787,7 @@ export class VisualService {
             output: { ...result.plan },
             provider: result.provider,
             model: result.model,
+            referenceRevision: reference?.revision ?? null,
             answers: [...previous, ...answers],
           },
         });
@@ -1012,6 +1028,7 @@ export class VisualService {
           data: {
             status: "REVOKED",
             output: Prisma.DbNull,
+            referenceRevision: null,
             intent: "",
             target: "",
             answers: [],
