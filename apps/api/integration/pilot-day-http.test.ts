@@ -2375,6 +2375,71 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     await expect(
       salonImport.apply(client, businessId, contacts),
     ).rejects.toMatchObject({ status: 409 });
+    // Contactless CRM is explicit, tenant-scoped and never creates a user,
+    // booking profile or marketing permission. Equal names are not identities.
+    const crmOnly = "İsim\tSynthetic\t\t\tSADECE_CRM";
+    await db.businessCustomer.create({
+      data: {
+        businessId: supplier.businessId,
+        firstName: "İsim",
+        lastName: "Synthetic",
+      },
+    });
+    const previewCrm = () =>
+      salonImport.preview(client, businessId, "Müşteriler", crmOnly);
+    const crmPlan = await previewCrm();
+    expect(crmPlan.count).toBe(1);
+    expect(
+      await db.businessCustomer.count({
+        where: { businessId, source: "SALON_SETUP_CRM_ONLY" },
+      }),
+    ).toBe(0);
+    await expect(
+      salonImport.preview(visitor, businessId, "Müşteriler", crmOnly),
+    ).rejects.toMatchObject({ status: 403 });
+    await salonImport.apply(client, businessId, crmPlan);
+    expect(
+      await db.businessCustomer.findFirstOrThrow({
+        where: { businessId, source: "SALON_SETUP_CRM_ONLY" },
+      }),
+    ).toMatchObject({
+      firstName: "İsim",
+      lastName: "Synthetic",
+      phone: null,
+      email: null,
+      userCustomerId: null,
+      bookingProfile: false,
+      marketingConsent: false,
+      smsConsent: false,
+      emailConsent: false,
+    });
+    await expect(previewCrm()).rejects.toThrow(/çakışma/);
+    await expect(
+      salonImport.preview(
+        client,
+        businessId,
+        "Müşteriler",
+        "isim\tSYNTHETIC\t\tnew@example.test",
+      ),
+    ).rejects.toThrow(/çakışma/);
+    await expect(
+      salonImport.apply(client, businessId, crmPlan),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await salonImport.reconcile(client, businessId, crmPlan)).toBe(true);
+    expect(
+      await db.businessCustomer.count({
+        where: { businessId, source: "SALON_SETUP_CRM_ONLY" },
+      }),
+    ).toBe(1);
+    // A contactless row must not merge into a contact-bearing card with the same name.
+    await expect(
+      salonImport.preview(
+        client,
+        businessId,
+        "Müşteriler",
+        "Existing\tClient\t\t\tSADECE_CRM",
+      ),
+    ).rejects.toThrow(/çakışma/);
     // Confirmed net package quantity and measured partial contents. No real
     // costs, no inferred per-variant count and no fractional sealed packages.
     const pack = await client.request<{ ids: string[] }>(

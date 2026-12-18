@@ -26,3 +26,10 @@ it("shows the row and availability of contact methods without exposing the custo
   ).toThrow();
   expect(() => customerImportReview(input, [])).toThrow();
 });
+
+it("explicitly identifies contactless CRM rows without displaying names", () => {
+  const input = "Synthetic\tCustomer\t\t\tSADECE_CRM";
+  expect(
+    customerImportReview(input, ["+ Synthetic Customer · Yalnız işletme CRM"]),
+  ).toEqual(["1. satır · Yeni · İletişim yok · Yalnız işletme CRM"]);
+});

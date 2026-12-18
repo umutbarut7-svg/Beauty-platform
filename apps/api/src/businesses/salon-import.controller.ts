@@ -331,15 +331,38 @@ export class SalonImportController {
                 },
               })
             : [];
+        // Exact normalized names are only conflict hints, never identity keys.
+        // Search the selected tenant during preview AND the locked confirmation.
+        // Contact-bearing rows are also checked against prior contactless cards.
+        const nameConflicts = new Set(
+          sheet === "Müşteriler"
+            ? (
+                await tx.$queryRaw<{ row_index: number }[]>`
+                SELECT DISTINCT draft.row_index
+                FROM "BusinessCustomer" AS customer
+                JOIN (VALUES ${Prisma.join(rows.map(({ a, b, c, d }, index) => Prisma.sql`(${index}::int, ${setup.key(a)}::text, ${setup.key(b)}::text, ${!c && !d}::boolean)`))})
+                  AS draft(row_index, first_name, last_name, crm_only)
+                  ON lower(translate(normalize(regexp_replace(btrim(customer."firstName"), ' +', ' ', 'g')), 'Iİ', 'ıi')) = draft.first_name
+                  AND lower(translate(normalize(regexp_replace(btrim(customer."lastName"), ' +', ' ', 'g')), 'Iİ', 'ıi')) = draft.last_name
+                WHERE customer."businessId" = ${businessId}
+                  AND (draft.crm_only OR (customer.phone IS NULL AND customer.email IS NULL AND customer."alternateEmail" IS NULL))
+              `
+              ).map(({ row_index }) => row_index)
+            : [],
+        );
         const customers: Prisma.BusinessCustomerCreateManyInput[] = [];
         const actions: (() => Promise<void>)[] = [];
         const links: Prisma.StaffProfileServiceCreateManyInput[] = [];
         const refs: string[][] = [];
         const add: boolean[] = [];
-        for (const row of rows) {
+        for (const [index, row] of rows.entries()) {
           const { a, b, c, d, enabled } = row;
           try {
             if (sheet === "Müşteriler") {
+              if (nameConflicts.has(index))
+                throw new RowProblem(
+                  "İletişimsiz aynı adlı müşteriyle çakışma var. Müşteri kartını elle kontrol edin; otomatik birleştirme yapılmaz.",
+                );
               if (d && !isEmail(d))
                 throw new RowProblem("E-posta biçimini kontrol edin.");
               const phones = c ? setup.customerPhoneAliases(c) : [];
@@ -380,6 +403,13 @@ export class SalonImportController {
                   marketingConsent: false,
                   smsConsent: false,
                   emailConsent: false,
+                  ...(!c && !d
+                    ? {
+                        source: "SALON_SETUP_CRM_ONLY",
+                        bookingProfile: false,
+                        userCustomerId: null,
+                      }
+                    : {}),
                 });
             } else if (sheet === "Komisyonlar") {
               const person = one(

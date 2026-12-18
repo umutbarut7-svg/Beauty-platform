@@ -15,7 +15,7 @@ export const formats = {
   Personel: "Ad · Soyad · Görünen ad · Şube adı · Rezervasyon kabulü",
   Uzmanlık: "Görünen ad · Hizmet adı",
   Vardiyalar: "Görünen ad · Gün · Başlangıç · Bitiş",
-  Müşteriler: "Ad · Soyad · Telefon · E-posta",
+  Müşteriler: "Ad · Soyad · Telefon · E-posta (· SADECE_CRM)",
   Komisyonlar: "Görünen ad · Komisyon yüzdesi · Gerekçe",
 };
 export type Sheet = keyof typeof formats;
@@ -34,7 +34,7 @@ export function guidance(sheet: Sheet) {
     Vardiyalar:
       "Her uzman için haftanın tüm vardiyalarını birlikte girin (Pazartesi, 09:00, 18:00). Birden fazla uzmanın vardiyaları tek işlemde kaydedilir.",
     Müşteriler:
-      "En az bir iletişim bilgisi girin. Telefon veya e-posta boşsa sütununu koruyun. Türkiye numaraları +90 biçimine çevrilir. Aktarım pazarlama izni oluşturmaz.",
+      "Telefon veya e-posta boşsa sütununu koruyun. İkisi de yoksa beşinci sütuna SADECE_CRM yazın. Aynı adlı kayıtları elle kontrol edin. Türkiye numaraları +90 biçimine çevrilir. Aktarım hesap veya pazarlama izni oluşturmaz.",
     Komisyonlar:
       "Komisyon yüzdesini işaretsiz girin. İlk oran onay anından itibaren geçerlidir.",
   };
@@ -108,6 +108,8 @@ export function parse(sheet: Sheet, input: string) {
         " satır girin (en fazla 30.000 karakter).",
     );
   const seen = new Set<string>();
+  const customerNames = new Set<string>();
+  const crmOnlyNames = new Set<string>();
   const shifts = new Map<string, schedule.Hour[]>();
   const flat = new Set<string>();
   const groups = new Set<string>();
@@ -126,16 +128,22 @@ export function parse(sheet: Sheet, input: string) {
       throw new Error(i + 1 + ". satır · " + reason);
     };
     if (sheet === "Müşteriler") {
+      const crmOnly = values.length === 5 && e === "SADECE_CRM" && !c && !d;
       if (
-        values.length !== 4 ||
+        (!crmOnly && values.length !== 4) ||
         !a ||
         !b ||
         a.length > 100 ||
         b.length > 100 ||
         [a, b].some((v) => /^[-+=@]|\p{Cc}/u.test(v)) ||
-        (!c && !d)
+        (!c && !d && !crmOnly)
       )
-        fail("Ad, soyad ve en az bir iletişim bilgisi gerekli.");
+        fail("Ad, soyad ve iletişim bilgisi veya SADECE_CRM gerekli.");
+      const name = JSON.stringify([key(a), key(b)]);
+      if (crmOnlyNames.has(name) || (crmOnly && customerNames.has(name)))
+        fail("İletişimsiz aynı adlı müşterileri elle doğrulayın.");
+      customerNames.add(name);
+      if (crmOnly) crmOnlyNames.add(name);
       let phone = "";
       try {
         phone = c ? customerPhone(c) : "";
@@ -163,7 +171,9 @@ export function parse(sheet: Sheet, input: string) {
         enabled: false,
         option: serviceOption(b, null),
         serviceName: b,
-        label: [a + " " + b, phone, email].filter(Boolean).join(" · "),
+        label: [a + " " + b, phone, email, crmOnly ? "Yalnız işletme CRM" : ""]
+          .filter(Boolean)
+          .join(" · "),
       };
     }
     const width = formats[sheet].split(" · ").length;

@@ -169,6 +169,25 @@ it("normalizes Turkish phone variants and rejects repeated contact details", () 
   expect(() => parse("Müşteriler", "Ad\tSoyad\t\t")).toThrow();
 });
 
+it("accepts contactless CRM only with explicit consent to that import mode, never with a contact", () => {
+  const input = "Synthetic\tCustomer\t\t\tSADECE_CRM";
+  expect(parse("Müşteriler", input)[0]).toMatchObject({
+    a: "Synthetic",
+    b: "Customer",
+    c: "",
+    d: "",
+    label: "Synthetic Customer · Yalnız işletme CRM",
+  });
+  for (const invalid of [
+    "Synthetic\tCustomer\t\t\tYES",
+    "Synthetic\tCustomer\t05550000001\t\tSADECE_CRM",
+    input + "\nsynthetic\tCustomer\t\t\tSADECE_CRM",
+    input + "\nSynthetic\tCUSTOMER\t\tx@example.test",
+    "Synthetic\tCustomer\t\tx@example.test\n" + input,
+  ])
+    expect(() => parse("Müşteriler", invalid)).toThrow();
+});
+
 it("preflights all three pilot experts before any assignment and refreshes partial setup without duplicate writes", async () => {
   const businessId = "b";
   const timezone = "Europe/Istanbul";

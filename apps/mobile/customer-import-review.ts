@@ -16,6 +16,13 @@ export function customerImportReview(input: string, labels: string[]) {
     ]
       .filter(Boolean)
       .join(" · ");
-    return i + 1 + ". satır · " + (added ? "Yeni" : "Mevcut") + " · " + contact;
+    return (
+      i +
+      1 +
+      ". satır · " +
+      (added ? "Yeni" : "Mevcut") +
+      " · " +
+      (contact || "İletişim yok · Yalnız işletme CRM")
+    );
   });
 }
