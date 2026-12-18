@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Pressable, View, StyleSheet } from "react-native";
+import { dockLayout } from "./dock-layout";
+import {
+  ScrollView,
+  useWindowDimensions,
+  Pressable,
+  View,
+  StyleSheet,
+} from "react-native";
 import { StudioIcon } from "./StudioIcon";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
 import type { Mode, Screen, InsightSection } from "./navigation";
@@ -36,16 +43,23 @@ export function StudioTiles({
   open: (route: Route, section?: InsightSection) => void;
 }) {
   const s = styles();
+  const { width, height, fontScale } = useWindowDimensions();
+  const { tileWidth } = dockLayout(width, height, fontScale);
   return (
     <View style={s.tiles}>
       {items.map(([route, label, section]) => (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
+          accessibilityState={{ disabled: busy }}
           disabled={busy}
           key={label}
           onPress={() => open(route, section)}
-          style={({ pressed }) => [s.tile, pressed && s.active]}
+          style={({ pressed }) => [
+            s.tile,
+            { flexBasis: tileWidth },
+            pressed && s.active,
+          ]}
         >
           <StudioIcon
             size={20}
@@ -81,6 +95,8 @@ export function StudioDock({
   const s = styles(),
     p = useOrzellPalette();
   const [expanded, toggle] = useState(false);
+  const { width, height, fontScale } = useWindowDimensions();
+  const { compact, menuHeight } = dockLayout(width, height, fontScale);
   const personal = mode === "customer";
   const tabs: Item[] = personal
     ? [
@@ -116,10 +132,17 @@ export function StudioDock({
   return (
     <View style={s.dock}>
       {expanded && (
-        <View accessibilityLabel="Hızlı işlem menüsü" style={s.quickMenu}>
-          <Text style={s.quickTitle}>Hızlı işlemler</Text>
+        <ScrollView
+          accessibilityLabel="Hızlı işlem menüsü"
+          style={[s.quickMenu, { maxHeight: menuHeight, flexGrow: 0 }]}
+          keyboardShouldPersistTaps="handled"
+          onAccessibilityEscape={() => toggle(false)}
+        >
+          <Text accessibilityRole="header" style={s.quickTitle}>
+            Hızlı işlemler
+          </Text>
           <StudioTiles items={actions} busy={busy} open={go} />
-        </View>
+        </ScrollView>
       )}
       <View style={s.bar}>
         {tabs.map(([route, label]) => {
@@ -134,6 +157,13 @@ export function StudioDock({
             <Pressable
               key={route}
               accessibilityLabel={label}
+              accessibilityHint={
+                quick
+                  ? expanded
+                    ? "Menüyü kapatır"
+                    : "Menüyü açar"
+                  : undefined
+              }
               accessibilityRole={quick ? "button" : "tab"}
               accessibilityState={
                 quick ? { expanded, disabled } : { selected: active, disabled }
@@ -151,9 +181,11 @@ export function StudioDock({
                   <StudioIcon
                     name={!personal && route === "account" ? "menu" : route}
                     color={active ? p.lavender : p.muted}
-                    size={20}
+                    size={compact ? 23 : 20}
                   />
-                  <Text style={[s.label, active && s.current]}>{label}</Text>
+                  {!compact && (
+                    <Text style={[s.label, active && s.current]}>{label}</Text>
+                  )}
                   {active && <View style={s.indicator} />}
                 </>
               )}
@@ -221,7 +253,7 @@ const styles = createThemedStyles((p) =>
     },
     tile: {
       flexGrow: 1,
-      flexBasis: "22%",
+      paddingHorizontal: 4,
       minWidth: 65,
       alignItems: "center",
       justifyContent: "center",
@@ -234,8 +266,18 @@ const styles = createThemedStyles((p) =>
       backgroundColor: p.surface,
     },
     active: { backgroundColor: p.raised },
-    caption: { fontSize: 12, fontWeight: "500", textAlign: "center" },
-    label: { fontSize: 11, textAlign: "center", color: p.muted },
+    caption: {
+      maxWidth: "100%",
+      fontSize: 12,
+      fontWeight: "500",
+      textAlign: "center",
+    },
+    label: {
+      maxWidth: "100%",
+      fontSize: 11,
+      textAlign: "center",
+      color: p.muted,
+    },
     indicator: {
       height: 2,
       width: 15,
