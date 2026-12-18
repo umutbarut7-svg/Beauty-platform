@@ -18,8 +18,8 @@ export class ApiError extends Error {
 
 /** Memory-only session. No token, payload or provider URL is logged or persisted. */
 export class MvpApiClient {
-  private accessToken = "";
-  private refreshToken = "";
+  #accessToken = "";
+  #refreshToken = "";
   private generation = 0;
   private readonly expirationListeners = new Set<() => void>();
   onSessionExpired(listener: () => void) {
@@ -52,8 +52,8 @@ export class MvpApiClient {
   private pendingReads = new Map<string, Promise<unknown>>();
   clear() {
     this.pendingReads.clear();
-    this.accessToken = "";
-    this.refreshToken = "";
+    this.#accessToken = "";
+    this.#refreshToken = "";
     this.generation++;
   }
   async signIn(mode: "login" | "register", email: string, password: string) {
@@ -62,15 +62,32 @@ export class MvpApiClient {
     const result = await this.request<{
       accessToken: string;
       refreshToken: string;
-      user: { id: string; role: string };
+      user: { id: string; role: string; email?: string };
     }>(`/auth/${mode}`, "POST", { email, password });
     if (generation !== this.generation) throw new Error("Oturum değişti.");
-    this.accessToken = result.accessToken;
-    this.refreshToken = result.refreshToken;
-    return result.user;
+    // Reject partial or mismatched sign-in receipts before installing either token.
+    const validToken = (value: unknown) =>
+      typeof value === "string" && value.length > 0 && !/\s/.test(value);
+    if (
+      !result?.user ||
+      typeof result.user.id !== "string" ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(result.user.id) ||
+      typeof result.user.role !== "string" ||
+      !result.user.role.trim() ||
+      (result.user.email !== undefined &&
+        (typeof result.user.email !== "string" ||
+          result.user.email.trim().toLowerCase() !==
+            email.trim().toLowerCase())) ||
+      !validToken(result.accessToken) ||
+      !validToken(result.refreshToken)
+    )
+      throw new ApiError(502);
+    this.#accessToken = result.accessToken;
+    this.#refreshToken = result.refreshToken;
+    return { id: result.user.id, role: result.user.role };
   }
   async logout() {
-    const refreshToken = this.refreshToken;
+    const refreshToken = this.#refreshToken;
     this.clear();
     if (refreshToken)
       await this.request("/auth/logout", "POST", { refreshToken });
@@ -118,8 +135,8 @@ export class MvpApiClient {
         ...(body === undefined || options?.multipart
           ? {}
           : { "content-type": "application/json" }),
-        ...(this.accessToken
-          ? { authorization: `Bearer ${this.accessToken}` }
+        ...(this.#accessToken
+          ? { authorization: `Bearer ${this.#accessToken}` }
           : {}),
       },
       ...(body === undefined
@@ -141,7 +158,7 @@ export class MvpApiClient {
       if (response.status === 401) {
         // Background reads can handle errors locally. The owning screen still
         // needs to discard authenticated state, once per signed-in generation.
-        const signedIn = Boolean(this.accessToken);
+        const signedIn = Boolean(this.#accessToken);
         this.clear();
         if (signedIn) for (const notify of this.expirationListeners) notify();
       }

@@ -51,3 +51,43 @@ it("ignores failed login and a previous session's late 401 after account switch"
   await expect(old).rejects.toThrow("Oturum değişti");
   expect(notify).not.toHaveBeenCalled();
 });
+
+it("keeps credentials out of object copies and drops unnecessary account fields", async () => {
+  const api = new MvpApiClient("https://example.invalid", async () =>
+    Response.json({
+      accessToken: "secret-access",
+      refreshToken: "secret-refresh",
+      user: { id: "demo", role: "CUSTOMER", email: "demo@example.invalid" },
+    }),
+  );
+  expect(
+    await api.signIn("login", " Demo@example.invalid ", "fixture"),
+  ).toEqual({ id: "demo", role: "CUSTOMER" });
+  expect(JSON.stringify({ ...api })).not.toContain("secret-");
+});
+it("never installs partial credentials or another account's sign-in response", async () => {
+  for (const bad of [
+    { user: { id: "demo", role: "CUSTOMER", email: "other@example.invalid" } },
+    { user: { id: "", role: "CUSTOMER" } },
+    { accessToken: "" },
+    { refreshToken: " " },
+  ]) {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          accessToken: "test-access",
+          refreshToken: "test-refresh",
+          user: { id: "demo", role: "CUSTOMER" },
+          ...bad,
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({}));
+    const api = new MvpApiClient("https://example.invalid", request);
+    await expect(
+      api.signIn("login", "demo@example.invalid", "fixture"),
+    ).rejects.toMatchObject({ status: 502 });
+    await api.request("/auth/me");
+    expect(request.mock.calls[1]?.[1].headers.authorization).toBeUndefined();
+  }
+});
