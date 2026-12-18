@@ -1391,6 +1391,17 @@ export function VisualJourney({
               key={session.id + "-" + session.attempts + "-" + targetRevision}
               session={session}
               api={api}
+              choose={choose}
+              parentBusy={busy || withdrawing}
+              scope={() => {
+                const epoch = generation.current,
+                  visibility = reportVisibility.current;
+                return () =>
+                  epoch === generation.current &&
+                  visibility === reportVisibility.current &&
+                  (!AppState.currentState ||
+                    AppState.currentState === "active");
+              }}
             />
           )}
           {!currentReport &&

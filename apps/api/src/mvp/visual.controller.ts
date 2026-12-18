@@ -297,6 +297,25 @@ export class VisualController {
       dto.area,
     );
   }
+  @Get("visual/sessions/:sessionId/target/:photoId/experts")
+  @Header("Cache-Control", "private, no-store")
+  targetExpertOptions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("sessionId", ResourceIdPipe) id: string,
+    @Param("photoId", ResourceIdPipe) photoId: string,
+    @Query("area") area?: string,
+    @Query("attempt") attempt?: string,
+    @Query("service") service?: string,
+  ) {
+    return this.visualMatches.targetExperts(
+      user,
+      id,
+      photoId,
+      area,
+      attempt,
+      service,
+    );
+  }
   @Get("visual/sessions/:sessionId/experts")
   @Header("Cache-Control", "private, no-store")
   expertOptions(

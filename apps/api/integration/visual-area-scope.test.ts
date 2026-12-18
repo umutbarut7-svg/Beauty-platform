@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, it, vi } from "vitest";
+import { VisualMatchesService } from "../src/mvp/visual-matches.service.js";
 import { VisualService } from "../src/mvp/visual.service.js";
 import {
   REUSABLE_VISUAL_NOTICE,
@@ -532,6 +533,80 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
       await visual.compareDesiredLook(a, hair.session.id, compareDto),
     ).toEqual(comparisonReceipt);
     expect(ai.compareDesiredLookForActor).toHaveBeenCalledTimes(1);
+    const targetExperts = new VisualMatchesService(
+      db as never,
+      visual,
+      {} as never,
+    );
+    const options = await targetExperts.targetExperts(
+      a,
+      hair.session.id,
+      target.id,
+      "HAIR",
+      "1",
+      "saç kesimi",
+    );
+    expect(options).toMatchObject({
+      area: "HAIR",
+      sessionId: hair.session.id,
+      targetPhotoId: target.id,
+      attempts: 1,
+      serviceTerm: "saç kesimi",
+      basis: "CUSTOMER_SELECTED_TARGET_SERVICE",
+    });
+    expect(Object.keys(options).sort()).toEqual([
+      "area",
+      "attempts",
+      "basis",
+      "items",
+      "serviceTerm",
+      "sessionId",
+      "status",
+      "targetPhotoId",
+      "truncated",
+    ]);
+    for (const term of ["dudak dolgusu", "cilt bakımı", ""]) {
+      await expect(
+        targetExperts.targetExperts(
+          a,
+          hair.session.id,
+          target.id,
+          "HAIR",
+          "1",
+          term,
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(
+      targetExperts.targetExperts(
+        a,
+        hair.session.id,
+        hair.photo.id,
+        "HAIR",
+        "1",
+        "saç kesimi",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      targetExperts.targetExperts(
+        a,
+        hair.session.id,
+        target.id,
+        "HAIR",
+        "2",
+        "saç kesimi",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      targetExperts.targetExperts(
+        b,
+        hair.session.id,
+        target.id,
+        "HAIR",
+        "1",
+        "saç kesimi",
+      ),
+    ).rejects.toMatchObject({ status: 404 });
     vi.stubEnv(
       "MVP_HAIR_TARGET_COMPARE_NOTICE",
       DESIRED_LOOK_COMPARISON_NOTICE + " New scope",
@@ -539,6 +614,16 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     expect(
       await visual.desiredLookComparison(a, hair.session.id, "HAIR"),
     ).toMatchObject({ status: "POLICY_CHANGED", comparison: null });
+    await expect(
+      targetExperts.targetExperts(
+        a,
+        hair.session.id,
+        target.id,
+        "HAIR",
+        "1",
+        "saç kesimi",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
     vi.stubEnv(
       "MVP_HAIR_TARGET_COMPARE_NOTICE",
       DESIRED_LOOK_COMPARISON_NOTICE,
@@ -561,6 +646,16 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     expect(
       await visual.compareDesiredLook(a, hair.session.id, compareDto),
     ).toMatchObject({ status: "REVOKED", comparison: null });
+    await expect(
+      targetExperts.targetExperts(
+        a,
+        hair.session.id,
+        target.id,
+        "HAIR",
+        "1",
+        "saç kesimi",
+      ),
+    ).rejects.toMatchObject({ status: 409 });
     expect(ai.compareDesiredLookForActor).toHaveBeenCalledTimes(1);
     await visual.withdraw(a, targetGrant.id);
     expect(

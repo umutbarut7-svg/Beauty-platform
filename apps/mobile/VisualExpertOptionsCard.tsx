@@ -5,6 +5,7 @@ import type {
   MvpCatalog,
   MvpVisualSession,
   VisualExpertOptions,
+  DesiredLookExpertScope,
 } from "@beauty-platform/types";
 import { visualCosmeticServiceTerm } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -21,11 +22,13 @@ export function VisualExpertOptionsCard({
   busy,
   scope,
   choose,
+  target,
 }: {
   api: MvpApiClient;
   session: MvpVisualSession;
   busy: boolean;
   scope: () => () => boolean;
+  target?: DesiredLookExpertScope;
   choose: (
     catalog: MvpCatalog,
     serviceId: string,
@@ -35,7 +38,7 @@ export function VisualExpertOptionsCard({
   const palette = useOrzellPalette();
   const term = visualCosmeticServiceTerm(
     session.area,
-    session.output?.searchQuery ?? "",
+    target?.serviceTerm ?? session.output?.searchQuery ?? "",
   );
   const [options, setOptions] = useState<VisualExpertOptions>();
   const [message, setMessage] = useState("");
@@ -85,8 +88,9 @@ export function VisualExpertOptionsCard({
   const load = () =>
     void operate(async (current) => {
       const value = readExpertOptions(
-        await api.request<unknown>(expertsPath(session)),
+        await api.request<unknown>(expertsPath(session, target)),
         session,
+        target,
       );
       if (current()) setOptions(value);
     });
@@ -108,8 +112,10 @@ export function VisualExpertOptionsCard({
         </Text>
       </View>
       <Text style={{ color: palette.muted, fontSize: 13 }}>
-        {term} · Doğrulanmış işletmelerdeki güncel hizmet atamaları ve kayıtlı
-        deneyim.
+        {term} ·{" "}
+        {target
+          ? "Senin seçtiğin hedef hizmet; AI uygunluk kararı değil."
+          : "Doğrulanmış işletmelerdeki güncel hizmet atamaları ve kayıtlı deneyim."}
       </Text>
       {action(options ? "Uzmanları yenile" : "Uzmanları göster", load)}
       {loading && (
@@ -188,6 +194,7 @@ export function VisualExpertOptionsCard({
                     );
                   },
                   choose,
+                  target,
                 ),
               ),
           )}

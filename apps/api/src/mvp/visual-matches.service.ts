@@ -13,7 +13,9 @@ import type {
   VisualMatchingStatus,
   VisualArea,
   VisualExpertOptions,
+  DesiredLookExpertOptions,
 } from "@beauty-platform/types";
+import { visualCosmeticServiceTerm } from "@beauty-platform/types";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
@@ -160,6 +162,55 @@ export class VisualMatchesService {
         return cosmeticExpertOptions(tx, area, id, query, filter);
       }
       return cosmeticExpertOptions(tx, area, id, query);
+    });
+  }
+
+  async targetExperts(
+    user: AuthenticatedUser,
+    id: string,
+    targetPhotoId: string,
+    area: unknown,
+    attempt: unknown,
+    requested: unknown,
+  ): Promise<DesiredLookExpertOptions> {
+    if (area !== "HAIR" && area !== "SKIN" && area !== "NAIL")
+      throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
+    const term =
+      typeof requested === "string" && requested.length <= 100
+        ? visualCosmeticServiceTerm(area, requested)
+        : undefined;
+    if (!term || typeof attempt !== "string" || !/^[1-3]$/.test(attempt))
+      throw new BadRequestException("INVALID_TARGET_COSMETIC_SERVICE");
+    const attempts = Number(attempt);
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `mvp-photo:${user.id}`,
+      );
+      await this.visual.requireDesiredLookConsultation(
+        user,
+        id,
+        area,
+        targetPhotoId,
+        attempts,
+        tx,
+      );
+      const options = await cosmeticExpertOptions(tx, area, id, term);
+      // Expiry/policy may have changed during catalogue reads.
+      await this.visual.requireDesiredLookConsultation(
+        user,
+        id,
+        area,
+        targetPhotoId,
+        attempts,
+        tx,
+      );
+      return {
+        ...options,
+        basis: "CUSTOMER_SELECTED_TARGET_SERVICE" as const,
+        targetPhotoId,
+        attempts,
+      };
     });
   }
 

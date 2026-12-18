@@ -4,6 +4,7 @@ import * as ImagePicker from "expo-image-picker";
 import {
   DESIRED_LOOK_NOTICE,
   type MvpApiClient,
+  type MvpCatalog,
   type DesiredLookPhotoPreview,
   type MvpVisualSession,
   type PhotoCapability,
@@ -42,9 +43,19 @@ type LocalPhoto = {
 export function DesiredLookCard({
   session,
   api,
+  choose,
+  scope,
+  parentBusy,
 }: {
   session: MvpVisualSession;
   api: MvpApiClient;
+  choose: (
+    catalog: MvpCatalog,
+    serviceId: string,
+    staffId: string,
+  ) => Promise<void>;
+  scope: () => () => boolean;
+  parentBusy: boolean;
 }) {
   const p = useOrzellPalette();
   const [rights, setRights] = useState(false);
@@ -548,6 +559,16 @@ export function DesiredLookCard({
           session={session}
           targetId={targetId}
           api={api}
+          choose={choose}
+          scope={() => {
+            const id = epoch.current,
+              allowed = scope();
+            return () =>
+              epoch.current === id &&
+              allowed() &&
+              activeWindow(session.expiresAt);
+          }}
+          parentBusy={busy || parentBusy}
         />
       )}
       {grant && action("Hedef iznini geri çek", () => void withdraw(), busy)}

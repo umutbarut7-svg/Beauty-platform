@@ -1,6 +1,7 @@
 import { visualCosmeticServiceTerm } from "@beauty-platform/types";
 import type {
   VisualExpertOptions,
+  DesiredLookExpertScope,
   MvpVisualSession,
   MvpCatalog,
   MvpApiClient,
@@ -26,13 +27,23 @@ const record = (value: unknown): Record<string, unknown> => {
 export function readExpertOptions(
   raw: unknown,
   session: MvpVisualSession,
+  target?: DesiredLookExpertScope,
 ): VisualExpertOptions {
   const row = record(raw);
   const term = visualCosmeticServiceTerm(
     session.area,
-    session.output?.searchQuery ?? "",
+    target?.serviceTerm ?? session.output?.searchQuery ?? "",
   );
   if (
+    (target &&
+      (row.basis !== "CUSTOMER_SELECTED_TARGET_SERVICE" ||
+        row.targetPhotoId !== target.targetPhotoId ||
+        row.attempts !== target.attempts ||
+        target.attempts !== session.attempts)) ||
+    (!target &&
+      (row.basis !== undefined ||
+        row.targetPhotoId !== undefined ||
+        row.attempts !== undefined)) ||
     row.area !== session.area ||
     row.sessionId !== session.id ||
     typeof row.status !== "string" ||
@@ -103,12 +114,36 @@ export function readExpertOptions(
     items,
   };
 }
-export function expertsPath(session: MvpVisualSession) {
+export function expertsPath(
+  session: MvpVisualSession,
+  target?: DesiredLookExpertScope,
+) {
   if (
     !identifier(session.id) ||
     !["HAIR", "SKIN", "NAIL"].includes(session.area)
   )
     throw invalid();
+  if (target) {
+    if (
+      !identifier(target.targetPhotoId) ||
+      target.attempts !== session.attempts ||
+      ![1, 2, 3].includes(target.attempts) ||
+      !visualCosmeticServiceTerm(session.area, target.serviceTerm)
+    )
+      throw invalid();
+    return (
+      "/mvp/v1/visual/sessions/" +
+      encodeURIComponent(session.id) +
+      "/target/" +
+      encodeURIComponent(target.targetPhotoId) +
+      "/experts?area=" +
+      session.area +
+      "&attempt=" +
+      target.attempts +
+      "&service=" +
+      encodeURIComponent(target.serviceTerm)
+    );
+  }
   return (
     "/mvp/v1/visual/sessions/" +
     encodeURIComponent(session.id) +
@@ -127,23 +162,24 @@ export async function withExpertOption(
     serviceId: string,
     staffId: string,
   ) => Promise<void>,
+  target?: DesiredLookExpertScope,
 ) {
   if (!current()) return;
   try {
     const latest = readExpertOptions(
-      await api.request<unknown>(expertsPath(session)),
+      await api.request<unknown>(expertsPath(session, target)),
       session,
+      target,
     );
     if (!current()) return;
-    const found = latest.items.find(
-      (item) =>
-        item.businessId === option.businessId &&
-        item.serviceId === option.serviceId &&
-        item.staffId === option.staffId &&
-        item.staffName === option.staffName &&
-        item.businessName === option.businessName &&
-        item.serviceName === option.serviceName,
-    );
+    const matches = (item: VisualExpertOptions["items"][number]) =>
+      item.businessId === option.businessId &&
+      item.serviceId === option.serviceId &&
+      item.staffId === option.staffId &&
+      item.staffName === option.staffName &&
+      item.businessName === option.businessName &&
+      item.serviceName === option.serviceName;
+    const found = latest.items.find(matches);
     if (!found) {
       denied();
       return;
@@ -168,8 +204,29 @@ export async function withExpertOption(
       denied();
       return;
     }
-    await withCurrentPlan(api, session, session.area, current, denied, () =>
-      choose(catalog, found.serviceId, found.staffId),
+    await withCurrentPlan(
+      api,
+      session,
+      session.area,
+      current,
+      denied,
+      async () => {
+        if (target) {
+          // Recheck the exact pair immediately before handing off. A still-live
+          // self report is insufficient if only the comparison was withdrawn.
+          const final = readExpertOptions(
+            await api.request<unknown>(expertsPath(session, target)),
+            session,
+            target,
+          );
+          if (!current()) return;
+          if (!final.items.some(matches)) {
+            denied();
+            return;
+          }
+        }
+        if (current()) await choose(catalog, found.serviceId, found.staffId);
+      },
     );
   } catch {
     if (current()) denied();

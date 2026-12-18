@@ -148,6 +148,18 @@ export interface VisualExpertOptions {
     cities: string[];
   }>;
 }
+// Customer-selected cosmetic service after a verified, still-permitted target
+// comparison. The directory does not receive photos or claim AI suitability.
+export interface DesiredLookExpertScope {
+  targetPhotoId: string;
+  attempts: number;
+  serviceTerm: string;
+}
+export interface DesiredLookExpertOptions extends VisualExpertOptions {
+  basis: "CUSTOMER_SELECTED_TARGET_SERVICE";
+  targetPhotoId: string;
+  attempts: number;
+}
 export interface SemanticMatches {
   provider: "OPENAI_PGVECTOR";
   status: "MATCHED" | "NO_MATCH";

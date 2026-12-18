@@ -215,3 +215,116 @@ it("rechecks report owner/area before directory query and rejects missing provid
     (await service.experts(owner, "session", "SKIN")).items[0]?.staffId,
   ).toBe("staff");
 });
+
+it.each([
+  ["HAIR", "saç boyama"],
+  ["SKIN", "nem bakımı"],
+  ["NAIL", "manikür"],
+] as const)(
+  "binds %s target consultation to the user's cosmetic term and revalidates before returning",
+  async (area, term) => {
+    const db = {
+      ...fixture(candidate(term)),
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+        callback(db),
+      ),
+      $queryRawUnsafe: vi.fn(),
+    };
+    const visual = {
+      requireDesiredLookConsultation: vi.fn().mockResolvedValue(undefined),
+    };
+    const service = new VisualMatchesService(
+      db as never,
+      visual as never,
+      {} as never,
+    );
+    const owner = { id: "owner" } as never;
+    const result = await service.targetExperts(
+      owner,
+      "report",
+      "target",
+      area,
+      "2",
+      term,
+    );
+    expect(result).toMatchObject({
+      area,
+      sessionId: "report",
+      targetPhotoId: "target",
+      attempts: 2,
+      basis: "CUSTOMER_SELECTED_TARGET_SERVICE",
+      serviceTerm: term,
+      items: [{ staffId: "staff", serviceName: term }],
+    });
+    expect(visual.requireDesiredLookConsultation).toHaveBeenCalledTimes(2);
+    expect(visual.requireDesiredLookConsultation).toHaveBeenCalledWith(
+      owner,
+      "report",
+      area,
+      "target",
+      2,
+      db,
+    );
+    expect(db.$queryRawUnsafe).toHaveBeenCalledWith(
+      expect.stringContaining("pg_advisory_xact_lock"),
+      "mvp-photo:owner",
+    );
+    expect(JSON.stringify(result)).not.toContain("photoObjectKey");
+  },
+);
+it("rejects unsafe target terms and revoked comparisons before/during the directory lookup", async () => {
+  const db = {
+    ...fixture(candidate("cilt bakımı")),
+    $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+      callback(db),
+    ),
+    $queryRawUnsafe: vi.fn(),
+  };
+  const visual = { requireDesiredLookConsultation: vi.fn() };
+  const service = new VisualMatchesService(
+    db as never,
+    visual as never,
+    {} as never,
+  );
+  const owner = { id: "owner" } as never;
+  for (const [term, attempt] of [
+    ["burun estetiği", "1"],
+    ["saç kesimi", "1"],
+    ["cilt bakımı", "0"],
+    ["cilt bakımı", "2.0"],
+    ["cilt bakımı", ["1", "2"]],
+  ]) {
+    await expect(
+      service.targetExperts(owner, "report", "target", "SKIN", attempt, term),
+    ).rejects.toMatchObject({ status: 400 });
+  }
+  expect(db.$transaction).not.toHaveBeenCalled();
+  visual.requireDesiredLookConsultation.mockRejectedValueOnce(
+    new Error("revoked"),
+  );
+  await expect(
+    service.targetExperts(
+      owner,
+      "report",
+      "target",
+      "SKIN",
+      "1",
+      "cilt bakımı",
+    ),
+  ).rejects.toThrow("revoked");
+  expect(db.staffProfileService.findMany).not.toHaveBeenCalled();
+  visual.requireDesiredLookConsultation
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("expired"));
+  await expect(
+    service.targetExperts(
+      owner,
+      "report",
+      "target",
+      "SKIN",
+      "1",
+      "cilt bakımı",
+    ),
+  ).rejects.toThrow("expired");
+  expect(db.staffProfileService.findMany).toHaveBeenCalledTimes(1);
+});

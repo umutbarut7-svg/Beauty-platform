@@ -4,7 +4,11 @@ import type {
   MvpVisualSession,
   VisualExpertOptions,
 } from "@beauty-platform/types";
-import { readExpertOptions, withExpertOption } from "./visual-expert-options";
+import {
+  expertsPath,
+  readExpertOptions,
+  withExpertOption,
+} from "./visual-expert-options";
 
 const session: MvpVisualSession = {
   area: "SKIN",
@@ -135,5 +139,76 @@ it.each(["removed", "unverified", "location", "revoked"] as const)(
     );
     expect(choose).not.toHaveBeenCalled();
     expect(denied).toHaveBeenCalled();
+  },
+);
+
+it("binds a visually compared target to the customer's chosen cosmetic service, not the AI report query", () => {
+  const target = {
+    targetPhotoId: "target",
+    attempts: 1,
+    serviceTerm: "yüz bakımı",
+  };
+  const scoped = {
+    ...result,
+    serviceTerm: "yüz bakımı",
+    items: [{ ...item, serviceName: "Yüz Bakımı" }],
+    basis: "CUSTOMER_SELECTED_TARGET_SERVICE",
+    targetPhotoId: "target",
+    attempts: 1,
+  };
+  expect(expertsPath(session, target)).toContain(
+    "/target/target/experts?area=SKIN&attempt=1&service=y%C3%BCz%20bak%C4%B1m%C4%B1",
+  );
+  expect(readExpertOptions(scoped, session, target).serviceTerm).toBe(
+    "yüz bakımı",
+  );
+  expect(() => readExpertOptions(scoped, session)).toThrow();
+  expect(() => readExpertOptions(result, session, target)).toThrow();
+  expect(() =>
+    readExpertOptions({ ...scoped, attempts: 2 }, session, target),
+  ).toThrow();
+  expect(() =>
+    readExpertOptions({ ...scoped, targetPhotoId: "other" }, session, target),
+  ).toThrow();
+  expect(() =>
+    expertsPath(session, { ...target, serviceTerm: "dudak dolgusu" }),
+  ).toThrow();
+});
+it.each([true, false])(
+  "checks the target comparison after getting current catalogue and self report; live=%s",
+  async (live) => {
+    const target = {
+      targetPhotoId: "target",
+      attempts: 1,
+      serviceTerm: "cilt bakımı",
+    };
+    const scoped = {
+      ...result,
+      basis: "CUSTOMER_SELECTED_TARGET_SERVICE",
+      targetPhotoId: "target",
+      attempts: 1,
+    };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(scoped)
+      .mockResolvedValueOnce(catalog)
+      .mockResolvedValueOnce(session);
+    if (live) request.mockResolvedValueOnce(scoped);
+    else request.mockRejectedValueOnce(new Error("comparison withdrawn"));
+    const choose = vi.fn(async () => {}),
+      denied = vi.fn();
+    await withExpertOption(
+      { request } as never,
+      session,
+      item,
+      () => true,
+      denied,
+      choose,
+      target,
+    );
+    expect(request.mock.calls[0]?.[0]).toBe(expertsPath(session, target));
+    expect(request.mock.calls[3]?.[0]).toBe(expertsPath(session, target));
+    expect(choose).toHaveBeenCalledTimes(live ? 1 : 0);
+    expect(denied).toHaveBeenCalledTimes(live ? 0 : 1);
   },
 );

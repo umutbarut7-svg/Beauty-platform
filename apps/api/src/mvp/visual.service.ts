@@ -954,6 +954,25 @@ export class VisualService {
       return (await this.comparisonIn(user, sessionId, area, tx)).receipt;
     });
   }
+  // Caller already owns the photo advisory transaction lock. No image read,
+  // provider request, or new grant is needed for a cosmetic directory lookup.
+  async requireDesiredLookConsultation(
+    user: AuthenticatedUser,
+    sessionId: string,
+    area: VisualArea,
+    targetPhotoId: string,
+    expectedAttempt: number,
+    tx: PrismaService,
+  ) {
+    const { receipt } = await this.comparisonIn(user, sessionId, area, tx);
+    if (
+      receipt.targetPhotoId !== targetPhotoId ||
+      receipt.attempts !== expectedAttempt ||
+      receipt.status !== "READY" ||
+      receipt.comparison?.status !== "CONSULTATION"
+    )
+      throw new ConflictException("DESIRED_LOOK_CONSULTATION_UNAVAILABLE");
+  }
   // Comparison permission can be withdrawn without withdrawing the target
   // photo grant, even while the provider or its policy is disabled.
   async withdrawDesiredLookComparison(

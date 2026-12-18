@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, View } from "react-native";
 import {
   visualFindingFields,
+  VISUAL_COSMETIC_SERVICE_TERMS,
   type MvpApiClient,
+  type MvpCatalog,
   type MvpVisualSession,
   type DesiredLookComparisonReceipt,
   type PhotoCapability,
@@ -14,19 +16,31 @@ import {
 } from "./desired-look-comparison-view";
 import { activeWindow } from "./visual-window";
 import { StudioIcon } from "./StudioIcon";
+import { VisualExpertOptionsCard } from "./VisualExpertOptionsCard";
 
 export function DesiredLookComparisonCard({
   session,
   targetId,
   api,
+  choose,
+  scope,
+  parentBusy,
 }: {
   session: MvpVisualSession;
   targetId: string;
   api: MvpApiClient;
+  choose: (
+    catalog: MvpCatalog,
+    serviceId: string,
+    staffId: string,
+  ) => Promise<void>;
+  scope: () => () => boolean;
+  parentBusy: boolean;
 }) {
   const p = useOrzellPalette();
   const [policy, setPolicy] = useState<PhotoCapability["policy"]>(null);
   const [consent, setConsent] = useState(false);
+  const [selectedService, setSelectedService] = useState<string>();
   const [receipt, setReceipt] = useState<DesiredLookComparisonReceipt | null>(
     null,
   );
@@ -44,6 +58,7 @@ export function DesiredLookComparisonCard({
       epoch.current++;
       clearTimeout(timer.current);
       setReceipt(null);
+      setSelectedService(undefined);
       setPolicy(null);
       setConsent(false);
       setBusy(false);
@@ -63,10 +78,14 @@ export function DesiredLookComparisonCard({
   }
   function show(result: DesiredLookComparisonReceipt) {
     setReceipt(result);
+    setSelectedService(undefined);
     clearTimeout(timer.current);
     timer.current = setTimeout(
       () => {
+        epoch.current++;
         setReceipt(null);
+        setSelectedService(undefined);
+        setBusy(false);
         setConsent(false);
         setPolicy(null);
       },
@@ -74,11 +93,13 @@ export function DesiredLookComparisonCard({
     );
   }
   async function check() {
-    if (busy) return;
+    if (busy || parentBusy) return;
     const id = ++epoch.current;
+    clearTimeout(timer.current);
     setBusy(true);
     setConsent(false);
     setReceipt(null);
+    setSelectedService(undefined);
     setMessage("");
     try {
       const next = comparisonPolicy(
@@ -106,9 +127,16 @@ export function DesiredLookComparisonCard({
     }
   }
   async function start() {
-    if (busy || !policy || !consent || receipt?.status !== "NOT_REQUESTED")
+    if (
+      busy ||
+      parentBusy ||
+      !policy ||
+      !consent ||
+      receipt?.status !== "NOT_REQUESTED"
+    )
       return;
     const id = ++epoch.current;
+    clearTimeout(timer.current);
     setBusy(true);
     setMessage("");
     try {
@@ -159,9 +187,11 @@ export function DesiredLookComparisonCard({
     }
   }
   async function withdraw() {
-    if (busy) return;
+    if (busy || parentBusy) return;
     const id = ++epoch.current;
+    clearTimeout(timer.current);
     setReceipt(null);
+    setSelectedService(undefined);
     setConsent(false);
     setBusy(true);
     setMessage("");
@@ -196,7 +226,7 @@ export function DesiredLookComparisonCard({
   const action = (label: string, run: () => void, disabled = false) => (
     <Pressable
       accessibilityRole="button"
-      disabled={disabled}
+      disabled={disabled || parentBusy}
       onPress={run}
       style={{
         minHeight: 44,
@@ -244,7 +274,7 @@ export function DesiredLookComparisonCard({
           <Pressable
             accessibilityRole="checkbox"
             accessibilityState={{ checked: consent }}
-            disabled={busy}
+            disabled={busy || parentBusy}
             onPress={() => setConsent(!consent)}
             style={{
               minHeight: 44,
@@ -334,6 +364,67 @@ export function DesiredLookComparisonCard({
             </View>
           ))}
         </>
+      )}
+      {findings?.status === "CONSULTATION" && receipt?.status === "READY" && (
+        <View style={{ gap: 8 }}>
+          <Text style={{ fontWeight: "700" }}>Hedefin için uzman seç</Text>
+          <Text style={{ color: p.muted, fontSize: 13 }}>
+            İstediğin kozmetik hizmeti seç. Fotoğrafların veya AI raporun
+            uzmanla paylaşılmaz; işlem uygunluğunu uzman kendisi değerlendirir.
+          </Text>
+          {!selectedService && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {VISUAL_COSMETIC_SERVICE_TERMS[session.area].map((term) => (
+                <Pressable
+                  key={term}
+                  accessibilityRole="button"
+                  disabled={busy || parentBusy}
+                  onPress={() => setSelectedService(term)}
+                  style={{
+                    minHeight: 44,
+                    borderWidth: 1,
+                    borderColor: p.border,
+                    borderRadius: 12,
+                    padding: 10,
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text>{term}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          {selectedService && (
+            <>
+              {action(
+                "Hedef hizmeti değiştir",
+                () => setSelectedService(undefined),
+                busy,
+              )}
+              <VisualExpertOptionsCard
+                key={targetId + ":" + selectedService}
+                api={api}
+                session={session}
+                busy={busy || parentBusy}
+                target={{
+                  targetPhotoId: targetId,
+                  attempts: session.attempts,
+                  serviceTerm: selectedService,
+                }}
+                scope={() => {
+                  const id = epoch.current,
+                    allowed = scope();
+                  return () =>
+                    active(id) && allowed() && activeWindow(receipt.expiresAt);
+                }}
+                choose={choose}
+              />
+            </>
+          )}
+          <Text style={{ color: p.muted, fontSize: 12 }}>
+            Tıbbi estetik işlemleri için yetkili sağlık uzmanına danış.
+          </Text>
+        </View>
       )}
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
     </View>
