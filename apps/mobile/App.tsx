@@ -512,6 +512,8 @@ export default function App() {
   );
   const reset = () => {
     setMode("customer");
+    setReadFailure(null);
+    setLoading(false);
     setScreen("discover");
     setSector(undefined);
     setExploring(false);
@@ -568,12 +570,24 @@ export default function App() {
     setCancelTarget(null);
     keys.current.clear();
   };
+  function endLocalSession() {
+    setPickupRecovery(new PickupRecovery());
+    setUser(null);
+    setAccess(undefined);
+    setEmail("");
+    setPassword("");
+    setAuthMode("login");
+    reset();
+  }
+  useEffect(
+    () =>
+      api.onSessionExpired(() => {
+        endLocalSession();
+        setNotice("Oturumun sona erdi. Yeniden giriş yap.");
+      }),
+    [],
+  );
   function report(error: unknown) {
-    if (error instanceof ApiError && error.status === 401) {
-      setPickupRecovery(new PickupRecovery());
-      setUser(null);
-      reset();
-    }
     setNotice(
       error instanceof ApiError
         ? error.status === 401
@@ -1496,6 +1510,7 @@ export default function App() {
                     accessibilityState={{ selected: authMode === value }}
                     disabled={busy}
                     onPress={() => {
+                      if (value !== authMode) setPassword("");
                       setAuthMode(value);
                       setNotice("");
                     }}
@@ -5128,9 +5143,7 @@ export default function App() {
                   {button(
                     "Çıkış yap",
                     async () => {
-                      setPickupRecovery(new PickupRecovery());
-                      setUser(null);
-                      reset();
+                      endLocalSession();
                       await api.logout();
                     },
                     true,

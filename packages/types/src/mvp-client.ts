@@ -21,6 +21,13 @@ export class MvpApiClient {
   private accessToken = "";
   private refreshToken = "";
   private generation = 0;
+  private readonly expirationListeners = new Set<() => void>();
+  onSessionExpired(listener: () => void) {
+    this.expirationListeners.add(listener);
+    return () => {
+      this.expirationListeners.delete(listener);
+    };
+  }
   readonly baseUrl: string;
   constructor(
     baseUrl: string,
@@ -131,7 +138,13 @@ export class MvpApiClient {
     });
     if (generation !== this.generation) throw new Error("Oturum değişti.");
     if (!response.ok) {
-      if (response.status === 401) this.clear();
+      if (response.status === 401) {
+        // Background reads can handle errors locally. The owning screen still
+        // needs to discard authenticated state, once per signed-in generation.
+        const signedIn = Boolean(this.accessToken);
+        this.clear();
+        if (signedIn) for (const notify of this.expirationListeners) notify();
+      }
       throw new ApiError(response.status);
     }
     if (response.status === 204) return undefined as T;
