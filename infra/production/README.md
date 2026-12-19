@@ -37,7 +37,7 @@ Randevu mesaj bildirimleri yalnız uygulama içinde ve genel metinle teslim edil
 
 Müşteri HTTPS hostu `/privacy`, `/terms`, `/data-deletion` ve `/support` yollarını sunar. Onaylı tam Türkçe metinleri üretim Compose ortamına sırasıyla `ORZELL_PUBLIC_PRIVACY_TEXT`, `ORZELL_PUBLIC_TERMS_TEXT`, `ORZELL_PUBLIC_DATA_DELETION_TEXT` ve `ORZELL_PUBLIC_SUPPORT_TEXT` olarak aktar. Çok satırlı metinleri Compose ortamında gerçek satır sonlarıyla sağla. Destek metni gerçek ve onaylı iletişim/başvuru kanalını içermelidir. Bunlar halka açık içerik alanlarıdır. Sır, müşteri bilgisi ve taslak metin içermezler.
 
-Metni tanımlanmamış sayfa 404 döndürür. Mağaza ve sağlayıcı panellerine eklemeden önce yayın onayı alınmış metinlerin üretim HTTPS adresinde oturumsuz açıldığını ve güncel sürümü gösterdiğini doğrula.
+Metni tanımlanmamış sayfa 404 döndürür. Mağaza ve sağlayıcı panellerine eklemeden önce yayın onayı alınmış metinlerin üretim HTTPS adresinde oturumsuz açıldığını ve güncel sürümü gösterdiğini doğrula. Ayrı yetkili HTTPS kabulünde, dört bağımsız onaylı metni yukarıdaki ortam değişkenlerine güvenli biçimde sağlayıp `python3 verify-public-release.py --web-host APPROVED_WEB_HOST --policies-only` çalıştır. Bu salt okunur kontrol müşteri/işletme kaydı gerektirmez; yönlendirme, 404, yanlış HTML/SPA fallback ve onaylı içerikten farklı metni reddeder. Başarı yalnız sunulan metin eşleşmesini doğrular; hukuki onay, sağlayıcı kabulü veya dağıtım yetkisi değildir. Gerçek URL/metin kabulünü kullanıcı erişimi ve App Store beyanı öncesinde ayrı kaydet; katalog doğrulamasının yerine kullanma.
 
 ## Kapasite ve süreklilik
 
