@@ -60,6 +60,7 @@ const select = {
   interval: true,
   remind: true,
   completed: true,
+  notice: true,
 } as const;
 export function scheduled(start: string, interval: number, day: string) {
   if (day < start) return false;

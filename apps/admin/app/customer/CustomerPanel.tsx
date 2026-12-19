@@ -3,6 +3,7 @@ import {
   VisualPermissionCenter,
   type VisualPrivacyOperation,
 } from "./VisualPermissionCenter";
+import { PrivateCarePanel, type CareSuggestion } from "./PrivateCarePanel";
 import { PassportTimeline } from "./PassportTimeline";
 import { ExpertReviewPanel } from "./ExpertReviewPanel";
 import { VisualReportHistory } from "./VisualReportHistory";
@@ -17,6 +18,8 @@ import { CustomerDemands } from "./CustomerDemands";
 import { LaunchInterestPanel } from "./LaunchInterestPanel";
 import {
   ApiError,
+  activeWindow,
+  scheduleVisualExpiry,
   appointmentMessaging,
   MvpApiClient,
   googlePlaces,
@@ -153,8 +156,37 @@ export function CustomerPanel({
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
   const [privacyRevision, setPrivacyRevision] = useState(0);
+  const [careSuggestion, setCareSuggestion] = useState<CareSuggestion>();
+  useEffect(() => {
+    if (!careSuggestion) return;
+    const clear = () => setCareSuggestion(undefined);
+    const hide = () => {
+      if (document.hidden) clear();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", clear);
+    const cancel = scheduleVisualExpiry(careSuggestion.expiresAt, clear);
+    return () => {
+      cancel();
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", clear);
+    };
+  }, [careSuggestion]);
+  function openCareSuggestion(suggestion: CareSuggestion) {
+    if (
+      !activeWindow(suggestion.expiresAt) ||
+      !suggestion.step.trim() ||
+      suggestion.step.length > 220
+    )
+      return;
+    setCareSuggestion(suggestion);
+    requestAnimationFrame(() =>
+      document.getElementById("private-care-calendar")?.focus(),
+    );
+  }
   const privacyOperation: VisualPrivacyOperation = async (action) => {
     setPrivacyRevision((revision) => revision + 1);
+    setCareSuggestion(undefined);
     setNotice("Görsel erişim kapatılıyor; izin durumu doğrulanıyor.");
     setNotice(await action());
   };
@@ -240,6 +272,7 @@ export function CustomerPanel({
     setActor("");
     setBookings(null);
     setPassport(null);
+    setCareSuggestion(undefined);
     setAssistantEntry(undefined);
     setBookingOffer(null);
     setDemandSeed(null);
@@ -778,12 +811,21 @@ export function CustomerPanel({
               />
               <VisualReportHistory
                 key={actor + ":visual-history:" + privacyRevision}
+                onCareSuggestion={openCareSuggestion}
                 privacyOperation={privacyOperation}
                 api={api}
                 bookingSetting={bookingSetting}
                 onOffer={openBookingOffer}
                 busy={busy}
                 run={run}
+              />
+              <PrivateCarePanel
+                key={actor + ":care:" + privacyRevision}
+                api={api}
+                busy={busy}
+                run={run}
+                suggestion={careSuggestion}
+                onDismissSuggestion={() => setCareSuggestion(undefined)}
               />
               <PassportVisualComparison
                 key={actor + ":visual-progress:" + privacyRevision}

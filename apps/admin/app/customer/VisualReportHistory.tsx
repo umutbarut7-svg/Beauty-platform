@@ -15,6 +15,7 @@ import { VisualReportText } from "./VisualReportText";
 import { DesiredLookHistory } from "./DesiredLookHistory";
 import { VisualExpertOptions } from "./VisualExpertOptions";
 import { VisualAnalysisPanel } from "./VisualAnalysisPanel";
+import type { CareSuggestion } from "./PrivateCarePanel";
 import type { VisualPrivacyOperation } from "./VisualPermissionCenter";
 import type { CustomerBookingOffer } from "./CustomerBooking";
 
@@ -28,6 +29,7 @@ type Props = {
   bookingSetting?: string;
   onOffer: (offer: CustomerBookingOffer) => void;
   privacyOperation: VisualPrivacyOperation;
+  onCareSuggestion: (value: CareSuggestion) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -45,6 +47,7 @@ export function VisualReportHistory({
   busy,
   run,
   privacyOperation,
+  onCareSuggestion,
   bookingSetting,
   onOffer,
 }: Props) {
@@ -197,6 +200,7 @@ export function VisualReportHistory({
         busy={busy}
         run={run}
         privacyOperation={privacyOperation}
+        onCareSuggestion={onCareSuggestion}
         resume={resume}
         onHistory={() => refresh(area)}
         onClose={() => setResume(undefined)}
@@ -247,6 +251,18 @@ export function VisualReportHistory({
                 report={selected.output}
                 area={area}
                 status={selected.status}
+                onPlanStep={
+                  !busy && selected.status === "PLAN"
+                    ? (step) =>
+                        onCareSuggestion({
+                          area,
+                          step,
+                          expiresAt: selected.expiresAt,
+                          sessionId: selected.id,
+                          attempts: selected.session.attempts,
+                        })
+                    : undefined
+                }
               />
               {selected.status === "PLAN" && (
                 <>

@@ -39,6 +39,8 @@ const verifyCareIsolation = async () => {
       api.save(a, { ...input, accepted: false }),
     ).rejects.toMatchObject({ status: 403 });
     const [row] = await api.save(a, input);
+    expect(row?.notice).toBe("care-v1");
+    expect(row).not.toHaveProperty("ownerId");
     expect(await api.read(b)).toEqual([]);
     await expect(
       api.remove(b, { area: "hair", revision: row!.revision }),

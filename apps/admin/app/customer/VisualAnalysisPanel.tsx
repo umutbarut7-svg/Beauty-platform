@@ -20,6 +20,7 @@ import {
   type VisualArea,
   type VisualSelfSetup,
 } from "@beauty-platform/types";
+import type { CareSuggestion } from "./PrivateCarePanel";
 import type { VisualPrivacyOperation } from "./VisualPermissionCenter";
 import { VisualReportText } from "./VisualReportText";
 
@@ -34,6 +35,7 @@ export function VisualAnalysisPanel({
   busy,
   run,
   privacyOperation,
+  onCareSuggestion,
   resume,
   onHistory,
   onClose,
@@ -43,6 +45,7 @@ export function VisualAnalysisPanel({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   privacyOperation: VisualPrivacyOperation;
+  onCareSuggestion: (value: CareSuggestion) => void;
   resume?: MvpVisualSessionSummary;
   onHistory: () => Promise<void>;
   onClose: () => void;
@@ -416,6 +419,18 @@ export function VisualAnalysisPanel({
                   report={output}
                   area={area}
                   status={output.status}
+                  onPlanStep={
+                    !busy && session.status === "PLAN"
+                      ? (step) =>
+                          onCareSuggestion({
+                            area,
+                            step,
+                            expiresAt: session.expiresAt,
+                            sessionId: session.id,
+                            attempts: session.attempts,
+                          })
+                      : undefined
+                  }
                 />
               )}
               {session.status === "NEEDS_INFORMATION" &&

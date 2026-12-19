@@ -15,10 +15,12 @@ export function VisualReportText({
   report,
   area,
   status = "PLAN",
+  onPlanStep,
 }: {
   report: ExpertReportText;
   area: VisualArea;
   status?: "PLAN" | "NEEDS_INFORMATION";
+  onPlanStep?: (step: string) => void;
 }) {
   const groups = [
     { title: "Gözlemler", lines: report.observations },
@@ -57,7 +59,22 @@ export function VisualReportText({
             <h4>{group.title}</h4>
             <ul>
               {group.lines.map((line, index) => (
-                <li key={index}>{line}</li>
+                <li key={index}>
+                  {line}
+                  {status === "PLAN" &&
+                    group.title === "Bakım önerileri" &&
+                    onPlanStep &&
+                    line.trim() &&
+                    line.length <= 220 && (
+                      <button
+                        type="button"
+                        className="customer-secondary"
+                        onClick={() => onPlanStep(line)}
+                      >
+                        Takvimime ekle
+                      </button>
+                    )}
+                </li>
               ))}
             </ul>
           </div>

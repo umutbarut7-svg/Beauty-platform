@@ -1,5 +1,5 @@
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
-import type { MvpApiClient } from "@beauty-platform/types";
+import { privateCare, type MvpApiClient } from "@beauty-platform/types";
 import {
   useImperativeHandle,
   type Ref,
@@ -128,6 +128,7 @@ function EditPlan({
   const [draft, set] = useState<Plan>(
     entry ?? { goal: "", step: "", date: todayIso(), interval: 0 },
   );
+  const reusable = privateCare.validCareConsent(entry);
   const [consent, accept] = useState(false);
   const [error, warn] = useState("");
   const [confirm, ask] = useState(false);
@@ -274,17 +275,24 @@ function EditPlan({
       >
         <Text>{draft.remind ? "☑" : "☐"} Takvimde bugünkü adımı hatırlat</Text>
       </Pressable>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: consent }}
-        onPress={() => accept(!consent)}
-        style={{ minHeight: 48, justifyContent: "center" }}
-      >
-        <Text style={{ lineHeight: 21 }}>
-          {consent ? "☑" : "☐"} {labels[area]} hedefimi, adımımı, tarihleri ve
-          tamamlanma geçmişimi silene kadar hesabımda saklamaya izin veriyorum.
+      {reusable ? (
+        <Text style={{ color: p.muted, fontSize: 13 }}>
+          Bu alan için geçerli bakım programı iznin korunuyor.
         </Text>
-      </Pressable>
+      ) : (
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: consent }}
+          onPress={() => accept(!consent)}
+          style={{ minHeight: 48, justifyContent: "center" }}
+        >
+          <Text style={{ lineHeight: 21 }}>
+            {consent ? "☑" : "☐"} {labels[area]} hedefimi, adımımı, tarihleri ve
+            tamamlanma geçmişimi silene kadar hesabımda saklamaya izin
+            veriyorum.
+          </Text>
+        </Pressable>
+      )}
       <Text style={{ color: p.muted, fontSize: 13 }}>
         Sağlık bilgisi yazma. Son 366 tamamlanma tarihi saklanır. Kaldır ile
         programı ve geçmişini silip izni geri çekebilirsin.
@@ -293,7 +301,7 @@ function EditPlan({
       <Pressable
         accessibilityRole="button"
         onPress={() => {
-          if (entry?.revision && !consent) {
+          if (entry?.revision && !reusable && !consent) {
             warn("Değişikliği hesabına kaydetmek için izni işaretle.");
             return;
           }
@@ -307,7 +315,7 @@ function EditPlan({
           }
           save(
             { ...draft, goal: draft.goal.trim(), step: draft.step.trim() },
-            consent,
+            reusable || consent,
           );
         }}
         style={{
@@ -385,15 +393,7 @@ export function CarePlanner({
   const lock = useRef(false);
   const path = "/mvp/v1/private-care";
   function records(rows: Row[]): Plans {
-    if (
-      !Array.isArray(rows) ||
-      rows.some(
-        (r) =>
-          !areas.includes(r.area) || !r.revision || planError(r, "0001-01-01"),
-      )
-    )
-      throw Error("CARE_INVALID");
-    return Object.fromEntries(rows.map((r) => [r.area, r]));
+    return privateCare.parseCarePlans(rows);
   }
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
