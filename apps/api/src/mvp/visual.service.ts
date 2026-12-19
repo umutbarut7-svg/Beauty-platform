@@ -424,6 +424,62 @@ export class VisualService {
       },
     });
   }
+  // The permission center is independent of AI readiness and the latest
+  // policy. An older, still-active grant can always be withdrawn. Keyset
+  // paging is owner/area scoped even when a cursor belongs to a revoked row.
+  async consentsPage(
+    user: AuthenticatedUser,
+    requested: unknown = "HAIR",
+    after?: unknown,
+  ) {
+    const area = requireArea(requested);
+    if (
+      after !== undefined &&
+      (typeof after !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(after))
+    )
+      throw new BadRequestException("PHOTO_CONSENT_CURSOR_INVALID");
+    const anchor =
+      after === undefined
+        ? null
+        : await this.db.mvpPhotoConsent.findFirst({
+            where: { id: after, ownerId: user.id, area },
+            select: { id: true, createdAt: true },
+          });
+    if (after !== undefined && !anchor)
+      throw new NotFoundException("PHOTO_CONSENT_CURSOR_UNAVAILABLE");
+    const rows = await this.db.mvpPhotoConsent.findMany({
+      where: {
+        ownerId: user.id,
+        area,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 51,
+      select: {
+        id: true,
+        area: true,
+        purpose: true,
+        reusable: true,
+        createdAt: true,
+        expiresAt: true,
+      },
+    });
+    const items = rows.slice(0, 50);
+    return {
+      area,
+      items,
+      nextCursor: rows.length > 50 ? items[items.length - 1]!.id : null,
+    };
+  }
   private reusableConsent(
     tx: PrismaService,
     ownerId: string,

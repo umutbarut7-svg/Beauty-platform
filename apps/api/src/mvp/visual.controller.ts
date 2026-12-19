@@ -106,6 +106,15 @@ export class VisualController {
   ) {
     return this.visual.consents(user, area);
   }
+  @Get("photos/consents/page")
+  @Header("Cache-Control", "private, no-store")
+  consentsPage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("area") area?: string,
+    @Query("after") after?: string,
+  ) {
+    return this.visual.consentsPage(user, area, after);
+  }
   @Get("photos/consents/current")
   @Header("Cache-Control", "private, no-store")
   currentConsent(

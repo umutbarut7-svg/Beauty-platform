@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   activeConsultations,
   activeWindow,
+  confirmWithdrawal,
   visibleVisualReport,
   VISUAL_AREAS,
   type MvpApiClient,
@@ -14,6 +15,7 @@ import { VisualReportText } from "./VisualReportText";
 import { DesiredLookHistory } from "./DesiredLookHistory";
 import { VisualExpertOptions } from "./VisualExpertOptions";
 import { VisualAnalysisPanel } from "./VisualAnalysisPanel";
+import type { VisualPrivacyOperation } from "./VisualPermissionCenter";
 import type { CustomerBookingOffer } from "./CustomerBooking";
 
 const labels: Record<VisualArea, string> = {
@@ -25,6 +27,7 @@ type Props = {
   api: MvpApiClient;
   bookingSetting?: string;
   onOffer: (offer: CustomerBookingOffer) => void;
+  privacyOperation: VisualPrivacyOperation;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -41,6 +44,7 @@ export function VisualReportHistory({
   api,
   busy,
   run,
+  privacyOperation,
   bookingSetting,
   onOffer,
 }: Props) {
@@ -192,6 +196,7 @@ export function VisualReportHistory({
         area={area}
         busy={busy}
         run={run}
+        privacyOperation={privacyOperation}
         resume={resume}
         onHistory={() => refresh(area)}
         onClose={() => setResume(undefined)}
@@ -259,6 +264,7 @@ export function VisualReportHistory({
                     api={api}
                     session={selected.session}
                     sourceConsentId={selected.consentId}
+                    privacyOperation={privacyOperation}
                     busy={busy}
                     run={run}
                     bookingSetting={bookingSetting}
@@ -294,13 +300,17 @@ export function VisualReportHistory({
                     const consentId = selected.consentId;
                     setSelected(null);
                     setItems(null);
-                    await api.request(
-                      "/mvp/v1/photos/consents/" +
-                        encodeURIComponent(consentId) +
-                        "/withdraw",
-                      "POST",
-                    );
-                    await refresh(area);
+                    await privacyOperation(async () => {
+                      await confirmWithdrawal(() =>
+                        api.request(
+                          "/mvp/v1/photos/consents/" +
+                            encodeURIComponent(consentId) +
+                            "/withdraw",
+                          "POST",
+                        ),
+                      );
+                      return "Fotoğraf izni geri çekildi. Bağlı erişim kapatıldı; fiziksel silme bekleniyor.";
+                    });
                   })
                 }
               >

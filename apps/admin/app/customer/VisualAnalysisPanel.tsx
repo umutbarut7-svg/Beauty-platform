@@ -20,6 +20,7 @@ import {
   type VisualArea,
   type VisualSelfSetup,
 } from "@beauty-platform/types";
+import type { VisualPrivacyOperation } from "./VisualPermissionCenter";
 import { VisualReportText } from "./VisualReportText";
 
 const instructions: Record<VisualArea, string> = {
@@ -32,6 +33,7 @@ export function VisualAnalysisPanel({
   area,
   busy,
   run,
+  privacyOperation,
   resume,
   onHistory,
   onClose,
@@ -40,6 +42,7 @@ export function VisualAnalysisPanel({
   area: VisualArea;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
+  privacyOperation: VisualPrivacyOperation;
   resume?: MvpVisualSessionSummary;
   onHistory: () => Promise<void>;
   onClose: () => void;
@@ -194,21 +197,18 @@ export function VisualAnalysisPanel({
     )
       return;
     const grant = setup.grant;
-    const id = ++epoch.current;
-    setSetup(null);
-    setPhoto(undefined);
-    setAccepted(false);
-    setReviewRequired(true);
-    await confirmWithdrawal(() =>
-      api.request(
-        "/mvp/v1/photos/consents/" + encodeURIComponent(grant.id) + "/withdraw",
-        "POST",
-      ),
-    );
-    if (current(id)) {
-      setMessage("İzin geri çekildi. Fiziksel silme bekleniyor.");
-      await onHistory();
-    }
+    clear();
+    await privacyOperation(async () => {
+      await confirmWithdrawal(() =>
+        api.request(
+          "/mvp/v1/photos/consents/" +
+            encodeURIComponent(grant.id) +
+            "/withdraw",
+          "POST",
+        ),
+      );
+      return "Fotoğraf izni geri çekildi. Bağlı erişim kapatıldı; fiziksel silme bekleniyor.";
+    });
   }
   async function refresh() {
     const scope = session ?? resume;

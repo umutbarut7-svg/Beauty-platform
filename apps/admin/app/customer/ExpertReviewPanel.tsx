@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type { VisualPrivacyOperation } from "./VisualPermissionCenter";
 import { VisualReportText } from "./VisualReportText";
 import {
   EXPERT_REVIEW_KINDS,
@@ -18,6 +19,7 @@ type Props = {
   businessId?: string;
   appointmentId?: string;
   allowShare?: boolean;
+  privacyOperation?: VisualPrivacyOperation;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -32,6 +34,7 @@ export function ExpertReviewPanel({
   allowShare,
   busy,
   run,
+  privacyOperation,
 }: Props) {
   const client = expertReviewClient(api);
   const [rows, setRows] = useState<ExpertReviewShare[] | null>(null);
@@ -45,21 +48,27 @@ export function ExpertReviewPanel({
   const key = useRef<string | null>(null);
   const generation = useRef(0);
   useEffect(() => {
+    const clear = () => {
+      generation.current++;
+      setRows(null);
+      setCursor(null);
+      setOptions(null);
+      setSelected(null);
+      setAccepted(false);
+      setDraft(null);
+      setNote("");
+      key.current = null;
+    };
     const hide = () => {
-      if (document.visibilityState !== "visible") {
-        generation.current++;
-        setRows(null);
-        setCursor(null);
-        setOptions(null);
-        setSelected(null);
-        setAccepted(false);
-        setDraft(null);
-        setNote("");
-        key.current = null;
-      }
+      if (document.visibilityState !== "visible") clear();
     };
     document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", clear);
+    return () => {
+      generation.current++;
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", clear);
+    };
   }, []);
   useEffect(() => {
     const deadlines = [
@@ -258,9 +267,24 @@ export function ExpertReviewPanel({
                         !window.confirm("Uzmanın rapora erişimi kapatılsın mı?")
                       )
                         return;
-                      await client.revoke(item.id);
+                      generation.current++;
                       clearShare();
-                      await refresh();
+                      clearDraft();
+                      setRows(null);
+                      setCursor(null);
+                      const revoke = async () => {
+                        const receipt = await client.revoke(item.id);
+                        if (receipt?.revoked !== true)
+                          throw new Error(
+                            "Paylaşım izni sonucu doğrulanamadı.",
+                          );
+                        return "Uzman paylaşım izni geri çekildi.";
+                      };
+                      if (privacyOperation) await privacyOperation(revoke);
+                      else {
+                        await revoke();
+                        await refresh();
+                      }
                     }),
                 )}
             </article>

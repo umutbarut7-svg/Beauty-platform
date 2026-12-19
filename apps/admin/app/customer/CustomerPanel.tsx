@@ -1,4 +1,8 @@
 "use client";
+import {
+  VisualPermissionCenter,
+  type VisualPrivacyOperation,
+} from "./VisualPermissionCenter";
 import { PassportTimeline } from "./PassportTimeline";
 import { ExpertReviewPanel } from "./ExpertReviewPanel";
 import { VisualReportHistory } from "./VisualReportHistory";
@@ -148,6 +152,12 @@ export function CustomerPanel({
     [outcome, setOutcome] = useState<Outcome | "">(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
+  const [privacyRevision, setPrivacyRevision] = useState(0);
+  const privacyOperation: VisualPrivacyOperation = async (action) => {
+    setPrivacyRevision((revision) => revision + 1);
+    setNotice("Görsel erişim kapatılıyor; izin durumu doğrulanıyor.");
+    setNotice(await action());
+  };
   const [shop, setShop] = useState<{ id: string; name: string } | null>(null);
   const lock = useRef(false);
   const accountNavigation = useRef<HTMLElement>(null);
@@ -569,8 +579,14 @@ export function CustomerPanel({
                     />
                   )}
                   <ExpertReviewPanel
-                    key={JSON.stringify([actor, b.businessId, b.id])}
+                    key={JSON.stringify([
+                      actor,
+                      b.businessId,
+                      b.id,
+                      privacyRevision,
+                    ])}
                     api={api}
+                    privacyOperation={privacyOperation}
                     mode="owner"
                     businessId={b.businessId}
                     appointmentId={b.id}
@@ -741,7 +757,7 @@ export function CustomerPanel({
                 </p>
               )}
               <PassportTimeline
-                key={actor}
+                key={actor + ":passport:" + privacyRevision}
                 api={api}
                 items={passport?.items ?? []}
                 more={!!passport?.nextCursor}
@@ -753,8 +769,16 @@ export function CustomerPanel({
                   )
                 }
               />
+              <VisualPermissionCenter
+                key={actor + ":permissions:" + privacyRevision}
+                api={api}
+                busy={busy}
+                run={run}
+                privacyOperation={privacyOperation}
+              />
               <VisualReportHistory
-                key={actor + ":visual-history"}
+                key={actor + ":visual-history:" + privacyRevision}
+                privacyOperation={privacyOperation}
                 api={api}
                 bookingSetting={bookingSetting}
                 onOffer={openBookingOffer}
@@ -762,13 +786,14 @@ export function CustomerPanel({
                 run={run}
               />
               <PassportVisualComparison
-                key={actor + ":visual-progress"}
+                key={actor + ":visual-progress:" + privacyRevision}
                 api={api}
                 busy={busy}
                 run={run}
               />
               <ExpertReviewPanel
-                key={actor + ":expert-passport"}
+                key={actor + ":expert-passport:" + privacyRevision}
+                privacyOperation={privacyOperation}
                 api={api}
                 mode="passport"
                 busy={busy}

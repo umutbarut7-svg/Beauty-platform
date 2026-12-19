@@ -12,6 +12,7 @@ import {
   type MvpVisualSession,
 } from "@beauty-platform/types";
 import { VisualExpertOptions } from "./VisualExpertOptions";
+import type { VisualPrivacyOperation } from "./VisualPermissionCenter";
 import type { CustomerBookingOffer } from "./CustomerBooking";
 const statuses = {
   NOT_REQUESTED: "Ayrı karşılaştırma izniyle henüz sonuç oluşturulmadı.",
@@ -35,12 +36,14 @@ export function DesiredLookHistory({
   onOffer,
   busy,
   run,
+  privacyOperation,
 }: {
   api: MvpApiClient;
   session: MvpVisualSession;
   sourceConsentId: string;
   bookingSetting?: string;
   onOffer: (offer: CustomerBookingOffer) => void;
+  privacyOperation: VisualPrivacyOperation;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -123,25 +126,16 @@ export function DesiredLookHistory({
       return;
     const { draft } = state;
     clear();
-    const id = epoch.current;
-    try {
+    await privacyOperation(async () => {
       const status = await withdrawExistingDesiredLookComparison(
         api,
         session,
         draft,
       );
-      if (current(id))
-        setMessage(
-          status === "REVOKED"
-            ? "Karşılaştırma izni geri çekildi. AI sonucu silindi; hedef fotoğraf izni ayrı kaldı."
-            : "Bu hedef için ayrı karşılaştırma izni bulunmuyor.",
-        );
-    } catch {
-      if (current(id))
-        setMessage(
-          "İzin geri çekme sonucu doğrulanamadı. Yeniden işlem yapmadan durumu kontrol et.",
-        );
-    }
+      return status === "REVOKED"
+        ? "Karşılaştırma izni geri çekildi. AI sonucu silindi; hedef fotoğraf izni ayrı kaldı."
+        : "Bu hedef için ayrı karşılaştırma izni bulunmuyor.";
+    });
   }
   async function withdrawPhoto() {
     if (
@@ -153,24 +147,15 @@ export function DesiredLookHistory({
       return;
     const { draft } = state;
     clear();
-    const id = epoch.current;
-    try {
+    await privacyOperation(async () => {
       await withdrawExistingDesiredLookPhoto(
         api,
         session,
         draft,
         sourceConsentId,
       );
-      if (current(id))
-        setMessage(
-          "Hedef fotoğraf izni geri çekildi. Fiziksel silme bekleniyor.",
-        );
-    } catch {
-      if (current(id))
-        setMessage(
-          "Hedef izninin geri çekildiği doğrulanamadı. Yeniden işlem yapmadan durumu kontrol et.",
-        );
-    }
+      return "Hedef fotoğraf izni geri çekildi. Fiziksel silme bekleniyor.";
+    });
   }
   const findings = state?.receipt?.comparison;
   const fields = visualFindingFields(session.area);
