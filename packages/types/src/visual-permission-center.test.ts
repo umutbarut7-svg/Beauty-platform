@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+  appendVisualPermissionPage,
   parseVisualPermissionPage,
   readVisualPermissionPage,
   withdrawVisualPermission,
@@ -99,4 +100,38 @@ it("withdraws only the named live grant and requires an explicit server receipt;
     }),
   ).rejects.toThrow();
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("appends only same-area older unique permission pages and drops grants expired since the previous read", () => {
+  const previous = parseVisualPermissionPage(fixture(), "HAIR", now);
+  const next = {
+    area: "HAIR" as const,
+    items: [grant(50), grant(51)],
+    nextCursor: null,
+  };
+  const expired = {
+    ...previous,
+    items: previous.items.map((row, i) =>
+      i === 0 ? { ...row, expiresAt: new Date(now - 1).toISOString() } : row,
+    ),
+  };
+  const combined = appendVisualPermissionPage(expired, next, now);
+  expect(combined.items).toHaveLength(51);
+  expect(combined.items.at(-1)).toEqual(grant(51));
+  expect(combined.items.some((row) => row.id === grant(0).id)).toBe(false);
+  expect(combined.nextCursor).toBeNull();
+});
+it("rejects changed area, replay, overlapping rows and inconsistent ordering across permission pages", () => {
+  const previous = parseVisualPermissionPage(fixture(), "HAIR", now);
+  const next = { area: "HAIR" as const, items: [grant(50)], nextCursor: null };
+  for (const wrong of [
+    { ...next, area: "SKIN" as const },
+    { ...next, nextCursor: previous.nextCursor },
+    { ...next, items: [grant(10)] },
+    { ...next, items: [{ ...grant(50), createdAt: grant(1).createdAt }] },
+  ])
+    expect(() => appendVisualPermissionPage(previous, wrong, now)).toThrow();
+  expect(() =>
+    appendVisualPermissionPage({ ...previous, nextCursor: null }, next, now),
+  ).toThrow();
 });

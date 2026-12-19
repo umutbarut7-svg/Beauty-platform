@@ -164,6 +164,7 @@ import type { CollectionCommand } from "./appointment-collection";
 import { parsePassportPage, appendPassportPage } from "./passport-page";
 import { PassportAssistant } from "./PassportAssistant";
 import { VisualJourney, VisualReadiness } from "./VisualJourney";
+import { VisualPermissionCenter } from "./VisualPermissionCenter";
 import { BusinessIntelligenceSetup } from "./BusinessIntelligenceSetup";
 import {
   AppText as Text,
@@ -383,6 +384,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
   const [choice, setChoice] = useState<Selection>("hair");
   const [reportFocused, setReportFocused] = useState<Area | null>(null);
   const [planFirst, setPlanFirst] = useState(false);
+  const [visualPrivacyRevision, setVisualPrivacyRevision] = useState(0);
   const [plans, setPlans] = useState<Plans>({});
   const [visualInputs, setVisualInputs] = useState<
     Partial<Record<Area, { intent: string; target: string }>>
@@ -628,6 +630,17 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     setCancelTarget(null);
     keys.current.clear();
   };
+  function invalidatePrivateVisualViews() {
+    planEditor.current?.revoke();
+    setReportFocused(null);
+    setPlanFirst(false);
+    setVisualInputs({});
+    setVisualPrivacyRevision((value) => value + 1);
+    passportEpoch.current += 1;
+    setPassport([]);
+    setPassportCursor(null);
+    setPassportReady(false);
+  }
   function endLocalSession() {
     setPickupRecovery(new PickupRecovery());
     setUser(null);
@@ -3624,6 +3637,13 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                   }}
                   busy={busy}
                 />
+                <VisualPermissionCenter
+                  key={user.id + ":consultation-permissions"}
+                  api={api}
+                  busy={busy}
+                  run={run}
+                  onInvalidate={invalidatePrivateVisualViews}
+                />
                 <ConsultationLayout
                   reportFirst={!planFirst}
                   tools={
@@ -3648,7 +3668,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                   }
                   visual={
                     <VisualReadiness
-                      key={user.id}
+                      key={user.id + ":" + visualPrivacyRevision}
                       api={api}
                       busy={busy}
                       run={run}
@@ -5400,20 +5420,13 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                   </View>
                 )}
                 {mode === "customer" && (
-                  <View style={styles.card}>
-                    <Text style={styles.heading}>Fotoğraf izinlerin</Text>
-                    <Text style={styles.body}>
-                      İzinlerini fotoğraflı danışmanlık bölümünden inceleyebilir
-                      ve geri çekebilirsin.
-                    </Text>
-                    {button(
-                      "Fotoğraf izinlerine git",
-                      async () => {
-                        setScreen("consultation");
-                      },
-                      true,
-                    )}
-                  </View>
+                  <VisualPermissionCenter
+                    key={user.id + ":profile-permissions"}
+                    api={api}
+                    busy={busy}
+                    run={run}
+                    onInvalidate={invalidatePrivateVisualViews}
+                  />
                 )}
                 {mode === "customer" && user.role === "CUSTOMER" && (
                   <View style={styles.card}>

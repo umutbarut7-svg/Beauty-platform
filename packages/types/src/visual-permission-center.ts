@@ -86,6 +86,37 @@ export async function readVisualPermissionPage(
     throw invalid();
   return page;
 }
+// A page belongs to the same read traversal. Do not silently deduplicate or
+// accept a changed sort order: force a fresh read before a destructive action.
+export function appendVisualPermissionPage(
+  previous: VisualPermissionPage,
+  next: VisualPermissionPage,
+  now = Date.now(),
+): VisualPermissionPage {
+  const last = previous.items.at(-1);
+  if (
+    !previous.nextCursor ||
+    previous.area !== next.area ||
+    next.nextCursor === previous.nextCursor ||
+    next.items.some(
+      (row) =>
+        row.id === previous.nextCursor ||
+        previous.items.some((old) => old.id === row.id) ||
+        (last &&
+          (Date.parse(row.createdAt) > Date.parse(last.createdAt) ||
+            (Date.parse(row.createdAt) === Date.parse(last.createdAt) &&
+              row.id >= last.id))),
+    )
+  )
+    throw invalid();
+  return {
+    area: next.area,
+    items: [...previous.items, ...next.items].filter((row) =>
+      activeWindow(row.expiresAt, now),
+    ),
+    nextCursor: next.nextCursor,
+  };
+}
 export async function withdrawVisualPermission(
   api: Pick<MvpApiClient, "request">,
   permission: VisualPermission,

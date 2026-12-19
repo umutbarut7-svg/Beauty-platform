@@ -5,7 +5,7 @@ import {
   canAnalyze,
   scheduleVisualExpiry,
 } from "./visual-session-guard";
-import { activeConsultations, activePhotoConsents } from "./visual-history";
+import { activeConsultations } from "./visual-history";
 import {
   confirmWithdrawal,
   confirmUnusedPhotoDiscard,
@@ -265,7 +265,6 @@ export function VisualJourney({
         : areaCapability(readiness.areas[area], area),
     );
   }, [readiness, area]);
-  const [consentId, setConsentId] = useState("");
   const [reusableGrant, setReusableGrant] =
     useState<ReusableVisualConsent | null>(null);
   const reusablePolicy =
@@ -346,39 +345,22 @@ export function VisualJourney({
   const [uploadMessage, setUploadMessage] = useState<
     string | CameraSettingsRequired
   >("");
-  const [withdrawing, setWithdrawing] = useState(false);
-  const withdrawalPending = useRef(false);
   function revoke(id: string) {
     return confirmWithdrawal(() =>
       api.request(`/mvp/v1/photos/consents/${id}/withdraw`, "POST"),
     );
   }
-  const [targetRevision, setTargetRevision] = useState(0);
-  const [activeConsents, setActiveConsents] = useState<
-    Array<{ id: string; expiresAt: string; purpose?: "DESIRED_LOOK" }>
-  >([]);
   useEffect(() => {
     const expiry = Math.min(
-      ...[...(consultations ?? []), ...activeConsents].map((row) =>
-        Date.parse(row.expiresAt),
-      ),
+      ...(consultations ?? []).map((row) => Date.parse(row.expiresAt)),
     );
     if (!Number.isFinite(expiry)) return;
-    const timer = setTimeout(
-      () => {
-        const now = Date.now();
-        setConsultations(
-          (rows) =>
-            rows?.filter((row) => Date.parse(row.expiresAt) > now) ?? null,
-        );
-        setActiveConsents((rows) =>
-          rows.filter((row) => Date.parse(row.expiresAt) > now),
-        );
-      },
-      Math.min(2147483647, Math.max(0, expiry - Date.now() + 1)),
+    return scheduleVisualExpiry(new Date(expiry).toISOString(), () =>
+      setConsultations(
+        (rows) => rows?.filter((row) => activeWindow(row.expiresAt)) ?? null,
+      ),
     );
-    return () => clearTimeout(timer);
-  }, [consultations, activeConsents]);
+  }, [consultations]);
   const generation = useRef(0);
   const reportVisibility = useRef(0);
   const matchingRequest = useRef<{
@@ -548,7 +530,7 @@ export function VisualJourney({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      disabled={busy || withdrawing}
+      disabled={busy}
       style={[styles.button, secondary && { backgroundColor: palette.raised }]}
       onPress={() => void run(action)}
     >
@@ -730,8 +712,7 @@ export function VisualJourney({
       ? reportServiceTerm(serviceArea, currentReport.searchQuery)
       : undefined;
   async function fromCurrentPlan(action: () => void) {
-    if (!session || currentReport?.status !== "PLAN" || busy || withdrawing)
-      return;
+    if (!session || currentReport?.status !== "PLAN" || busy) return;
     const epoch = generation.current,
       visibility = reportVisibility.current;
     await withCurrentPlan(
@@ -875,7 +856,6 @@ export function VisualJourney({
       // Recheck the exact durable grant on the server. The old single-use
       // flow remains unchanged; never upgrade it or implicitly grant consent.
       const existing = grantActive ? reusableGrant : null;
-      setConsentId("");
       setAccepted(false);
       if (!canContinue()) return;
       const consent = existing
@@ -936,7 +916,6 @@ export function VisualJourney({
       const next = await withUploadConsent(
         async () => {
           if (!current()) return null;
-          setConsentId(consent.id);
           if (!canContinue()) return null;
           if (!activeWindow(consent.expiresAt)) return null;
           setUploadMessage("Fotoğraf yükleniyor…");
@@ -981,9 +960,7 @@ export function VisualJourney({
               ),
             );
         },
-        () => {
-          if (current() && !reusable) setConsentId("");
-        },
+        () => {},
         () => {
           withdrawalUnconfirmed = true;
         },
@@ -994,7 +971,7 @@ export function VisualJourney({
           withdrawalUnconfirmed
             ? reusableAttempt
               ? "Yeni fotoğrafın durumu doğrulanamadı. Önceki izinler korunuyor; İzinlerim ve danışmanlık kayıtlarını kontrol edin."
-              : "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın."
+              : "İznin geri çekildiği doğrulanamadı. Fotoğraf izinleri merkezinde güncel durumu kontrol edin."
             : "",
         );
         denyReport();
@@ -1008,7 +985,7 @@ export function VisualJourney({
         setMessage(
           reusableAttempt
             ? "Yeni fotoğrafın durumu doğrulanamadı. Önceki izinler korunuyor; kayıtlarını kontrol et."
-            : "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın.",
+            : "İznin geri çekildiği doğrulanamadı. Fotoğraf izinleri merkezinde güncel durumu kontrol edin.",
         );
       setUploadMessage(
         error instanceof CameraSettingsRequired
@@ -1028,7 +1005,7 @@ export function VisualJourney({
           withdrawalUnconfirmed
             ? reusableAttempt
               ? "Yeni fotoğrafın durumu doğrulanamadı. Önceki izinler korunuyor."
-              : "İznin geri çekildiği doğrulanamadı. Fotoğraf iznimi geri çek seçeneğini tekrar kullanın."
+              : "İznin geri çekildiği doğrulanamadı. Fotoğraf izinleri merkezinde güncel durumu kontrol edin."
             : "Uygulama arka plana geçti. Devam etmek için fotoğrafı yeniden seçin.",
         );
       }
@@ -1078,22 +1055,6 @@ export function VisualJourney({
                 "Danışmanlıklarım",
               )}
             </View>
-            <View style={{ flex: 1 }}>
-              {button(
-                detail.label + " · Fotoğraf izinlerim",
-                async () => {
-                  const epoch = generation.current;
-                  setActiveConsents([]);
-                  const rows = await api.request<unknown>(
-                    "/mvp/v1/photos/consents" + query,
-                  );
-                  if (epoch === generation.current)
-                    setActiveConsents(activePhotoConsents(rows, area));
-                },
-                true,
-                "İzinlerim",
-              )}
-            </View>
           </View>
           {consultations?.length === 0 && (
             <Text>
@@ -1129,7 +1090,6 @@ export function VisualJourney({
                   return;
                 }
                 restoreContext(item.intent, item.target);
-                setConsentId(item.consentId);
                 setUnconfirmed(undefined);
                 setSession(restored);
                 setReportOpen(
@@ -1148,49 +1108,6 @@ export function VisualJourney({
             </View>
           ))}
           {message ? <Text accessibilityRole="alert">{message}</Text> : null}
-          {activeConsents
-            .filter((consent) => consent.id !== consentId)
-            .map((consent, index) => (
-              <View key={consent.id}>
-                <Text>
-                  {consent.purpose === "DESIRED_LOOK"
-                    ? "Hedef görünüm izni"
-                    : "Fotoğraf izni"}{" "}
-                  {index + 1} · Son kullanım:{" "}
-                  {new Date(consent.expiresAt).toLocaleString("tr-TR")}
-                </Text>
-                {button(
-                  `${consent.purpose === "DESIRED_LOOK" ? "Hedef görünüm izni" : "Fotoğraf izni"} ${index + 1} için geri çek`,
-                  async () => {
-                    try {
-                      await revoke(consent.id);
-                    } catch (error) {
-                      setMessage(
-                        "İznin geri çekildiği doğrulanamadı. İzinlerim listesini kontrol edin.",
-                      );
-                      throw error;
-                    }
-                    setReusableGrant((current) =>
-                      current?.id === consent.id ? null : current,
-                    );
-                    setConsultations(
-                      (current) =>
-                        current?.filter(
-                          (item) => item.consentId !== consent.id,
-                        ) ?? null,
-                    );
-                    if (consent.purpose === "DESIRED_LOOK")
-                      setTargetRevision((value) => value + 1);
-                    setActiveConsents((current) =>
-                      current.filter((c) => c.id !== consent.id),
-                    );
-                    setMessage(
-                      "İzin geri çekildi. Erişim kapatıldı. Fiziksel silme bekleniyor.",
-                    );
-                  },
-                )}
-              </View>
-            ))}
           {capability && !capability.available && (
             <Text style={styles.reportMeta}>
               Fotoğraf yükleme kapalı.
@@ -1241,29 +1158,6 @@ export function VisualJourney({
                     {new Date(reusableGrant.expiresAt).toLocaleString("tr-TR")}.
                     Aynı amaçtaki yeni fotoğraflar için tekrar izin gerekmez.
                   </Text>
-                  {reusableGrant.id !== consentId &&
-                    button(
-                      "Bu fotoğraf iznini geri çek",
-                      async () => {
-                        await revoke(reusableGrant.id);
-                        setReusableGrant(null);
-                        setAccepted(false);
-                        setActiveConsents((rows) =>
-                          rows.filter((row) => row.id !== reusableGrant.id),
-                        );
-                        setConsultations(
-                          (rows) =>
-                            rows?.filter(
-                              (row) => row.consentId !== reusableGrant.id,
-                            ) ?? null,
-                        );
-                        setMessage(
-                          "İzin geri çekildi. Fotoğraflara erişim kapatıldı.",
-                        );
-                      },
-                      true,
-                      "İzni geri çek",
-                    )}
                 </View>
               ) : (
                 <Pressable
@@ -1274,10 +1168,10 @@ export function VisualJourney({
                   }
                   accessibilityState={{
                     checked: accepted,
-                    disabled: busy || withdrawing,
+                    disabled: busy,
                   }}
                   aria-checked={accepted}
-                  disabled={busy || withdrawing}
+                  disabled={busy}
                   onPress={() => setAccepted(!accepted)}
                   style={styles.check}
                 >
@@ -1388,11 +1282,11 @@ export function VisualJourney({
           </View>
           {verifiedReport && session.status === "PLAN" && (
             <DesiredLookCard
-              key={session.id + "-" + session.attempts + "-" + targetRevision}
+              key={session.id + "-" + session.attempts}
               session={session}
               api={api}
               choose={choose}
-              parentBusy={busy || withdrawing}
+              parentBusy={busy}
               scope={() => {
                 const epoch = generation.current,
                   visibility = reportVisibility.current;
@@ -1516,7 +1410,7 @@ export function VisualJourney({
                       accessibilityLabel={`Danışmanlık yanıtı ${i + 1}`}
                       value={answers[i] ?? ""}
                       maxLength={500}
-                      editable={!busy && !withdrawing}
+                      editable={!busy}
                       style={styles.input}
                       onChangeText={(text) =>
                         setAnswers((current) => {
@@ -1555,7 +1449,7 @@ export function VisualJourney({
                           accessibilityLabel={
                             String(i + 1) + ". adımı takvimde incele"
                           }
-                          disabled={busy || withdrawing}
+                          disabled={busy}
                           style={{ minHeight: 44, justifyContent: "center" }}
                           onPress={() =>
                             void run(() => fromCurrentPlan(() => onPlan(line)))
@@ -1581,7 +1475,7 @@ export function VisualJourney({
                   accessibilityLabel={
                     discoveryTerm + " için hizmet ve uzman keşfet"
                   }
-                  disabled={busy || withdrawing}
+                  disabled={busy}
                   onPress={() =>
                     void run(() =>
                       fromCurrentPlan(() => onExplore(discoveryTerm)),
@@ -1602,7 +1496,7 @@ export function VisualJourney({
                 api={api}
                 area={serviceArea}
                 goal={intent}
-                busy={busy || withdrawing}
+                busy={busy}
                 browse={browse}
               />
               <Pressable
@@ -1770,7 +1664,7 @@ export function VisualJourney({
                 key={session.id + ":" + session.attempts}
                 api={api}
                 session={session}
-                busy={busy || withdrawing}
+                busy={busy}
                 scope={() => {
                   const epoch = generation.current,
                     visibility = reportVisibility.current;
@@ -1830,65 +1724,6 @@ export function VisualJourney({
             garantisi verilmez.
           </Text>
         </>
-      )}
-      {consentId && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Fotoğraf iznimi geri çek"
-          disabled={withdrawing}
-          accessibilityState={{ busy: withdrawing, disabled: withdrawing }}
-          style={[
-            styles.button,
-            {
-              backgroundColor: palette.field,
-              borderColor: palette.border,
-              borderWidth: 1,
-            },
-          ]}
-          onPress={() => {
-            if (withdrawalPending.current) return;
-            withdrawalPending.current = true;
-            const id = consentId;
-            setConsultations(
-              (current) =>
-                current?.filter((item) => item.consentId !== id) ?? null,
-            );
-            generation.current++;
-            setUploadMessage("");
-            setReportOpen(false);
-            setSession(null);
-            clearMatches();
-            setAnswers([]);
-            setAccepted(false);
-            setWithdrawing(true);
-            void revoke(id)
-              .then(() => {
-                setActiveConsents((current) =>
-                  current.filter((item) => item.id !== id),
-                );
-                setConsentId((current) => (current === id ? "" : current));
-                setReusableGrant((current) =>
-                  current?.id === id ? null : current,
-                );
-                setMessage(
-                  "İzniniz geri çekildi. Erişim kapatıldı. Fotoğrafın fiziksel silinmesi bekleniyor.",
-                );
-              })
-              .catch(() => {
-                setMessage(
-                  "İznin geri çekildiği doğrulanamadı. İzinlerim listesini kontrol edin.",
-                );
-              })
-              .finally(() => {
-                withdrawalPending.current = false;
-                setWithdrawing(false);
-              });
-          }}
-        >
-          <Text style={{ color: palette.lavender, textAlign: "center" }}>
-            Fotoğraf iznimi geri çek
-          </Text>
-        </Pressable>
       )}
     </View>
   );

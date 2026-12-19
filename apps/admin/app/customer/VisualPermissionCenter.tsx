@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {
-  activeWindow,
+  appendVisualPermissionPage,
   readVisualPermissionPage,
   scheduleVisualExpiry,
   VISUAL_AREAS,
@@ -71,18 +71,7 @@ export function VisualPermissionCenter({
         old?.nextCursor ?? undefined,
       );
       if (id !== epoch.current || document.hidden) return;
-      if (
-        old &&
-        next.items.some((item) => old.items.some((row) => row.id === item.id))
-      )
-        throw new Error("İzin listesi değişti.");
-      setPage({
-        ...next,
-        items: [
-          ...(old?.items ?? []).filter((row) => activeWindow(row.expiresAt)),
-          ...next.items,
-        ],
-      });
+      setPage(old ? appendVisualPermissionPage(old, next) : next);
     } catch (error) {
       if (id === epoch.current) {
         setPage(undefined);
