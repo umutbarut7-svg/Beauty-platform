@@ -18,6 +18,7 @@ import {
   recordAppointmentMaterials,
   previewAppointmentMaterials,
   materialPreviewMatchesProduct,
+  sameMaterialIdentity,
   formatMinorUnits,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
@@ -101,6 +102,10 @@ export function AppointmentMaterials({
   const [review, setReview] = useState(false);
   const [preview, setPreview] =
     useState<Awaited<ReturnType<typeof previewAppointmentMaterials>>>();
+  const previewCost =
+    preview?.costPreview?.status === "AVAILABLE"
+      ? preview.costPreview
+      : undefined;
   const [pending, setPending] = useState<AppointmentConsumptionInput | null>(
     null,
   );
@@ -170,7 +175,7 @@ export function AppointmentMaterials({
         const updated = result.items.find(
           (product) => product.id === line.product.id,
         );
-        return updated && updated.unit === line.product.unit
+        return updated && sameMaterialIdentity(updated, line.product)
           ? { ...line, product: updated }
           : line;
       }),
@@ -605,91 +610,97 @@ export function AppointmentMaterials({
                 </Text>
               )}
               {products.map((product) => (
-                <Pressable
-                  key={product.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${materialLabel(product)} · stok ${product.stockQuantity} ${unitLabel[product.unit]} · sarf olarak seç`}
-                  accessibilityState={{
-                    selected: selected?.id === product.id,
-                    disabled: busy,
-                  }}
-                  disabled={busy}
-                  style={[
-                    styles.card,
-                    selected?.id === product.id && styles.selected,
-                  ]}
-                  onPress={() => {
-                    setSelected(product);
-                    setQuantity("");
-                  }}
-                >
-                  <Text style={styles.body}>
-                    {materialLabel(product)} · Stok: {product.stockQuantity}{" "}
-                    {unitLabel[product.unit]}
-                  </Text>
-                </Pressable>
+                <View key={product.id} style={styles.line}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${materialLabel(product)} · stok ${product.stockQuantity} ${unitLabel[product.unit]} · sarf olarak seç`}
+                    accessibilityState={{
+                      selected: selected?.id === product.id,
+                      disabled: busy,
+                    }}
+                    disabled={busy}
+                    style={[
+                      styles.card,
+                      selected?.id === product.id && styles.selected,
+                    ]}
+                    onPress={() => {
+                      setSelected(product);
+                      setQuantity("");
+                    }}
+                  >
+                    <Text style={styles.body}>
+                      {materialLabel(product)} · Stok: {product.stockQuantity}{" "}
+                      {unitLabel[product.unit]}
+                    </Text>
+                  </Pressable>
+                  {selected?.id === product.id && (
+                    <>
+                      <TextInput
+                        accessibilityLabel={`${materialLabel(selected)} kullanılan sarf miktarı, ${unitLabel[selected.unit]}`}
+                        placeholder={`Kullanılan miktar (${unitLabel[selected.unit]})`}
+                        placeholderTextColor={palette.muted}
+                        style={styles.input}
+                        value={quantity}
+                        editable={!busy}
+                        maxLength={16}
+                        onChangeText={setQuantity}
+                        keyboardType={
+                          selected.unit === "UNIT"
+                            ? "number-pad"
+                            : "decimal-pad"
+                        }
+                      />
+                      {button("Ürün seçimini iptal et", async () => {
+                        setSelected(null);
+                        setQuantity("");
+                      })}
+                      {button("Sarf listesine ekle", async () => {
+                        const amount = validMaterialQuantity(
+                          quantity,
+                          selected.unit,
+                        );
+                        if (
+                          !amount ||
+                          !total(selected.id, amount) ||
+                          Number(total(selected.id, amount)) >
+                            Number(selected.stockQuantity)
+                        ) {
+                          setMessage(
+                            "Stok miktarını aşmayan pozitif miktar gir. Adet için tam sayı kullan.",
+                          );
+                          return;
+                        }
+                        if (
+                          lines.some(
+                            (line) =>
+                              line.product.id === selected.id &&
+                              line.serviceId === active?.serviceId,
+                          ) ||
+                          lines.length >= 50
+                        ) {
+                          setMessage(
+                            "Aynı hizmete bir ürünü yalnız bir kez ekle. Sınır 50 satır.",
+                          );
+                          return;
+                        }
+                        setLines((old) => [
+                          ...old,
+                          {
+                            product: selected,
+                            quantity: amount,
+                            ...(active ? { serviceId: active.serviceId } : {}),
+                          },
+                        ]);
+                        setSelected(null);
+                        setQuantity("");
+                        setMessage("");
+                      })}
+                    </>
+                  )}
+                </View>
               ))}
               {!!cursor &&
                 button("Diğer sarf ürünlerini yükle", () => loadProducts(true))}
-              {selected && (
-                <>
-                  <TextInput
-                    accessibilityLabel={`${materialLabel(selected)} kullanılan sarf miktarı, ${unitLabel[selected.unit]}`}
-                    placeholder={`Kullanılan miktar (${unitLabel[selected.unit]})`}
-                    placeholderTextColor={palette.muted}
-                    style={styles.input}
-                    value={quantity}
-                    editable={!busy}
-                    maxLength={16}
-                    onChangeText={setQuantity}
-                  />
-                  {button("Ürün seçimini iptal et", async () => {
-                    setSelected(null);
-                    setQuantity("");
-                  })}
-                  {button("Sarf listesine ekle", async () => {
-                    const amount = validMaterialQuantity(
-                      quantity,
-                      selected.unit,
-                    );
-                    if (
-                      !amount ||
-                      !total(selected.id, amount) ||
-                      Number(total(selected.id, amount)) >
-                        Number(selected.stockQuantity)
-                    ) {
-                      setMessage(
-                        "Stok miktarını aşmayan pozitif miktar gir. Adet için tam sayı kullan.",
-                      );
-                      return;
-                    }
-                    if (
-                      lines.some(
-                        (line) =>
-                          line.product.id === selected.id &&
-                          line.serviceId === active?.serviceId,
-                      ) ||
-                      lines.length >= 50
-                    ) {
-                      setMessage(
-                        "Aynı hizmete bir ürünü yalnız bir kez ekle. Sınır 50 satır.",
-                      );
-                      return;
-                    }
-                    setLines((old) => [
-                      ...old,
-                      {
-                        product: selected,
-                        quantity: amount,
-                        ...(active ? { serviceId: active.serviceId } : {}),
-                      },
-                    ]);
-                    setSelected(null);
-                    setQuantity("");
-                    setMessage("");
-                  })}
-                </>
-              )}
             </>
           )}
           {!!lines.length && (
@@ -771,42 +782,38 @@ export function AppointmentMaterials({
                     return;
                   }
                   setPreview(undefined);
-                  if (!operator) {
-                    const response = await previewAppointmentMaterials(
-                      api,
-                      businessId,
-                      appointmentId,
-                      {
-                        reason: reason.trim(),
-                        items: lines.map((line) => ({
-                          ...(line.serviceId
-                            ? { serviceId: line.serviceId }
-                            : {}),
-                          productId: line.product.id,
-                          quantity: validMaterialQuantity(
-                            line.quantity,
-                            line.product.unit,
-                          )!,
-                        })),
-                      },
-                    );
-                    if (
-                      response.products.some((product) =>
-                        lines.some(
-                          (line) =>
-                            line.product.id === product.productId &&
-                            !materialPreviewMatchesProduct(
-                              product,
-                              line.product,
-                            ),
-                        ),
-                      )
+                  const response = await previewAppointmentMaterials(
+                    api,
+                    businessId,
+                    appointmentId,
+                    {
+                      reason: reason.trim(),
+                      items: lines.map((line) => ({
+                        ...(line.serviceId
+                          ? { serviceId: line.serviceId }
+                          : {}),
+                        productId: line.product.id,
+                        quantity: validMaterialQuantity(
+                          line.quantity,
+                          line.product.unit,
+                        )!,
+                      })),
+                    },
+                    operator,
+                  );
+                  if (
+                    response.products.some((product) =>
+                      lines.some(
+                        (line) =>
+                          line.product.id === product.productId &&
+                          !materialPreviewMatchesProduct(product, line.product),
+                      ),
                     )
-                      throw new Error(
-                        "Sarf ürün bilgisi değişti; stokları yenile.",
-                      );
-                    setPreview(response);
-                  }
+                  )
+                    throw new Error(
+                      "Sarf ürün bilgisi değişti; stokları yenile.",
+                    );
+                  setPreview(response);
                   setReview(true);
                   setMessage("");
                 })
@@ -815,55 +822,50 @@ export function AppointmentMaterials({
                   {preview && (
                     <View style={styles.card}>
                       <Text style={styles.heading}>Onay sonrası stok</Text>
-                      {preview.products.map((product) => (
-                        <Text key={product.productId} style={styles.body}>
-                          {materialLabel(
-                            lines.find(
-                              (line) => line.product.id === product.productId,
-                            )?.product,
-                          )}{" "}
-                          · {product.stockBefore} → {product.stockAfter}{" "}
-                          {unitLabel[product.unit]}
+                      {preview.products.map((product) => {
+                        const cost = previewCost?.products.find(
+                          (item) => item.productId === product.productId,
+                        );
+                        return (
+                          <View key={product.productId} style={styles.line}>
+                            <Text
+                              style={[
+                                styles.body,
+                                { color: palette.text, fontWeight: "600" },
+                              ]}
+                            >
+                              {materialLabel(
+                                lines.find(
+                                  (line) =>
+                                    line.product.id === product.productId,
+                                )?.product,
+                              )}
+                            </Text>
+                            <Text style={styles.body}>
+                              {product.stockBefore} → {product.stockAfter}{" "}
+                              {unitLabel[product.unit]}
+                              {cost && previewCost
+                                ? " · Maliyet " +
+                                  formatMinorUnits(
+                                    cost.costMinor,
+                                    previewCost.currency,
+                                    previewCost.minorUnit,
+                                  )
+                                : ""}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                      {previewCost && (
+                        <Text style={styles.heading}>
+                          Toplam sarf maliyeti{" "}
+                          {formatMinorUnits(
+                            previewCost.totalMinor,
+                            previewCost.currency,
+                            previewCost.minorUnit,
+                          )}
                         </Text>
-                      ))}
-                      {preview.costPreview?.status === "AVAILABLE" &&
-                        (() => {
-                          const cost = preview.costPreview;
-                          return (
-                            <>
-                              <Text style={styles.heading}>
-                                Sarf maliyeti · {cost.currency}
-                              </Text>
-                              {cost.products.map((product) => (
-                                <Text
-                                  key={product.productId}
-                                  style={styles.body}
-                                >
-                                  {materialLabel(
-                                    lines.find(
-                                      (line) =>
-                                        line.product.id === product.productId,
-                                    )?.product,
-                                  )}{" "}
-                                  ·{" "}
-                                  {formatMinorUnits(
-                                    product.costMinor,
-                                    cost.currency,
-                                    cost.minorUnit,
-                                  )}
-                                </Text>
-                              ))}
-                              <Text style={styles.heading}>
-                                Toplam{" "}
-                                {formatMinorUnits(
-                                  cost.totalMinor,
-                                  cost.currency,
-                                  cost.minorUnit,
-                                )}
-                              </Text>
-                            </>
-                          );
-                        })()}
+                      )}
                       {preview.costPreview?.status === "UNAVAILABLE" && (
                         <Text style={styles.body}>
                           Maliyet kaydı eksik veya para birimi uyumsuz. Toplam
@@ -881,7 +883,7 @@ export function AppointmentMaterials({
                       setMessage("Güncel stok ve miktarları kontrol et.");
                       return;
                     }
-                    if (!operator && !preview) return;
+                    if (!preview) return;
                     await submit({
                       ...(preview
                         ? { expectedProducts: preview.expectedProducts }

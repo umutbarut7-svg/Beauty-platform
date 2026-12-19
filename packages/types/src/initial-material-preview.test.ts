@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   previewAppointmentMaterials,
   materialPreviewMatchesProduct,
+  sameMaterialIdentity,
 } from "./appointment-materials.js";
 import type { MvpApiClient } from "./mvp-client.js";
 const payload = {
@@ -55,6 +56,77 @@ describe("initial material preview", () => {
       "POST",
       payload,
     );
+  });
+  it("uses only the operator preview and rejects any cost payload", async () => {
+    const client = api({ ...valid, costPreview: undefined });
+    expect(
+      await previewAppointmentMaterials(client, "b", "a", payload, true),
+    ).toMatchObject({
+      expectedProducts: [{ productId: "p", expectedRevision: 4 }],
+      costPreview: undefined,
+    });
+    expect(client.request).toHaveBeenCalledExactlyOnceWith(
+      "/businesses/b/appointments/a/materials/operator/preview",
+      "POST",
+      payload,
+    );
+    await expect(
+      previewAppointmentMaterials(api(valid), "b", "a", payload, true),
+    ).rejects.toThrow();
+  });
+  it("preserves complete measured product identity, including model, series, length and package net", async () => {
+    const variant = {
+      modelName: "Model",
+      seriesName: "Gold",
+      lengthCm: "50-65",
+      packageNetQuantity: "450",
+    };
+    const preview = (
+      await previewAppointmentMaterials(
+        api({
+          ...valid,
+          products: [{ ...valid.products[0], ...variant }],
+        }),
+        "b",
+        "a",
+        payload,
+      )
+    ).products[0]!;
+    const product = {
+      id: "p",
+      name: "Boya",
+      sku: "TEST",
+      brand: "Örnek",
+      colorCode: "T-01",
+      unit: "G" as const,
+      isActive: true as const,
+      businessId: "b",
+      stockQuantity: "215",
+      ...variant,
+      packageNetQuantity: "450.000",
+    };
+    expect(materialPreviewMatchesProduct(preview, product)).toBe(true);
+    expect(
+      sameMaterialIdentity(product, {
+        ...product,
+        stockQuantity: "170",
+        packageNetQuantity: "450",
+      }),
+    ).toBe(true);
+    for (const changed of [
+      { modelName: "Other" },
+      { seriesName: "Black" },
+      { lengthCm: "60" },
+      { packageNetQuantity: "500" },
+      { name: "Other" },
+    ]) {
+      expect(
+        materialPreviewMatchesProduct(preview, { ...product, ...changed }),
+      ).toBe(false);
+      expect(sameMaterialIdentity(product, { ...product, ...changed })).toBe(
+        false,
+      );
+    }
   });
   it("rejects invalid stock math and foreign appointments", async () => {
     await expect(

@@ -56,7 +56,7 @@ it("blocks an uncertain adisyon on the exact visit and reads proof without a sec
     ["/ticket-desk/shop/receipts?appointmentId=visit"],
   ]);
 });
-it("binds all limited operator material, product search, recipe and formula routes and forbids cost preview", async () => {
+it("binds all limited operator material routes including the separate stock-only preview", async () => {
   const request = vi.fn().mockRejectedValue(new Error("synthetic transport"));
   const access = materialScope({ request }, "shop", "visit", true);
   const payload = {
@@ -71,9 +71,9 @@ it("binds all limited operator material, product search, recipe and formula rout
     () => access.formulaDraft("prior", "service"),
     () => access.record(payload),
     () => access.receipt(),
+    () => access.preview(payload),
   ])
     await expect(action()).rejects.toThrow("synthetic transport");
-  expect(await access.preview(payload)).toBeNull();
   const path = "/businesses/shop/appointments/visit/materials/operator";
   expect(request.mock.calls).toEqual([
     [path],
@@ -83,6 +83,7 @@ it("binds all limited operator material, product search, recipe and formula rout
     [path + "/formulas/prior/service"],
     [path, "POST", payload],
     [path],
+    [path + "/preview", "POST", payload],
   ]);
 });
 it("preserves the manager cost preview route separately from the limited operator", async () => {

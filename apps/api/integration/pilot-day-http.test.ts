@@ -1117,6 +1117,9 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     await expect(
       visitor.request(operatorMaterials, "POST", materialPayload),
     ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      visitor.request(operatorMaterials + "/preview", "POST", materialPayload),
+    ).rejects.toMatchObject({ status: 403 });
     expect(await stock()).toBe("215");
     const sale = financial + "/appointments/" + appointmentId;
     const desk = "/ticket-desk/" + businessId;
@@ -1297,11 +1300,63 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
     expect(await client.request(materials)).toMatchObject({
       consumption: null,
     });
-    const recorded = await recordAppointmentMaterials(
+    const operatorPreview = await previewAppointmentMaterials(
       visitor,
       businessId,
       appointmentId,
       materialPayload,
+      true,
+    );
+    expect(operatorPreview).toMatchObject({
+      products: [
+        {
+          productId: local.id,
+          stockBefore: "215",
+          stockAfter: "170",
+          modelName: "Synthetic treatment",
+          seriesName: "Synthetic series",
+        },
+      ],
+      costPreview: undefined,
+    });
+    const rawOperatorPreview = await visitor.request<Record<string, unknown>>(
+      operatorMaterials + "/preview",
+      "POST",
+      materialPayload,
+    );
+    expect(Object.keys(rawOperatorPreview).sort()).toEqual([
+      "appointmentId",
+      "businessId",
+      "products",
+    ]);
+    await expect(
+      vendor.request(operatorMaterials + "/preview", "POST", materialPayload),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      visitor.request(operatorMaterials + "/preview", "POST", {
+        ...materialPayload,
+        items: [{ serviceId: model.id, productId: source.id, quantity: "1" }],
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visitor.request(operatorMaterials, "POST", {
+        ...materialPayload,
+        expectedProducts: operatorPreview.expectedProducts.map((product) => ({
+          ...product,
+          expectedRevision: product.expectedRevision + 1,
+        })),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await stock()).toBe("215");
+    const boundOperatorPayload = {
+      ...materialPayload,
+      expectedProducts: operatorPreview.expectedProducts,
+    };
+    const recorded = await recordAppointmentMaterials(
+      visitor,
+      businessId,
+      appointmentId,
+      boundOperatorPayload,
       true,
     );
     expect(recorded.items[0]).toMatchObject({
@@ -1315,11 +1370,14 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
         visitor,
         businessId,
         appointmentId,
-        materialPayload,
+        boundOperatorPayload,
         true,
       ),
     ).toEqual(recorded);
     expect(await stock()).toBe("170");
+    await expect(
+      visitor.request(operatorMaterials + "/preview", "POST", materialPayload),
+    ).rejects.toMatchObject({ status: 409 });
     await expect(
       visitor.request(operatorMaterials + "/suggestions/" + model.id),
     ).rejects.toMatchObject({ status: 409 });

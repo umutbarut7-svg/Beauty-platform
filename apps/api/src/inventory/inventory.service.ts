@@ -2071,6 +2071,7 @@ export class InventoryService {
     businessId: string,
     appointmentId: string,
     dto: AppointmentConsumptionDto,
+    operator = false,
   ) {
     this.enabled();
     if (dto.expectedProducts !== undefined || dto.noMaterials === true)
@@ -2084,6 +2085,7 @@ export class InventoryService {
           businessId,
           appointmentId,
           true,
+          operator,
         );
         if (
           appointment.status !== "COMPLETED" ||
@@ -2116,6 +2118,10 @@ export class InventoryService {
             sku: true,
             brand: true,
             colorCode: true,
+            modelName: true,
+            seriesName: true,
+            lengthCm: true,
+            packageNetQuantity: true,
             unit: true,
             stockQuantity: true,
             revision: true,
@@ -2169,6 +2175,10 @@ export class InventoryService {
             sku: product.sku,
             brand: product.brand,
             colorCode: product.colorCode,
+            modelName: product.modelName,
+            seriesName: product.seriesName,
+            lengthCm: product.lengthCm,
+            packageNetQuantity: product.packageNetQuantity?.toString() ?? null,
             unit: product.unit,
             quantity: quantity.toString(),
             stockBefore: product.stockQuantity.toString(),
@@ -2177,6 +2187,9 @@ export class InventoryService {
           };
         });
         const response = { businessId, appointmentId, products: balances };
+        // A ticket desk grant authorizes this stock-only snapshot. It never
+        // exposes cost, even if the same account holds a different role.
+        if (operator) return response;
         try {
           await this.permissions.assertBusinessAccess(
             user,

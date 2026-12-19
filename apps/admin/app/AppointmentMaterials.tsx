@@ -14,6 +14,7 @@ import {
   materialTotal,
   type previewAppointmentMaterials,
   materialPreviewMatchesProduct,
+  sameMaterialIdentity,
   formatMinorUnits,
   type AppointmentConsumption,
   type AppointmentConsumptionInput,
@@ -68,6 +69,10 @@ export function AppointmentMaterials({
   );
   const [preview, setPreview] =
     useState<Awaited<ReturnType<typeof previewAppointmentMaterials>>>();
+  const previewCost =
+    preview?.costPreview?.status === "AVAILABLE"
+      ? preview.costPreview
+      : undefined;
   const [pending, setPending] = useState<AppointmentConsumptionInput | null>(
     null,
   );
@@ -105,13 +110,7 @@ export function AppointmentMaterials({
         Object.entries(amounts).some(
           ([key, value]) => key.endsWith(":" + item.id) && value.trim(),
         ) &&
-        (existing.sku !== item.sku ||
-          existing.brand !== item.brand ||
-          existing.colorCode !== item.colorCode ||
-          existing.modelName !== item.modelName ||
-          existing.seriesName !== item.seriesName ||
-          existing.lengthCm !== item.lengthCm ||
-          existing.unit !== item.unit)
+        !sameMaterialIdentity(existing, item)
       ) {
         stale.add(item.id);
       } else {
@@ -302,12 +301,7 @@ export function AppointmentMaterials({
     setNotice("");
     setPreview(undefined);
     const payload = { reason: reason.trim(), items };
-    if (operator) {
-      setReview(payload);
-      return;
-    }
     const response = await access.preview(payload);
-    if (!response) throw new Error("Sarf önizlemesi doğrulanamadı.");
     if (
       response.products.some((product) =>
         products?.items.some(
@@ -466,52 +460,48 @@ export function AppointmentMaterials({
               </li>
             ))}
           </ul>
-          {!operator && !review.noMaterials && preview && (
-            <section aria-label="Onay sonrası stok ve maliyet">
+          {!review.noMaterials && preview && (
+            <section
+              aria-label={
+                operator ? "Onay sonrası stok" : "Onay sonrası stok ve maliyet"
+              }
+            >
               <h4>Onay sonrası stok</h4>
-              {preview.products.map((product) => (
-                <p key={product.productId}>
-                  {materialProductLabel(
-                    products?.items.find(
-                      (item) => item.id === product.productId,
-                    ),
-                  )}{" "}
-                  · {product.stockBefore} → {product.stockAfter}{" "}
-                  {unit[product.unit]}
-                </p>
-              ))}
-              {preview.costPreview?.status === "AVAILABLE" &&
-                (() => {
-                  const cost = preview.costPreview;
-                  return (
-                    <>
-                      <h4>Sarf maliyeti · {cost.currency}</h4>
-                      {cost.products.map((product) => (
-                        <p key={product.productId}>
-                          {materialProductLabel(
-                            products?.items.find(
-                              (item) => item.id === product.productId,
-                            ),
-                          )}{" "}
-                          ·{" "}
-                          {formatMinorUnits(
-                            product.costMinor,
-                            cost.currency,
-                            cost.minorUnit,
-                          )}
-                        </p>
-                      ))}
-                      <strong>
-                        Toplam{" "}
-                        {formatMinorUnits(
-                          cost.totalMinor,
-                          cost.currency,
-                          cost.minorUnit,
-                        )}
-                      </strong>
-                    </>
-                  );
-                })()}
+              {preview.products.map((product) => {
+                const cost = previewCost?.products.find(
+                  (item) => item.productId === product.productId,
+                );
+                return (
+                  <p key={product.productId}>
+                    {materialProductLabel(
+                      products?.items.find(
+                        (item) => item.id === product.productId,
+                      ),
+                    )}
+                    {" · "}
+                    {product.stockBefore} → {product.stockAfter}{" "}
+                    {unit[product.unit]}
+                    {cost && previewCost
+                      ? " · Maliyet " +
+                        formatMinorUnits(
+                          cost.costMinor,
+                          previewCost.currency,
+                          previewCost.minorUnit,
+                        )
+                      : ""}
+                  </p>
+                );
+              })}
+              {previewCost && (
+                <strong>
+                  Toplam sarf maliyeti{" "}
+                  {formatMinorUnits(
+                    previewCost.totalMinor,
+                    previewCost.currency,
+                    previewCost.minorUnit,
+                  )}
+                </strong>
+              )}
               {preview.costPreview?.status === "UNAVAILABLE" && (
                 <p>
                   Maliyet kaydı eksik veya para birimi uyumsuz. Toplam

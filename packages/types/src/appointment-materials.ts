@@ -135,6 +135,35 @@ type MaterialIdentity = {
   sku: string;
 } & ({ name: string } | { productName: string });
 
+function samePackageNet(left?: string, right?: string) {
+  return (
+    left === right ||
+    (left !== undefined &&
+      right !== undefined &&
+      milliQuantity(left) === milliQuantity(right))
+  );
+}
+
+/** A refreshed catalogue balance may replace a draft balance only when
+ * the measured product identity and packaging still match. */
+export function sameMaterialIdentity(
+  left: MaterialProduct,
+  right: MaterialProduct,
+) {
+  return (
+    left.id === right.id &&
+    left.businessId === right.businessId &&
+    left.name === right.name &&
+    left.sku === right.sku &&
+    left.brand === right.brand &&
+    left.colorCode === right.colorCode &&
+    left.modelName === right.modelName &&
+    left.seriesName === right.seriesName &&
+    left.lengthCm === right.lengthCm &&
+    left.unit === right.unit &&
+    samePackageNet(left.packageNetQuantity, right.packageNetQuantity)
+  );
+}
 export function materialProductLabel(item: MaterialIdentity | undefined) {
   if (!item) return "Ürün bilgisi bulunamadı";
   return [
@@ -452,17 +481,7 @@ export function appendMaterialSuggestions(
   // changing any manually entered amount. Reject changed variant identities.
   for (const { product } of current) {
     const next = fresh.get(product.id);
-    if (
-      next &&
-      (next.unit !== product.unit ||
-        next.sku !== product.sku ||
-        next.brand !== product.brand ||
-        next.colorCode !== product.colorCode ||
-        next.modelName !== product.modelName ||
-        next.seriesName !== product.seriesName ||
-        next.lengthCm !== product.lengthCm)
-    )
-      return null;
+    if (next && !sameMaterialIdentity(next, product)) return null;
   }
   return [
     ...current.map((line) => ({
@@ -490,15 +509,8 @@ export function validMaterialDraft(lines: MaterialDraftLine[]) {
     const existing = byProduct.get(line.product.id);
     if (existing) {
       if (
-        existing.product.unit !== line.product.unit ||
-        existing.product.sku !== line.product.sku ||
-        existing.product.brand !== line.product.brand ||
-        existing.product.colorCode !== line.product.colorCode ||
-        existing.product.modelName !== line.product.modelName ||
-        existing.product.seriesName !== line.product.seriesName ||
-        existing.product.lengthCm !== line.product.lengthCm ||
-        existing.product.stockQuantity !== line.product.stockQuantity ||
-        existing.product.businessId !== line.product.businessId
+        !sameMaterialIdentity(existing.product, line.product) ||
+        existing.product.stockQuantity !== line.product.stockQuantity
       )
         return false;
       existing.values.push(amount);
@@ -706,6 +718,7 @@ export async function previewAppointmentMaterials(
   businessId: string,
   appointmentId: string,
   payload: AppointmentConsumptionInput,
+  operator = false,
 ) {
   if (
     payload.noMaterials ||
@@ -725,7 +738,7 @@ export async function previewAppointmentMaterials(
   }
   const row = object(
     await api.request<unknown>(
-      endpoint(businessId, appointmentId) + "/preview",
+      endpoint(businessId, appointmentId, operator) + "/preview",
       "POST",
       payload,
     ),
@@ -733,6 +746,7 @@ export async function previewAppointmentMaterials(
   if (
     row.businessId !== businessId ||
     row.appointmentId !== appointmentId ||
+    (operator && row.costPreview !== undefined) ||
     !Array.isArray(row.products) ||
     row.products.length !== expected.size
   )
@@ -779,6 +793,14 @@ export async function previewAppointmentMaterials(
       sku: p.sku,
       brand: p.brand,
       colorCode: p.colorCode,
+      ...normalizeProductVariant({
+        modelName: p.modelName ?? undefined,
+        seriesName: p.seriesName ?? undefined,
+        lengthCm: p.lengthCm ?? undefined,
+      }),
+      ...(p.packageNetQuantity == null
+        ? {}
+        : { packageNetQuantity: quantity(p.packageNetQuantity) }),
       unit: p.unit as InventoryUnit,
       quantity: used,
       stockBefore: before,
@@ -807,6 +829,10 @@ export function materialPreviewMatchesProduct(
     preview.sku === product.sku &&
     preview.brand === product.brand &&
     (preview.colorCode ?? null) === (product.colorCode ?? null) &&
+    preview.modelName === product.modelName &&
+    preview.seriesName === product.seriesName &&
+    preview.lengthCm === product.lengthCm &&
+    samePackageNet(preview.packageNetQuantity, product.packageNetQuantity) &&
     preview.unit === product.unit
   );
 }

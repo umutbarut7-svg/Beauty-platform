@@ -49,8 +49,8 @@ export async function readOperatorTicketProof(
 }
 
 // All reads/writes reuse the existing validated contracts. Operator is bound
-// once for this appointment — a limited account never invokes a manager/cost
-// endpoint even if a future caller tries to preview the draft.
+// once for this appointment — a limited account uses only its dedicated
+// stock-only preview, never a manager/cost endpoint.
 export function materialScope(
   api: Api,
   businessId: string,
@@ -89,9 +89,13 @@ export function materialScope(
         operator,
       ),
     preview: (payload: AppointmentConsumptionInput) =>
-      operator
-        ? Promise.resolve(null)
-        : previewAppointmentMaterials(api, businessId, appointmentId, payload),
+      previewAppointmentMaterials(
+        api,
+        businessId,
+        appointmentId,
+        payload,
+        operator,
+      ),
     record: (payload: AppointmentConsumptionInput) =>
       recordAppointmentMaterials(
         api,
