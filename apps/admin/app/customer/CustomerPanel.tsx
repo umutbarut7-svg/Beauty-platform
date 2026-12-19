@@ -1,5 +1,6 @@
 "use client";
 import { PassportTimeline } from "./PassportTimeline";
+import { ExpertReviewPanel } from "./ExpertReviewPanel";
 import { ProductOrders } from "../ProductOrders";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
@@ -565,6 +566,19 @@ export function CustomerPanel({
                       run={run}
                     />
                   )}
+                  <ExpertReviewPanel
+                    key={JSON.stringify([actor, b.businessId, b.id])}
+                    api={api}
+                    mode="owner"
+                    businessId={b.businessId}
+                    appointmentId={b.id}
+                    allowShare={
+                      appointmentMessagingEnabled &&
+                      appointmentMessaging.canSendForAppointment(b.status)
+                    }
+                    busy={busy}
+                    run={run}
+                  />
                   {btn("Kampanya ölçüm iznini kaldır", async () => {
                     if (
                       !window.confirm(
@@ -736,6 +750,13 @@ export function CustomerPanel({
                     openPassportAssistant(businessId),
                   )
                 }
+              />
+              <ExpertReviewPanel
+                key={actor + ":expert-passport"}
+                api={api}
+                mode="passport"
+                busy={busy}
+                run={run}
               />
               {passport?.nextCursor &&
                 btn("Daha eski sonuçlar", () => loadPassport(true))}

@@ -719,7 +719,7 @@ export class MessagingService {
   }
 }
 
-function assertMessageText(text: string) {
+export function assertMessageText(text: string) {
   const normalize = (value: string) =>
     value
       .normalize("NFKC")

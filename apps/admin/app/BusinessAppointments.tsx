@@ -6,7 +6,10 @@ import { WhatsappReminder } from "./WhatsappReminder";
 import { useRef, useState } from "react";
 import { AppointmentResult, type ResultCommand } from "./AppointmentResult";
 import { ManagerBooking } from "./ManagerBooking";
+import { ExpertReviewPanel } from "./customer/ExpertReviewPanel";
+import { useBusinessMessagingEnabled } from "./BusinessConversations";
 import {
+  appointmentMessaging,
   businessAppointments as appointments,
   businessSchedule,
   nextAppointmentStatuses,
@@ -61,6 +64,7 @@ export function BusinessAppointments({
   busy: parentBusy,
   run,
 }: Props) {
+  const expertReviewsEnabled = useBusinessMessagingEnabled();
   const initial = useFirstRead(async () => {
     if (canManageOperations) await Promise.all([load(), readRoster()]);
   });
@@ -481,6 +485,20 @@ export function BusinessAppointments({
                             talebi.
                           </p>
                         )}
+                        {expertReviewsEnabled &&
+                          appointmentMessaging.canSendForAppointment(
+                            item.status,
+                          ) && (
+                            <ExpertReviewPanel
+                              key={JSON.stringify([businessId, item.id])}
+                              api={api}
+                              mode="expert"
+                              businessId={businessId}
+                              appointmentId={item.id}
+                              busy={busy}
+                              run={run}
+                            />
+                          )}
                         {item.requestedProducts?.map((p) => (
                           <p key={p.productId}>
                             Ürün talebi · {p.name}

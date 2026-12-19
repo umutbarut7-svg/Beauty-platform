@@ -1,0 +1,321 @@
+"use client";
+import { useRef, useState } from "react";
+import {
+  EXPERT_REVIEW_KINDS,
+  EXPERT_REVIEW_NOTICE,
+  expertReviewClient,
+  expertReviewLabels,
+  type ExpertReviewKind,
+  type ExpertReviewShare,
+  type ExpertShareOptions,
+  type MvpApiClient,
+} from "@beauty-platform/types";
+
+type Props = {
+  api: MvpApiClient;
+  mode: "owner" | "expert" | "passport";
+  businessId?: string;
+  appointmentId?: string;
+  allowShare?: boolean;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+};
+const areaLabels = { HAIR: "Saç", SKIN: "Cilt", NAIL: "Tırnak" };
+const date = (value: string) => new Date(value).toLocaleDateString("tr-TR");
+
+export function ExpertReviewPanel({
+  api,
+  mode,
+  businessId,
+  appointmentId,
+  allowShare,
+  busy,
+  run,
+}: Props) {
+  const client = expertReviewClient(api);
+  const [rows, setRows] = useState<ExpertReviewShare[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [options, setOptions] = useState<ExpertShareOptions | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [kind, setKind] = useState<ExpertReviewKind>("REVIEWED");
+  const [note, setNote] = useState("");
+  const key = useRef<string | null>(null);
+  const expert = mode === "expert";
+  const report = options?.reports.find((item) => item.analysisId === selected);
+  const action = (label: string, fn: () => void, disabled = false) => (
+    <button type="button" disabled={busy || disabled} onClick={fn}>
+      {label}
+    </button>
+  );
+  async function refresh(after?: string) {
+    if (!after) setRows(null);
+    const page =
+      expert && businessId && appointmentId
+        ? await client.assigned(businessId, appointmentId)
+        : await client.mine(businessId, appointmentId, after);
+    setRows((prev) =>
+      after
+        ? [
+            ...(prev ?? []),
+            ...page.items.filter(
+              (item) => !prev?.some((p) => p.id === item.id),
+            ),
+          ]
+        : page.items,
+    );
+    setCursor(page.nextCursor);
+  }
+  const clearDraft = () => {
+    setDraft(null);
+    setNote("");
+    key.current = null;
+  };
+  const clearShare = () => {
+    setOptions(null);
+    setSelected(null);
+    setAccepted(false);
+    key.current = null;
+  };
+  const already =
+    !!report &&
+    rows?.some(
+      (item) =>
+        item.sharingActive &&
+        item.report &&
+        item.sourceReportId === report.analysisId &&
+        item.recipientId === options?.recipientId,
+    );
+  return (
+    <section aria-label="Uzman değerlendirmeleri">
+      <h3>Uzman değerlendirmeleri</h3>
+      {rows === null ? (
+        action("Değerlendirmeleri göster", () => void run(() => refresh()))
+      ) : (
+        <>
+          {action("Güncelle", () => {
+            clearDraft();
+            clearShare();
+            void run(() => refresh());
+          })}
+          {action("Kapat", () => {
+            setRows(null);
+            setCursor(null);
+            clearDraft();
+            clearShare();
+          })}
+          {rows.length === 0 && <p>Henüz paylaşılmış rapor yok.</p>}
+          {rows.map((item) => (
+            <article key={item.id} className="passport-visit-card">
+              <h4>
+                {areaLabels[item.area]} · {item.serviceName}
+              </h4>
+              <p>
+                {item.recipientName} · {date(item.acceptedAt)}
+              </p>
+              <p>
+                {item.revokedAt
+                  ? "Paylaşım geri çekildi"
+                  : item.sharingActive
+                    ? "Geçerlilik: " + date(item.expiresAt)
+                    : "Paylaşım geçerli değil"}
+              </p>
+              {item.report && (
+                <>
+                  <h4>AI raporu (orijinal)</h4>
+                  <ul>
+                    {[
+                      ...item.report.observations,
+                      ...item.report.steps,
+                      ...item.report.limitations,
+                    ].map((value, index) => (
+                      <li key={index}>{value}</li>
+                    ))}
+                  </ul>
+                  <h4>Uzmanın ayrı notları</h4>
+                  {item.reviews.map((review) => (
+                    <div key={review.id}>
+                      <p>
+                        <strong>
+                          {expertReviewLabels[review.kind]} ·{" "}
+                          {date(review.createdAt)}
+                        </strong>
+                      </p>
+                      <p>{review.note}</p>
+                    </div>
+                  ))}
+                  {!item.reviews.length && <p>Henüz uzman notu yok.</p>}
+                </>
+              )}
+              {expert &&
+                item.report &&
+                !item.revokedAt &&
+                item.reviews.length < 30 &&
+                (draft === item.id ? (
+                  <>
+                    <label>
+                      Değerlendirme türü{" "}
+                      <select
+                        value={kind}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setKind(event.target.value as ExpertReviewKind);
+                          key.current = null;
+                        }}
+                      >
+                        {EXPERT_REVIEW_KINDS.map((value) => (
+                          <option key={value} value={value}>
+                            {expertReviewLabels[value]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Uzman notu{" "}
+                      <textarea
+                        maxLength={1000}
+                        disabled={busy}
+                        value={note}
+                        onChange={(event) => {
+                          setNote(event.target.value);
+                          key.current = null;
+                        }}
+                      />
+                    </label>
+                    {action(
+                      "Değerlendirmeyi kaydet",
+                      () =>
+                        void run(async () => {
+                          if (!businessId || !appointmentId) return;
+                          key.current ??= crypto.randomUUID();
+                          await client.append(
+                            businessId,
+                            appointmentId,
+                            item.id,
+                            { kind, note, requestId: key.current },
+                          );
+                          clearDraft();
+                          await refresh();
+                        }),
+                      !note.trim(),
+                    )}
+                    {action("Vazgeç", clearDraft)}
+                  </>
+                ) : (
+                  action("Uzman notu ekle", () => {
+                    clearShare();
+                    clearDraft();
+                    setDraft(item.id);
+                    setKind("REVIEWED");
+                  })
+                ))}
+              {!expert &&
+                !item.revokedAt &&
+                action(
+                  "Paylaşım iznini kaldır",
+                  () =>
+                    void run(async () => {
+                      if (
+                        !window.confirm("Uzmanın rapora erişimi kapatılsın mı?")
+                      )
+                        return;
+                      await client.revoke(item.id);
+                      clearShare();
+                      await refresh();
+                    }),
+                )}
+            </article>
+          ))}
+          {cursor &&
+            action(
+              "Daha eski değerlendirmeler",
+              () => void run(() => refresh(cursor)),
+            )}
+          {mode === "owner" && allowShare && businessId && appointmentId && (
+            <>
+              {action(
+                "Rapor paylaş",
+                () =>
+                  void run(async () => {
+                    clearShare();
+                    setOptions(await client.options(businessId, appointmentId));
+                  }),
+              )}
+              {options && (
+                <>
+                  <h4>
+                    {options.recipientName} · {options.serviceName}
+                  </h4>
+                  {!options.reports.length && (
+                    <p>Bu randevuya uygun, geçerli bir rapor bulunamadı.</p>
+                  )}
+                  <fieldset disabled={busy}>
+                    <legend>Paylaşılacak rapor</legend>
+                    {options.reports.map((item) => (
+                      <label key={item.analysisId}>
+                        <input
+                          type="radio"
+                          checked={selected === item.analysisId}
+                          onChange={() => {
+                            setSelected(item.analysisId);
+                            setAccepted(false);
+                            key.current = null;
+                          }}
+                        />
+                        {areaLabels[item.area]} · {date(item.createdAt)}
+                        <ul>
+                          {item.observations.map((value, index) => (
+                            <li key={index}>{value}</li>
+                          ))}
+                        </ul>
+                      </label>
+                    ))}
+                  </fieldset>
+                  {report &&
+                    (already ? (
+                      <p>Bu rapor zaten bu uzmanla paylaşılmış.</p>
+                    ) : (
+                      <>
+                        <p>{EXPERT_REVIEW_NOTICE}</p>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={accepted}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setAccepted(event.target.checked)
+                            }
+                          />{" "}
+                          Paylaşımı kabul ediyorum
+                        </label>
+                        {action(
+                          "Bu raporu paylaş",
+                          () =>
+                            void run(async () => {
+                              key.current ??= crypto.randomUUID();
+                              await client.share(businessId, appointmentId, {
+                                analysisId: report.analysisId,
+                                area: report.area,
+                                requestId: key.current,
+                                expectedRecipientId: options.recipientId,
+                                sourceFingerprint: report.sourceFingerprint,
+                              });
+                              clearShare();
+                              await refresh();
+                            }),
+                          !accepted,
+                        )}
+                      </>
+                    ))}
+                  {action("Vazgeç", clearShare)}
+                </>
+              )}
+            </>
+          )}
+          <p>Uzman notları tıbbi uygunluk veya sonuç garantisi değildir.</p>
+        </>
+      )}
+    </section>
+  );
+}

@@ -5,6 +5,7 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text } from "./ui";
+import { ExpertReviewPanel } from "./ExpertReviewPanel";
 
 type Props = {
   api: MvpApiClient;
@@ -174,6 +175,17 @@ export function ConversationSafety({
       {notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}
       {thread && (
         <>
+          {!appointmentId && thread.appointmentId && editable && (
+            <ExpertReviewPanel
+              key={JSON.stringify([actorId, businessId, thread.appointmentId])}
+              mode="expert"
+              api={api}
+              businessId={businessId}
+              appointmentId={thread.appointmentId}
+              busy={busy}
+              run={run}
+            />
+          )}
           {button("Mesajları yenile", () => readMessages(thread.id))}
           {messages.map((message) => (
             <View key={message.id} style={{ gap: 6 }}>

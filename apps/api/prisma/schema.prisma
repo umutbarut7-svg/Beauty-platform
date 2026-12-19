@@ -1572,6 +1572,7 @@ model Appointment {
   statusHistory         AppointmentStatusHistory[]
   notifications         Notification[]
   conversation          Conversation?
+  expertVisualShares    VisualExpertShare[]
 
   materialMovements   InventoryMovement[]
   materialCorrections AppointmentMaterialCorrection[]
@@ -4915,6 +4916,7 @@ model MvpPhoto {
 }
 
 model MvpPhotoAnalysis {
+  expertShares      VisualExpertShare[]
   desiredLookDraft  MvpDesiredLookDraft?
   id                String               @id @default(uuid())
   ownerId           String
@@ -4939,6 +4941,50 @@ model MvpPhotoAnalysis {
 
   @@unique([ownerId, id])
   @@index([ownerId, expiresAt])
+}
+
+// A purpose-specific, owner-authorized reference to one immutable visual
+// report and one assigned professional; never copies photographs or AI output.
+model VisualExpertShare {
+  id            String               @id @default(uuid())
+  ownerId       String
+  analysisId    String
+  businessId    String
+  appointmentId String
+  expertUserId  String
+  recipientKey  String               @db.VarChar(64)
+  recipientName String               @db.VarChar(200)
+  area          String               @db.VarChar(16)
+  sourceAttempt Int
+  sourceHash    String               @db.VarChar(64)
+  policyVersion String               @db.VarChar(100)
+  noticeHash    String               @db.VarChar(64)
+  requestId     String               @db.VarChar(64)
+  acceptedAt    DateTime             @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  analysis      MvpPhotoAnalysis     @relation(fields: [ownerId, analysisId], references: [ownerId, id], onDelete: Cascade)
+  appointment   Appointment          @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Cascade)
+  reviews       VisualExpertReview[]
+
+  @@unique([ownerId, requestId])
+  @@index([ownerId, acceptedAt, id])
+  @@index([businessId, appointmentId, expertUserId])
+  @@index([expiresAt])
+}
+
+model VisualExpertReview {
+  id        String            @id @default(uuid())
+  shareId   String
+  ordinal   Int
+  kind      String            @db.VarChar(24)
+  note      String            @db.VarChar(1000)
+  requestId String            @db.VarChar(64)
+  createdAt DateTime          @default(now())
+  share     VisualExpertShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+
+  @@unique([shareId, ordinal])
+  @@unique([shareId, requestId])
 }
 
 // Owner-scoped reference only, never a copy of the private JPEG or AI output.

@@ -25,6 +25,7 @@ import {
 } from "./local-venues";
 import { ActionButton } from "./ActionButton";
 import { PassportTimeline } from "./PassportTimeline";
+import { ExpertReviewPanel } from "./ExpertReviewPanel";
 import { passportConsultationArea } from "./passport-view";
 import { ExpertPortfolio } from "./ExpertPortfolio";
 import { ExpertDay } from "./ExpertDay";
@@ -3884,6 +3885,13 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                       : null
                   }
                 />
+                <ExpertReviewPanel
+                  key={user.id + ":expert-passport"}
+                  api={api}
+                  mode="passport"
+                  busy={busy}
+                  run={run}
+                />
                 {button(
                   "Fotoğraflı danışmanlığa git",
                   async () => {
@@ -4965,6 +4973,34 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                           run={run}
                         />
                       )}
+                    {((mode === "customer" && selected.own) ||
+                      (mode === "business" &&
+                        showAppointmentMessaging &&
+                        business?.id === selected.businessId &&
+                        appointmentMessaging.canSendForAppointment(
+                          selected.status,
+                        ))) && (
+                      <ExpertReviewPanel
+                        key={JSON.stringify([
+                          user.id,
+                          mode,
+                          selected.businessId,
+                          selected.id,
+                        ])}
+                        api={api}
+                        mode={mode === "customer" ? "owner" : "expert"}
+                        businessId={selected.businessId}
+                        appointmentId={selected.id}
+                        allowShare={
+                          showAppointmentMessaging &&
+                          appointmentMessaging.canSendForAppointment(
+                            selected.status,
+                          )
+                        }
+                        busy={busy}
+                        run={run}
+                      />
+                    )}
                     {resultRead === "loading" && (
                       <Text style={styles.body}>Sonuç bilgisi yükleniyor.</Text>
                     )}

@@ -61,6 +61,28 @@ const targetOnlyCategories = {
   ],
   NAIL: [],
 };
+export function isCosmeticExpertAppointment(
+  area: VisualArea,
+  service: {
+    name: string;
+    category: { name: string; isActive: boolean };
+    platformCategory: { key: string; isActive: boolean } | null;
+  },
+) {
+  return Boolean(
+    visualTargetCosmeticServiceTerm(area, service.name) &&
+    service.category.isActive &&
+    [...categories[area], ...targetOnlyCategories[area]].includes(
+      cosmeticKey(service.category.name),
+    ) &&
+    (!service.platformCategory ||
+      (service.platformCategory.isActive &&
+        ["beauty", "guzellik"].includes(
+          cosmeticKey(service.platformCategory.key),
+        ))),
+  );
+}
+
 const LIMIT = 40;
 
 // Only public, verified businesses, active explicit service assignments and

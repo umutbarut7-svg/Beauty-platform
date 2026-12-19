@@ -81,7 +81,7 @@ function requireArea(value: unknown): VisualArea {
   if (!isArea(value)) throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
   return value;
 }
-function consentPolicy(
+export function consentPolicy(
   policy: NonNullable<ReturnType<typeof photoPolicy>>,
   area: VisualArea = "HAIR",
   purpose: VisualPhotoPurpose = "SELF_ANALYSIS",
