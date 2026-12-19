@@ -11,6 +11,11 @@ import {
   type MvpApiClient,
   type MvpVisualSession,
 } from "@beauty-platform/types";
+import {
+  DesiredLookCreate,
+  DesiredLookComparisonStart,
+  DesiredLookPhotoPair,
+} from "./DesiredLookWritePanels";
 import { VisualExpertOptions } from "./VisualExpertOptions";
 import type { VisualPrivacyOperation } from "./VisualPermissionCenter";
 import type { CustomerBookingOffer } from "./CustomerBooking";
@@ -173,12 +178,31 @@ export function DesiredLookHistory({
         )}
       </div>
       {message && <p role="status">{message}</p>}
+      {!state && (
+        <DesiredLookCreate
+          api={api}
+          session={session}
+          sourceConsentId={sourceConsentId}
+          busy={busy}
+          run={run}
+          onRefresh={load}
+        />
+      )}
       {state && activeWindow(state.draft.expiresAt) && (
         <>
           <p>
             Hedef fotoğrafa ait izin sonu ·{" "}
             {new Date(state.draft.expiresAt).toLocaleString("tr-TR")}
           </p>
+          <DesiredLookPhotoPair
+            key={state.draft.targetPhotoId + ":photos"}
+            api={api}
+            session={session}
+            sourceConsentId={sourceConsentId}
+            draft={state.draft}
+            busy={busy}
+            run={run}
+          />
           {state.status === "POLICY_REQUIRED" && (
             <p>Canlı sağlayıcı kabulü bekleniyor; sonuç gösterilmiyor.</p>
           )}
@@ -187,6 +211,18 @@ export function DesiredLookHistory({
           )}
           {state.receipt && state.receipt.status !== "READY" && (
             <p>{statuses[state.receipt.status]}</p>
+          )}
+          {state.receipt?.status === "NOT_REQUESTED" && (
+            <DesiredLookComparisonStart
+              key={state.draft.targetPhotoId}
+              api={api}
+              session={session}
+              sourceConsentId={sourceConsentId}
+              draft={state.draft}
+              busy={busy}
+              run={run}
+              onRefresh={load}
+            />
           )}
           {findings &&
             state.receipt &&
