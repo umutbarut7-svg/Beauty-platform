@@ -1,5 +1,6 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { VisualReportText } from "./VisualReportText";
 import {
   EXPERT_REVIEW_KINDS,
   EXPERT_REVIEW_NOTICE,
@@ -42,6 +43,48 @@ export function ExpertReviewPanel({
   const [kind, setKind] = useState<ExpertReviewKind>("REVIEWED");
   const [note, setNote] = useState("");
   const key = useRef<string | null>(null);
+  const generation = useRef(0);
+  useEffect(() => {
+    const hide = () => {
+      if (document.visibilityState !== "visible") {
+        generation.current++;
+        setRows(null);
+        setCursor(null);
+        setOptions(null);
+        setSelected(null);
+        setAccepted(false);
+        setDraft(null);
+        setNote("");
+        key.current = null;
+      }
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, []);
+  useEffect(() => {
+    const deadlines = [
+      ...(rows ?? []).map((item) => item.expiresAt),
+      ...(options?.reports ?? []).map((item) => item.expiresAt),
+    ]
+      .map(Date.parse)
+      .filter(Number.isFinite);
+    if (!deadlines.length) return;
+    const timer = setTimeout(
+      () => {
+        generation.current++;
+        setRows(null);
+        setCursor(null);
+        setOptions(null);
+        setSelected(null);
+        setAccepted(false);
+        setDraft(null);
+        setNote("");
+        key.current = null;
+      },
+      Math.max(0, Math.min(2_147_483_647, Math.min(...deadlines) - Date.now())),
+    );
+    return () => clearTimeout(timer);
+  }, [rows, options]);
   const expert = mode === "expert";
   const report = options?.reports.find((item) => item.analysisId === selected);
   const action = (label: string, fn: () => void, disabled = false) => (
@@ -50,11 +93,14 @@ export function ExpertReviewPanel({
     </button>
   );
   async function refresh(after?: string) {
+    const epoch = generation.current;
     if (!after) setRows(null);
     const page =
       expert && businessId && appointmentId
         ? await client.assigned(businessId, appointmentId)
         : await client.mine(businessId, appointmentId, after);
+    if (epoch !== generation.current || document.visibilityState !== "visible")
+      return;
     setRows((prev) =>
       after
         ? [
@@ -124,15 +170,7 @@ export function ExpertReviewPanel({
               {item.report && (
                 <>
                   <h4>AI raporu (orijinal)</h4>
-                  <ul>
-                    {[
-                      ...item.report.observations,
-                      ...item.report.steps,
-                      ...item.report.limitations,
-                    ].map((value, index) => (
-                      <li key={index}>{value}</li>
-                    ))}
-                  </ul>
+                  <VisualReportText report={item.report} area={item.area} />
                   <h4>Uzmanın ayrı notları</h4>
                   {item.reviews.map((review) => (
                     <div key={review.id}>
@@ -239,7 +277,16 @@ export function ExpertReviewPanel({
                 () =>
                   void run(async () => {
                     clearShare();
-                    setOptions(await client.options(businessId, appointmentId));
+                    const epoch = generation.current;
+                    const next = await client.options(
+                      businessId,
+                      appointmentId,
+                    );
+                    if (
+                      epoch === generation.current &&
+                      document.visibilityState === "visible"
+                    )
+                      setOptions(next);
                   }),
               )}
               {options && (
@@ -264,11 +311,6 @@ export function ExpertReviewPanel({
                           }}
                         />
                         {areaLabels[item.area]} · {date(item.createdAt)}
-                        <ul>
-                          {item.observations.map((value, index) => (
-                            <li key={index}>{value}</li>
-                          ))}
-                        </ul>
                       </label>
                     ))}
                   </fieldset>
@@ -277,6 +319,11 @@ export function ExpertReviewPanel({
                       <p>Bu rapor zaten bu uzmanla paylaşılmış.</p>
                     ) : (
                       <>
+                        <h4>Paylaşılacak raporun tamamı</h4>
+                        <VisualReportText
+                          report={report.report}
+                          area={report.area}
+                        />
                         <p>{EXPERT_REVIEW_NOTICE}</p>
                         <label>
                           <input

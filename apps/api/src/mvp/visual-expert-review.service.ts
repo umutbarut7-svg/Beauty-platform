@@ -231,6 +231,7 @@ export class VisualExpertReviewService {
         observations: plan.observations,
         steps: plan.steps,
         limitations: plan.limitations,
+        ...(plan.findings ? { findings: plan.findings } : {}),
       },
     };
   }
@@ -307,7 +308,7 @@ export class VisualExpertReviewService {
               sourceFingerprint: src.fingerprint,
               createdAt: src.createdAt.toISOString(),
               expiresAt: src.expiresAt.toISOString(),
-              observations: src.report.observations,
+              report: src.report,
             });
         }
       }

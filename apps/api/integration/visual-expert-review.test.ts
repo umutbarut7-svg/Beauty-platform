@@ -1,7 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, it, vi } from "vitest";
-import { EXPERT_REVIEW_POLICY_VERSION } from "@beauty-platform/types";
+import {
+  EXPERT_REVIEW_POLICY_VERSION,
+  VISUAL_FINDING_SCHEMA,
+  visualFindingFields,
+} from "@beauty-platform/types";
 import { PermissionsService } from "../src/auth/permissions.service.js";
 import { VisualExpertReviewService } from "../src/mvp/visual-expert-review.service.js";
 
@@ -128,6 +132,16 @@ it("scopes expert review to explicit owner, report and assignment; preserves ori
       steps: ["Bakım seçeneklerini görüş"],
       searchQuery: "saç bakımı",
       limitations: ["Sentetik kabul"],
+      findings: {
+        schema: VISUAL_FINDING_SCHEMA,
+        area: "HAIR",
+        values: Object.fromEntries(
+          Object.entries(visualFindingFields("HAIR")).map(([key, field]) => [
+            key,
+            Object.keys(field.values)[0],
+          ]),
+        ),
+      },
     };
     const analysis = await db.mvpPhotoAnalysis.create({
       data: {
@@ -147,6 +161,12 @@ it("scopes expert review to explicit owner, report and assignment; preserves ori
     const options = await reviews.options(owner, business.id, visit.id);
     expect(options.recipientName).toBe(staff.displayName);
     expect(options.reports.map((r) => r.analysisId)).toEqual([analysis.id]);
+    expect(options.reports[0]?.report).toEqual({
+      observations: output.observations,
+      steps: output.steps,
+      limitations: output.limitations,
+      findings: output.findings,
+    });
     await expect(
       reviews.options(stranger, business.id, visit.id),
     ).rejects.toMatchObject({ status: 404 });
@@ -159,6 +179,12 @@ it("scopes expert review to explicit owner, report and assignment; preserves ori
       expectedRecipientId: options.recipientId,
       sourceFingerprint: options.reports[0]!.sourceFingerprint,
     };
+    await expect(
+      reviews.share(owner, business.id, visit.id, {
+        ...input,
+        policyVersion: "visual-expert-review-v1",
+      }),
+    ).rejects.toMatchObject({ status: 400 });
     await expect(
       reviews.share(owner, business.id, visit.id, {
         ...input,
@@ -186,6 +212,7 @@ it("scopes expert review to explicit owner, report and assignment; preserves ori
     ).rejects.toMatchObject({ status: 409 });
     const assigned = await reviews.assigned(expert, business.id, visit.id);
     expect(assigned.items).toHaveLength(1);
+    expect(assigned.items[0]?.report).toEqual(options.reports[0]?.report);
     expect(assigned.items[0]).not.toHaveProperty("sourceReportId");
     expect(JSON.stringify(assigned)).not.toContain(photo.objectKey);
     await expect(

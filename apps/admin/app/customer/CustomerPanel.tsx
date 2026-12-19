@@ -1,6 +1,7 @@
 "use client";
 import { PassportTimeline } from "./PassportTimeline";
 import { ExpertReviewPanel } from "./ExpertReviewPanel";
+import { VisualReportHistory } from "./VisualReportHistory";
 import { ProductOrders } from "../ProductOrders";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
@@ -750,6 +751,12 @@ export function CustomerPanel({
                     openPassportAssistant(businessId),
                   )
                 }
+              />
+              <VisualReportHistory
+                key={actor + ":visual-history"}
+                api={api}
+                busy={busy}
+                run={run}
               />
               <ExpertReviewPanel
                 key={actor + ":expert-passport"}

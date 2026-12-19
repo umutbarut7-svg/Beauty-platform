@@ -1,17 +1,21 @@
-import { useRef, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { randomUUID } from "expo-crypto";
 import {
   EXPERT_REVIEW_KINDS,
   EXPERT_REVIEW_NOTICE,
   expertReviewClient,
   expertReviewLabels,
+  readVisualFindings,
+  type VisualArea,
   type ExpertReviewKind,
+  type ExpertReportText,
   type ExpertReviewShare,
   type ExpertShareOptions,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles, useOrzellPalette } from "./ui";
+import { VisualFindingsCard } from "./VisualFindingsCard";
 
 type Props = {
   api: MvpApiClient;
@@ -24,6 +28,41 @@ type Props = {
 };
 const areaLabels = { HAIR: "Saç", SKIN: "Cilt", NAIL: "Tırnak" };
 const date = (value: string) => new Date(value).toLocaleDateString("tr-TR");
+
+function ReportText({
+  report,
+  area,
+}: {
+  report: ExpertReportText;
+  area: VisualArea;
+}) {
+  const styles = useStyles();
+  const findings = report.findings
+    ? readVisualFindings(report.findings, area, "PLAN")
+    : null;
+  const groups = [
+    { title: "Gözlemler", lines: report.observations },
+    { title: "Bakım önerileri", lines: report.steps },
+    { title: "Sınırlamalar", lines: report.limitations },
+  ];
+  return (
+    <View style={{ gap: 8 }}>
+      {findings && <VisualFindingsCard findings={findings} />}
+      {groups
+        .filter((group) => group.lines.length)
+        .map((group) => (
+          <View key={group.title} style={{ gap: 4 }}>
+            <Text style={styles.title}>{group.title}</Text>
+            {group.lines.map((line, index) => (
+              <Text key={index} style={styles.body}>
+                {line}
+              </Text>
+            ))}
+          </View>
+        ))}
+    </View>
+  );
+}
 
 export function ExpertReviewPanel({
   api,
@@ -47,6 +86,49 @@ export function ExpertReviewPanel({
   const [kind, setKind] = useState<ExpertReviewKind>("REVIEWED");
   const [note, setNote] = useState("");
   const key = useRef<string | null>(null);
+  const generation = useRef(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        generation.current++;
+        setRows(null);
+        setCursor(null);
+        setOptions(null);
+        setSelected(null);
+        setAccepted(false);
+        setWithdraw(null);
+        setDraft(null);
+        setNote("");
+        key.current = null;
+      }
+    });
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    const deadlines = [
+      ...(rows ?? []).map((item) => item.expiresAt),
+      ...(options?.reports ?? []).map((item) => item.expiresAt),
+    ]
+      .map(Date.parse)
+      .filter(Number.isFinite);
+    if (!deadlines.length) return;
+    const timer = setTimeout(
+      () => {
+        generation.current++;
+        setRows(null);
+        setCursor(null);
+        setOptions(null);
+        setSelected(null);
+        setAccepted(false);
+        setDraft(null);
+        setNote("");
+        key.current = null;
+        setWithdraw(null);
+      },
+      Math.max(0, Math.min(2_147_483_647, Math.min(...deadlines) - Date.now())),
+    );
+    return () => clearTimeout(timer);
+  }, [rows, options]);
   const expert = mode === "expert";
   const report = options?.reports.find((item) => item.analysisId === selected);
   const action = (label: string, fn: () => void, disabled = false) => (
@@ -61,11 +143,14 @@ export function ExpertReviewPanel({
     </Pressable>
   );
   async function refresh(after?: string) {
+    const epoch = generation.current;
     if (!after) setRows(null);
     const page =
       expert && businessId && appointmentId
         ? await client.assigned(businessId, appointmentId)
         : await client.mine(businessId, appointmentId, after);
+    if (epoch !== generation.current || AppState.currentState !== "active")
+      return;
     setRows((prev) =>
       after
         ? [
@@ -138,15 +223,7 @@ export function ExpertReviewPanel({
               {item.report && (
                 <>
                   <Text style={styles.title}>AI raporu (orijinal)</Text>
-                  {[
-                    ...item.report.observations,
-                    ...item.report.steps,
-                    ...item.report.limitations,
-                  ].map((value, index) => (
-                    <Text key={index} style={styles.body}>
-                      {value}
-                    </Text>
-                  ))}
+                  <ReportText report={item.report} area={item.area} />
                   <Text style={styles.title}>Uzmanın ayrı notları</Text>
                   {item.reviews.map((review) => (
                     <View key={review.id}>
@@ -266,7 +343,16 @@ export function ExpertReviewPanel({
                 () =>
                   void run(async () => {
                     clearShare();
-                    setOptions(await client.options(businessId, appointmentId));
+                    const epoch = generation.current;
+                    const next = await client.options(
+                      businessId,
+                      appointmentId,
+                    );
+                    if (
+                      epoch === generation.current &&
+                      AppState.currentState === "active"
+                    )
+                      setOptions(next);
                   }),
               )}
               {options && (
@@ -299,11 +385,6 @@ export function ExpertReviewPanel({
                         {selected === item.analysisId ? "● " : "○ "}
                         {areaLabels[item.area]} · {date(item.createdAt)}
                       </Text>
-                      {item.observations.map((value, index) => (
-                        <Text key={index} style={styles.body}>
-                          {value}
-                        </Text>
-                      ))}
                     </Pressable>
                   ))}
                   {report &&
@@ -313,6 +394,10 @@ export function ExpertReviewPanel({
                       </Text>
                     ) : (
                       <>
+                        <Text style={styles.title}>
+                          Paylaşılacak raporun tamamı
+                        </Text>
+                        <ReportText report={report.report} area={report.area} />
                         <Text style={styles.body}>{EXPERT_REVIEW_NOTICE}</Text>
                         <Pressable
                           accessibilityRole="checkbox"

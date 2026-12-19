@@ -1,11 +1,12 @@
 import type { MvpApiClient } from "./mvp-client.js";
 import type { VisualArea } from "./mvp-visual.js";
+import type { VisualFindings } from "./visual-findings.js";
 
 // This permission never authorizes a photograph, target image, a medical
 // assessment, or another recipient. The server binds the actual assigned user.
-export const EXPERT_REVIEW_POLICY_VERSION = "visual-expert-review-v1";
+export const EXPERT_REVIEW_POLICY_VERSION = "visual-expert-review-v2";
 export const EXPERT_REVIEW_NOTICE =
-  "Seçtiğim görsel AI raporunun metinsel bulguları, önerileri ve sınırlamaları yalnızca bu randevuya atanmış uzmanla, raporun geçerlilik süresi boyunca paylaşılır. Fotoğraflarım ve diğer kayıtlarım paylaşılmaz. İznimi istediğim zaman geri çekebilirim. Uzman notları orijinal AI raporundan ayrı tutulur; tıbbi uygunluk veya sonuç garantisi değildir.";
+  "Seçtiğim görsel AI raporunun ekranda gösterilen metinsel ve alan bazlı görsel bulguları, önerileri ve sınırlamaları yalnızca bu randevuya atanmış uzmanla, raporun geçerlilik süresi boyunca paylaşılır. Fotoğraflarım ve diğer kayıtlarım paylaşılmaz. İznimi istediğim zaman geri çekebilirim. Uzman notları orijinal AI raporundan ayrı tutulur; tıbbi uygunluk veya sonuç garantisi değildir.";
 export const EXPERT_REVIEW_KINDS = [
   "REVIEWED",
   "CORRECTION",
@@ -26,6 +27,12 @@ export type ExpertReview = {
   note: string;
   createdAt: string;
 };
+export type ExpertReportText = {
+  observations: string[];
+  steps: string[];
+  limitations: string[];
+  findings?: VisualFindings;
+};
 export type ExpertReviewShare = {
   id: string;
   area: VisualArea;
@@ -39,11 +46,7 @@ export type ExpertReviewShare = {
   revokedAt: string | null;
   sharingActive: boolean;
   sourceReportId?: string;
-  report: {
-    observations: string[];
-    steps: string[];
-    limitations: string[];
-  } | null;
+  report: ExpertReportText | null;
   reviews: ExpertReview[];
 };
 export type ExpertShareOptions = {
@@ -56,7 +59,7 @@ export type ExpertShareOptions = {
     sourceFingerprint: string;
     createdAt: string;
     expiresAt: string;
-    observations: string[];
+    report: ExpertReportText;
   }>;
 };
 export type ExpertReviewPage = {

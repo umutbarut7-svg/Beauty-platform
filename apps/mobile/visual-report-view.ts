@@ -1,8 +1,4 @@
-import {
-  validPhotoPolicy,
-  readVisualFindings,
-  hasUnverifiedVisualMetric,
-} from "@beauty-platform/types";
+import { validPhotoPolicy, visibleVisualReport } from "@beauty-platform/types";
 import { activeWindow } from "./visual-window";
 import type {
   MvpVisualSession,
@@ -97,65 +93,7 @@ export async function readAreaReadiness(
   return result;
 }
 
-// The server owns consent and attribution. Reject incomplete or stale responses
-// before attempting to render their text, actions or linked photographs.
-export function visibleVisualReport(
-  session: MvpVisualSession | null,
-  now = Date.now(),
-  expectedArea: VisualArea = "HAIR",
-) {
-  if (
-    !["HAIR", "SKIN", "NAIL"].includes(expectedArea) ||
-    !session ||
-    session.area !== expectedArea ||
-    !session.output ||
-    session.provider !== "OPENAI" ||
-    typeof session.model !== "string" ||
-    !session.model.trim() ||
-    !Number.isSafeInteger(session.attempts) ||
-    session.attempts < 1 ||
-    session.attempts > 3 ||
-    !activeWindow(session.expiresAt, now)
-  )
-    return null;
-  const out = session.output;
-  if (
-    (session.status !== "PLAN" && session.status !== "NEEDS_INFORMATION") ||
-    out.status !== session.status ||
-    typeof out.searchQuery !== "string" ||
-    out.searchQuery.length > 200 ||
-    (out.findings !== undefined &&
-      !readVisualFindings(out.findings, expectedArea, out.status))
-  )
-    return null;
-  for (const key of [
-    "observations",
-    "questions",
-    "steps",
-    "limitations",
-  ] as const) {
-    const lines = out[key];
-    if (
-      !Array.isArray(lines) ||
-      lines.length > (key === "questions" ? 3 : 8) ||
-      lines.some(
-        (line) => typeof line !== "string" || !line.trim() || line.length > 500,
-      )
-    )
-      return null;
-  }
-  if ([...out.observations, ...out.limitations].some(hasUnverifiedVisualMetric))
-    return null;
-  if (
-    out.status === "PLAN"
-      ? !out.steps.length || out.questions.length || !out.searchQuery.trim()
-      : !out.questions.length ||
-        out.steps.length > 0 ||
-        !!out.searchQuery.trim()
-  )
-    return null;
-  return out;
-}
+export { visibleVisualReport } from "@beauty-platform/types";
 
 export type ReportPreview = {
   area: VisualArea;
