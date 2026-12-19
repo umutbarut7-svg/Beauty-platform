@@ -1,22 +1,18 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MaterialCorrectionPanel } from "./MaterialCorrectionPanel";
+import { materialScope } from "./ticket-desk-contract";
 import {
   ApiError,
-  readMaterialProducts,
+  type readMaterialProducts,
   materialProductLabel,
-  readMaterialSuggestions,
-  readAppointmentFormulas,
-  readFormulaDraft,
   appendMaterialSuggestions,
   materialBalancePreview,
   type MaterialDraftLine,
   type CustomerFormulaPage,
-  readAppointmentMaterials,
-  readMaterialContext,
+  type readMaterialContext,
   materialTotal,
-  recordAppointmentMaterials,
-  previewAppointmentMaterials,
+  type previewAppointmentMaterials,
   materialPreviewMatchesProduct,
   formatMinorUnits,
   type AppointmentConsumption,
@@ -29,7 +25,9 @@ type Props = {
   api: MvpApiClient;
   businessId: string;
   appointmentId: string;
-  onRestock: (query: string, unit: InventoryUnit) => void;
+  onRestock?: (query: string, unit: InventoryUnit) => void;
+  operator?: boolean;
+  onDraftChange?: (blocked: boolean) => void;
   canCorrect?: boolean;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -41,10 +39,13 @@ export function AppointmentMaterials({
   businessId,
   appointmentId,
   onRestock,
+  operator = false,
+  onDraftChange,
   canCorrect = false,
   busy,
   run,
 }: Props) {
+  const access = materialScope(api, businessId, appointmentId, operator);
   const [opened, setOpened] = useState(false);
   const [notice, setNotice] = useState("");
   const [services, setServices] = useState<
@@ -71,17 +72,32 @@ export function AppointmentMaterials({
     null,
   );
 
+  const draftBlocked =
+    !receipt &&
+    (pending !== null ||
+      review !== null ||
+      Object.values(amounts).some((value) => value.trim()));
+  useEffect(() => {
+    onDraftChange?.(draftBlocked);
+    return () => onDraftChange?.(false);
+  }, [draftBlocked, onDraftChange]);
+  const [query, setQuery] = useState("");
+  const appliedQuery = useRef("");
   async function loadProducts(more = false) {
     const prior = more ? products : null;
     if (more && !prior?.nextCursor) return;
-    const page = await readMaterialProducts(
-      api,
-      businessId,
-      appointmentId,
-      prior?.nextCursor ?? undefined,
-    );
-    const merged = new Map((prior?.items ?? []).map((item) => [item.id, item]));
-    const stale = new Set(more ? staleProducts : []);
+    const search = more ? appliedQuery.current : query.trim();
+    const page = await access.products(prior?.nextCursor ?? undefined, search);
+    appliedQuery.current = search;
+    const retained = more
+      ? (prior?.items ?? [])
+      : (products?.items ?? []).filter((item) =>
+          Object.entries(amounts).some(
+            ([key, value]) => key.endsWith(":" + item.id) && value.trim(),
+          ),
+        );
+    const merged = new Map(retained.map((item) => [item.id, item]));
+    const stale = new Set(staleProducts.filter((id) => merged.has(id)));
     for (const item of page.items) {
       const existing = merged.get(item.id);
       if (
@@ -114,14 +130,14 @@ export function AppointmentMaterials({
     });
   }
   async function load() {
-    const { consumption: stored, services: options } =
-      await readMaterialContext(api, businessId, appointmentId);
+    const { consumption: stored, services: options } = await access.context();
     setServices(options);
     setReceipt(stored);
     setOpened(true);
     if (stored) {
       setPending(null);
       setReview(null);
+      setAmounts({});
     } else if (!pending && !products) {
       await loadProducts();
     }
@@ -154,12 +170,7 @@ export function AppointmentMaterials({
       pending
     )
       return;
-    const suggestions = await readMaterialSuggestions(
-      api,
-      businessId,
-      appointmentId,
-      serviceId,
-    );
+    const suggestions = await access.suggestions(serviceId);
     if (!suggestions.length) {
       setNotice("Bu hizmet için henüz ortalama sarf reçetesi tanımlanmamış.");
       return;
@@ -168,11 +179,7 @@ export function AppointmentMaterials({
   }
   async function loadFormulas(more = false) {
     if (more && !formulas?.nextCursor) return;
-    const page = await readAppointmentFormulas(
-      api,
-      businessId,
-      appointmentId,
-      false,
+    const page = await access.formulas(
       more ? (formulas?.nextCursor ?? undefined) : undefined,
     );
     setFormulas((old) =>
@@ -204,13 +211,7 @@ export function AppointmentMaterials({
       return;
     appendSuggestions(
       serviceId,
-      await readFormulaDraft(
-        api,
-        businessId,
-        appointmentId,
-        sourceId,
-        serviceId,
-      ),
+      await access.formulaDraft(sourceId, serviceId),
       "Geçmiş boya formülü",
     );
   }
@@ -301,12 +302,12 @@ export function AppointmentMaterials({
     setNotice("");
     setPreview(undefined);
     const payload = { reason: reason.trim(), items };
-    const response = await previewAppointmentMaterials(
-      api,
-      businessId,
-      appointmentId,
-      payload,
-    );
+    if (operator) {
+      setReview(payload);
+      return;
+    }
+    const response = await access.preview(payload);
+    if (!response) throw new Error("Sarf önizlemesi doğrulanamadı.");
     if (
       response.products.some((product) =>
         products?.items.some(
@@ -320,38 +321,51 @@ export function AppointmentMaterials({
     setPreview(response);
     setReview({ ...payload, expectedProducts: response.expectedProducts });
   }
+  const submitting = useRef(false);
   async function save(payload: AppointmentConsumptionInput) {
+    if (submitting.current) return;
+    submitting.current = true;
     setPending(payload);
     setNotice("");
     try {
-      const stored = await recordAppointmentMaterials(
-        api,
-        businessId,
-        appointmentId,
-        payload,
-      );
+      const stored = await access.record(payload);
       setReceipt(stored);
       setPending(null);
       setReview(null);
+      setAmounts({});
     } catch (error) {
-      if (
-        !(error instanceof ApiError) ||
-        ![400, 404, 409].includes(error.status)
-      )
-        throw error;
-      const stored = await readAppointmentMaterials(
-        api,
-        businessId,
-        appointmentId,
-      );
-      setReceipt(stored);
-      setPending(null);
-      setReview(null);
-      if (!stored) {
-        setNotice(
-          "Sarf kaydedilmedi. Stokları ve miktarları yeniden kontrol edin.",
-        );
+      if (error instanceof ApiError && error.status === 401) throw error;
+      const rejected =
+        error instanceof ApiError &&
+        [400, 403, 404, 409].includes(error.status);
+      // A lost response can hide a committed receipt. Read the same scoped
+      // visit, never automatically replay a stock-affecting operation.
+      try {
+        const stored = await access.receipt();
+        if (stored || rejected) {
+          setReceipt(stored);
+          setPending(null);
+          setReview(null);
+          if (stored) {
+            setAmounts({});
+            setNotice(
+              "Randevunun kayıtlı sarfı bulundu. Listeyi kontrol edin.",
+            );
+          } else
+            setNotice(
+              "Sarf kaydedilmedi. Stokları ve miktarları yeniden kontrol edin.",
+            );
+          return;
+        }
+      } catch (lookupError) {
+        if (lookupError instanceof ApiError && lookupError.status === 401)
+          throw lookupError;
       }
+      setNotice(
+        "Sarf sonucu doğrulanamadı. Aynı liste korundu; yeniden yazmadan kaydı kontrol edin.",
+      );
+    } finally {
+      submitting.current = false;
     }
   }
 
@@ -391,7 +405,7 @@ export function AppointmentMaterials({
                   {line.colorCode ? line.colorCode + " · " : ""}
                   {line.sku} · {line.quantity} {unit[line.unit]} · Sarf sonrası
                   stok {line.quantityAfter}
-                  {low && (
+                  {!operator && low && onRestock && (
                     <button
                       type="button"
                       disabled={busy}
@@ -405,7 +419,8 @@ export function AppointmentMaterials({
             })}
           </ul>
           <p>{receipt.reason}</p>
-          {canCorrect &&
+          {!operator &&
+            canCorrect &&
             (!receipt.noMaterials ||
               receipt.correctionRevision !== undefined) && (
               <MaterialCorrectionPanel
@@ -416,11 +431,7 @@ export function AppointmentMaterials({
                 busy={busy}
                 run={run}
                 onUpdated={async () => {
-                  const stored = await readAppointmentMaterials(
-                    api,
-                    businessId,
-                    appointmentId,
-                  );
+                  const stored = await access.receipt();
                   if (!stored)
                     throw new Error("Güncel sarf fişi doğrulanamadı.");
                   setReceipt(stored);
@@ -455,7 +466,7 @@ export function AppointmentMaterials({
               </li>
             ))}
           </ul>
-          {!review.noMaterials && preview && (
+          {!operator && !review.noMaterials && preview && (
             <section aria-label="Onay sonrası stok ve maliyet">
               <h4>Onay sonrası stok</h4>
               {preview.products.map((product) => (
@@ -672,6 +683,22 @@ export function AppointmentMaterials({
                     )}
                   </fieldset>
                 )}
+                <label>
+                  Ürün, barkod, SKU, model veya renk kodu ara
+                  <input
+                    value={query}
+                    maxLength={80}
+                    disabled={busy}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void run(() => loadProducts())}
+                >
+                  Sarf ürünlerini ara
+                </button>
                 {products.items
                   .filter(
                     (product) =>
@@ -725,6 +752,7 @@ export function AppointmentMaterials({
                       void run(async () => {
                         await loadProducts();
                         setAmounts({});
+                        setStaleProducts([]);
                         setNotice("");
                       })
                     }
