@@ -8,6 +8,12 @@ import {
 } from "./opening-confirmation";
 import { recountSupply, supplyReview } from "./supply-count";
 import { inventoryAccess } from "./inventory-access";
+import {
+  confirmedPhysicalCount,
+  physicalCountScope,
+  previewPhysicalCount,
+  type PhysicalCountReview,
+} from "./physical-count-review";
 import { ProductPictureEditor } from "./ProductPicture";
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { randomUUID } from "expo-crypto";
@@ -175,7 +181,7 @@ export function ProductInventory({
     useState<OpeningConfirmation>();
   const [selected, setSelected] =
     useState<businessInventory.ScopedProduct | null>(null);
-  const [tab, setTab] = useState<"movement" | "history" | "details">(
+  const [tab, setTab] = useState<"movement" | "count" | "history" | "details">(
     "movement",
   );
   const [quantity, setQuantity] = useState("");
@@ -250,6 +256,45 @@ export function ProductInventory({
       maxLength={200}
     />
   );
+  function chooseProduct(
+    product: businessInventory.ScopedProduct,
+    nextTab: typeof tab,
+  ) {
+    setSelected(product);
+    setTab(nextTab);
+    setDirection("IN");
+    setCost(null);
+    if (!pendingMovement) setMovementNotice("");
+    setEditName(product.name);
+    setEditBrand(product.brand ?? "");
+    setEditColorCode(product.colorCode ?? "");
+    setEditPackageNet(product.packageNetQuantity ?? "");
+    setEditPrice(product.price);
+    setEditThreshold(product.lowStockThreshold);
+    setQuantity("");
+    setPackageMode(false);
+    setWholePackages("");
+    setLooseQuantity("");
+    setReason("");
+    setHistory(null);
+    setMessage("");
+  }
+  function confirmCount(review: PhysicalCountReview) {
+    if (!selected) return;
+    const command = confirmedPhysicalCount(
+      review,
+      scope,
+      selected,
+      access.manage &&
+        !busy &&
+        selected.businessId === businessId &&
+        !pendingStore.has(scope) &&
+        !pendingImportStore.has(scope) &&
+        AppState.currentState === "active",
+    );
+    if (!command) return;
+    void run(() => submitMovement(command));
+  }
   async function loadRecent() {
     setRecent(null);
     setRecentFailed(false);
@@ -738,26 +783,12 @@ export function ProductInventory({
                       accessibilityHint={`${stockStatusLabels[level.status]}. Mevcut stok ${product.stockQuantity.replace(".", ",")} ${unitLabel[product.unit]}`}
                       disabled={busy}
                       style={styles.listMain}
-                      onPress={() => {
-                        setSelected(product);
-                        setTab(access.manage ? "movement" : "history");
-                        setDirection("IN");
-                        setCost(null);
-                        if (!pendingMovement) setMovementNotice("");
-                        setEditName(product.name);
-                        setEditBrand(product.brand ?? "");
-                        setEditColorCode(product.colorCode ?? "");
-                        setEditPackageNet(product.packageNetQuantity ?? "");
-                        setEditPrice(product.price);
-                        setEditThreshold(product.lowStockThreshold);
-                        setQuantity("");
-                        setPackageMode(false);
-                        setWholePackages("");
-                        setLooseQuantity("");
-                        setReason("");
-                        setHistory(null);
-                        setMessage("");
-                      }}
+                      onPress={() =>
+                        chooseProduct(
+                          product,
+                          access.manage ? "movement" : "history",
+                        )
+                      }
                     >
                       <View style={styles.productHeader}>
                         <StockIcon value={product.b2bThumbnail} />
@@ -795,6 +826,21 @@ export function ProductInventory({
                         {product.isPublic ? "Müşteriye açık" : "İşletmeye özel"}
                       </Text>
                     </Pressable>
+                    {access.manage && product.isActive && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={product.name + " fiziksel sayım"}
+                        disabled={busy || !!pendingMovement || !!pendingImport}
+                        style={[
+                          styles.tab,
+                          (busy || !!pendingMovement || !!pendingImport) &&
+                            styles.disabled,
+                        ]}
+                        onPress={() => chooseProduct(product, "count")}
+                      >
+                        <Text style={styles.tabText}>Fiziksel sayım</Text>
+                      </Pressable>
+                    )}
                     {level.restock && (
                       <View style={styles.listRestock}>
                         <Text style={[styles.restockText, { flex: 1 }]}>
@@ -908,13 +954,14 @@ export function ProductInventory({
             {(
               [
                 ["movement", "Hareket"],
+                ["count", "Sayım"],
                 ["history", "Geçmiş"],
                 ["details", "Ürün bilgileri"],
               ] as const
             )
               .filter(
                 ([key]) =>
-                  access.manage ||
+                  (access.manage && (key !== "count" || selected.isActive)) ||
                   key === "history" ||
                   (key === "details" && access.readCost),
               )
@@ -936,6 +983,17 @@ export function ProductInventory({
                 </Pressable>
               ))}
           </View>
+          {access.manage && selected.isActive && tab === "count" && (
+            <PhysicalCount
+              key={physicalCountScope(scope, selected)}
+              scope={scope}
+              businessId={businessId}
+              product={selected}
+              busy={busy || !!pendingMovement || !!pendingImport}
+              blocked={!!pendingMovement || !!pendingImport}
+              onConfirm={confirmCount}
+            />
+          )}
           {access.manage && tab === "movement" && (
             <View style={styles.card}>
               <View style={styles.row}>
@@ -1843,6 +1901,193 @@ const useStyles = createThemedStyles((palette) =>
     disabled: { opacity: 0.5 },
   }),
 );
+
+function PhysicalCount({
+  scope,
+  businessId,
+  product,
+  busy,
+  blocked,
+  onConfirm,
+}: {
+  scope: string;
+  businessId: string;
+  product: businessInventory.ScopedProduct;
+  busy: boolean;
+  blocked: boolean;
+  onConfirm: (review: PhysicalCountReview) => void;
+}) {
+  const styles = useStyles();
+  const palette = useOrzellPalette();
+  const [packaged, setPackaged] = useState(false);
+  const [total, setTotal] = useState("");
+  const [whole, setWhole] = useState("");
+  const [loose, setLoose] = useState("0");
+  const [review, setReview] = useState<PhysicalCountReview>();
+  const [error, setError] = useState("");
+  const unit = unitLabel[product.unit];
+  function invalidate() {
+    setReview(undefined);
+    setError("");
+  }
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        setReview(undefined);
+        setTotal("");
+        setWhole("");
+        setLoose("0");
+        setError("");
+      }
+    });
+    return () => listener.remove();
+  }, []);
+  useEffect(() => {
+    if (blocked) setReview(undefined);
+  }, [blocked]);
+  function field(
+    label: string,
+    value: string,
+    change: (v: string) => void,
+    integer = false,
+  ) {
+    return (
+      <View>
+        <Text style={styles.body}>{label}</Text>
+        <TextInput
+          accessibilityLabel={label}
+          placeholder="0"
+          placeholderTextColor={palette.muted}
+          keyboardType={integer ? "number-pad" : "decimal-pad"}
+          maxLength={integer ? 12 : 16}
+          editable={!busy}
+          style={styles.input}
+          value={value}
+          onChangeText={(v) => {
+            change(v);
+            invalidate();
+          }}
+        />
+      </View>
+    );
+  }
+  function action(label: string, action: () => void) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
+        style={[styles.button, busy && styles.disabled]}
+        onPress={action}
+      >
+        <Text style={styles.buttonText}>{label}</Text>
+      </Pressable>
+    );
+  }
+  return (
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>
+        Fiziksel stok sayımı
+      </Text>
+      <Text style={styles.body}>
+        Gerçek toplamı sayın. Yalnız fark stok hareketine kaydedilir.
+      </Text>
+      {blocked && (
+        <Text accessibilityRole="alert" style={styles.body}>
+          Önce bekleyen stok işlemini doğrulayın.
+        </Text>
+      )}
+      {product.unit !== "UNIT" && !!product.packageNetQuantity && (
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: packaged, disabled: busy }}
+          disabled={busy}
+          style={[styles.tab, packaged && styles.selected]}
+          onPress={() => {
+            setPackaged(!packaged);
+            setTotal("");
+            setWhole("");
+            setLoose("0");
+            invalidate();
+          }}
+        >
+          <Text style={styles.tabText}>
+            Kapalı paket ve açık miktarı ayrı say
+          </Text>
+        </Pressable>
+      )}
+      {packaged ? (
+        <>
+          <Text style={styles.body}>
+            Bir kapalı paket: {product.packageNetQuantity} {unit}
+          </Text>
+          {field("Kapalı paket adedi", whole, setWhole, true)}
+          {field("Ölçülen açık miktar (" + unit + ")", loose, setLoose)}
+        </>
+      ) : (
+        field(
+          "Sayılan gerçek toplam (" + unit + ")",
+          total,
+          setTotal,
+          product.unit === "UNIT",
+        )
+      )}
+      {!!error && (
+        <Text accessibilityRole="alert" style={styles.body}>
+          {error}
+        </Text>
+      )}
+      {action("Sayım farkını önizle", () => {
+        if (AppState.currentState !== "active") return;
+        try {
+          setReview(
+            previewPhysicalCount(
+              scope,
+              businessId,
+              product,
+              packaged
+                ? { wholePackages: whole, looseQuantity: loose }
+                : { total },
+            ),
+          );
+          setError("");
+        } catch (cause) {
+          setReview(undefined);
+          setError(
+            cause instanceof Error ? cause.message : "Sayımı kontrol edin.",
+          );
+        }
+      })}
+      {review && (
+        <View style={styles.card}>
+          <Text style={styles.body}>
+            Kayıtlı: {review.before} {unit}
+          </Text>
+          <Text style={styles.heading}>
+            Sayılan: {review.counted} {unit}
+          </Text>
+          {review.command ? (
+            <>
+              <Text accessibilityLiveRegion="polite" style={styles.body}>
+                {review.command.direction === "IN" ? "Giriş" : "Çıkış"}:{" "}
+                {review.command.quantity} {unit}
+              </Text>
+              {action("Farkı onayla ve kaydet", () => {
+                if (AppState.currentState !== "active") return;
+                setReview(undefined);
+                onConfirm(review);
+              })}
+            </>
+          ) : (
+            <Text accessibilityLiveRegion="polite" style={styles.body}>
+              Fark yok. Stok hareketi oluşturulmayacak.
+            </Text>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
 
 function MyProofs({
   api,
