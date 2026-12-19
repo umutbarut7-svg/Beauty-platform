@@ -243,3 +243,35 @@ it("does not open booking on disabled publication, changed assignment, revoked s
   ).resolves.toBeNull();
   expect(hidden.request).toHaveBeenCalledTimes(2);
 });
+
+it.each(["changed-plan", "changed-model", "changed-area"] as const)(
+  "does not transfer an expert booking from a changed self report: %s",
+  async (reason) => {
+    const fresh =
+      reason === "changed-plan"
+        ? {
+            ...session,
+            output: { ...session.output!, steps: ["Changed step"] },
+          }
+        : reason === "changed-model"
+          ? { ...session, model: "other-model" }
+          : { ...session, area: "SKIN" };
+    const f = fixture({ [reportPath]: fresh });
+    await expect(
+      prepareVisualExpertBooking(
+        f.client,
+        session,
+        option,
+        "true",
+        () => true,
+        undefined,
+        () => now,
+      ),
+    ).resolves.toBeNull();
+    expect(f.request.mock.calls).toEqual([
+      [expertsPath(session)],
+      [sharedPath],
+      [reportPath],
+    ]);
+  },
+);

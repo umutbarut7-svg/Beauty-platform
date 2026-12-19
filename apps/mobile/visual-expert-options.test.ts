@@ -87,7 +87,8 @@ it("revalidates expert, catalog and report consent before opening the selected e
     .fn()
     .mockResolvedValueOnce(result)
     .mockResolvedValueOnce(catalog)
-    .mockResolvedValueOnce(session);
+    .mockResolvedValueOnce(session)
+    .mockResolvedValueOnce(result);
   const choose = vi.fn(async () => {}),
     denied = vi.fn();
   await withExpertOption(
@@ -103,6 +104,7 @@ it("revalidates expert, catalog and report consent before opening the selected e
     "/mvp/v1/visual/sessions/session/experts?area=SKIN",
     "/mvp/v1/catalog/business",
     "/mvp/v1/visual/sessions/session?area=SKIN",
+    "/mvp/v1/visual/sessions/session/experts?area=SKIN",
   ]);
   expect(denied).not.toHaveBeenCalled();
 });
@@ -249,3 +251,52 @@ it.each([
     ).toThrow();
   },
 );
+
+it.each(["assignment-removed", "renamed", "grant-revoked"] as const)(
+  "blocks self-report booking when the exact expert changes after catalog and report read: %s",
+  async (reason) => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(result)
+      .mockResolvedValueOnce(catalog)
+      .mockResolvedValueOnce(session);
+    if (reason === "grant-revoked")
+      request.mockRejectedValueOnce(new Error("withdrawn"));
+    else
+      request.mockResolvedValueOnce(
+        reason === "renamed"
+          ? { ...result, items: [{ ...item, staffName: "Changed" }] }
+          : { ...result, status: "NO_MATCH", items: [] },
+      );
+    const choose = vi.fn(),
+      denied = vi.fn();
+    await withExpertOption(
+      { request } as never,
+      session,
+      item,
+      () => true,
+      denied,
+      choose,
+    );
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(choose).not.toHaveBeenCalled();
+    expect(denied).toHaveBeenCalledOnce();
+  },
+);
+
+it("does not read an expired report's expert directory", async () => {
+  const request = vi.fn(),
+    choose = vi.fn(),
+    denied = vi.fn();
+  await withExpertOption(
+    { request } as never,
+    { ...session, expiresAt: "2020-01-01T00:00:00Z" },
+    item,
+    () => true,
+    denied,
+    choose,
+  );
+  expect(request).not.toHaveBeenCalled();
+  expect(choose).not.toHaveBeenCalled();
+  expect(denied).toHaveBeenCalledOnce();
+});

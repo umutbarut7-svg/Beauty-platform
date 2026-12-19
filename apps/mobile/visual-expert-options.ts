@@ -1,4 +1,4 @@
-import { expertsPath, readExpertOptions } from "@beauty-platform/types";
+import { readVisualExperts } from "@beauty-platform/types";
 export { expertsPath, readExpertOptions } from "@beauty-platform/types";
 import type {
   VisualExpertOptions,
@@ -25,11 +25,7 @@ export async function withExpertOption(
 ) {
   if (!current()) return;
   try {
-    const latest = readExpertOptions(
-      await api.request<unknown>(expertsPath(session, target)),
-      session,
-      target,
-    );
+    const latest = await readVisualExperts(api, session, current, target);
     if (!current()) return;
     const matches = (item: VisualExpertOptions["items"][number]) =>
       item.businessId === option.businessId &&
@@ -38,7 +34,7 @@ export async function withExpertOption(
       item.staffName === option.staffName &&
       item.businessName === option.businessName &&
       item.serviceName === option.serviceName;
-    const found = latest.items.find(matches);
+    const found = latest?.items.find(matches);
     if (!found) {
       denied();
       return;
@@ -70,19 +66,14 @@ export async function withExpertOption(
       current,
       denied,
       async () => {
-        if (target) {
-          // Recheck the exact pair immediately before handing off. A still-live
-          // self report is insufficient if only the comparison was withdrawn.
-          const final = readExpertOptions(
-            await api.request<unknown>(expertsPath(session, target)),
-            session,
-            target,
-          );
-          if (!current()) return;
-          if (!final.items.some(matches)) {
-            denied();
-            return;
-          }
+        // Directory assignment/public eligibility can change independently of
+        // the live report. Recheck the exact pair for both self and target
+        // immediately before passing only the public catalogue selection.
+        const final = await readVisualExperts(api, session, current, target);
+        if (!current()) return;
+        if (!final?.items.some(matches)) {
+          denied();
+          return;
         }
         if (current()) await choose(catalog, found.serviceId, found.staffId);
       },

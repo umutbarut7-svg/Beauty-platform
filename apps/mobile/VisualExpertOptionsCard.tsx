@@ -8,16 +8,13 @@ import type {
   DesiredLookExpertScope,
 } from "@beauty-platform/types";
 import {
+  readVisualExperts,
   visualCosmeticServiceTerm,
   visualTargetCosmeticServiceTerm,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { StudioIcon } from "./StudioIcon";
-import {
-  expertsPath,
-  readExpertOptions,
-  withExpertOption,
-} from "./visual-expert-options";
+import { withExpertOption } from "./visual-expert-options";
 
 export function VisualExpertOptionsCard({
   api,
@@ -89,12 +86,12 @@ export function VisualExpertOptionsCard({
   );
   const load = () =>
     void operate(async (current) => {
-      const value = readExpertOptions(
-        await api.request<unknown>(expertsPath(session, target)),
-        session,
-        target,
-      );
-      if (current()) setOptions(value);
+      setOptions(undefined);
+      const value = await readVisualExperts(api, session, current, target);
+      if (current()) {
+        setOptions(value ?? undefined);
+        if (!value) setMessage("Rapor veya izin artık geçerli değil.");
+      }
     });
   return (
     <View
@@ -120,6 +117,12 @@ export function VisualExpertOptionsCard({
           : "Doğrulanmış işletmelerdeki güncel hizmet atamaları ve kayıtlı deneyim."}
       </Text>
       {action(options ? "Uzmanları yenile" : "Uzmanları göster", load)}
+      {options &&
+        action("Kapat", () => {
+          epoch.current++;
+          setOptions(undefined);
+          setMessage("");
+        })}
       {loading && (
         <Text accessibilityLiveRegion="polite">
           Güncel bilgiler kontrol ediliyor…

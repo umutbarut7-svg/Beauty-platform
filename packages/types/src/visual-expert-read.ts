@@ -11,6 +11,7 @@ import {
   readPublishedBooking,
 } from "./published-share-service.js";
 import { visibleVisualReport } from "./visual-report-read.js";
+import { validSession } from "./visual-session-guard.js";
 
 const invalid = () => new Error("Uzman seçenekleri doğrulanamadı.");
 const identifier = (value: unknown): value is string =>
@@ -226,6 +227,7 @@ export async function prepareVisualExpertBooking(
     !current() ||
     !fresh ||
     fresh.id !== session.id ||
+    !validSession(fresh, session.area, session, now()) ||
     fresh.attempts !== session.attempts ||
     fresh.status !== "PLAN" ||
     Date.parse(fresh.expiresAt) !== Date.parse(session.expiresAt) ||
