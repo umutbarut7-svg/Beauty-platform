@@ -174,7 +174,12 @@ export function BusinessFinance({
             <p>{localDay(daily.day)}</p>
             {!daily.totals.length && <p>Bu gün finans kaydı yok.</p>}
             <a href="#business-manual-tender">
-              Bu günün POS / havale ön karşılaştırmasını aç
+              {financialReconciliation.canCompareManualTenderDay(
+                daily.day,
+                daily.completedThrough,
+              )
+                ? "Bu günün POS / havale ön karşılaştırmasını aç"
+                : "Tamamlanmış günün POS / havale ön karşılaştırmasını aç"}
             </a>
             <a href="#business-signed-tender">
               Bu günün imzalı ekstre karşılaştırmasını aç
@@ -674,6 +679,7 @@ export function BusinessFinance({
       <ManualTenderComparison
         key={"manual-" + actorId + ":" + businessId + ":" + (daily?.day ?? "")}
         initialDay={daily?.day}
+        completedThrough={daily?.completedThrough}
         api={api}
         businessId={businessId}
         busy={busy}

@@ -45,6 +45,23 @@ const base = {
   shifts: [],
 };
 describe("daily closing report", () => {
+  it("accepts server business-day cutoff for today's and older reports without the device clock", () => {
+    expect(
+      parseDailyClose({ ...base, completedThrough: "2026-12-08" }, "a")
+        .completedThrough,
+    ).toBe("2026-12-08");
+    expect(
+      parseDailyClose({ ...base, completedThrough: "2026-12-10" }, "a")
+        .completedThrough,
+    ).toBe("2026-12-10");
+    expect(parseDailyClose(base, "a").completedThrough).toBeUndefined();
+    expect(() =>
+      parseDailyClose({ ...base, completedThrough: "2026-12-07" }, "a"),
+    ).toThrow();
+    expect(() =>
+      parseDailyClose({ ...base, completedThrough: "2026-02-30" }, "a"),
+    ).toThrow();
+  });
   it("preserves large exact amounts and unknown payment classifications", () => {
     expect(parseDailyClose(base, "a").totals[0]?.netMinor).toBe(
       "9007199254740992",

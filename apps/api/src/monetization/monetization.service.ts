@@ -2101,15 +2101,16 @@ export class MonetizationService {
           select: { timezone: true, currency: true },
         });
         if (!tenant) throw new NotFoundException("Business not found");
+        const now = DateTime.now().setZone(tenant.timezone);
         const local = day
           ? DateTime.fromISO(day, { zone: tenant.timezone })
-          : DateTime.now().setZone(tenant.timezone);
+          : now;
         if (!local.isValid || (day && local.toISODate() !== day))
           throw new BadRequestException(
             "Invalid closing day or business timezone",
           );
         const start = local.startOf("day");
-        if (start > DateTime.now().setZone(tenant.timezone).startOf("day"))
+        if (start > now.startOf("day"))
           throw new BadRequestException("Closing day is in the future");
         const businessDay = start.toISODate()!;
         const period = {
@@ -2204,6 +2205,9 @@ export class MonetizationService {
           businessId,
           day: businessDay,
           timezone: tenant.timezone as string,
+          // A current-day report is usable for the cash desk, not for completed-day
+          // external statement comparison. Use the server's business-local date.
+          completedThrough: now.minus({ days: 1 }).toISODate()!,
           shifts: shifts.map((shift) => {
             const receipt = this.cashShiftReceipt(shift);
             const closedInDay =

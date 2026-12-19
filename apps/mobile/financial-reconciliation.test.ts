@@ -54,6 +54,43 @@ const comparison = {
   refundVarianceMinor: "100",
 };
 describe("financial reconciliation", () => {
+  it("keeps external comparisons closed-day only and resets every observed amount on day or tender change", () => {
+    const {
+      canCompareManualTenderDay,
+      changeManualTenderForm,
+      emptyManualTenderForm,
+      prepareManualTenderComparison,
+    } = financialReconciliation;
+    const completed = "2026-12-08";
+    const form = {
+      ...emptyManualTenderForm(completed),
+      coverage: "COMPLETE",
+      basis: "GROSS_TRANSACTIONS",
+      evidenceId: "receipt",
+      collected: "11",
+      refunded: "0",
+    } as const;
+    expect(canCompareManualTenderDay(completed, completed)).toBe(true);
+    expect(canCompareManualTenderDay("2026-12-09", completed)).toBe(false);
+    expect(canCompareManualTenderDay("2026-02-30", completed)).toBe(false);
+    expect(() =>
+      prepareManualTenderComparison({ ...form, day: "2026-12-09" }, completed),
+    ).toThrow();
+    expect(prepareManualTenderComparison(form, completed).collectedMinor).toBe(
+      "1100",
+    );
+    expect(changeManualTenderForm(form, "day", "2026-12-07")).toEqual(
+      emptyManualTenderForm("2026-12-07"),
+    );
+    expect(changeManualTenderForm(form, "method", "BANK_TRANSFER")).toEqual(
+      emptyManualTenderForm(completed, "BANK_TRANSFER"),
+    );
+    expect(changeManualTenderForm(form, "day", completed)).toBe(form);
+    expect(changeManualTenderForm(form, "collected", "12")).toEqual({
+      ...form,
+      collected: "12",
+    });
+  });
   it("builds identical exact manual TRY amounts on mobile and web, requiring explicit zero", () => {
     const form = {
       day: " 2026-12-08 ",

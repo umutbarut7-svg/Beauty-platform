@@ -11,6 +11,7 @@ type Props = {
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   initialDay?: string;
+  completedThrough?: string;
 };
 const money = (value: string) => formatMinorUnits(value, "TRY");
 export function ManualTenderComparison({
@@ -19,31 +20,24 @@ export function ManualTenderComparison({
   busy,
   run,
   initialDay = "",
+  completedThrough,
 }: Props) {
-  const [form, setForm] = useState<finance.ManualTenderForm>({
-    day: initialDay,
-    method: "POS",
-    coverage: "UNKNOWN",
-    basis: "UNKNOWN",
-    evidenceId: "",
-    collected: "",
-    refunded: "",
-  });
+  const safeInitialDay = finance.canCompareManualTenderDay(
+    initialDay,
+    completedThrough,
+  )
+    ? initialDay
+    : "";
+  const [form, setForm] = useState(() =>
+    finance.emptyManualTenderForm(safeInitialDay),
+  );
   const [result, setResult] = useState<finance.Comparison | null>(null);
   const [reading, setReading] = useState(false);
   const [message, setMessage] = useState("");
   const epoch = useRef(0),
     locked = useRef(false);
   useEffect(() => {
-    setForm({
-      day: initialDay,
-      method: "POS",
-      coverage: "UNKNOWN",
-      basis: "UNKNOWN",
-      evidenceId: "",
-      collected: "",
-      refunded: "",
-    });
+    setForm(finance.emptyManualTenderForm(safeInitialDay));
     setResult(null);
     setReading(false);
     setMessage("");
@@ -51,19 +45,29 @@ export function ManualTenderComparison({
       epoch.current++;
       locked.current = false;
     };
-  }, [api, businessId, initialDay]);
+  }, [api, businessId, safeInitialDay, completedThrough]);
   const disabled = busy || reading;
+  const dayReady = finance.canCompareManualTenderDay(
+    form.day,
+    completedThrough,
+  );
   function change<K extends keyof finance.ManualTenderForm>(
     key: K,
     value: finance.ManualTenderForm[K],
   ) {
     if (locked.current) return;
-    setForm((prior) => ({ ...prior, [key]: value }));
+    setForm((prior) => finance.changeManualTenderForm(prior, key, value));
     setResult(null);
-    setMessage("");
+    setMessage(
+      (key === "day" || key === "method") &&
+        form[key] !== value &&
+        (form.evidenceId || form.collected || form.refunded)
+        ? "Gün veya ödeme yöntemi değişti; önceki ekstre beyanı temizlendi."
+        : "",
+    );
   }
   async function compare() {
-    if (locked.current) return;
+    if (locked.current || !dayReady) return;
     locked.current = true;
     const current = ++epoch.current;
     setReading(true);
@@ -73,7 +77,7 @@ export function ManualTenderComparison({
       const value = await finance.compareTender(
         api,
         businessId,
-        finance.prepareManualTenderComparison(form),
+        finance.prepareManualTenderComparison(form, completedThrough),
       );
       if (current === epoch.current) setResult(value);
     } catch (error) {
@@ -103,7 +107,7 @@ export function ManualTenderComparison({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!disabled) void run(compare);
+          if (!disabled && dayReady) void run(compare);
         }}
       >
         <fieldset disabled={disabled}>
@@ -111,14 +115,33 @@ export function ManualTenderComparison({
             İşletme günü
             <input
               type="date"
+              max={completedThrough}
               required
               value={form.day}
               onChange={(e) => change("day", e.target.value)}
             />
           </label>
+          {completedThrough && (
+            <>
+              <p>
+                Son tamamlanmış işletme günü: {completedThrough}. Açık gün
+                karşılaştırılamaz.
+              </p>
+              {form.day !== completedThrough && (
+                <button
+                  type="button"
+                  onClick={() => change("day", completedThrough)}
+                >
+                  Son tamamlanmış günü seç
+                </button>
+              )}
+            </>
+          )}
+          {!dayReady && <p>Önce tamamlanmış bir işletme günü seçin.</p>}
           <label>
             Ödeme yöntemi
             <select
+              disabled={!dayReady}
               value={form.method}
               onChange={(e) =>
                 change(
@@ -135,6 +158,7 @@ export function ManualTenderComparison({
             Ekstre referansı (hesap numarası yazmayın)
             <input
               required
+              disabled={!dayReady}
               maxLength={128}
               value={form.evidenceId}
               onChange={(e) => change("evidenceId", e.target.value)}
@@ -144,6 +168,7 @@ export function ManualTenderComparison({
             Ekstre tahsilat toplamı (TL)
             <input
               required
+              disabled={!dayReady}
               inputMode="decimal"
               maxLength={20}
               value={form.collected}
@@ -154,6 +179,7 @@ export function ManualTenderComparison({
             Ekstre iade toplamı (TL)
             <input
               required
+              disabled={!dayReady}
               inputMode="decimal"
               maxLength={20}
               value={form.refunded}
@@ -163,6 +189,7 @@ export function ManualTenderComparison({
           <label>
             Ekstre kapsamı
             <select
+              disabled={!dayReady}
               value={form.coverage}
               onChange={(e) =>
                 change(
@@ -183,6 +210,7 @@ export function ManualTenderComparison({
           <label>
             Tutarın niteliği
             <select
+              disabled={!dayReady}
               value={form.basis}
               onChange={(e) =>
                 change(
@@ -200,7 +228,7 @@ export function ManualTenderComparison({
               <option value="NET_SETTLEMENT">Net banka ödemesi</option>
             </select>
           </label>
-          <button type="submit">
+          <button type="submit" disabled={!dayReady}>
             {reading ? "Hesaplanıyor…" : "Ön karşılaştırmayı hesapla"}
           </button>
         </fieldset>

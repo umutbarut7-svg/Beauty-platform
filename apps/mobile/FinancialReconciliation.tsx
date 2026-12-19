@@ -1,7 +1,11 @@
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  dailyClose,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { ManualTenderComparison } from "./ManualTenderComparison";
 import { TenderLinks } from "./TenderLinks";
@@ -22,10 +26,6 @@ export function FinancialReconciliation(props: Props) {
   return (
     <View style={{ gap: 16 }}>
       <Panel
-        key={JSON.stringify([props.authScopeKey, props.businessId])}
-        {...props}
-      />
-      <ManualTenderComparison
         key={JSON.stringify([props.authScopeKey, props.businessId])}
         {...props}
       />
@@ -125,6 +125,17 @@ function Panel({ api, businessId, busy: parentBusy, run }: Props) {
           ))}
         </>
       )}
+      <ManualTenderComparison
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+        completedThrough={
+          summary
+            ? dailyClose.previousCalendarDay(summary.endExclusive)
+            : undefined
+        }
+      />
     </View>
   );
 }

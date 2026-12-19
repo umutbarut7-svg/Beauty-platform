@@ -15,6 +15,14 @@ export function validDay(value: unknown): value is string {
     Number.isFinite(at.getTime()) && at.toISOString().slice(0, 10) === value
   );
 }
+export function previousCalendarDay(day: string) {
+  if (!validDay(day)) throw new Error("Invalid calendar day");
+  const value = new Date(day + "T00:00:00.000Z");
+  value.setUTCDate(value.getUTCDate() - 1);
+  const previous = value.toISOString().slice(0, 10);
+  if (!validDay(previous)) throw new Error("Invalid previous calendar day");
+  return previous;
+}
 function name(value: unknown) {
   if (value === null) return null;
   if (typeof value !== "string" || value.length > 500)
@@ -42,6 +50,16 @@ export function parseDailyClose(
     !Array.isArray(r.shifts)
   )
     throw new Error("Invalid closing report scope");
+  // Older API revisions did not include the completed-day boundary.
+  // Validate it without deriving "today" from the device clock.
+  const completedThrough = r.completedThrough;
+  if (
+    completedThrough !== undefined &&
+    (!validDay(completedThrough) ||
+      (r.day > completedThrough &&
+        previousCalendarDay(r.day) !== completedThrough))
+  )
+    throw new Error("Invalid completed business day");
   const currencies = new Set<string>();
   const totals = r.totals.map((input: unknown) => {
     const row = object(input),
@@ -186,7 +204,13 @@ export function parseDailyClose(
       closedByName,
     };
   });
-  return { day: r.day, timezone: r.timezone, totals, shifts };
+  return {
+    day: r.day,
+    timezone: r.timezone,
+    completedThrough: completedThrough as string | undefined,
+    totals,
+    shifts,
+  };
 }
 export type DailyReport = ReturnType<typeof parseDailyClose>;
 // Presentation order for the validated ledger; never derive or merge currencies.

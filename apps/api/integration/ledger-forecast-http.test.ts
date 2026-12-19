@@ -477,6 +477,14 @@ it("projects isolated historical ledger receipts through the full authenticated 
       business.id,
       today.minus({ days: 17 }).toISODate()!,
     );
+    expect(overlapping.completedThrough).toBe(
+      today.minus({ days: 1 }).toISODate(),
+    );
+    const currentDay = await dailyClose.readDailyClose(manager, business.id);
+    expect(currentDay.day).toBe(today.toISODate());
+    expect(currentDay.completedThrough).toBe(
+      today.minus({ days: 1 }).toISODate(),
+    );
     expect(overlapping.shifts).toEqual([
       expect.objectContaining({
         id: overnightShift.id,

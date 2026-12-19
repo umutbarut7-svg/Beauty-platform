@@ -1,7 +1,11 @@
 import { TenderRing, tenderColor } from "./TenderRing";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  financialReconciliation,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import {
   readDailyClose,
@@ -493,13 +497,19 @@ function Panel({ api, businessId, busy, run }: Props) {
             <Text style={{ color: palette.lavender }}>
               {manualOpen
                 ? "Manuel ekstre karşılaştırmasını kapat"
-                : "Bu günün POS / havale ön karşılaştırmasını aç"}
+                : financialReconciliation.canCompareManualTenderDay(
+                      report.day,
+                      report.completedThrough,
+                    )
+                  ? "Bu günün POS / havale ön karşılaştırmasını aç"
+                  : "Tamamlanmış günün POS / havale ön karşılaştırmasını aç"}
             </Text>
           </Pressable>
           {manualOpen && (
             <ManualTenderComparison
               key={report.day}
               initialDay={report.day}
+              completedThrough={report.completedThrough}
               api={api}
               businessId={businessId}
               busy={disabled}

@@ -6,11 +6,7 @@ import {
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
-import {
-  compareTender,
-  type ComparisonInput,
-  type Comparison,
-} from "./financial-reconciliation";
+import { compareTender, type Comparison } from "./financial-reconciliation";
 
 type Props = {
   api: MvpApiClient;
@@ -18,6 +14,7 @@ type Props = {
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   initialDay?: string;
+  completedThrough?: string;
 };
 const money = (value: string) => formatMinorUnits(value, "TRY");
 export function ManualTenderComparison({
@@ -26,37 +23,37 @@ export function ManualTenderComparison({
   busy,
   run,
   initialDay = "",
+  completedThrough,
 }: Props) {
   const palette = useOrzellPalette();
   const [result, setResult] = useState<Comparison | null>(null);
-  const [day, setDay] = useState(initialDay);
-  const [method, setMethod] = useState<ComparisonInput["method"]>("POS");
-  const [coverage, setCoverage] =
-    useState<ComparisonInput["coverage"]>("UNKNOWN");
-  const [basis, setBasis] = useState<ComparisonInput["basis"]>("UNKNOWN");
-  const [reference, setReference] = useState("");
-  const [collected, setCollected] = useState("");
-  const [refunded, setRefunded] = useState("");
+  const safeInitialDay = financialReconciliation.canCompareManualTenderDay(
+    initialDay,
+    completedThrough,
+  )
+    ? initialDay
+    : "";
+  const [form, setForm] = useState(() =>
+    financialReconciliation.emptyManualTenderForm(safeInitialDay),
+  );
   const [message, setMessage] = useState("");
   const epoch = useRef(0),
     locked = useRef(false);
   useEffect(() => {
     setResult(null);
-    setDay(initialDay);
-    setReference("");
-    setCollected("");
-    setRefunded("");
-    setMethod("POS");
-    setCoverage("UNKNOWN");
-    setBasis("UNKNOWN");
+    setForm(financialReconciliation.emptyManualTenderForm(safeInitialDay));
     setMessage("");
     return () => {
       epoch.current++;
       locked.current = false;
     };
-  }, [api, businessId, initialDay]);
+  }, [api, businessId, safeInitialDay, completedThrough]);
+  const dayReady = financialReconciliation.canCompareManualTenderDay(
+    form.day,
+    completedThrough,
+  );
   async function compare() {
-    if (locked.current) return;
+    if (locked.current || !dayReady) return;
     locked.current = true;
     const current = ++epoch.current;
     setResult(null);
@@ -65,15 +62,10 @@ export function ManualTenderComparison({
       const value = await compareTender(
         api,
         businessId,
-        financialReconciliation.prepareManualTenderComparison({
-          day,
-          method,
-          coverage,
-          basis,
-          evidenceId: reference,
-          collected,
-          refunded,
-        }),
+        financialReconciliation.prepareManualTenderComparison(
+          form,
+          completedThrough,
+        ),
       );
       if (current === epoch.current) setResult(value);
     } catch (error) {
@@ -87,17 +79,29 @@ export function ManualTenderComparison({
       if (current === epoch.current) locked.current = false;
     }
   }
-  const change = <T,>(setter: (v: T) => void, value: T) => {
+  const change = <K extends keyof financialReconciliation.ManualTenderForm>(
+    key: K,
+    value: financialReconciliation.ManualTenderForm[K],
+  ) => {
     if (!locked.current) {
-      setter(value);
+      setForm((prior) =>
+        financialReconciliation.changeManualTenderForm(prior, key, value),
+      );
       setResult(null);
-      setMessage("");
+      setMessage(
+        (key === "day" || key === "method") &&
+          form[key] !== value &&
+          (form.evidenceId || form.collected || form.refunded)
+          ? "Gün veya ödeme yöntemi değişti; önceki ekstre beyanı temizlendi."
+          : "",
+      );
     }
   };
-  const link = (label: string, action: () => void) => (
+  const link = (label: string, action: () => void, unavailable = false) => (
     <Pressable
       accessibilityRole="button"
-      disabled={busy}
+      accessibilityState={{ disabled: busy || unavailable }}
+      disabled={busy || unavailable}
       onPress={action}
       style={{ paddingVertical: 8 }}
     >
@@ -110,13 +114,14 @@ export function ManualTenderComparison({
     setter: (v: string) => void,
     maxLength: number,
     numeric = false,
+    needsDay = true,
   ) => (
     <TextInput
       accessibilityLabel={label}
       placeholder={label}
       value={value}
-      onChangeText={(v) => change(setter, v)}
-      editable={!busy}
+      onChangeText={setter}
+      editable={!busy && (!needsDay || dayReady)}
       maxLength={maxLength}
       keyboardType={numeric ? "decimal-pad" : "default"}
       style={{
@@ -136,9 +141,12 @@ export function ManualTenderComparison({
     <Pressable
       key={value}
       accessibilityRole="button"
-      accessibilityState={{ selected: selected === value }}
-      disabled={busy}
-      onPress={() => change(setter, value)}
+      accessibilityState={{
+        selected: selected === value,
+        disabled: busy || !dayReady,
+      }}
+      disabled={busy || !dayReady}
+      onPress={() => setter(value)}
       style={{
         padding: 8,
         backgroundColor: selected === value ? palette.raised : palette.surface,
@@ -158,32 +166,94 @@ export function ManualTenderComparison({
         doğrulanmaz veya saklanmaz. Net banka ödemesi brüt tahsilatla
         karşılaştırılamaz.
       </Text>
-      {field("Ekstre tarihi (YYYY-AA-GG)", day, setDay, 10)}
+      {field(
+        "Ekstre tarihi (YYYY-AA-GG)",
+        form.day,
+        (v) => change("day", v),
+        10,
+        false,
+        false,
+      )}
+      {completedThrough && (
+        <>
+          <Text>
+            Son tamamlanmış işletme günü: {completedThrough}. Açık gün
+            karşılaştırılamaz.
+          </Text>
+          {form.day !== completedThrough &&
+            link("Son tamamlanmış günü seç", () =>
+              change("day", completedThrough),
+            )}
+        </>
+      )}
+      {!dayReady && <Text>Önce tamamlanmış bir işletme günü seçin.</Text>}
       <View style={{ flexDirection: "row", gap: 8 }}>
-        {option("POS", method, setMethod, "POS")}
-        {option("BANK_TRANSFER", method, setMethod, "Havale")}
+        {option("POS", form.method, (v) => change("method", v), "POS")}
+        {option(
+          "BANK_TRANSFER",
+          form.method,
+          (v) => change("method", v),
+          "Havale",
+        )}
       </View>
       {field(
         "Ekstre referansı (hesap numarası yazmayın)",
-        reference,
-        setReference,
+        form.evidenceId,
+        (v) => change("evidenceId", v),
         128,
       )}
-      {field("Ekstre tahsilat toplamı (TL)", collected, setCollected, 20, true)}
-      {field("Ekstre iade toplamı (TL)", refunded, setRefunded, 20, true)}
+      {field(
+        "Ekstre tahsilat toplamı (TL)",
+        form.collected,
+        (v) => change("collected", v),
+        20,
+        true,
+      )}
+      {field(
+        "Ekstre iade toplamı (TL)",
+        form.refunded,
+        (v) => change("refunded", v),
+        20,
+        true,
+      )}
       <Text>Ekstre kapsamı</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {option("COMPLETE", coverage, setCoverage, "Tam gün")}
-        {option("PARTIAL", coverage, setCoverage, "Kısmi")}
-        {option("UNKNOWN", coverage, setCoverage, "Bilinmiyor")}
+        {option(
+          "COMPLETE",
+          form.coverage,
+          (v) => change("coverage", v),
+          "Tam gün",
+        )}
+        {option(
+          "PARTIAL",
+          form.coverage,
+          (v) => change("coverage", v),
+          "Kısmi",
+        )}
+        {option(
+          "UNKNOWN",
+          form.coverage,
+          (v) => change("coverage", v),
+          "Bilinmiyor",
+        )}
       </View>
       <Text>Tutarın niteliği</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {option("GROSS_TRANSACTIONS", basis, setBasis, "Brüt işlemler")}
-        {option("NET_SETTLEMENT", basis, setBasis, "Net banka ödemesi")}
-        {option("UNKNOWN", basis, setBasis, "Bilinmiyor")}
+        {option(
+          "GROSS_TRANSACTIONS",
+          form.basis,
+          (v) => change("basis", v),
+          "Brüt işlemler",
+        )}
+        {option(
+          "NET_SETTLEMENT",
+          form.basis,
+          (v) => change("basis", v),
+          "Net banka ödemesi",
+        )}
+        {option("UNKNOWN", form.basis, (v) => change("basis", v), "Bilinmiyor")}
       </View>
-      {link("Ön karşılaştırmayı hesapla", () => void run(compare))}
+      {link("Ön karşılaştırmayı hesapla", () => void run(compare), !dayReady)}
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
       {result && (
         <>

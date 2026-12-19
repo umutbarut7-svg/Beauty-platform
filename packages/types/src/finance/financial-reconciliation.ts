@@ -90,11 +90,54 @@ export type ManualTenderForm = Omit<
   "currency" | "collectedMinor" | "refundedMinor"
 > & { collected: string; refunded: string };
 
+// A known boundary is a UX guard only; the server still checks the business
+// timezone and that the selected day has ended. No device-clock inference.
+export function canCompareManualTenderDay(
+  day: string,
+  completedThrough?: string,
+) {
+  return (
+    validDay(day.trim()) &&
+    (completedThrough === undefined ||
+      (validDay(completedThrough) && day.trim() <= completedThrough))
+  );
+}
+export function emptyManualTenderForm(
+  day = "",
+  method: ManualTenderForm["method"] = "POS",
+): ManualTenderForm {
+  return {
+    day,
+    method,
+    coverage: "UNKNOWN",
+    basis: "UNKNOWN",
+    evidenceId: "",
+    collected: "",
+    refunded: "",
+  };
+}
+// Statement observations belong to exactly one day and tender method.
+// Never carry previously entered totals or coverage into another scope.
+export function changeManualTenderForm<K extends keyof ManualTenderForm>(
+  form: ManualTenderForm,
+  key: K,
+  value: ManualTenderForm[K],
+): ManualTenderForm {
+  if (form[key] === value) return form;
+  const next = { ...form, [key]: value };
+  return key === "day" || key === "method"
+    ? emptyManualTenderForm(next.day, next.method)
+    : next;
+}
+
 // Both app surfaces build the same unverified, read-only comparison input.
 // Require explicitly entered gross/refund totals (including an explicit zero).
 export function prepareManualTenderComparison(
   form: ManualTenderForm,
+  completedThrough?: string,
 ): ComparisonInput {
+  if (!canCompareManualTenderDay(form.day, completedThrough))
+    throw new Error("Tamamlanmış bir işletme günü seçin.");
   return {
     day: form.day.trim(),
     currency: "TRY",
