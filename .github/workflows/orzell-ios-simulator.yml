@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       approved:
-        description: Reviewed offline simulator runner cost and exact candidate
+        description: Reviewed standard macOS runner, offline-only P193 candidate
         required: true
         type: boolean
         default: false
@@ -18,14 +18,28 @@ concurrency:
 
 jobs:
   launch:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.approved == true
-    runs-on: macos-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'umutbarut7-svg' && github.run_attempt == 1 && inputs.approved == true
+    runs-on: macos-26
+    environment: orzell-ios-unsigned-acceptance
     timeout-minutes: 50
     env:
       CI: "true"
       EXPO_NO_TELEMETRY: "1"
       EXPO_PUBLIC_API_URL: https://127.0.0.1:9/api
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
+      - name: Verify approved offline-only source and runner
+        env:
+          APPROVED_SOURCE: ${{ vars.ORZELL_UNSIGNED_SIMULATOR_APPROVED_SHA }}
+        shell: bash
+        run: |
+          test "$APPROVED_SOURCE" = 5b22c6caebffc77fd9cee67af6874c8996cc86c8
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -d "$DEVELOPER_DIR"
+          test "$(xcodebuild -version | head -n 1)" = "Xcode 26.6"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list devices available
       - name: Check out trusted harness
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -35,12 +49,15 @@ jobs:
       - name: Check out exact reviewed application
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: aa98097a0b7d6fbee2fe79a0a58d25e13be7e0a4
+          ref: 5b22c6caebffc77fd9cee67af6874c8996cc86c8
           path: application
           persist-credentials: false
       - name: Verify application revision
         working-directory: application
-        run: test "$(git rev-parse HEAD)" = aa98097a0b7d6fbee2fe79a0a58d25e13be7e0a4
+        run: |
+          test "$(git rev-parse HEAD)" = 5b22c6caebffc77fd9cee67af6874c8996cc86c8
+          test "$(git rev-parse HEAD^{tree})" = 03462dba4c090bb9a363c5cf4bc85b93a22bdf6b
+          test -z "$(git status --porcelain)"
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
         with:
           version: 10.28.1
@@ -49,28 +66,31 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: application/pnpm-lock.yaml
-      - name: Prepare offline simulator-only identity
+      - name: Prepare unmodified P193 offline simulator
         working-directory: application
         run: |
           python3 - <<'PY'
-          import json, os, pathlib
+          import hashlib, json, os, pathlib, socket
           if os.environ.get("CI") != "true" or os.environ.get("EXPO_PUBLIC_API_URL") != "https://127.0.0.1:9/api":
               raise SystemExit("Offline CI fixture required")
-          path = pathlib.Path("apps/mobile/app.json")
-          data = json.loads(path.read_text())
-          expo = data["expo"]
-          if expo.get("name") != "ORZELL" or expo.get("ios", {}).get("bundleIdentifier") != "com.orzell.app":
-              raise SystemExit("Reviewed application identity drift")
-          expo["ios"]["bundleIdentifier"] = "com.beautyplatform.stage33test"
-          expo["ios"].pop("appleTeamId", None)
-          path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+          if any(k.startswith(("ASC_", "AWS_", "OPENAI_", "ORZELL_SIGNED_IOS_", "ORZELL_UNSIGNED_IOS_", "EXPO_PUBLIC_ORZELL_")) for k in os.environ):
+              raise SystemExit("Unexpected provider or candidate configuration")
+          with socket.socket() as probe:
+              probe.settimeout(1)
+              if probe.connect_ex(("127.0.0.1", 9)) == 0:
+                  raise SystemExit("Offline endpoint unexpectedly available")
+          data = json.loads(pathlib.Path("apps/mobile/app.json").read_text())["expo"]
+          ios = data.get("ios", {})
+          if (data.get("name"), data.get("version"), ios.get("bundleIdentifier"), ios.get("buildNumber"), ios.get("icon")) != ("ORZELL", "1.0.0", "com.orzell.app", "1242", "./assets/orzell-ios-icon.png"):
+              raise SystemExit("Reviewed ORZELL identity drift")
+          icon = pathlib.Path("apps/mobile/assets/orzell-ios-icon.png")
+          if hashlib.sha256(icon.read_bytes()).hexdigest() != "9a6d6b18130fdc35dc94dd116ca1bfdf7c33ca37cc877f6065b802e008705628":
+              raise SystemExit("Original iOS icon drift")
           PY
           pnpm install --frozen-lockfile
           pnpm --filter @beauty-platform/types build
           pnpm --filter @beauty-platform/mobile exec expo prebuild --platform ios --no-install --skip-dependency-update expo,react,react-native
-          git diff --exit-code -- pnpm-lock.yaml apps/mobile/App.tsx apps/mobile/app.config.js
+          test -z "$(git status --porcelain --untracked-files=no)"
       - name: Build unsigned simulator application
         working-directory: application/apps/mobile/ios
         shell: bash
@@ -81,11 +101,12 @@ jobs:
           test "${#workspaces[@]}" -eq 1
           test -d "${workspaces[0]}"
           scheme="${workspaces[0]%.xcworkspace}"
-          xcodebuild -workspace "${workspaces[0]}" -scheme "$scheme" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/orzell-ios" CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -workspace "${workspaces[0]}" -scheme "$scheme" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/orzell-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build
           apps=("$RUNNER_TEMP/orzell-ios/Build/Products/Release-iphonesimulator/"*.app)
           test "${#apps[@]}" -eq 1
           test -d "${apps[0]}"
-      - name: Verify fresh local build and cold-launch twice
+          test -z "$(git status --porcelain --untracked-files=no)"
+      - name: Verify fresh local build and cold-launch in light and dark appearance
         shell: bash
         run: |
           apps=("$RUNNER_TEMP/orzell-ios/Build/Products/Release-iphonesimulator/"*.app)
@@ -95,7 +116,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ORZELL-ios-simulator-launch
+          name: ORZELL-P193-ios-offline-launch
           path: |
             ${{ runner.temp }}/orzell-simulator-review/ios-launch-*.png
             ${{ runner.temp }}/orzell-simulator-review/simulator-evidence.json
