@@ -12,6 +12,8 @@ import {
 } from "@beauty-platform/types";
 import { VisualReportText } from "./VisualReportText";
 import { DesiredLookHistory } from "./DesiredLookHistory";
+import { VisualExpertOptions } from "./VisualExpertOptions";
+import type { CustomerBookingOffer } from "./CustomerBooking";
 
 const labels: Record<VisualArea, string> = {
   HAIR: "Saç",
@@ -20,6 +22,8 @@ const labels: Record<VisualArea, string> = {
 };
 type Props = {
   api: MvpApiClient;
+  bookingSetting?: string;
+  onOffer: (offer: CustomerBookingOffer) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -32,7 +36,13 @@ type OpenReport = {
   session: MvpVisualSession;
 };
 
-export function VisualReportHistory({ api, busy, run }: Props) {
+export function VisualReportHistory({
+  api,
+  busy,
+  run,
+  bookingSetting,
+  onOffer,
+}: Props) {
   const [area, setArea] = useState<VisualArea>("HAIR");
   const [items, setItems] = useState<MvpVisualSessionSummary[] | null>(null);
   const [selected, setSelected] = useState<OpenReport | null>(null);
@@ -207,14 +217,27 @@ export function VisualReportHistory({ api, busy, run }: Props) {
                 status={selected.status}
               />
               {selected.status === "PLAN" && (
-                <DesiredLookHistory
-                  key={selected.id + ":" + selected.session.attempts}
-                  api={api}
-                  session={selected.session}
-                  sourceConsentId={selected.consentId}
-                  busy={busy}
-                  run={run}
-                />
+                <>
+                  <VisualExpertOptions
+                    key={selected.id + ":self:" + selected.session.attempts}
+                    api={api}
+                    session={selected.session}
+                    busy={busy}
+                    run={run}
+                    bookingSetting={bookingSetting}
+                    onOffer={onOffer}
+                  />
+                  <DesiredLookHistory
+                    key={selected.id + ":" + selected.session.attempts}
+                    api={api}
+                    session={selected.session}
+                    sourceConsentId={selected.consentId}
+                    busy={busy}
+                    run={run}
+                    bookingSetting={bookingSetting}
+                    onOffer={onOffer}
+                  />
+                </>
               )}
               {selected.status === "NEEDS_INFORMATION" && (
                 <>

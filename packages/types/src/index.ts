@@ -421,4 +421,5 @@ export * from "./visual-expert-review.js";
 
 export * from "./visual-report-read.js";
 export * from "./visual-progress-comparison.js";
+export * from "./visual-expert-read.js";
 export * from "./visual-history-read.js";

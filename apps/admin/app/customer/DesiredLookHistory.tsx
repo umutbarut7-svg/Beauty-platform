@@ -6,10 +6,13 @@ import {
   withdrawExistingDesiredLookComparison,
   withdrawExistingDesiredLookPhoto,
   visualFindingFields,
+  VISUAL_TARGET_COSMETIC_SERVICE_TERMS,
   type ExistingDesiredLook,
   type MvpApiClient,
   type MvpVisualSession,
 } from "@beauty-platform/types";
+import { VisualExpertOptions } from "./VisualExpertOptions";
+import type { CustomerBookingOffer } from "./CustomerBooking";
 const statuses = {
   NOT_REQUESTED: "Ayrı karşılaştırma izniyle henüz sonuç oluşturulmadı.",
   RUNNING: "Karşılaştırma işleniyor. Yeniden başlatmadan durumunu kontrol et.",
@@ -28,23 +31,29 @@ export function DesiredLookHistory({
   api,
   session,
   sourceConsentId,
+  bookingSetting,
+  onOffer,
   busy,
   run,
 }: {
   api: MvpApiClient;
   session: MvpVisualSession;
   sourceConsentId: string;
+  bookingSetting?: string;
+  onOffer: (offer: CustomerBookingOffer) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
   const [state, setState] = useState<ExistingDesiredLook | null>(null);
   const [message, setMessage] = useState("");
+  const [term, setTerm] = useState("");
   const epoch = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   function clear() {
     epoch.current++;
     clearTimeout(timer.current);
     setState(null);
+    setTerm("");
     setMessage("");
   }
   useEffect(() => {
@@ -222,6 +231,46 @@ export function DesiredLookHistory({
                   ))}
                 </dl>
               </div>
+            )}
+          {findings?.status === "CONSULTATION" &&
+            state.receipt &&
+            activeWindow(state.receipt.expiresAt) && (
+              <>
+                <label>
+                  Danışmak istediğin kozmetik hizmet{" "}
+                  <select
+                    value={term}
+                    disabled={busy}
+                    onChange={(event) => setTerm(event.target.value)}
+                  >
+                    <option value="">Hizmet seç</option>
+                    {VISUAL_TARGET_COSMETIC_SERVICE_TERMS[session.area].map(
+                      (value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                {term && (
+                  <VisualExpertOptions
+                    key={state.draft.targetPhotoId + ":" + term}
+                    api={api}
+                    session={session}
+                    busy={busy}
+                    run={run}
+                    bookingSetting={bookingSetting}
+                    onOffer={onOffer}
+                    target={{
+                      targetPhotoId: state.draft.targetPhotoId,
+                      attempts: session.attempts,
+                      serviceTerm: term,
+                    }}
+                    expiresAt={state.receipt.expiresAt}
+                  />
+                )}
+              </>
             )}
           <button
             type="button"

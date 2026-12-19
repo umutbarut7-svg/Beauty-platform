@@ -756,6 +756,8 @@ export function CustomerPanel({
               <VisualReportHistory
                 key={actor + ":visual-history"}
                 api={api}
+                bookingSetting={bookingSetting}
+                onOffer={openBookingOffer}
                 busy={busy}
                 run={run}
               />
