@@ -29,7 +29,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { ApiError, REUSABLE_VISUAL_NOTICE } from "@beauty-platform/types";
+import {
+  ApiError,
+  REUSABLE_VISUAL_NOTICE,
+  verifyVisualCareSuggestion,
+  type VisualCareSuggestion,
+} from "@beauty-platform/types";
 import { StudioIcon } from "./StudioIcon";
 import {
   readVisualMatches,
@@ -228,7 +233,7 @@ export function VisualJourney({
   readiness?: ReadinessSnapshot | null;
   fields?: ReactNode;
   onReportClosed: () => void;
-  onPlan: (step: string) => void;
+  onPlan: (source: VisualCareSuggestion) => void;
   onCategories: () => void;
   browse: BrowsePlan;
   onPassport: (section: "history" | "photos") => void;
@@ -1452,7 +1457,32 @@ export function VisualJourney({
                           disabled={busy}
                           style={{ minHeight: 44, justifyContent: "center" }}
                           onPress={() =>
-                            void run(() => fromCurrentPlan(() => onPlan(line)))
+                            void run(async () => {
+                              const epoch = generation.current;
+                              const visibility = reportVisibility.current;
+                              const current = () =>
+                                epoch === generation.current &&
+                                visibility === reportVisibility.current &&
+                                (!AppState.currentState ||
+                                  AppState.currentState === "active");
+                              const source: VisualCareSuggestion = {
+                                area,
+                                step: line,
+                                sessionId: session.id,
+                                attempts: session.attempts,
+                                expiresAt: session.expiresAt,
+                              };
+                              try {
+                                await verifyVisualCareSuggestion(
+                                  api,
+                                  source,
+                                  current,
+                                );
+                                if (current()) onPlan(source);
+                              } catch {
+                                if (current()) denyReport();
+                              }
+                            })
                           }
                         >
                           <Text

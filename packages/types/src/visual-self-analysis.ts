@@ -102,6 +102,51 @@ export async function readSelfSession(
   return session;
 }
 
+export type VisualCareSuggestion = {
+  area: VisualArea;
+  step: string;
+  expiresAt: string;
+  sessionId: string;
+  attempts: number;
+};
+
+// A report step is only a draft source, never authorization to write a care
+// plan. Re-read the exact owner-scoped report before transfer and again before
+// saving, without launching any analysis or sharing a photo.
+export async function verifyVisualCareSuggestion(
+  api: Api,
+  source: VisualCareSuggestion,
+  current: () => boolean,
+): Promise<void> {
+  const invalid = () => new Error("Kaynak bakım önerisi artık doğrulanamıyor.");
+  if (
+    !current() ||
+    !["HAIR", "SKIN", "NAIL"].includes(source.area) ||
+    typeof source.step !== "string" ||
+    !source.step.trim() ||
+    source.step.length > 220 ||
+    !Number.isInteger(source.attempts) ||
+    source.attempts < 1 ||
+    !activeWindow(source.expiresAt)
+  )
+    throw invalid();
+  const report = await readSelfSession(
+    api,
+    source.area,
+    { id: source.sessionId, expiresAt: source.expiresAt },
+    current,
+  );
+  if (
+    !report ||
+    report.status !== "PLAN" ||
+    report.attempts !== source.attempts ||
+    Date.parse(report.expiresAt) !== Date.parse(source.expiresAt) ||
+    !report.output?.steps.includes(source.step) ||
+    !current()
+  )
+    throw invalid();
+}
+
 type Input = {
   area: VisualArea;
   policy: Policy;

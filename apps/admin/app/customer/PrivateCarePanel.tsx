@@ -3,19 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import {
   activeWindow,
   privateCare as care,
-  readSelfSession,
+  verifyVisualCareSuggestion,
   scheduleVisualExpiry,
   todayIso,
   type MvpApiClient,
-  type VisualArea,
+  type VisualCareSuggestion,
 } from "@beauty-platform/types";
-export type CareSuggestion = {
-  area: VisualArea;
-  step: string;
-  expiresAt: string;
-  sessionId: string;
-  attempts: number;
-};
+export type CareSuggestion = VisualCareSuggestion;
 const labels = { hair: "Saç", skin: "Cilt", nail: "Tırnak" };
 const frequency = [
   [0, "Bir kez"],
@@ -94,20 +88,7 @@ export function PrivateCarePanel({
     }
   }
   async function verifySuggestion(source: CareSuggestion, token: number) {
-    const report = await readSelfSession(
-      api,
-      source.area,
-      { id: source.sessionId, expiresAt: source.expiresAt },
-      () => current(token),
-    );
-    if (
-      !report ||
-      report.status !== "PLAN" ||
-      report.attempts !== source.attempts ||
-      !report.output?.steps.includes(source.step) ||
-      !current(token)
-    )
-      throw new Error("Kaynak bakım önerisi artık doğrulanamıyor.");
+    await verifyVisualCareSuggestion(api, source, () => current(token));
   }
   function edit(area: care.Area, source?: CareSuggestion) {
     if (

@@ -4,6 +4,7 @@ import {
   readSelfSession,
   readVisualSelfSetup,
   submitVisualSelfAttempt,
+  verifyVisualCareSuggestion,
 } from "./visual-self-analysis.js";
 import { VisualAdmission } from "./visual-admission.js";
 import { REUSABLE_VISUAL_NOTICE, type MvpVisualSession } from "./mvp-visual.js";
@@ -259,4 +260,65 @@ it("resumes only the exact active saved session; no unapproved fields", async ()
   await expect(
     readSelfSession(wrong.api, "HAIR", created, () => true),
   ).rejects.toThrow();
+});
+
+const careSource = {
+  area: "HAIR" as const,
+  step: "Danış",
+  expiresAt: expiry,
+  sessionId: plan.id,
+  attempts: plan.attempts,
+};
+it("verifies only the exact owner-scoped plan and selected step before care handoff", async () => {
+  const f = fixture({ [readPath + "?area=HAIR"]: plan });
+  await expect(
+    verifyVisualCareSuggestion(f.api, careSource, () => true),
+  ).resolves.toBeUndefined();
+  expect(f.request).toHaveBeenCalledExactlyOnceWith(readPath + "?area=HAIR");
+});
+it("rejects revoked, different attempt, altered expiry and missing source step without a write", async () => {
+  for (const changed of [
+    created,
+    { ...plan, attempts: 2 },
+    { ...plan, expiresAt: new Date(Date.parse(expiry) - 60000).toISOString() },
+    { ...plan, output: { ...plan.output, steps: ["Başka adım"] } },
+    { ...plan, area: "SKIN" },
+    new Error("permission revoked"),
+  ]) {
+    const f = fixture({ [readPath + "?area=HAIR"]: changed });
+    await expect(
+      verifyVisualCareSuggestion(f.api, careSource, () => true),
+    ).rejects.toThrow();
+    expect(f.request).toHaveBeenCalledExactlyOnceWith(readPath + "?area=HAIR");
+  }
+});
+it("blocks expired, cancelled or malformed care sources before reading and invalidates a read interrupted in transit", async () => {
+  const f = fixture({ [readPath + "?area=HAIR"]: plan });
+  await expect(
+    verifyVisualCareSuggestion(
+      f.api,
+      { ...careSource, expiresAt: new Date(Date.now() - 1).toISOString() },
+      () => true,
+    ),
+  ).rejects.toThrow();
+  await expect(
+    verifyVisualCareSuggestion(
+      f.api,
+      { ...careSource, step: "x".repeat(221) },
+      () => true,
+    ),
+  ).rejects.toThrow();
+  await expect(
+    verifyVisualCareSuggestion(f.api, careSource, () => false),
+  ).rejects.toThrow();
+  expect(f.request).not.toHaveBeenCalled();
+  let active = true;
+  f.request.mockImplementationOnce(async () => {
+    active = false;
+    return plan;
+  });
+  await expect(
+    verifyVisualCareSuggestion(f.api, careSource, () => active),
+  ).rejects.toThrow();
+  expect(f.request).toHaveBeenCalledTimes(1);
 });

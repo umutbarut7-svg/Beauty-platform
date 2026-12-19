@@ -3758,9 +3758,9 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                                     );
                                     planEditor.current?.revoke(area);
                                   }}
-                                  onPlan={(step) => {
+                                  onPlan={(source) => {
                                     if (
-                                      !planEditor.current?.suggest(step, area)
+                                      !planEditor.current?.suggest(source, area)
                                     ) {
                                       setNotice(
                                         "Önce açık düzenlemeyi bitir veya takvimi yeniden yükle.",

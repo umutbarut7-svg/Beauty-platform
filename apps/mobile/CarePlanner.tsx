@@ -1,5 +1,12 @@
 import { PlanDiscovery, type BrowsePlan } from "./PlanDiscovery";
-import { privateCare, type MvpApiClient } from "@beauty-platform/types";
+import {
+  privateCare,
+  activeWindow,
+  scheduleVisualExpiry,
+  verifyVisualCareSuggestion,
+  type VisualCareSuggestion,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import {
   useImperativeHandle,
   type Ref,
@@ -301,7 +308,7 @@ function EditPlan({
       <Pressable
         accessibilityRole="button"
         onPress={() => {
-          if (entry?.revision && !reusable && !consent) {
+          if ((suggestion || entry?.revision) && !reusable && !consent) {
             warn("Değişikliği hesabına kaydetmek için izni işaretle.");
             return;
           }
@@ -328,7 +335,7 @@ function EditPlan({
         <Text
           style={{ color: "white", fontWeight: "700", textAlign: "center" }}
         >
-          {consent || entry?.revision
+          {suggestion || consent || entry?.revision
             ? "Pasaportuma kaydet"
             : "Oturum takvimine ekle"}
         </Text>
@@ -356,7 +363,7 @@ function EditPlan({
 }
 export type PlanEditor = {
   revoke: (area?: Area) => void;
-  suggest: (step: string, area?: Area) => boolean;
+  suggest: (source: VisualCareSuggestion, area: Area) => boolean;
 };
 export function CarePlanner({
   browse,
@@ -380,7 +387,6 @@ export function CarePlanner({
   const p = useOrzellPalette();
   const [open, toggle] = useState(passport);
   const [editing, edit] = useState<Area>();
-  type Row = Plan & { area: Area; revision: string };
   const [active, setActive] = useState(
     !AppState.currentState || AppState.currentState === "active",
   );
@@ -391,9 +397,16 @@ export function CarePlanner({
   const [reload, retry] = useState(0);
   const epoch = useRef(0);
   const lock = useRef(false);
-  const path = "/mvp/v1/private-care";
-  function records(rows: Row[]): Plans {
-    return privateCare.parseCarePlans(rows);
+  const sourceEpoch = useRef(0);
+  const [sourceNotice, setSourceNotice] = useState("");
+  const [suggestion, suggest] = useState<{
+    area: Area;
+    source: VisualCareSuggestion;
+  }>();
+  function clearSource() {
+    sourceEpoch.current++;
+    suggest(undefined);
+    edit(undefined);
   }
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
@@ -406,8 +419,8 @@ export function CarePlanner({
       setActive(false);
       store({});
       wait(true);
-      edit(undefined);
-      suggest(undefined);
+      clearSource();
+      setSourceNotice("");
       showMore(0);
     });
     return () => listener.remove();
@@ -416,11 +429,11 @@ export function CarePlanner({
     if (!active) return;
     const id = ++epoch.current;
     wait(true);
-    api
-      .request<Row[]>(path)
+    privateCare
+      .readCarePlans(api)
       .then((rows) => {
         if (id === epoch.current) {
-          store(records(rows));
+          store(rows);
           fail(false);
         }
       })
@@ -437,33 +450,43 @@ export function CarePlanner({
       epoch.current++;
     };
   }, [api, reload, active]);
-  const [suggestion, suggest] = useState<{ area: Area; step: string }>();
   useEffect(() => {
     if (editing && !included(choice, editing)) {
-      edit(undefined);
-      suggest(undefined);
+      clearSource();
     }
   }, [choice, editing]);
+  useEffect(() => {
+    if (!suggestion) return;
+    return scheduleVisualExpiry(suggestion.source.expiresAt, () => {
+      clearSource();
+      setSourceNotice("Kaynak raporun süresi doldu. Yeni bakım taslağı açın.");
+    });
+  }, [suggestion]);
   useImperativeHandle(
     ref,
     () => ({
       revoke(area) {
         if (suggestion && (!area || suggestion.area === area)) {
-          suggest(undefined);
-          edit(undefined);
+          clearSource();
+          setSourceNotice("Kaynak rapor kapatıldı. Bakım taslağı kaldırıldı.");
         }
       },
-      suggest(step, area = "hair") {
+      suggest(source, area) {
         if (
           !active ||
           pending ||
           failure ||
           lock.current ||
           editing ||
-          !included(choice, area)
+          !included(choice, area) ||
+          source.area.toLowerCase() !== area ||
+          !activeWindow(source.expiresAt) ||
+          source.step.length > 220
         )
           return false;
-        suggest({ area, step });
+        sourceEpoch.current++;
+        setSourceNotice("");
+        suggest({ area, source });
         toggle(true);
         edit(area);
         return true;
@@ -483,27 +506,76 @@ export function CarePlanner({
       plans[d.area]?.remind &&
       !plans[d.area]?.completed?.includes(today),
   );
-  async function change(area: Area, action: string, data: object) {
+  type Command =
+    | {
+        action: "save";
+        draft: Plan;
+        accepted: boolean;
+        source?: VisualCareSuggestion;
+      }
+    | { action: "remove" }
+    | { action: "progress"; day: string; done: boolean };
+  async function change(area: Area, command: Command) {
     if (!active || busy || failure || lock.current) return;
     lock.current = true;
     const id = epoch.current;
+    const sourceVersion = sourceEpoch.current;
+    const current = () =>
+      id === epoch.current &&
+      (!AppState.currentState || AppState.currentState === "active");
+    setSourceNotice("");
     wait(true);
     try {
-      const rows = await api.request<Row[]>(path + "/" + action, "POST", {
-        area,
-        revision: saved[area]?.revision ?? null,
-        ...data,
-      });
-      if (id !== epoch.current) return;
-      store(records(rows));
+      if (command.action === "save" && command.source) {
+        // A stale/withdrawn source must not become a durable or temporary
+        // care entry. Verify the same original step even if draft text changed.
+        const sourceCurrent = () =>
+          current() && sourceVersion === sourceEpoch.current;
+        try {
+          await verifyVisualCareSuggestion(api, command.source, sourceCurrent);
+          if (!sourceCurrent()) return;
+        } catch {
+          if (sourceCurrent()) {
+            clearSource();
+            setSourceNotice(
+              "Kaynak rapor veya izin artık geçerli değil. Plan kaydedilmedi.",
+            );
+          }
+          return;
+        }
+      }
+      if (!current()) return;
+      const prior = saved[area];
+      const rows =
+        command.action === "save"
+          ? await privateCare.saveCarePlan(
+              api,
+              area,
+              prior,
+              command.draft,
+              command.accepted,
+            )
+          : prior
+            ? command.action === "remove"
+              ? await privateCare.removeCarePlan(api, area, prior)
+              : await privateCare.changeCareCompletion(
+                  api,
+                  area,
+                  prior,
+                  command.day,
+                  command.done,
+                )
+            : undefined;
+      if (!current() || !rows) return;
+      store(rows);
       fail(false);
       update(sessionChange(temporary, area));
-      edit(undefined);
+      clearSource();
     } catch {
-      if (id === epoch.current) {
+      if (current()) {
         fail(true);
         store({});
-        edit(undefined);
+        clearSource();
       }
     } finally {
       lock.current = false;
@@ -551,6 +623,7 @@ export function CarePlanner({
           {open ? "−" : "+"}
         </Text>
       </Pressable>
+      {!!sourceNotice && <Text accessibilityRole="alert">{sourceNotice}</Text>}
       {failure && (
         <Pressable
           accessibilityRole="button"
@@ -575,26 +648,30 @@ export function CarePlanner({
               area={editing}
               entry={plans[editing]}
               suggestion={
-                editing === suggestion?.area ? suggestion.step : undefined
+                editing === suggestion?.area
+                  ? suggestion.source.step
+                  : undefined
               }
-              close={() => edit(undefined)}
+              close={clearSource}
               save={(next, persist) => {
                 if (!next && saved[editing])
-                  return void change(editing, "remove", {});
+                  return void change(editing, { action: "remove" });
                 if (next && persist) {
-                  const { goal, step, interval, date, remind } = next;
-                  return void change(editing, "save", {
-                    goal,
-                    step,
-                    interval,
-                    date,
-                    remind: !!remind,
-                    accepted: true,
-                    notice: "care-v1",
+                  const source =
+                    editing === suggestion?.area
+                      ? suggestion.source
+                      : undefined;
+                  return void change(editing, {
+                    action: "save",
+                    draft: next,
+                    accepted: persist,
+                    source,
                   });
                 }
+                // AI-derived entries require the explicit durable care purpose.
+                if (suggestion) return;
                 update(sessionChange(temporary, editing, next));
-                edit(undefined);
+                clearSource();
               }}
             />
           ) : (
@@ -607,7 +684,8 @@ export function CarePlanner({
                       accessibilityRole="button"
                       disabled={busy}
                       onPress={() => {
-                        suggest(undefined);
+                        clearSource();
+                        setSourceNotice("");
                         edit(area);
                       }}
                       style={{
@@ -701,7 +779,8 @@ export function CarePlanner({
                         }
                         disabled={busy}
                         onPress={() =>
-                          void change(area, "progress", {
+                          void change(area, {
+                            action: "progress",
                             day: date,
                             done: false,
                           })
@@ -753,7 +832,11 @@ export function CarePlanner({
                     accessibilityState={{ checked: false }}
                     disabled={busy}
                     onPress={() =>
-                      void change(area, "progress", { day: date, done: true })
+                      void change(area, {
+                        action: "progress",
+                        day: date,
+                        done: true,
+                      })
                     }
                     style={{ minHeight: 44, justifyContent: "center" }}
                   >
@@ -789,7 +872,8 @@ export function CarePlanner({
                         checked: !!saved[d.area]?.completed?.includes(d.date),
                       }}
                       onPress={() =>
-                        void change(d.area, "progress", {
+                        void change(d.area, {
+                          action: "progress",
                           day: d.date,
                           done: !saved[d.area]?.completed?.includes(d.date),
                         })
