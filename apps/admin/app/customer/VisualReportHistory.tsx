@@ -11,6 +11,7 @@ import {
   type VisualArea,
 } from "@beauty-platform/types";
 import { VisualReportText } from "./VisualReportText";
+import { DesiredLookHistory } from "./DesiredLookHistory";
 
 const labels: Record<VisualArea, string> = {
   HAIR: "Saç",
@@ -28,6 +29,7 @@ type OpenReport = {
   consentId: string;
   status: "PLAN" | "NEEDS_INFORMATION";
   output: NonNullable<MvpVisualSession["output"]>;
+  session: MvpVisualSession;
 };
 
 export function VisualReportHistory({ api, busy, run }: Props) {
@@ -36,15 +38,21 @@ export function VisualReportHistory({ api, busy, run }: Props) {
   const [selected, setSelected] = useState<OpenReport | null>(null);
   const generation = useRef(0);
   useEffect(() => {
+    const clear = () => {
+      generation.current++;
+      setSelected(null);
+      setItems(null);
+    };
     const hide = () => {
-      if (document.visibilityState !== "visible") {
-        generation.current++;
-        setSelected(null);
-        setItems(null);
-      }
+      if (document.visibilityState !== "visible") clear();
     };
     document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", clear);
+    return () => {
+      generation.current++;
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", clear);
+    };
   }, []);
 
   useEffect(() => {
@@ -106,6 +114,16 @@ export function VisualReportHistory({ api, busy, run }: Props) {
         consentId: item.consentId,
         status: output.status,
         output,
+        session: {
+          id: result.id,
+          area: result.area,
+          attempts: result.attempts,
+          status: output.status,
+          expiresAt: result.expiresAt,
+          provider: result.provider,
+          model: result.model,
+          output,
+        },
       });
   }
 
@@ -188,6 +206,16 @@ export function VisualReportHistory({ api, busy, run }: Props) {
                 area={area}
                 status={selected.status}
               />
+              {selected.status === "PLAN" && (
+                <DesiredLookHistory
+                  key={selected.id + ":" + selected.session.attempts}
+                  api={api}
+                  session={selected.session}
+                  sourceConsentId={selected.consentId}
+                  busy={busy}
+                  run={run}
+                />
+              )}
               {selected.status === "NEEDS_INFORMATION" && (
                 <>
                   <h4>Eksik bilgi</h4>

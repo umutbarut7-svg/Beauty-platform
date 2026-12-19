@@ -1,0 +1,252 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import {
+  activeWindow,
+  readExistingDesiredLook,
+  withdrawExistingDesiredLookComparison,
+  withdrawExistingDesiredLookPhoto,
+  visualFindingFields,
+  type ExistingDesiredLook,
+  type MvpApiClient,
+  type MvpVisualSession,
+} from "@beauty-platform/types";
+const statuses = {
+  NOT_REQUESTED: "Ayrı karşılaştırma izniyle henüz sonuç oluşturulmadı.",
+  RUNNING: "Karşılaştırma işleniyor. Yeniden başlatmadan durumunu kontrol et.",
+  FAILED: "Karşılaştırma doğrulanamadı.",
+  EXPIRED: "Karşılaştırma süresi doldu.",
+  POLICY_CHANGED: "İzin koşulları değişti. Eski sonuç gösterilmiyor.",
+  REVOKED: "Karşılaştırma izni geri çekildi.",
+} as const;
+const differences = {
+  SAME_VISIBLE_CATEGORY: "Aynı görünür kategori",
+  DIFFERENT_VISIBLE_CATEGORY: "Farklı görünür kategori",
+  NOT_ASSESSABLE: "Karşılaştırılamadı",
+} as const;
+
+export function DesiredLookHistory({
+  api,
+  session,
+  sourceConsentId,
+  busy,
+  run,
+}: {
+  api: MvpApiClient;
+  session: MvpVisualSession;
+  sourceConsentId: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const [state, setState] = useState<ExistingDesiredLook | null>(null);
+  const [message, setMessage] = useState("");
+  const epoch = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function clear() {
+    epoch.current++;
+    clearTimeout(timer.current);
+    setState(null);
+    setMessage("");
+  }
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) clear();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", clear);
+    return () => {
+      epoch.current++;
+      clearTimeout(timer.current);
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", clear);
+    };
+  }, []);
+  const current = (id: number) =>
+    epoch.current === id && !document.hidden && activeWindow(session.expiresAt);
+  async function load() {
+    clear();
+    const id = epoch.current;
+    try {
+      const result = await readExistingDesiredLook(
+        api,
+        session,
+        sourceConsentId,
+        () => current(id),
+      );
+      if (!current(id)) return;
+      if (!result) {
+        setMessage("Bu rapora bağlı geçerli hedef görünüm taslağı bulunmuyor.");
+        return;
+      }
+      if (result.draft.consentId === sourceConsentId) {
+        setMessage(
+          "Hedef fotoğraf izni ayrı olarak doğrulanamadı. Sonuç gösterilmedi.",
+        );
+        return;
+      }
+      setState(result);
+      timer.current = setTimeout(
+        () => {
+          if (epoch.current === id) clear();
+        },
+        Math.max(
+          0,
+          Math.min(
+            2_147_483_647,
+            Date.parse(result.draft.expiresAt) - Date.now(),
+            ...(result.receipt
+              ? [Date.parse(result.receipt.expiresAt) - Date.now()]
+              : []),
+          ),
+        ),
+      );
+    } catch {
+      if (current(id))
+        setMessage("Hedef görünüm erişimi doğrulanamadı. Sonuç gösterilmedi.");
+    }
+  }
+  async function withdraw() {
+    if (
+      !state ||
+      !window.confirm(
+        "Yalnızca iki fotoğrafın karşılaştırılması için verdiğin izin geri çekilecek. Hedef fotoğraf izni ayrı kalır. Onaylıyor musun?",
+      )
+    )
+      return;
+    const { draft } = state;
+    clear();
+    const id = epoch.current;
+    try {
+      const status = await withdrawExistingDesiredLookComparison(
+        api,
+        session,
+        draft,
+      );
+      if (current(id))
+        setMessage(
+          status === "REVOKED"
+            ? "Karşılaştırma izni geri çekildi. AI sonucu silindi; hedef fotoğraf izni ayrı kaldı."
+            : "Bu hedef için ayrı karşılaştırma izni bulunmuyor.",
+        );
+    } catch {
+      if (current(id))
+        setMessage(
+          "İzin geri çekme sonucu doğrulanamadı. Yeniden işlem yapmadan durumu kontrol et.",
+        );
+    }
+  }
+  async function withdrawPhoto() {
+    if (
+      !state ||
+      !window.confirm(
+        "Hedef fotoğraf izni ve bağlı karşılaştırma erişimi kapatılacak. Kendi analiz fotoğrafına ait izin değişmeyecek. Onaylıyor musun?",
+      )
+    )
+      return;
+    const { draft } = state;
+    clear();
+    const id = epoch.current;
+    try {
+      await withdrawExistingDesiredLookPhoto(
+        api,
+        session,
+        draft,
+        sourceConsentId,
+      );
+      if (current(id))
+        setMessage(
+          "Hedef fotoğraf izni geri çekildi. Fiziksel silme bekleniyor.",
+        );
+    } catch {
+      if (current(id))
+        setMessage(
+          "Hedef izninin geri çekildiği doğrulanamadı. Yeniden işlem yapmadan durumu kontrol et.",
+        );
+    }
+  }
+  const findings = state?.receipt?.comparison;
+  const fields = visualFindingFields(session.area);
+  return (
+    <section aria-label="Hedef görünüm danışmanlığım">
+      <h4>Hedef görünüm danışmanlığım</h4>
+      <div className="passport-visit-actions">
+        <button type="button" disabled={busy} onClick={() => void run(load)}>
+          {state ? "Durumu yenile" : "Mevcut hedef görünümü göster"}
+        </button>
+        {state && (
+          <button type="button" onClick={clear}>
+            Kapat
+          </button>
+        )}
+      </div>
+      {message && <p role="status">{message}</p>}
+      {state && activeWindow(state.draft.expiresAt) && (
+        <>
+          <p>
+            Hedef fotoğrafa ait izin sonu ·{" "}
+            {new Date(state.draft.expiresAt).toLocaleString("tr-TR")}
+          </p>
+          {state.status === "POLICY_REQUIRED" && (
+            <p>Canlı sağlayıcı kabulü bekleniyor; sonuç gösterilmiyor.</p>
+          )}
+          {state.status === "UNAVAILABLE" && (
+            <p>Karşılaştırma doğrulanamadı; sonuç gösterilmiyor.</p>
+          )}
+          {state.receipt && state.receipt.status !== "READY" && (
+            <p>{statuses[state.receipt.status]}</p>
+          )}
+          {findings &&
+            state.receipt &&
+            activeWindow(state.receipt.expiresAt) && (
+              <div className="passport-visit-products">
+                <p>
+                  AI ön değerlendirmesi. Benzerlik yüzdesi, kimlik, tıbbi
+                  uygunluk veya işlem sonucu değildir.
+                </p>
+                {findings.status === "NEEDS_INFORMATION" && (
+                  <p>
+                    Ortak değerlendirilebilir özellik bulunamadı. Uzman görüşüne
+                    ihtiyaç var.
+                  </p>
+                )}
+                <dl>
+                  {findings.items.map((row) => (
+                    <div key={row.feature}>
+                      <dt>{fields[row.feature]!.label}</dt>
+                      <dd>
+                        Kendi fotoğrafım:{" "}
+                        {fields[row.feature]!.values[row.current]}
+                      </dd>
+                      <dd>Hedef: {fields[row.feature]!.values[row.target]}</dd>
+                      <dd>{differences[row.difference]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+          <button
+            type="button"
+            disabled={
+              busy ||
+              state.receipt?.status === "REVOKED" ||
+              state.receipt?.status === "NOT_REQUESTED"
+            }
+            onClick={() => void run(withdraw)}
+          >
+            Karşılaştırma iznini geri çek
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(withdrawPhoto)}
+          >
+            Hedef fotoğraf iznini geri çek
+          </button>
+        </>
+      )}
+      <p>
+        Yeni hedef fotoğrafı veya analiz oluşturmak için ORZELL mobil
+        danışmanlık panelini kullanabilirsin.
+      </p>
+    </section>
+  );
+}
