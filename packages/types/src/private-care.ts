@@ -1,4 +1,5 @@
 import type { MvpApiClient } from "./mvp-client.js";
+import type { VisualCareSuggestion } from "./visual-self-analysis.js";
 import { bookingDateError, todayIso } from "./calendar-date.js";
 export type Area = "hair" | "skin" | "nail";
 export type Selection = Area | "both" | "hair-nail" | "skin-nail" | "all";
@@ -257,9 +258,19 @@ export async function saveCarePlan(
   next: Plan,
   accepted: boolean,
   today = todayIso(),
+  source?: VisualCareSuggestion,
 ) {
   if (
     !areas.includes(area) ||
+    (source &&
+      (source.area.toLowerCase() !== area ||
+        !source.step.trim() ||
+        source.step.length > 220 ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(source.sessionId) ||
+        !Number.isInteger(source.attempts) ||
+        source.attempts < 1 ||
+        source.attempts > 3 ||
+        !(Date.parse(source.expiresAt) > Date.now()))) ||
     (previous && !revision(previous.revision)) ||
     (!validCareConsent(previous) && !accepted) ||
     planError(next, previous?.date === next.date ? next.date : today)
@@ -279,6 +290,17 @@ export async function saveCarePlan(
       ...data,
       accepted: true,
       notice: CARE_NOTICE,
+      ...(source
+        ? {
+            source: {
+              area: source.area,
+              sessionId: source.sessionId,
+              attempts: source.attempts,
+              expiresAt: source.expiresAt,
+              step: source.step,
+            },
+          }
+        : {}),
     }),
   );
   const row = plans[area];

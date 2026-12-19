@@ -554,6 +554,8 @@ export function CarePlanner({
               prior,
               command.draft,
               command.accepted,
+              today,
+              command.source,
             )
           : prior
             ? command.action === "remove"

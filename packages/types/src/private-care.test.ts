@@ -182,3 +182,52 @@ it("requires a removal receipt with the selected plan absent, leaving other area
   const stale = fixture([row]);
   await expect(removeCarePlan(stale.api, "hair", prior)).rejects.toThrow();
 });
+
+it("sends only the exact chosen report source in the care write; manual writes and responses carry no private source", async () => {
+  const prior = parseCarePlans([row]).hair!;
+  const source = {
+    area: "HAIR" as const,
+    sessionId: "owned-report",
+    attempts: 1,
+    expiresAt: new Date(Date.now() + 3600000).toISOString(),
+    step: "Önerilen sentetik adım",
+    privatePhoto: "not-to-be-sent",
+  };
+  const f = fixture([{ ...row, revision: next, source }]);
+  const result = await saveCarePlan(
+    f.api,
+    "hair",
+    prior,
+    prior,
+    false,
+    "2026-02-01",
+    source,
+  );
+  expect(f.request.mock.calls[0]?.[2]).toMatchObject({
+    source: {
+      area: source.area,
+      sessionId: source.sessionId,
+      attempts: source.attempts,
+      expiresAt: source.expiresAt,
+      step: source.step,
+    },
+  });
+  expect(f.request.mock.calls[0]?.[2].source).not.toHaveProperty(
+    "privatePhoto",
+  );
+  expect(result.hair).not.toHaveProperty("source");
+  const rejected = fixture([]);
+  await expect(
+    saveCarePlan(rejected.api, "hair", prior, prior, false, "2026-02-01", {
+      ...source,
+      area: "NAIL",
+    }),
+  ).rejects.toThrow();
+  await expect(
+    saveCarePlan(rejected.api, "hair", prior, prior, false, "2026-02-01", {
+      ...source,
+      expiresAt: new Date(Date.now() - 1).toISOString(),
+    }),
+  ).rejects.toThrow();
+  expect(rejected.request).not.toHaveBeenCalled();
+});

@@ -292,7 +292,7 @@ export function PrivateCarePanel({
                   (editing.source && !activeWindow(editing.source.expiresAt))
                 )
                   return;
-                const { area, draft } = editing;
+                const { area, draft, source } = editing;
                 if (editing.source) {
                   const token = ++epoch.current;
                   try {
@@ -320,7 +320,16 @@ export function PrivateCarePanel({
                   return;
                 }
                 await mutate(
-                  () => care.saveCarePlan(api, area, prior, draft, accepted),
+                  () =>
+                    care.saveCarePlan(
+                      api,
+                      area,
+                      prior,
+                      draft,
+                      accepted,
+                      today,
+                      source,
+                    ),
                   "Bakım planın hesabına kaydedildi.",
                 );
               })
