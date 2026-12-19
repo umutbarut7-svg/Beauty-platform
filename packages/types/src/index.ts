@@ -437,3 +437,6 @@ export * from "./visual-permission-center.js";
 export * from "./new-product-draft.js";
 
 export * from "./desired-look-write.js";
+
+export * from "./supply-count.js";
+export * from "./opening-confirmation.js";

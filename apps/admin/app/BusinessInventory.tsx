@@ -1,4 +1,5 @@
 "use client";
+import { SupplyOpeningPanel } from "./SupplyOpeningPanel";
 import { PhysicalStockCount } from "./PhysicalStockCount";
 import { ProductQuickCreate } from "./ProductQuickCreate";
 import { prepareThumbnail, ProductThumbnail } from "./ProductThumbnail";
@@ -411,6 +412,31 @@ export function BusinessInventory({
           edin.
         </p>
       )}
+      {actorId &&
+        canWriteCost &&
+        currency === "TRY" &&
+        !pending &&
+        !pendingImport && (
+          <SupplyOpeningPanel
+            businessId={businessId}
+            actorId={actorId}
+            busy={busy}
+            onConfirm={(command) =>
+              run(async () => {
+                if (
+                  !actorId ||
+                  !canWriteCost ||
+                  currency !== "TRY" ||
+                  pending ||
+                  pendingImport ||
+                  command.businessId !== businessId
+                )
+                  return;
+                await submitImport(command);
+              })
+            }
+          />
+        )}
       <details open={pendingImport ? true : undefined}>
         <summary
           style={{
