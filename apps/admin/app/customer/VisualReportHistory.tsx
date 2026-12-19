@@ -201,6 +201,9 @@ export function VisualReportHistory({
         run={run}
         privacyOperation={privacyOperation}
         onCareSuggestion={onCareSuggestion}
+        bookingSetting={bookingSetting}
+        onOffer={onOffer}
+        historyItems={items}
         resume={resume}
         onHistory={() => refresh(area)}
         onClose={() => setResume(undefined)}

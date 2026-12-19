@@ -23,6 +23,10 @@ import {
 import type { CareSuggestion } from "./PrivateCarePanel";
 import type { VisualPrivacyOperation } from "./VisualPermissionCenter";
 import { VisualReportText } from "./VisualReportText";
+import { VisualExpertOptions } from "./VisualExpertOptions";
+import { DesiredLookHistory } from "./DesiredLookHistory";
+import { liveReportActions } from "./visual-live-report";
+import type { CustomerBookingOffer } from "./CustomerBooking";
 
 const instructions: Record<VisualArea, string> = {
   HAIR: "Saç diplerinden uçlara kadar, gün ışığında ve filtresiz. Yüzünün görünmesi gerekmiyor.",
@@ -36,6 +40,9 @@ export function VisualAnalysisPanel({
   run,
   privacyOperation,
   onCareSuggestion,
+  bookingSetting,
+  onOffer,
+  historyItems,
   resume,
   onHistory,
   onClose,
@@ -46,6 +53,9 @@ export function VisualAnalysisPanel({
   run: (action: () => Promise<void>) => Promise<void>;
   privacyOperation: VisualPrivacyOperation;
   onCareSuggestion: (value: CareSuggestion) => void;
+  bookingSetting?: string;
+  onOffer: (offer: CustomerBookingOffer) => void;
+  historyItems: MvpVisualSessionSummary[] | null;
   resume?: MvpVisualSessionSummary;
   onHistory: () => Promise<void>;
   onClose: () => void;
@@ -230,6 +240,7 @@ export function VisualAnalysisPanel({
     if (current(id) && next) {
       showSession(next);
       setAttemptUncertain(false);
+      await onHistory();
     }
   }
   async function analyze() {
@@ -256,6 +267,12 @@ export function VisualAnalysisPanel({
     session && !attemptUncertain
       ? visibleVisualReport(session, Date.now(), area)
       : null;
+  const actions = liveReportActions(
+    session,
+    area,
+    attemptUncertain,
+    historyItems,
+  );
   return (
     <section
       className="customer-visual-analysis"
@@ -432,6 +449,49 @@ export function VisualAnalysisPanel({
                       : undefined
                   }
                 />
+              )}
+              {actions && (
+                <>
+                  <VisualExpertOptions
+                    key={
+                      actions.session.id + ":live:" + actions.session.attempts
+                    }
+                    api={api}
+                    session={actions.session}
+                    busy={busy}
+                    run={run}
+                    bookingSetting={bookingSetting}
+                    onOffer={onOffer}
+                  />
+                  {actions.sourceConsentId ? (
+                    <DesiredLookHistory
+                      key={
+                        actions.session.id +
+                        ":" +
+                        actions.session.attempts +
+                        ":" +
+                        actions.sourceConsentId
+                      }
+                      api={api}
+                      session={actions.session}
+                      sourceConsentId={actions.sourceConsentId}
+                      privacyOperation={privacyOperation}
+                      busy={busy}
+                      run={run}
+                      bookingSetting={bookingSetting}
+                      onOffer={onOffer}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="customer-secondary"
+                      disabled={busy}
+                      onClick={() => void run(onHistory)}
+                    >
+                      Hedef görünüm için rapor bağlantısını doğrula
+                    </button>
+                  )}
+                </>
               )}
               {session.status === "NEEDS_INFORMATION" &&
                 output?.questions.map((question, index) => (
