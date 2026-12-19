@@ -167,6 +167,7 @@ export function DesiredLookComparisonCard({
           targetPhotoId: targetId,
           policyVersion: policy.version,
           acceptedNotice: policy.notice,
+          acceptedRetentionHours: policy.retentionHours,
           accepted: true,
         }),
       );

@@ -329,6 +329,7 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
       rightsConfirmed: true as const,
       policyVersion: "target-v1",
       acceptedNotice: DESIRED_LOOK_NOTICE,
+      acceptedRetentionHours: 1,
     };
     vi.stubEnv("MVP_DESIRED_LOOK_DRAFT_ENABLED", "false");
     expect(visual.targetCapability("HAIR").available).toBe(false);
@@ -350,6 +351,9 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
         ...targetNotice,
         rightsConfirmed: false,
       } as never),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      visual.targetConsent(a, { ...targetNotice, acceptedRetentionHours: 2 }),
     ).rejects.toMatchObject({ status: 409 });
     const targetGrant = await visual.targetConsent(a, targetNotice);
     await expect(
@@ -479,6 +483,7 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
       ...dto,
       policyVersion: "compare-v1",
       acceptedNotice: DESIRED_LOOK_COMPARISON_NOTICE,
+      acceptedRetentionHours: 1,
       accepted: true as const,
     };
     await expect(
@@ -515,6 +520,12 @@ it("isolates visual area, owner, consent, report and withdrawal through real Pos
     await expect(
       visual.compareDesiredLook(b, hair.session.id, compareDto),
     ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      visual.compareDesiredLook(a, hair.session.id, {
+        ...compareDto,
+        acceptedRetentionHours: 2,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     expect(ai.compareDesiredLookForActor).not.toHaveBeenCalled();
     const comparisonReceipt = await visual.compareDesiredLook(
       a,

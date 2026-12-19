@@ -27,6 +27,11 @@ export class PhotoConsentDto {
   @MinLength(1)
   @MaxLength(10000)
   acceptedNotice?: string;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(720)
+  acceptedRetentionHours?: number;
 }
 export class TargetPhotoConsentDto {
   @IsIn(["HAIR", "SKIN", "NAIL"]) area!: VisualArea;
@@ -34,6 +39,11 @@ export class TargetPhotoConsentDto {
   @IsIn([true]) accepted!: true;
   @IsIn([true]) rightsConfirmed!: true;
   @IsString() @MinLength(1) @MaxLength(10000) acceptedNotice!: string;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(720)
+  acceptedRetentionHours?: number;
 }
 export class DesiredLookDraftDto {
   @IsIn(["HAIR", "SKIN", "NAIL"]) area!: VisualArea;
@@ -43,6 +53,11 @@ export class DesiredLookDraftDto {
 export class DesiredLookCompareDto extends DesiredLookDraftDto {
   @IsString() @MinLength(1) @MaxLength(100) policyVersion!: string;
   @IsString() @MinLength(1) @MaxLength(10000) acceptedNotice!: string;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(720)
+  acceptedRetentionHours?: number;
   @IsIn([true]) accepted!: true;
 }
 export class VisualSessionDto {

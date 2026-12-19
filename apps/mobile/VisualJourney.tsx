@@ -881,9 +881,9 @@ export function VisualJourney({
             policyVersion: policy.version,
             area,
             accepted: true,
-            ...(reusablePolicy
-              ? { reusable: true, acceptedNotice: policy.notice }
-              : {}),
+            acceptedNotice: policy.notice,
+            acceptedRetentionHours: policy.retentionHours,
+            ...(reusablePolicy ? { reusable: true } : {}),
           });
       if (existing && (!consent || consent.id !== existing.id)) {
         if (current()) {

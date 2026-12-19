@@ -142,6 +142,48 @@ it("does not broaden consent or create a grant without the exact newly reviewed 
   );
 });
 
+it("rejects changed single-use notice or retention before creating a grant, without changing legacy or reusable grants", async () => {
+  const { db, service, storage } = fixture();
+  const request = {
+    area: "HAIR" as const,
+    policyVersion: version,
+    accepted: true as const,
+    acceptedNotice: notice,
+    acceptedRetentionHours: 24,
+  };
+  await expect(
+    service.consent(owner, { ...request, acceptedNotice: "different notice" }),
+  ).rejects.toThrow("PHOTO_NOTICE_CHANGED");
+  await expect(
+    service.consent(owner, { ...request, acceptedNotice: undefined }),
+  ).rejects.toThrow("PHOTO_NOTICE_CHANGED");
+  vi.stubEnv("MVP_PHOTO_RETENTION_HOURS", "48");
+  await expect(service.consent(owner, request)).rejects.toThrow(
+    "PHOTO_NOTICE_CHANGED",
+  );
+  await expect(
+    service.consent(owner, { ...request, reusable: true }),
+  ).rejects.toThrow("PHOTO_NOTICE_CHANGED");
+  expect(db.mvpPhotoConsent.create).not.toHaveBeenCalled();
+  expect(db.mvpPrivacyEvent.create).not.toHaveBeenCalled();
+  expect(storage.assertPrivateBucket).not.toHaveBeenCalled();
+  vi.stubEnv("MVP_PHOTO_RETENTION_HOURS", "24");
+  db.mvpPhotoConsent.create.mockResolvedValue({
+    ...grant,
+    reusable: false,
+    auditExpiresAt: expiresAt,
+  });
+  await service.consent(owner, request);
+  expect(db.mvpPhotoConsent.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        reusable: false,
+        noticeHash: createHash("sha256").update(notice).digest("hex"),
+      }),
+    }),
+  );
+});
+
 it("discards an unused owned photo without revoking its shared grant, preserving sessions or passport links", async () => {
   const { db, service } = fixture();
   const photo = {

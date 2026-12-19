@@ -223,7 +223,9 @@ export async function createVisualSelfSession(
         policyVersion: policy.version,
         area,
         accepted: true,
-        ...(reusable ? { reusable: true, acceptedNotice: policy.notice } : {}),
+        acceptedNotice: policy.notice,
+        acceptedRetentionHours: policy.retentionHours,
+        ...(reusable ? { reusable: true } : {}),
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;

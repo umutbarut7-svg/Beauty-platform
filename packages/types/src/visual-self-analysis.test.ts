@@ -200,6 +200,17 @@ it("creates a new reviewed grant only after explicit acceptance; a single-use fa
     "/mvp/v1/photos/upload/new-grant?area=HAIR",
     "/mvp/v1/photos/consents/new-grant/withdraw",
   ]);
+  expect(single.request.mock.calls[1]).toEqual([
+    "/mvp/v1/photos/consents",
+    "POST",
+    {
+      policyVersion: singlePolicy.version,
+      area: "HAIR",
+      accepted: true,
+      acceptedNotice: singlePolicy.notice,
+      acceptedRetentionHours: singlePolicy.retentionHours,
+    },
+  ]);
 });
 it("explicit attempt verifies readiness and same session first; uncertain POST is not replayed", async () => {
   const f = fixture();

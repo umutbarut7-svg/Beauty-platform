@@ -229,6 +229,7 @@ export function DesiredLookCard({
         area: session.area,
         policyVersion: fresh.version,
         acceptedNotice: fresh.notice,
+        acceptedRetentionHours: fresh.retentionHours,
         accepted: true,
         rightsConfirmed: true,
       });

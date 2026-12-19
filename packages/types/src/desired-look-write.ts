@@ -119,6 +119,7 @@ export async function createTargetDraft(
     area: session.area,
     policyVersion: input.policy.version,
     acceptedNotice: input.policy.notice,
+    acceptedRetentionHours: input.policy.retentionHours,
     accepted: true,
     rightsConfirmed: true,
   });
@@ -260,6 +261,7 @@ export async function startTargetComparison(
       targetPhotoId: expected.targetPhotoId,
       policyVersion: policy.version,
       acceptedNotice: policy.notice,
+      acceptedRetentionHours: policy.retentionHours,
       accepted: true,
     }),
   );

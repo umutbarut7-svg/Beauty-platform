@@ -342,7 +342,9 @@ export class VisualService {
       dto.accepted !== true ||
       dto.rightsConfirmed !== true ||
       dto.policyVersion !== policy.version ||
-      dto.acceptedNotice !== policy.notice
+      dto.acceptedNotice !== policy.notice ||
+      (dto.acceptedRetentionHours !== undefined &&
+        dto.acceptedRetentionHours !== policy.retentionHours)
     )
       throw new ConflictException("PHOTO_NOTICE_CHANGED");
     await this.storage.assertPrivateBucket();
@@ -521,7 +523,18 @@ export class VisualService {
   async consent(user: AuthenticatedUser, dto: PhotoConsentDto) {
     const area = requireArea(dto.area === undefined ? "HAIR" : dto.area);
     const policy = this.enabled(area);
-    if (dto.policyVersion !== policy.version || dto.accepted !== true)
+    // Preserve the version-only legacy single-use client contract. Every
+    // current client sends the exact displayed notice and retention window;
+    // reject a changed policy before recording a grant or touching storage.
+    if (
+      dto.policyVersion !== policy.version ||
+      dto.accepted !== true ||
+      (dto.acceptedNotice !== undefined &&
+        dto.acceptedNotice !== policy.notice) ||
+      (dto.acceptedRetentionHours !== undefined &&
+        (dto.acceptedNotice !== policy.notice ||
+          dto.acceptedRetentionHours !== policy.retentionHours))
+    )
       throw new ConflictException("PHOTO_NOTICE_CHANGED");
     const reusable = dto.reusable === true;
     if (
@@ -1134,7 +1147,9 @@ export class VisualService {
       if (
         dto.accepted !== true ||
         dto.policyVersion !== policy.version ||
-        dto.acceptedNotice !== policy.notice
+        dto.acceptedNotice !== policy.notice ||
+        (dto.acceptedRetentionHours !== undefined &&
+          dto.acceptedRetentionHours !== policy.retentionHours)
       )
         throw new ConflictException("PHOTO_NOTICE_CHANGED");
       if (
