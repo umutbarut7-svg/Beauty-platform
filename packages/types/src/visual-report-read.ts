@@ -104,3 +104,31 @@ export function visibleVisualReport(
     ? out
     : projected;
 }
+
+export type ReportPreview = {
+  area: VisualArea;
+  sessionId: string;
+  attempts: number;
+  expiresAt: string;
+  jpeg: string;
+};
+export function reportPreviewUri(
+  session: MvpVisualSession,
+  preview: ReportPreview,
+  now = Date.now(),
+) {
+  if (
+    !visibleVisualReport(session, now, session.area) ||
+    preview?.area !== session.area ||
+    preview?.sessionId !== session.id ||
+    preview.attempts !== session.attempts ||
+    !activeWindow(preview.expiresAt, now) ||
+    Date.parse(preview.expiresAt) > Date.parse(session.expiresAt) ||
+    typeof preview.jpeg !== "string" ||
+    preview.jpeg.length > 8000000 ||
+    preview.jpeg.length % 4 !== 0 ||
+    !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(preview.jpeg)
+  )
+    return null;
+  return "data:image/jpeg;base64," + preview.jpeg;
+}

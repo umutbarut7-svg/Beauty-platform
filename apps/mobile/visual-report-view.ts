@@ -1,7 +1,5 @@
-import { validPhotoPolicy, visibleVisualReport } from "@beauty-platform/types";
-import { activeWindow } from "./visual-window";
+import { validPhotoPolicy } from "@beauty-platform/types";
 import type {
-  MvpVisualSession,
   PhotoCapability,
   VisualArea,
   MvpApiClient,
@@ -95,33 +93,7 @@ export async function readAreaReadiness(
 
 export { visibleVisualReport } from "@beauty-platform/types";
 
-export type ReportPreview = {
-  area: VisualArea;
-  sessionId: string;
-  attempts: number;
-  expiresAt: string;
-  jpeg: string;
-};
-export function reportPreviewUri(
-  session: MvpVisualSession,
-  preview: ReportPreview,
-  now = Date.now(),
-) {
-  if (
-    !visibleVisualReport(session, now, session.area) ||
-    preview?.area !== session.area ||
-    preview?.sessionId !== session.id ||
-    preview.attempts !== session.attempts ||
-    !activeWindow(preview.expiresAt, now) ||
-    Date.parse(preview.expiresAt) > Date.parse(session.expiresAt) ||
-    typeof preview.jpeg !== "string" ||
-    preview.jpeg.length > 8000000 ||
-    preview.jpeg.length % 4 !== 0 ||
-    !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(preview.jpeg)
-  )
-    return null;
-  return "data:image/jpeg;base64," + preview.jpeg;
-}
+export { reportPreviewUri, type ReportPreview } from "@beauty-platform/types";
 
 // The picker can stay open while the published consent or area availability changes.
 export function unchangedPhotoPolicy(

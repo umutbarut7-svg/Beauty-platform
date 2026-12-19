@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState, Image, Pressable, View } from "react-native";
-import type {
-  MvpApiClient,
-  MvpVisualSession,
-  VisualArea,
+import {
+  readVisualProgressFrames,
+  type MvpApiClient,
+  type VisualArea,
 } from "@beauty-platform/types";
-import { comparisonPair, comparisonFrames } from "./visual-comparison";
-import { visibleVisualReport, type ReportPreview } from "./visual-report-view";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { StudioIcon } from "./StudioIcon";
 
 const labels = { HAIR: "Saç", SKIN: "Cilt", NAIL: "Tırnak" } as const;
-type Frames = NonNullable<ReturnType<typeof comparisonFrames>>;
+type Frames = NonNullable<Awaited<ReturnType<typeof readVisualProgressFrames>>>;
 export function PassportVisualComparison({
   api,
   initialArea = "HAIR",
@@ -59,48 +57,21 @@ export function PassportVisualComparison({
     lock.current = true;
     const id = epoch.current;
     setBusy(true);
-    const query = "?area=" + area;
     try {
-      // Explicit private read only: no model invocation, mutation, or background preview.
-      const raw = await api.request<unknown>(
-        "/mvp/v1/visual/comparison" + query,
+      const valid = await readVisualProgressFrames(
+        api,
+        area,
+        () =>
+          id === epoch.current &&
+          (!AppState.currentState || AppState.currentState === "active"),
       );
       if (id !== epoch.current) return;
-      const pair = comparisonPair(raw, area);
-      if (!pair) {
+      if (!valid) {
         setMessage(
           "Aynı alana ait iki farklı, doğrulanmış ve erişilebilir fotoğraf henüz yok.",
         );
         return;
       }
-      const path = (sessionId: string) =>
-        "/mvp/v1/visual/sessions/" + encodeURIComponent(sessionId);
-      const sessions = await Promise.all(
-        pair.map((row) =>
-          api.request<MvpVisualSession>(path(row.sessionId) + query),
-        ),
-      );
-      if (id !== epoch.current) return;
-      // Reject an unexpected session even before asking for a private preview.
-      if (
-        sessions.some(
-          (session, i) =>
-            session.id !== pair[i]!.sessionId ||
-            session.area !== area ||
-            session.status !== "PLAN" ||
-            session.attempts !== pair[i]!.attempts ||
-            !visibleVisualReport(session, Date.now(), area),
-        )
-      )
-        throw Error("PAIR_UNAVAILABLE");
-      const previews = await Promise.all(
-        pair.map((row) =>
-          api.request<ReportPreview>(path(row.sessionId) + "/preview" + query),
-        ),
-      );
-      if (id !== epoch.current) return;
-      const valid = comparisonFrames(pair, sessions, previews, area);
-      if (!valid) throw Error("PAIR_UNAVAILABLE");
       setFrames(valid);
       timer.current = setTimeout(
         () => {

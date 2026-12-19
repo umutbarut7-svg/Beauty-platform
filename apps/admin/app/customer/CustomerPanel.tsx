@@ -2,6 +2,7 @@
 import { PassportTimeline } from "./PassportTimeline";
 import { ExpertReviewPanel } from "./ExpertReviewPanel";
 import { VisualReportHistory } from "./VisualReportHistory";
+import { PassportVisualComparison } from "./PassportVisualComparison";
 import { ProductOrders } from "../ProductOrders";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
@@ -754,6 +755,12 @@ export function CustomerPanel({
               />
               <VisualReportHistory
                 key={actor + ":visual-history"}
+                api={api}
+                busy={busy}
+                run={run}
+              />
+              <PassportVisualComparison
+                key={actor + ":visual-progress"}
                 api={api}
                 busy={busy}
                 run={run}
