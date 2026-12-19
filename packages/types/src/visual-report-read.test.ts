@@ -36,7 +36,7 @@ const report: MvpVisualSession = {
 };
 
 it("shares the same area-, provider-, version- and expiry-bound display contract for web and mobile", () => {
-  expect(visibleVisualReport(report, now, "SKIN")).toEqual(report.output);
+  expect(visibleVisualReport(report, now, "SKIN")).toBe(report.output);
   expect(visibleVisualReport(report, now, "HAIR")).toBeNull();
   expect(
     visibleVisualReport({ ...report, provider: "UNVERIFIED" }, now, "SKIN"),

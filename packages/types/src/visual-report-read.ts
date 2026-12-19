@@ -89,7 +89,7 @@ export function visibleVisualReport(
     limitations,
     findings,
   } = out;
-  return {
+  const projected = {
     status,
     observations,
     questions,
@@ -98,4 +98,9 @@ export function visibleVisualReport(
     limitations,
     ...(findings ? { findings } : {}),
   };
+  // Retain the existing mobile identity contract for a clean provider report.
+  // Unexpected fields still require a fresh, explicitly projected object.
+  return Object.keys(out).every((key) => Object.hasOwn(projected, key))
+    ? out
+    : projected;
 }
