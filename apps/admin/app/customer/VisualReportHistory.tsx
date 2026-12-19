@@ -13,6 +13,7 @@ import {
 import { VisualReportText } from "./VisualReportText";
 import { DesiredLookHistory } from "./DesiredLookHistory";
 import { VisualExpertOptions } from "./VisualExpertOptions";
+import { VisualAnalysisPanel } from "./VisualAnalysisPanel";
 import type { CustomerBookingOffer } from "./CustomerBooking";
 
 const labels: Record<VisualArea, string> = {
@@ -46,11 +47,13 @@ export function VisualReportHistory({
   const [area, setArea] = useState<VisualArea>("HAIR");
   const [items, setItems] = useState<MvpVisualSessionSummary[] | null>(null);
   const [selected, setSelected] = useState<OpenReport | null>(null);
+  const [resume, setResume] = useState<MvpVisualSessionSummary>();
   const generation = useRef(0);
   useEffect(() => {
     const clear = () => {
       generation.current++;
       setSelected(null);
+      setResume(undefined);
       setItems(null);
     };
     const hide = () => {
@@ -75,6 +78,7 @@ export function VisualReportHistory({
         generation.current++;
         setItems(null);
         setSelected(null);
+        setResume(undefined);
       },
       Math.max(0, Math.min(2_147_483_647, firstExpiry - Date.now())),
     );
@@ -141,8 +145,8 @@ export function VisualReportHistory({
     <section aria-label="Aktif görsel AI raporlarım">
       <h3>Görsel AI raporlarım</h3>
       <p>
-        Geçerli fotoğraf izninle oluşturulmuş raporları görüntüle. Bu ekran yeni
-        AI analizi başlatmaz.
+        Saç, cilt ve tırnak danışmanlıklarını başlat veya geçerli raporlarını
+        görüntüle.
       </p>
       <div className="passport-visit-actions">
         {VISUAL_AREAS.map((value) => (
@@ -153,6 +157,7 @@ export function VisualReportHistory({
             disabled={busy}
             onClick={() => {
               setArea(value);
+              setResume(undefined);
               setItems(null);
               setSelected(null);
               void run(() => refresh(value));
@@ -181,6 +186,16 @@ export function VisualReportHistory({
           </button>
         )}
       </div>
+      <VisualAnalysisPanel
+        key={area + ":" + (resume?.id ?? "new")}
+        api={api}
+        area={area}
+        busy={busy}
+        run={run}
+        resume={resume}
+        onHistory={() => refresh(area)}
+        onClose={() => setResume(undefined)}
+      />
       {items?.length === 0 && (
         <p>Bu alanda geçerli görsel danışmanlık bulunmuyor.</p>
       )}
@@ -207,6 +222,18 @@ export function VisualReportHistory({
                 ? "Analiz tamamlanamadı."
                 : "Analiz sonucu henüz oluşmadı."}
             </p>
+          )}
+          {item.status !== "PLAN" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setSelected(null);
+                setResume(item);
+              }}
+            >
+              Danışmanlığı sürdür
+            </button>
           )}
           {selected?.id === item.id && activeWindow(selected.expiresAt) && (
             <>
@@ -248,7 +275,8 @@ export function VisualReportHistory({
                     ))}
                   </ul>
                   <p>
-                    Danışmanlığı ORZELL mobil uygulamasında sürdürebilirsin.
+                    Danışmanlığı sürdür seçeneğiyle bu soruları
+                    yanıtlayabilirsin.
                   </p>
                 </>
               )}

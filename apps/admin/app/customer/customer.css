@@ -500,3 +500,40 @@ button.customer-secondary {
   object-fit: contain;
   border-radius: 12px;
 }
+
+.customer-visual-analysis {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+.customer-visual-analysis label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.customer-visual-analysis textarea,
+.customer-visual-analysis input[type="file"] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.customer-visual-analysis .customer-visual-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.customer-visual-analysis .customer-visual-consent input {
+  flex: 0 0 auto;
+  width: auto;
+}
+.customer-visual-analysis .customer-visual-notice {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.customer-visual-analysis p {
+  margin: 0;
+}

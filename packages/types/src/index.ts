@@ -422,4 +422,12 @@ export * from "./visual-expert-review.js";
 export * from "./visual-report-read.js";
 export * from "./visual-progress-comparison.js";
 export * from "./visual-expert-read.js";
+export * from "./visual-readiness.js";
+export * from "./visual-session-scope.js";
+export * from "./visual-session-guard.js";
+export * from "./visual-upload-consent.js";
+export * from "./visual-admission.js";
+export * from "./visual-photo-preparation.js";
 export * from "./visual-history-read.js";
+
+export * from "./visual-self-analysis.js";
