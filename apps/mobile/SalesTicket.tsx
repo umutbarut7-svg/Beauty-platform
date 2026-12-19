@@ -1,4 +1,6 @@
 import { ProductOrders } from "./ProductOrders";
+import { captureLocalProductBarcode } from "./local-product-barcode";
+import { deviceBarcodeDecoder } from "./device-barcode";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import {
@@ -76,6 +78,7 @@ function Panel({
   const [products, setProducts] = useState<ProductQuote[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [sku, setSku] = useState("");
   const [discount, setDiscount] = useState("");
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [customerSearch, setCustomerSearch] = useState("");
@@ -98,6 +101,7 @@ function Panel({
     locked = useRef(false);
   useEffect(() => {
     setProducts([]);
+    setSku("");
     setCounts({});
     setDiscount("");
     setLoaded(false);
@@ -156,6 +160,73 @@ function Panel({
           setDiscount("");
           setDraft(null);
         }
+      }
+    } finally {
+      if (current === epoch.current) locked.current = false;
+    }
+  }
+  async function findSku(input?: string) {
+    if (
+      !writable ||
+      locked.current ||
+      pendingStore.has(scopeKey) ||
+      draft ||
+      saved ||
+      uncertain
+    )
+      return;
+    locked.current = true;
+    const current = ++epoch.current;
+    try {
+      const code =
+        input ??
+        (deviceBarcodeDecoder
+          ? await captureLocalProductBarcode(
+              deviceBarcodeDecoder,
+              () => current === epoch.current,
+            )
+          : undefined);
+      if (!code || current !== epoch.current) return;
+      setSku(code);
+      const fixed =
+        fixedCustomerId !== undefined && customer?.id !== fixedCustomerId
+          ? await salesTicket.readSaleCustomer(api, businessId, fixedCustomerId)
+          : null;
+      if (current !== epoch.current) return;
+      const result = await salesTicket.readSaleProductBySku(
+        api,
+        businessId,
+        code,
+      );
+      if (current !== epoch.current) return;
+      if (fixed) setCustomer(fixed);
+      if (result.status === "AVAILABLE") {
+        const next = salesTicket.mergeSaleBarcodeQuote(
+          products,
+          counts,
+          result.quote,
+        );
+        setProducts(next.products);
+        setCounts(next.counts);
+        setLoaded(true);
+        setSku("");
+        setMessage(
+          next.review
+            ? "Ürün bilgisi değişti. Güncel fiyat ve adedi kontrol edin."
+            : "Ürün adisyon taslağına alındı. Satış henüz kaydedilmedi.",
+        );
+      } else {
+        if (result.status === "UNAVAILABLE") {
+          setProducts((old) =>
+            old.filter((p) => p.productId !== result.productId),
+          );
+          setCounts((old) => ({ ...old, [result.productId]: "" }));
+        }
+        setMessage(
+          result.status === "NOT_FOUND"
+            ? "Barkod veya ürün kodu bulunamadı."
+            : "Ürün satılamıyor. Birim, fiyat ve stok durumunu kontrol edin.",
+        );
       }
     } finally {
       if (current === epoch.current) locked.current = false;
@@ -320,10 +391,10 @@ function Panel({
       if (current === epoch.current) locked.current = false;
     }
   }
-  const link = (label: string, action: () => void) => (
+  const link = (label: string, action: () => void, disabled = false) => (
     <Pressable
       accessibilityRole="button"
-      disabled={busy}
+      disabled={busy || disabled}
       onPress={action}
       style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
     >
@@ -461,6 +532,35 @@ function Panel({
                 link("Müşteri bağlantısını kaldır", () => setCustomer(null))}
             </>
           )}
+          <TextInput
+            accessibilityLabel="Satış ürünü barkod veya kodu"
+            placeholder="Barkod veya ürün kodu"
+            placeholderTextColor={palette.muted}
+            value={sku}
+            onChangeText={setSku}
+            onSubmitEditing={() => {
+              if (!busy && sku.trim()) void run(() => findSku(sku));
+            }}
+            editable={!busy}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={64}
+            style={{
+              color: palette.text,
+              borderColor: palette.border,
+              borderWidth: 1,
+              borderRadius: 12,
+              minHeight: 48,
+              padding: 12,
+            }}
+          />
+          {link(
+            "Barkodla ürün bul",
+            () => void run(() => findSku(sku)),
+            !sku.trim(),
+          )}
+          {deviceBarcodeDecoder &&
+            link("Barkodu fotoğraftan oku", () => void run(() => findSku()))}
           {link(
             loaded
               ? "Seçimleri sıfırla ve ürünleri yenile"

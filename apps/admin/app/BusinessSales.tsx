@@ -1,5 +1,6 @@
 "use client";
 import { ProductOrders } from "./ProductOrders";
+import { ProductBarcodeCapture } from "./ProductBarcodeCapture";
 import { businessToday } from "./business-contract";
 import { InvoiceHandoff } from "./InvoiceHandoff";
 import { ApiError } from "@beauty-platform/types";
@@ -166,6 +167,14 @@ export function BusinessSales({
     [customer, setCustomer] = useState<t.SaleCustomer | null>(null);
   const [fixedCustomerId, setFixedCustomerId] = useState<string | null>(null);
   const [discount, setDiscount] = useState("");
+  const [sku, setSku] = useState("");
+  const skuEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      skuEpoch.current++;
+    },
+    [api, businessId, actorId],
+  );
   const [amount, setAmount] = useState(""),
     [method, setMethod] = useState<col.Method | "">("");
   const [draft, setDraft] = useState<{
@@ -278,6 +287,8 @@ export function BusinessSales({
     </button>
   );
   function clearSale() {
+    skuEpoch.current++;
+    setSku("");
     setFixedCustomerId(null);
     setDiscount("");
     clearReturn();
@@ -293,6 +304,8 @@ export function BusinessSales({
     setSearch("");
   }
   async function reloadJournal() {
+    skuEpoch.current++;
+    setSku("");
     setStaffRevision((v) => v + 1);
     clearReturn();
     setJournal(null);
@@ -352,6 +365,7 @@ export function BusinessSales({
     setData(await col.readAppointmentCollection(api, next));
   }
   async function loadProducts(more = false) {
+    skuEpoch.current++;
     const old = more ? products : null;
     if (more && !old?.nextCursor) return;
     if (!more) {
@@ -376,6 +390,64 @@ export function BusinessSales({
       ],
       nextCursor: next.nextCursor,
     });
+  }
+  async function findSku(code: string) {
+    if (
+      !writable ||
+      draft ||
+      evidence ||
+      !(
+        mode === "new-retail" ||
+        (scope && !scope.retail && data?.currency === "TRY" && !data.ticket)
+      )
+    )
+      return;
+    const current = ++skuEpoch.current;
+    setSku(code);
+    const fixed =
+      fixedCustomerId !== null && customer?.id !== fixedCustomerId
+        ? await t.readSaleCustomer(api, businessId, fixedCustomerId)
+        : null;
+    if (current !== skuEpoch.current) return;
+    const result = await t.readSaleProductBySku(api, businessId, code);
+    if (current !== skuEpoch.current) return;
+    if (fixed) setCustomer(fixed);
+    if (result.status === "AVAILABLE") {
+      const next = t.mergeSaleBarcodeQuote(
+        products?.products ?? [],
+        counts,
+        result.quote,
+      );
+      setProducts({
+        products: next.products,
+        nextCursor: products?.nextCursor ?? null,
+      });
+      setCounts(next.counts);
+      setSku("");
+      setNotice(
+        next.review
+          ? "Ürün bilgisi değişti. Güncel fiyat ve adedi kontrol edin."
+          : "Ürün adisyon taslağına alındı. Satış henüz kaydedilmedi.",
+      );
+    } else {
+      if (result.status === "UNAVAILABLE") {
+        setProducts(
+          (old) =>
+            old && {
+              ...old,
+              products: old.products.filter(
+                (p) => p.productId !== result.productId,
+              ),
+            },
+        );
+        setCounts((old) => ({ ...old, [result.productId]: "" }));
+      }
+      setNotice(
+        result.status === "NOT_FOUND"
+          ? "Barkod veya ürün kodu bulunamadı."
+          : "Ürün satılamıyor. Birim, fiyat ve stok durumunu kontrol edin.",
+      );
+    }
   }
   function prepareTicket() {
     if (!writable || draft || !products) return;
@@ -1101,6 +1173,30 @@ export function BusinessSales({
               )}
             </>
           )}
+          <label>
+            Barkod veya ürün kodu
+            <input
+              value={sku}
+              maxLength={64}
+              autoComplete="off"
+              disabled={busy}
+              onChange={(event) => setSku(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !busy && sku.trim()) {
+                  event.preventDefault();
+                  void run(() => findSku(sku));
+                }
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy || !sku.trim()}
+            onClick={() => void run(() => findSku(sku))}
+          >
+            Barkodla ürün bul
+          </button>
+          <ProductBarcodeCapture busy={busy} run={run} onCode={findSku} />
           {btn(
             products
               ? "Seçimleri sıfırla ve ürünleri yenile"

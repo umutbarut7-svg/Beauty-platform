@@ -88,6 +88,111 @@ export type TicketDraft = {
   requestId: string;
   businessCustomerId?: string;
 };
+function saleProductQuote(p: Record<string, unknown>): ProductQuote | null {
+  if (!resourceId(p.id)) throw new Error("Invalid product scope");
+  if (p.isActive !== true || p.unit !== "UNIT" || p.currency !== "TRY")
+    return null;
+  if (
+    typeof p.name !== "string" ||
+    !p.name.trim() ||
+    p.name.length > 500 ||
+    typeof p.revision !== "number" ||
+    !Number.isInteger(p.revision) ||
+    p.revision < 0 ||
+    p.revision > 2147483647 ||
+    typeof p.stockQuantity !== "string" ||
+    !/^\d{1,12}(?:\.0{1,3})?$/.test(p.stockQuantity) ||
+    typeof p.price !== "string"
+  )
+    throw new Error("Invalid product quote");
+  const stock = BigInt(p.stockQuantity.split(".")[0]!);
+  if (stock === 0n) return null;
+  const amount = tryMinor(p.price);
+  if (amount === "0") return null;
+  if (
+    (p.variantKey !== undefined || p.variantLabel !== undefined) &&
+    (!validProductVariantKey(p.variantKey) ||
+      !validProductVariantLabel(p.variantLabel))
+  )
+    throw new Error("Invalid product variant quote");
+  return {
+    productId: p.id,
+    label: p.name,
+    unitAmountMinor: amount,
+    revision: p.revision,
+    stock,
+    ...(typeof p.variantKey === "string" && typeof p.variantLabel === "string"
+      ? { variantKey: p.variantKey, variantLabel: p.variantLabel }
+      : {}),
+  };
+}
+
+// The same authorized, no-store exact SKU lookup as inventory. The sale
+// projection intentionally excludes cost, private stock metadata and all
+// non-saleable units, and uses the identical revision/price checks as paging.
+export async function readSaleProductBySku(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  input: string,
+) {
+  const sku = input.trim();
+  if (!resourceId(businessId) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sku))
+    throw new Error("Geçerli barkod veya ürün kodu girin.");
+  const result = object(
+    await api.request<unknown>(
+      "/businesses/" +
+        businessId +
+        "/products/lookup?" +
+        new URLSearchParams({ sku }),
+    ),
+  );
+  if (result.businessId !== businessId || result.sku !== sku)
+    throw new Error("Invalid product scope");
+  if (result.product === null) return { status: "NOT_FOUND" as const };
+  const p = object(result.product);
+  if (!resourceId(p.id) || p.businessId !== businessId || p.sku !== sku)
+    throw new Error("Invalid product scope");
+  const quote = saleProductQuote(p);
+  return quote
+    ? { status: "AVAILABLE" as const, quote }
+    : { status: "UNAVAILABLE" as const, productId: p.id };
+}
+
+// A repeated scan does not silently multiply a sale. A changed quote clears
+// only that item's count so staff must explicitly review the new price/stock.
+export function mergeSaleBarcodeQuote(
+  products: readonly ProductQuote[],
+  counts: Record<string, string>,
+  quote: ProductQuote,
+) {
+  const before = products.find((p) => p.productId === quote.productId);
+  const changed =
+    !!before &&
+    (before.revision !== quote.revision ||
+      before.unitAmountMinor !== quote.unitAmountMinor ||
+      before.label !== quote.label ||
+      before.variantKey !== quote.variantKey ||
+      before.variantLabel !== quote.variantLabel ||
+      before.stock !== quote.stock);
+  let count = changed ? "" : counts[quote.productId]?.trim() || "1";
+  let review = changed;
+  if (count) {
+    try {
+      selectProduct(quote, count);
+    } catch {
+      count = "";
+      review = true;
+    }
+  }
+  return {
+    products: before
+      ? products.map((p) => (p.productId === quote.productId ? quote : p))
+      : [quote, ...products],
+    counts: { ...counts, [quote.productId]: count },
+    review,
+  };
+}
+
 export async function readSaleProducts(
   api: Pick<MvpApiClient, "request">,
   businessId: string,
@@ -121,41 +226,8 @@ export async function readSaleProducts(
     )
       throw new Error("Invalid product scope");
     ids.add(p.id);
-    if (p.isActive !== true || p.unit !== "UNIT" || p.currency !== "TRY")
-      continue;
-    if (
-      typeof p.name !== "string" ||
-      !p.name.trim() ||
-      p.name.length > 500 ||
-      typeof p.revision !== "number" ||
-      !Number.isInteger(p.revision) ||
-      p.revision < 0 ||
-      p.revision > 2147483647 ||
-      typeof p.stockQuantity !== "string" ||
-      !/^\d{1,12}(?:\.0{1,3})?$/.test(p.stockQuantity) ||
-      typeof p.price !== "string"
-    )
-      throw new Error("Invalid product quote");
-    const stock = BigInt(p.stockQuantity.split(".")[0]!);
-    if (stock === 0n) continue;
-    const amount = tryMinor(p.price);
-    if (amount === "0") continue;
-    if (
-      (p.variantKey !== undefined || p.variantLabel !== undefined) &&
-      (!validProductVariantKey(p.variantKey) ||
-        !validProductVariantLabel(p.variantLabel))
-    )
-      throw new Error("Invalid product variant quote");
-    products.push({
-      productId: p.id,
-      label: p.name,
-      unitAmountMinor: amount,
-      revision: p.revision,
-      stock,
-      ...(typeof p.variantKey === "string" && typeof p.variantLabel === "string"
-        ? { variantKey: p.variantKey, variantLabel: p.variantLabel }
-        : {}),
-    });
+    const quote = saleProductQuote(p);
+    if (quote) products.push(quote);
   }
   if (
     r.nextCursor !== null &&
