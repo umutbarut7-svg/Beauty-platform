@@ -2,6 +2,7 @@
 import { SupplyOpeningPanel } from "./SupplyOpeningPanel";
 import { PhysicalStockCount } from "./PhysicalStockCount";
 import { ProductQuickCreate } from "./ProductQuickCreate";
+import { ProductBarcodeCapture } from "./ProductBarcodeCapture";
 import { prepareThumbnail, ProductThumbnail } from "./ProductThumbnail";
 import { useFirstRead, Bars, Glyph } from "./DailyBoard";
 import { useEffect, useMemo, useState } from "react";
@@ -290,6 +291,14 @@ export function BusinessInventory({
         />
       </label>
       {btn("Ürünü bul", findSku)}
+      <ProductBarcodeCapture
+        busy={busy}
+        run={run}
+        onCode={async (code) => {
+          setSkuSearch(code);
+          await findSku(code);
+        }}
+      />
       {appliedSku !== null &&
         btn("Tüm ürünlere dön", async () => {
           setSkuSearch("");

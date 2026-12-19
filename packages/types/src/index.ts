@@ -443,3 +443,5 @@ export * from "./opening-confirmation.js";
 
 export { todayIso, bookingDateError } from "./calendar-date.js";
 export * as privateCare from "./private-care.js";
+
+export { retailBarcode } from "./retail-barcode.js";
