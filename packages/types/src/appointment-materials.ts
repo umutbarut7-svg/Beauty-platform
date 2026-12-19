@@ -1,6 +1,7 @@
 import { object, resourceId } from "./finance/financial-cash.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import { normalizeProductVariant } from "./product-variant.js";
+import { retailBarcode } from "./retail-barcode.js";
 import type {
   AppointmentConsumption,
   AppointmentConsumptionInput,
@@ -78,6 +79,37 @@ export async function readMaterialProducts(
   )
     throw new Error("Sarf ürün sayfası yinelendi.");
   return { items, nextCursor: row.nextCursor };
+}
+/** Scan lookup is exact and scoped to the same appointment material
+ * grant; never resolve a substring, another tenant or a numeric guess. */
+export async function readMaterialBarcode(
+  api: Api,
+  businessId: string,
+  appointmentId: string,
+  code: string,
+  operator = false,
+): Promise<{ items: MaterialProduct[]; nextCursor: null }> {
+  if (retailBarcode(code) !== code)
+    throw new Error("Geçerli EAN/UPC barkodu gerekli.");
+  const row = object(
+    await api.request<unknown>(
+      endpoint(businessId, appointmentId, operator) +
+        "/products?" +
+        new URLSearchParams({ sku: code }).toString(),
+    ),
+  );
+  if (
+    !Array.isArray(row.items) ||
+    row.items.length > 1 ||
+    row.nextCursor !== null
+  )
+    throw new Error("Barkod sonucu doğrulanamadı.");
+  const items = row.items.map((value: unknown) =>
+    parseMaterialProduct(value, businessId, operator),
+  );
+  if (items.some((item) => item.sku !== code))
+    throw new Error("Barkod eşleşmedi.");
+  return { items, nextCursor: null };
 }
 export function parseMaterialProduct(
   input: unknown,

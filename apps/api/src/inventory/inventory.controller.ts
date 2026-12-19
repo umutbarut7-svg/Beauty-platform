@@ -241,6 +241,8 @@ export class AppointmentMaterialsController {
       appointmentId,
       page.after,
       page.q,
+      false,
+      page.sku,
     );
   }
   @Get("operator")
@@ -267,6 +269,7 @@ export class AppointmentMaterialsController {
       page.after,
       page.q,
       true,
+      page.sku,
     );
   }
   @Get("suggestions/:serviceId")

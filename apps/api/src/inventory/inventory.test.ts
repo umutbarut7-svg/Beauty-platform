@@ -402,6 +402,65 @@ it("permits ticket-only material reads just for a currently granted completed un
   expect(access.assertBusinessAccess).not.toHaveBeenCalled();
 });
 
+it("restricts exact material barcode lookup to the granted appointment and a checksum-valid SKU", async () => {
+  vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+  const findMany = vi.fn().mockResolvedValue([]);
+  const tx = {
+    ticketOperator: {
+      findFirst: vi.fn().mockResolvedValue({ businessId: "business" }),
+    },
+    appointment: {
+      findFirst: vi
+        .fn()
+        .mockResolvedValue({ id: "visit", status: "COMPLETED" }),
+    },
+    catalogProduct: { findMany },
+  };
+  const service = new InventoryService(
+    {
+      $transaction: (action: (db: typeof tx) => unknown) => action(tx),
+    } as never,
+    { assertBusinessAccess: vi.fn() } as never,
+  );
+  const code = "0123456789012";
+  for (const invalid of [
+    [undefined, undefined, "0123456789013"],
+    ["p", undefined, code],
+    [undefined, "GOLD", code],
+  ]) {
+    await expect(
+      service.materialProducts(
+        user,
+        "business",
+        "visit",
+        invalid[0],
+        invalid[1],
+        true,
+        invalid[2],
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+  }
+  expect(findMany).not.toHaveBeenCalled();
+  await expect(
+    service.materialProducts(
+      user,
+      "business",
+      "visit",
+      undefined,
+      undefined,
+      true,
+      code,
+    ),
+  ).resolves.toEqual({ items: [], nextCursor: null });
+  const query = findMany.mock.calls[0]![0];
+  expect(query.where).toEqual({
+    businessId: "business",
+    isActive: true,
+    sku: code,
+  });
+  expect(query.select).not.toHaveProperty("unitCost");
+  expect(query.select).not.toHaveProperty("price");
+});
 it("checks only the selected public products without disclosing remaining quantities", async () => {
   vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
   const findMany = vi.fn().mockResolvedValue([

@@ -3,6 +3,7 @@ import {
   readAppointmentMaterials,
   recordAppointmentMaterials,
   readMaterialProducts,
+  readMaterialBarcode,
   parseMaterialProduct,
   materialProductLabel,
   validMaterialDraft,
@@ -173,6 +174,56 @@ it("loads only appointment-scoped material choices and strips financial fields",
       true,
     ),
   ).rejects.toThrow();
+});
+it("resolves a scanned code exactly, preserves leading zeroes and strips operator cost fields", async () => {
+  const code = "0123456789012";
+  const scanned = { ...product, sku: code };
+  const request = vi.fn().mockResolvedValue({
+    items: [
+      { ...scanned, unitCost: "99", price: "100", lowStockThreshold: "2" },
+    ],
+    nextCursor: null,
+  });
+  expect(
+    await readMaterialBarcode(
+      { request },
+      "business-a",
+      "appointment-a",
+      code,
+      true,
+    ),
+  ).toEqual({ items: [scanned], nextCursor: null });
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    "/businesses/business-a/appointments/appointment-a/materials/operator/products?sku=0123456789012",
+  );
+  for (const response of [
+    { items: [{ ...scanned, sku: "X" + code }], nextCursor: null },
+    { items: [{ ...scanned, businessId: "foreign" }], nextCursor: null },
+    { items: [scanned, scanned], nextCursor: null },
+    { items: [scanned], nextCursor: "next" },
+  ]) {
+    request.mockResolvedValue(response);
+    await expect(
+      readMaterialBarcode(
+        { request },
+        "business-a",
+        "appointment-a",
+        code,
+        true,
+      ),
+    ).rejects.toThrow();
+  }
+  request.mockClear();
+  await expect(
+    readMaterialBarcode(
+      { request },
+      "business-a",
+      "appointment-a",
+      "0123456789013",
+      true,
+    ),
+  ).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
 });
 it("validates revised decimal amounts across distinct services without duplicating or overdrawing stock", () => {
   const line = (serviceId: string, quantity: string, p = product) => ({

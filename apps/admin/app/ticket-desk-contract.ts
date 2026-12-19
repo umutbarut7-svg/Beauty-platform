@@ -5,6 +5,7 @@ import {
   readFormulaDraft,
   readMaterialContext,
   readMaterialProducts,
+  readMaterialBarcode,
   readMaterialSuggestions,
   recordAppointmentMaterials,
   previewAppointmentMaterials,
@@ -69,6 +70,8 @@ export function materialScope(
         query,
         operator,
       ),
+    barcode: (code: string) =>
+      readMaterialBarcode(api, businessId, appointmentId, code, operator),
     suggestions: (serviceId: string) =>
       readMaterialSuggestions(
         api,

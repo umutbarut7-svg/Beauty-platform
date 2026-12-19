@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { MaterialCorrectionPanel } from "./MaterialCorrectionPanel";
+import { ProductBarcodeCapture } from "./ProductBarcodeCapture";
 import { materialScope } from "./ticket-desk-contract";
 import {
   ApiError,
   type readMaterialProducts,
   materialProductLabel,
+  retailBarcode,
   appendMaterialSuggestions,
   materialBalancePreview,
   type MaterialDraftLine,
@@ -87,13 +89,42 @@ export function AppointmentMaterials({
     return () => onDraftChange?.(false);
   }, [draftBlocked, onDraftChange]);
   const [query, setQuery] = useState("");
+  const [barcodeNotice, setBarcodeNotice] = useState("");
+  const [focusProduct, setFocusProduct] = useState<string>();
   const appliedQuery = useRef("");
-  async function loadProducts(more = false) {
+  const lookupEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      lookupEpoch.current++;
+    },
+    [api, businessId, appointmentId, operator],
+  );
+  useEffect(() => {
+    if (!busy && focusProduct) {
+      document
+        .getElementById("material-" + appointmentId + "-" + focusProduct)
+        ?.focus();
+      setFocusProduct(undefined);
+    }
+  }, [busy, focusProduct, appointmentId]);
+  async function loadProducts(more = false, scanned?: string) {
     const prior = more ? products : null;
     if (more && !prior?.nextCursor) return;
-    const search = more ? appliedQuery.current : query.trim();
-    const page = await access.products(prior?.nextCursor ?? undefined, search);
+    const search = more ? appliedQuery.current : (scanned ?? query).trim();
+    const barcode = !more ? retailBarcode(search) : undefined;
+    const epoch = ++lookupEpoch.current;
+    const page = barcode
+      ? await access.barcode(barcode)
+      : await access.products(prior?.nextCursor ?? undefined, search);
+    if (epoch !== lookupEpoch.current) return;
     appliedQuery.current = search;
+    setBarcodeNotice(
+      barcode && !page.items.length
+        ? "Bu işletmede bu barkoda sahip aktif sarf ürünü yok."
+        : barcode && Number(page.items[0]?.stockQuantity) === 0
+          ? "Barkod bulundu ancak ürünün mevcut stoğu sıfır."
+          : "",
+    );
     const retained = more
       ? (prior?.items ?? [])
       : (products?.items ?? []).filter((item) =>
@@ -123,9 +154,17 @@ export function AppointmentMaterials({
       setNotice(
         "Ürün varyantı değişti. Stokları yenileyip miktarları yeniden girin.",
       );
+    const matched = barcode ? page.items[0] : undefined;
+    if (matched && Number(matched.stockQuantity) > 0 && !stale.has(matched.id))
+      setFocusProduct(matched.id);
     setProducts({
       ...page,
-      items: [...merged.values()],
+      items: matched
+        ? [
+            merged.get(matched.id)!,
+            ...[...merged.values()].filter((item) => item.id !== matched.id),
+          ]
+        : [...merged.values()],
     });
   }
   async function load() {
@@ -680,6 +719,12 @@ export function AppointmentMaterials({
                     maxLength={80}
                     disabled={busy}
                     onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        if (!busy) void run(() => loadProducts());
+                      }
+                    }}
                   />
                 </label>
                 <button
@@ -689,6 +734,15 @@ export function AppointmentMaterials({
                 >
                   Sarf ürünlerini ara
                 </button>
+                <ProductBarcodeCapture
+                  busy={busy}
+                  run={run}
+                  onCode={async (code) => {
+                    setQuery(code);
+                    await loadProducts(false, code);
+                  }}
+                />
+                {barcodeNotice && <p role="status">{barcodeNotice}</p>}
                 {products.items
                   .filter(
                     (product) =>
@@ -710,6 +764,7 @@ export function AppointmentMaterials({
                         {materialProductLabel(product)} · Stok{" "}
                         {product.stockQuantity} {unit[product.unit]}
                         <input
+                          id={"material-" + appointmentId + "-" + product.id}
                           aria-label={`${materialProductLabel(product)} sarf miktarı`}
                           inputMode={
                             product.unit === "UNIT" ? "numeric" : "decimal"

@@ -39,6 +39,7 @@ export class ProductLookupDto {
 export class MaterialProductPageDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) after?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) q?: string;
+  @IsOptional() @IsString() @Matches(/^(?:\d{8}|\d{12}|\d{13})$/) sku?: string;
 }
 export class PublicSelectionDto {
   @IsString()

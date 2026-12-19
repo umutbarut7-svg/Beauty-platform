@@ -29,7 +29,7 @@ import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { COLOR_CODE, QUANTITY } from "./inventory-quantities.js";
-import { normalizeProductVariant } from "@beauty-platform/types";
+import { normalizeProductVariant, retailBarcode } from "@beauty-platform/types";
 import { assertB2BStockVariant, b2bVariantSelect } from "../b2b/b2b-variant.js";
 import type {
   AppointmentConsumptionDto,
@@ -1292,8 +1292,14 @@ export class InventoryService {
     after?: string,
     query?: string,
     operator = false,
+    barcode?: string,
   ) {
     this.enabled();
+    if (
+      barcode !== undefined &&
+      (!retailBarcode(barcode) || query !== undefined || after !== undefined)
+    )
+      throw new BadRequestException("Invalid exact material barcode");
     const q = query?.trim();
     if (query !== undefined && (!q || q.length > 80))
       throw new BadRequestException("Invalid materials search");
@@ -1311,6 +1317,7 @@ export class InventoryService {
         where: {
           businessId,
           isActive: true,
+          ...(barcode !== undefined ? { sku: barcode } : {}),
           ...(after ? { id: { gt: after } } : {}),
           ...(escaped
             ? {

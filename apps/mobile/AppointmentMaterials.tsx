@@ -1,9 +1,13 @@
 import { materialLabel } from "./material-label";
+import { deviceBarcodeDecoder } from "./device-barcode";
+import { captureLocalProductBarcode } from "./local-product-barcode";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   ApiError,
   readMaterialProducts,
+  readMaterialBarcode,
+  retailBarcode,
   validMaterialQuantity,
   validMaterialDraft,
   appendMaterialSuggestions,
@@ -70,6 +74,13 @@ export function AppointmentMaterials({
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [query, setQuery] = useState("");
   const appliedQuery = useRef("");
+  const lookupEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      lookupEpoch.current++;
+    },
+    [api, businessId, appointmentId, operator],
+  );
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<CatalogProduct | null>(null);
   const [quantity, setQuantity] = useState("");
@@ -157,17 +168,28 @@ export function AppointmentMaterials({
       );
     else if (!products.length) await loadProducts();
   }
-  async function loadProducts(more = false) {
+  async function loadProducts(more = false, scanned?: string) {
     if (more && !cursor) return;
-    const search = more ? appliedQuery.current : query.trim();
-    const result = await readMaterialProducts(
-      api,
-      businessId,
-      appointmentId,
-      more ? (cursor ?? undefined) : undefined,
-      search,
-      operator,
-    );
+    const search = more ? appliedQuery.current : (scanned ?? query).trim();
+    const barcode = !more ? retailBarcode(search) : undefined;
+    const epoch = ++lookupEpoch.current;
+    const result = barcode
+      ? await readMaterialBarcode(
+          api,
+          businessId,
+          appointmentId,
+          barcode,
+          operator,
+        )
+      : await readMaterialProducts(
+          api,
+          businessId,
+          appointmentId,
+          more ? (cursor ?? undefined) : undefined,
+          search,
+          operator,
+        );
+    if (epoch !== lookupEpoch.current) return;
     appliedQuery.current = search;
     // A fresh page supersedes the balance of every draft line it contains.
     setLines((old) =>
@@ -191,8 +213,48 @@ export function AppointmentMaterials({
         : result.items,
     );
     setCursor(result.nextCursor);
-    setSelected(null);
+    const matched = barcode ? result.items[0] : undefined;
+    setSelected(matched && Number(matched.stockQuantity) > 0 ? matched : null);
     setQuantity("");
+    if (barcode)
+      setMessage(
+        !matched
+          ? "Bu işletmede bu barkoda sahip aktif sarf ürünü yok."
+          : Number(matched.stockQuantity) === 0
+            ? "Barkod bulundu ancak ürünün mevcut stoğu sıfır."
+            : "",
+      );
+  }
+  async function scanMaterial() {
+    if (!deviceBarcodeDecoder || selected) return;
+    const epoch = ++lookupEpoch.current;
+    let code: string | undefined;
+    try {
+      code = await captureLocalProductBarcode(
+        deviceBarcodeDecoder,
+        () => epoch === lookupEpoch.current,
+      );
+    } catch (error) {
+      if (epoch === lookupEpoch.current) {
+        const safe = [
+          "Kamera izni kapalı. Cihaz ayarlarından izin ver veya ürün kodunu yaz.",
+          "Kamera izni verilmedi. Ürün kodunu elle girebilirsin.",
+          "Barkod fotoğrafı okunamadı.",
+          "Barkod okunamadı. Tek barkodla tekrar dene veya kodu yaz.",
+          "Geçerli EAN veya UPC barkodu bulunamadı. Kodu elle girebilirsin.",
+        ];
+        setMessage(
+          error instanceof Error && safe.includes(error.message)
+            ? error.message
+            : "Barkod okunamadı. Kodu elle yazabilirsin.",
+        );
+      }
+      return;
+    }
+    if (code && epoch === lookupEpoch.current) {
+      setQuery(code);
+      await loadProducts(false, code);
+    }
   }
   async function loadFormulas(more = false) {
     if (more && !formulas?.nextCursor) return;
@@ -604,6 +666,9 @@ export function AppointmentMaterials({
                 onSubmitEditing={() => void run(() => loadProducts())}
               />
               {button("Sarf ürünlerini ara", () => loadProducts())}
+              {deviceBarcodeDecoder &&
+                !selected &&
+                button("Kamerayla sarf barkodu bul", scanMaterial, true)}
               {!products.length && (
                 <Text style={styles.body}>
                   Bu aramada aktif ürün bulunamadı.
@@ -616,12 +681,13 @@ export function AppointmentMaterials({
                     accessibilityLabel={`${materialLabel(product)} · stok ${product.stockQuantity} ${unitLabel[product.unit]} · sarf olarak seç`}
                     accessibilityState={{
                       selected: selected?.id === product.id,
-                      disabled: busy,
+                      disabled: busy || Number(product.stockQuantity) === 0,
                     }}
-                    disabled={busy}
+                    disabled={busy || Number(product.stockQuantity) === 0}
                     style={[
                       styles.card,
                       selected?.id === product.id && styles.selected,
+                      Number(product.stockQuantity) === 0 && styles.disabled,
                     ]}
                     onPress={() => {
                       setSelected(product);

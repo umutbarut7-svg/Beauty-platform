@@ -66,6 +66,7 @@ it("binds all limited operator material routes including the separate stock-only
   for (const action of [
     () => access.context(),
     () => access.products(undefined, "GOLD"),
+    () => access.barcode("0123456789012"),
     () => access.suggestions("service"),
     () => access.formulas(),
     () => access.formulaDraft("prior", "service"),
@@ -78,6 +79,7 @@ it("binds all limited operator material routes including the separate stock-only
   expect(request.mock.calls).toEqual([
     [path],
     [path + "/products?q=GOLD"],
+    [path + "/products?sku=0123456789012"],
     [path + "/suggestions/service"],
     [path + "/formulas"],
     [path + "/formulas/prior/service"],

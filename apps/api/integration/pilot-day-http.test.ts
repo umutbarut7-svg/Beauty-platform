@@ -1194,6 +1194,58 @@ async function salonDay(scenario: "day" | "cart" | "supplies") {
       items: Record<string, unknown>[];
     }>(operatorMaterials + "/products?q=Synthetic%20series");
     expect(variantChoices.items).toContainEqual(permitted);
+    const materialBarcode = "0123456789012";
+    const barcodeRows = await Promise.all(
+      [
+        { businessId, sku: materialBarcode },
+        { businessId, sku: "X" + materialBarcode },
+        { businessId: supplier.businessId, sku: materialBarcode },
+      ].map((row) =>
+        db.catalogProduct.create({
+          data: {
+            ...row,
+            name: "Synthetic barcode",
+            unit: "UNIT",
+            stockQuantity: "2",
+            price: "10",
+            unitCost: "6",
+            costCurrency: "TRY",
+            currency: "TRY",
+            isPublic: false,
+          },
+        }),
+      ),
+    );
+    try {
+      const scanPath = operatorMaterials + "/products?sku=" + materialBarcode;
+      const found = await visitor.request<{
+        items: Record<string, unknown>[];
+        nextCursor: string | null;
+      }>(scanPath);
+      expect(found.nextCursor).toBeNull();
+      expect(found.items).toHaveLength(1);
+      expect(found.items[0]).toMatchObject({
+        id: barcodeRows[0]!.id,
+        businessId,
+        sku: materialBarcode,
+        stockQuantity: "2",
+      });
+      expect(found.items[0]).not.toHaveProperty("unitCost");
+      expect(found.items[0]).not.toHaveProperty("price");
+      await expect(vendor.request(scanPath)).rejects.toMatchObject({
+        status: 403,
+      });
+      await expect(visitor.request(scanPath + "&q=GOLD")).rejects.toMatchObject(
+        { status: 400 },
+      );
+      await expect(
+        visitor.request(operatorMaterials + "/products?sku=0123456789013"),
+      ).rejects.toMatchObject({ status: 400 });
+    } finally {
+      await db.catalogProduct.deleteMany({
+        where: { id: { in: barcodeRows.map(({ id }) => id) } },
+      });
+    }
     expect(Object.keys(permitted!).sort()).toEqual(
       [
         "brand",
