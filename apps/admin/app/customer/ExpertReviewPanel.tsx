@@ -6,6 +6,7 @@ import {
   EXPERT_REVIEW_KINDS,
   EXPERT_REVIEW_NOTICE,
   expertReviewClient,
+  hasCurrentExpertShare,
   expertReviewLabels,
   type ExpertReviewKind,
   type ExpertReviewShare,
@@ -133,20 +134,28 @@ export function ExpertReviewPanel({
     setAccepted(false);
     key.current = null;
   };
-  const already =
-    !!report &&
-    rows?.some(
-      (item) =>
-        item.sharingActive &&
-        item.report &&
-        item.sourceReportId === report.analysisId &&
-        item.recipientId === options?.recipientId,
-    );
+  const already = hasCurrentExpertShare(options, report, rows);
+  const canShare =
+    mode === "owner" && allowShare && !!businessId && !!appointmentId;
+  async function openShare() {
+    if (!canShare || !businessId || !appointmentId) return;
+    clearShare();
+    const epoch = generation.current;
+    if (rows === null) await refresh();
+    if (epoch !== generation.current || document.visibilityState !== "visible")
+      return;
+    const next = await client.options(businessId, appointmentId);
+    if (epoch === generation.current && document.visibilityState === "visible")
+      setOptions(next);
+  }
   return (
     <section aria-label="Uzman değerlendirmeleri">
       <h3>Uzman değerlendirmeleri</h3>
       {rows === null ? (
-        action("Değerlendirmeleri göster", () => void run(() => refresh()))
+        <>
+          {action("Değerlendirmeleri göster", () => void run(() => refresh()))}
+          {canShare && action("Rapor paylaş", () => void run(openShare))}
+        </>
       ) : (
         <>
           {action("Güncelle", () => {
@@ -296,23 +305,7 @@ export function ExpertReviewPanel({
             )}
           {mode === "owner" && allowShare && businessId && appointmentId && (
             <>
-              {action(
-                "Rapor paylaş",
-                () =>
-                  void run(async () => {
-                    clearShare();
-                    const epoch = generation.current;
-                    const next = await client.options(
-                      businessId,
-                      appointmentId,
-                    );
-                    if (
-                      epoch === generation.current &&
-                      document.visibilityState === "visible"
-                    )
-                      setOptions(next);
-                  }),
-              )}
+              {action("Rapor paylaş", () => void run(openShare))}
               {options && (
                 <>
                   <h4>
@@ -335,6 +328,9 @@ export function ExpertReviewPanel({
                           }}
                         />
                         {areaLabels[item.area]} · {date(item.createdAt)}
+                        {hasCurrentExpertShare(options, item, rows)
+                          ? " · Paylaşıldı"
+                          : ""}
                       </label>
                     ))}
                   </fieldset>

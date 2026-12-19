@@ -5,6 +5,7 @@ import {
   EXPERT_REVIEW_KINDS,
   EXPERT_REVIEW_NOTICE,
   expertReviewClient,
+  hasCurrentExpertShare,
   expertReviewLabels,
   readVisualFindings,
   type VisualArea,
@@ -174,20 +175,28 @@ export function ExpertReviewPanel({
     setAccepted(false);
     key.current = null;
   };
-  const already =
-    !!report &&
-    rows?.some(
-      (item) =>
-        item.sharingActive &&
-        item.report &&
-        item.sourceReportId === report.analysisId &&
-        item.recipientId === options?.recipientId,
-    );
+  const already = hasCurrentExpertShare(options, report, rows);
+  const canShare =
+    mode === "owner" && allowShare && !!businessId && !!appointmentId;
+  async function openShare() {
+    if (!canShare || !businessId || !appointmentId) return;
+    clearShare();
+    const epoch = generation.current;
+    if (rows === null) await refresh();
+    if (epoch !== generation.current || AppState.currentState !== "active")
+      return;
+    const next = await client.options(businessId, appointmentId);
+    if (epoch === generation.current && AppState.currentState === "active")
+      setOptions(next);
+  }
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>Uzman değerlendirmeleri</Text>
       {rows === null ? (
-        action("Değerlendirmeleri göster", () => void run(() => refresh()))
+        <>
+          {action("Değerlendirmeleri göster", () => void run(() => refresh()))}
+          {canShare && action("Rapor paylaş", () => void run(openShare))}
+        </>
       ) : (
         <>
           {action("Güncelle", () => {
@@ -338,23 +347,7 @@ export function ExpertReviewPanel({
             )}
           {mode === "owner" && allowShare && businessId && appointmentId && (
             <>
-              {action(
-                "Rapor paylaş",
-                () =>
-                  void run(async () => {
-                    clearShare();
-                    const epoch = generation.current;
-                    const next = await client.options(
-                      businessId,
-                      appointmentId,
-                    );
-                    if (
-                      epoch === generation.current &&
-                      AppState.currentState === "active"
-                    )
-                      setOptions(next);
-                  }),
-              )}
+              {action("Rapor paylaş", () => void run(openShare))}
               {options && (
                 <>
                   <Text style={styles.title}>
@@ -384,6 +377,9 @@ export function ExpertReviewPanel({
                       <Text style={styles.action}>
                         {selected === item.analysisId ? "● " : "○ "}
                         {areaLabels[item.area]} · {date(item.createdAt)}
+                        {hasCurrentExpertShare(options, item, rows)
+                          ? " · Paylaşıldı"
+                          : ""}
                       </Text>
                     </Pressable>
                   ))}

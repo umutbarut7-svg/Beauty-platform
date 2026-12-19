@@ -161,6 +161,7 @@ it("scopes expert review to explicit owner, report and assignment; preserves ori
     const options = await reviews.options(owner, business.id, visit.id);
     expect(options.recipientName).toBe(staff.displayName);
     expect(options.reports.map((r) => r.analysisId)).toEqual([analysis.id]);
+    expect(options.reports[0]?.alreadyShared).toBe(false);
     expect(options.reports[0]?.report).toEqual({
       observations: output.observations,
       steps: output.steps,
@@ -201,6 +202,12 @@ it("scopes expert review to explicit owner, report and assignment; preserves ori
       reviews.share(stranger, business.id, visit.id, input),
     ).rejects.toMatchObject({ status: 404 });
     const shared = (await reviews.share(owner, business.id, visit.id, input))!;
+    // Another client refreshing options must see the existing grant without
+    // relying on any previously loaded review history or asking consent again.
+    expect(
+      (await reviews.options(owner, business.id, visit.id)).reports[0]
+        ?.alreadyShared,
+    ).toBe(true);
     expect((await reviews.share(owner, business.id, visit.id, input))?.id).toBe(
       shared.id,
     );
@@ -284,6 +291,10 @@ it("scopes expert review to explicit owner, report and assignment; preserves ori
       data: { staffId: replacement.id },
     });
     expect(
+      (await reviews.options(owner, business.id, visit.id)).reports[0]
+        ?.alreadyShared,
+    ).toBe(false);
+    expect(
       (await reviews.assigned(otherExpert, business.id, visit.id)).items,
     ).toEqual([]);
     await db.appointment.update({
@@ -302,6 +313,10 @@ it("scopes expert review to explicit owner, report and assignment; preserves ori
     }))!;
     expect(regrant.id).not.toBe(shared.id);
     await reviews.withdraw(owner, regrant.id);
+    expect(
+      (await reviews.options(owner, business.id, visit.id)).reports[0]
+        ?.alreadyShared,
+    ).toBe(false);
     expect(
       (await reviews.assigned(expert, business.id, visit.id)).items,
     ).toEqual([]);

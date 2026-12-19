@@ -57,11 +57,33 @@ export type ExpertShareOptions = {
     analysisId: string;
     area: VisualArea;
     sourceFingerprint: string;
+    // Optional only for backwards compatibility with an older API. When
+    // present this is the current exact appointment/recipient/source grant.
+    alreadyShared?: boolean;
     createdAt: string;
     expiresAt: string;
     report: ExpertReportText;
   }>;
 };
+// An independently refreshed share-options response is authoritative even
+// if the locally opened appointment history has become stale on another device.
+export function hasCurrentExpertShare(
+  options: ExpertShareOptions | null,
+  report: ExpertShareOptions["reports"][number] | undefined,
+  history: ExpertReviewShare[] | null,
+) {
+  if (!options || !report) return false;
+  if (typeof report.alreadyShared === "boolean") return report.alreadyShared;
+  return !!history?.some(
+    (item) =>
+      item.sharingActive &&
+      item.report &&
+      item.sourceReportId === report.analysisId &&
+      item.area === report.area &&
+      item.recipientId === options.recipientId,
+  );
+}
+
 export type ExpertReviewPage = {
   items: ExpertReviewShare[];
   nextCursor: string | null;

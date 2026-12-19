@@ -286,6 +286,32 @@ export class VisualExpertReviewService {
       const eligible = areas.filter((area) =>
         isCosmeticExpertAppointment(area, appointment.service),
       );
+      // Reconcile the active grant under the same owner/appointment lock as
+      // sharing. History already open on another device is not authoritative.
+      const activeGrants = eligible.length
+        ? await tx.visualExpertShare.findMany({
+            where: {
+              ownerId: user.id,
+              businessId,
+              appointmentId,
+              expertUserId: appointment.expertId,
+              recipientKey: appointment.recipientId,
+              area: { in: eligible },
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+              policyVersion: EXPERT_REVIEW_POLICY_VERSION,
+              noticeHash,
+            },
+            select: {
+              analysisId: true,
+              area: true,
+              sourceAttempt: true,
+              sourceHash: true,
+              expiresAt: true,
+            },
+            take: 50,
+          })
+        : [];
       const reports = [];
       for (const area of eligible) {
         const candidates = await tx.mvpPhotoAnalysis.findMany({
@@ -306,6 +332,14 @@ export class VisualExpertReviewService {
               analysisId: candidate.id,
               area,
               sourceFingerprint: src.fingerprint,
+              alreadyShared: activeGrants.some(
+                (grant) =>
+                  grant.analysisId === candidate.id &&
+                  grant.area === area &&
+                  grant.sourceAttempt === src.attempt &&
+                  grant.sourceHash === src.fingerprint &&
+                  grant.expiresAt > new Date(),
+              ),
               createdAt: src.createdAt.toISOString(),
               expiresAt: src.expiresAt.toISOString(),
               report: src.report,
