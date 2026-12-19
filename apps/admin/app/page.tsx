@@ -711,7 +711,14 @@ export default function HomePage() {
                           selected.id,
                           user.id,
                           selected.canManageInventory,
+                          selected.canWriteFinance,
+                          selected.currency,
                         ])}
+                        currency={selected.currency}
+                        canWriteCost={
+                          selected.canManageInventory === true &&
+                          selected.canWriteFinance === true
+                        }
                         actorId={
                           selected.canManageInventory ? user.id : undefined
                         }

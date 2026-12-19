@@ -1,4 +1,6 @@
 "use client";
+import { PhysicalStockCount } from "./PhysicalStockCount";
+import { ProductQuickCreate } from "./ProductQuickCreate";
 import { prepareThumbnail, ProductThumbnail } from "./ProductThumbnail";
 import { useFirstRead, Bars, Glyph } from "./DailyBoard";
 import { useEffect, useMemo, useState } from "react";
@@ -13,6 +15,8 @@ import {
 } from "@beauty-platform/types";
 type Props = {
   actorId?: string | undefined;
+  currency: string;
+  canWriteCost: boolean;
   api: MvpApiClient;
   businessId: string;
   timezone: string;
@@ -40,6 +44,8 @@ function date(value: string, zone: string) {
 }
 export function BusinessInventory({
   actorId,
+  currency,
+  canWriteCost,
   api,
   businessId,
   timezone,
@@ -69,6 +75,7 @@ export function BusinessInventory({
   } | null>(null);
   const [edit, setEdit] = useState<inventory.ProductEdit | null>(null);
   const [notice, setNotice] = useState("");
+  const [counting, setCounting] = useState(false);
   const [stockDraft, setStockDraft] = useState<inventory.StockDraft | null>(
       null,
     ),
@@ -226,7 +233,12 @@ export function BusinessInventory({
     setPendingImport(null);
     setPaste("");
     setImportNotice(items.length + " ürün kaydedildi.");
-    await (appliedSku !== null ? findSku(appliedSku) : load());
+    if (items.length === 1 && items[0]) {
+      setSkuSearch(items[0].sku);
+      await findSku(items[0].sku);
+    } else {
+      await (appliedSku !== null ? findSku(appliedSku) : load());
+    }
   }
   const initial = useFirstRead(async () => {
     await Promise.all([load(false, false), loadRecent()]);
@@ -266,7 +278,14 @@ export function BusinessInventory({
           value={skuSearch}
           maxLength={64}
           disabled={busy}
+          autoComplete="off"
           onChange={(e) => setSkuSearch(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !busy && skuSearch.trim()) {
+              event.preventDefault();
+              void run(() => findSku());
+            }
+          }}
         />
       </label>
       {btn("Ürünü bul", findSku)}
@@ -276,6 +295,49 @@ export function BusinessInventory({
           await load(false, false);
         })}
 
+      {actorId && page && !selected && !pending && !pendingImport && (
+        <ProductQuickCreate
+          key={businessId + ":" + (appliedSku ?? "")}
+          initialSku={
+            appliedSku !== null && page.items.length === 0
+              ? appliedSku
+              : undefined
+          }
+          currency={currency}
+          canWriteCost={canWriteCost}
+          busy={busy}
+          onConfirm={(draft) =>
+            run(async () => {
+              if (!actorId || pending || pendingImport) return;
+              if (!canWriteCost && draft.row.unitCost !== undefined)
+                throw new Error(
+                  "Maliyet için finans yönetimi yetkisi gerekiyor.",
+                );
+              const command = inventory.prepareProductImport(
+                businessId,
+                crypto.randomUUID(),
+                draft.paste,
+              );
+              if (
+                command.products.length !== 1 ||
+                command.products[0]?.openingQuantity !== "0"
+              )
+                throw new Error("Yeni ürün sıfır stokla kaydedilmelidir.");
+              if (
+                await inventory.readProductBySku(api, businessId, draft.row.sku)
+              ) {
+                setImportNotice(
+                  "Bu ürün kodu zaten kayıtlı. Mevcut ürünü açın.",
+                );
+                setSkuSearch(draft.row.sku);
+                await findSku(draft.row.sku);
+                return;
+              }
+              await submitImport(command);
+            })
+          }
+        />
+      )}
       <section aria-label="Son stok hareketleri">
         <h4>Son stok hareketleri</h4>
         {btn(recent ? "Hareketleri yenile" : "Hareketleri getir", loadRecent)}
@@ -723,6 +785,7 @@ export function BusinessInventory({
                       setSelected(p);
                       setHistory(null);
                       setEdit(null);
+                      setCounting(false);
                       setStockDraft({
                         direction: "IN",
                         quantity: "",
@@ -733,6 +796,26 @@ export function BusinessInventory({
                   >
                     Stok giriş / çıkış işlemi
                   </button>
+                  {actorId && p.isActive && (
+                    <button
+                      type="button"
+                      disabled={busy || !!pending || !!pendingImport}
+                      onClick={() => {
+                        setSelected(p);
+                        setHistory(null);
+                        setEdit(null);
+                        setCounting(true);
+                        setStockDraft({
+                          direction: "IN",
+                          quantity: "",
+                          reason: "",
+                        });
+                        focusStockPanel("movement");
+                      }}
+                    >
+                      Fiziksel sayım
+                    </button>
+                  )}
                 </article>
               );
             })}
@@ -875,7 +958,34 @@ export function BusinessInventory({
           </button>
         </article>
       )}
-      {selected && stockDraft && !pending && !pendingImport && (
+      {selected &&
+        stockDraft &&
+        counting &&
+        actorId &&
+        !pending &&
+        !pendingImport && (
+          <PhysicalStockCount
+            key={selected.id + ":" + selected.revision}
+            product={selected}
+            busy={busy}
+            onClose={() => setStockDraft(null)}
+            onConfirm={(command) =>
+              run(async () => {
+                if (
+                  pending ||
+                  pendingImport ||
+                  !actorId ||
+                  command.productId !== selected.id ||
+                  command.businessId !== businessId ||
+                  command.expectedRevision !== selected.revision
+                )
+                  return;
+                await submitStock(command);
+              })
+            }
+          />
+        )}
+      {selected && stockDraft && !counting && !pending && !pendingImport && (
         <article>
           <h4 id="business-stock-movement" tabIndex={-1}>
             {selected.name} · Stok hareketi

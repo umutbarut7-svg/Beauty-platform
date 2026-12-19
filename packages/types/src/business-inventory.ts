@@ -535,6 +535,83 @@ export function prepareStockMovement(
     ...(draft.packaging ? { packaging: draft.packaging } : {}),
   };
 }
+/** Reconcile an expressly counted total, rather than treating it as a stock
+ * addition. Preserve the measured package details in the audit reason, never
+ * mislabel them as packaging of the resulting delta. A matching balance has no
+ * movement; the server revision must still match for every actual write. */
+export function physicalStockCount(
+  businessId: string,
+  product: ScopedProduct,
+  count: { total: string } | { wholePackages: string; looseQuantity: string },
+) {
+  base(businessId);
+  if (
+    product.businessId !== businessId ||
+    !resourceId(product.id) ||
+    !product.isActive ||
+    !Number.isInteger(product.revision) ||
+    product.revision < 0 ||
+    product.revision > 2147483646 ||
+    !["UNIT", "G", "ML"].includes(product.unit)
+  )
+    throw new Error("Ürün ve stok sürümü doğrulanamadı.");
+  const current = scale(decimal(product.stockQuantity));
+  let counted: bigint;
+  let detail = "";
+  if ("total" in count) {
+    const total = count.total.trim().replace(",", ".");
+    if (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(total))
+      throw new Error("Sayılan toplam miktarı kontrol edin.");
+    counted = scale(total);
+  } else {
+    const whole = count.wholePackages.trim();
+    const loose = count.looseQuantity.trim().replace(",", ".");
+    if (
+      !/^(?:0|[1-9]\d{0,11})$/.test(whole) ||
+      !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/.test(loose) ||
+      product.unit === "UNIT" ||
+      !product.packageNetQuantity
+    )
+      throw new Error("Kapalı paket ve açık miktarı kontrol edin.");
+    const net = scale(decimal(product.packageNetQuantity));
+    if (net <= 0n) throw new Error("Paket miktarı doğrulanamadı.");
+    counted = BigInt(whole) * net + scale(loose);
+    detail =
+      "; " +
+      whole +
+      " paket × " +
+      unscale(net) +
+      " + " +
+      unscale(scale(loose)) +
+      " açık";
+  }
+  if (
+    current > 999999999999999n ||
+    counted > 999999999999999n ||
+    (product.unit === "UNIT" &&
+      (counted % 1000n !== 0n || current % 1000n !== 0n))
+  )
+    throw new Error("Sayım miktarı stok birimi veya sınırıyla uyuşmuyor.");
+  const delta = counted - current;
+  const before = unscale(current),
+    after = unscale(counted);
+  const command =
+    delta === 0n
+      ? null
+      : prepareStockMovement(businessId, product, {
+          direction: delta > 0n ? "IN" : "OUT",
+          quantity: unscale(delta > 0n ? delta : -delta),
+          reason:
+            "Fiziksel sayım: kayıt " +
+            before +
+            "; sayılan " +
+            after +
+            detail +
+            " " +
+            product.unit,
+        });
+  return { before, counted: after, command };
+}
 export async function postStockMovement(
   api: Api,
   businessId: string,

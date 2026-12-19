@@ -433,3 +433,5 @@ export * from "./visual-history-read.js";
 export * from "./visual-self-analysis.js";
 
 export * from "./visual-permission-center.js";
+
+export * from "./new-product-draft.js";
