@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { DiscoverySearchResult } from "@beauty-platform/types";
-import { localQuery, localVenues } from "./local-venues";
+import { localPage, localQuery, localVenues } from "./local-venues";
 
 const venue = {
   businessId: "abc",
@@ -40,4 +40,37 @@ it("rejects raw or unsafe photo overrides and preserves a valid logo fallback", 
   expect(localVenues([bad])[0]?.cover).toBeUndefined();
   const logoUrl = "https://media.example.org/logo.jpg";
   expect(localVenues([{ ...bad, logoUrl }])[0]?.cover).toBe(logoUrl);
+});
+
+it("retains the exact selected region and cursor when opening the map and loading more", () => {
+  const page = localPage(
+    { city: " İstanbul ", district: " Maltepe " },
+    { items: [venue, venue], nextCursor: "cursor+/=" },
+  );
+  expect(page).toMatchObject({
+    city: "İstanbul",
+    district: "Maltepe",
+    nextCursor: "cursor+/=",
+  });
+  expect(page.items).toHaveLength(1);
+  const query = new URL(
+    localQuery(page.city, page.district, page.nextCursor!),
+    "https://example.org",
+  );
+  expect(Object.fromEntries(query.searchParams)).toEqual({
+    city: "İstanbul",
+    district: "Maltepe",
+    limit: "8",
+    cursor: "cursor+/=",
+  });
+});
+it("rejects a non-advancing or malformed regional cursor", () => {
+  const scope = { city: "İstanbul", district: "Maltepe" };
+  expect(() =>
+    localPage(scope, { items: [], nextCursor: "same" }, "same"),
+  ).toThrow();
+  expect(() => localPage(scope, { items: [], nextCursor: " " })).toThrow();
+  expect(() =>
+    localQuery(scope.city, scope.district, "a".repeat(501)),
+  ).toThrow();
 });

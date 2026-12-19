@@ -341,7 +341,7 @@ export function CustomerHome({
             onOpen(route);
         }}
       />
-      {area && <LocalVenues {...area} busy={busy} />}
+      {area && <LocalVenues {...area} busy={busy} onMap={onMap} />}
       {error && (
         <Pressable
           accessibilityRole="button"

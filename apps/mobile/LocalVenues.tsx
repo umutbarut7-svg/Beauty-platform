@@ -97,11 +97,13 @@ export type AreaProps = {
   page: LocalPage | undefined;
   find: (city: string, district: string) => void;
   open: (item: LocalVenue) => void;
+  onMap?: () => void;
 };
 export function LocalVenues({
   page,
   find,
   open,
+  onMap,
   busy,
 }: AreaProps & { busy: boolean }) {
   const p = useOrzellPalette();
@@ -249,9 +251,32 @@ export function LocalVenues({
       ) : null}
       {page && (
         <>
-          <Text style={{ color: p.muted, fontSize: 12 }}>
-            {[page.district, page.city].filter(Boolean).join(" · ")}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text style={{ flex: 1, color: p.muted, fontSize: 12 }}>
+              {[page.district, page.city].filter(Boolean).join(" · ")}
+            </Text>
+            {onMap && page.items.some((item) => !!item.point) && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Seçtiğim bölgedeki işletmeleri haritada gör"
+                disabled={busy}
+                onPress={onMap}
+                style={{
+                  minHeight: 44,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                }}
+              >
+                <StudioIcon name="discover" size={16} />
+                <Text
+                  style={{ color: p.lavender, fontWeight: "600", fontSize: 13 }}
+                >
+                  Haritada gör
+                </Text>
+              </Pressable>
+            )}
+          </View>
           {page.items.length ? (
             <ScrollView
               key={JSON.stringify([page.city, page.district])}

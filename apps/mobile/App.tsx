@@ -18,8 +18,9 @@ import {
   type Plans,
 } from "./care-plan";
 import {
-  localVenues,
+  localPage,
   localQuery,
+  type LocalScope,
   type LocalPage,
   type LocalVenue,
 } from "./local-venues";
@@ -398,6 +399,8 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
   const [matchCity, setMatchCity] = useState("");
   const [verifiedMatchesOnly, setVerifiedMatchesOnly] = useState(true);
   const [area, setArea] = useState<LocalPage>();
+  const [regionSearch, setRegionSearch] = useState<LocalScope>();
+  const regionalEpoch = useRef(0);
   const [areaVenue, setAreaVenue] = useState<LocalVenue>();
   const [matches, setMatches] = useState<MobileDiscoveryMatch[]>([]);
   const [discoveryCursor, setDiscoveryCursor] = useState<string | null>(null);
@@ -597,7 +600,9 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     setVerifiedMatchesOnly(true);
     setDiscoveryCursor(null);
     setPreferredStaffId("");
+    regionalEpoch.current++;
     setArea(undefined);
+    setRegionSearch(undefined);
     setAreaVenue(undefined);
     setMatches([]);
     setSearched(false);
@@ -949,6 +954,8 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     }
   }
   function clearDiscoveryResults() {
+    regionalEpoch.current++;
+    setRegionSearch(undefined);
     setMatches([]);
     setDiscoveryCursor(null);
     setSearched(false);
@@ -957,6 +964,26 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
     after?: string,
     selectedCategory?: DiscoveryCategoryFilter,
   ) {
+    if (after && regionSearch && !selectedCategory) {
+      const epoch = regionalEpoch.current;
+      const page = localPage(
+        regionSearch,
+        await api.request<DiscoverySearchResponse>(
+          localQuery(regionSearch.city, regionSearch.district, after),
+        ),
+        after,
+      );
+      if (epoch !== regionalEpoch.current) return;
+      setMatches((previous) => {
+        const seen = new Set(previous.map(({ businessId }) => businessId));
+        return [
+          ...previous,
+          ...page.items.filter(({ businessId }) => !seen.has(businessId)),
+        ];
+      });
+      setDiscoveryCursor(page.nextCursor);
+      return;
+    }
     const mode = selectedCategory ? "service" : discoveryMode;
     const value = selectedCategory ? "" : discoveryQuery.trim();
     const category = selectedCategory ?? discoveryCategory;
@@ -1004,6 +1031,8 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
   async function checkSavedDemand(id: string) {
     const { city, items } = await customerDemand.checkDemandSelection(api, id);
     setCatalog(null);
+    regionalEpoch.current++;
+    setRegionSearch(undefined);
     setDiscoveryMode("smart");
     setDiscoveryQuery("");
     setDiscoveryCategory(null);
@@ -1723,16 +1752,16 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                               page: area,
                               find: (city, district) =>
                                 void run(async () => {
+                                  const epoch = ++regionalEpoch.current;
                                   setArea(undefined);
                                   const result =
                                     await api.request<DiscoverySearchResponse>(
                                       localQuery(city, district),
                                     );
-                                  setArea({
-                                    city,
-                                    district,
-                                    items: localVenues(result.items),
-                                  });
+                                  if (epoch === regionalEpoch.current)
+                                    setArea(
+                                      localPage({ city, district }, result),
+                                    );
                                 }),
                               open: (item) =>
                                 void run(async () => {
@@ -1756,6 +1785,18 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                               setDiscoveryCategory(null);
                               setDiscoveryQuery("");
                               clearDiscoveryResults();
+                              // The area was explicitly chosen by the customer.
+                              // Its published results can open immediately; no
+                              // second search or location permission is needed.
+                              if (area) {
+                                setRegionSearch({
+                                  city: area.city,
+                                  district: area.district,
+                                });
+                                setMatches(area.items);
+                                setDiscoveryCursor(area.nextCursor);
+                                setSearched(true);
+                              }
                             }}
                             onOpen={openDock}
                             onBook={openSharedBooking}
@@ -1801,7 +1842,11 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                             <StudioIcon name="discover" size={19} />
                             <View style={styles.grow}>
                               <Text numberOfLines={1} style={styles.heading}>
-                                {discoveryQuery.trim() ||
+                                {(regionSearch &&
+                                  [regionSearch.district, regionSearch.city]
+                                    .filter(Boolean)
+                                    .join(" · ")) ||
+                                  discoveryQuery.trim() ||
                                   discoveryCategory?.label ||
                                   discoveryModes[discoveryMode].label}
                               </Text>
@@ -1966,7 +2011,11 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                         {searched && (
                           <View style={styles.row}>
                             <Text style={[styles.heading, styles.grow]}>
-                              Arama sonuçları
+                              {regionSearch
+                                ? [regionSearch.district, regionSearch.city]
+                                    .filter(Boolean)
+                                    .join(" · ")
+                                : "Arama sonuçları"}
                             </Text>
                             {([false, true] as const).map((map) => (
                               <Pressable
@@ -1998,7 +2047,9 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                           Henüz sonuç bulamadık
                         </Text>
                         <Text style={styles.body}>
-                          Başka bir adla aramayı deneyebilirsin.
+                          {regionSearch
+                            ? "Başka bir bölge seç veya işletme adıyla ara."
+                            : "Başka bir adla aramayı deneyebilirsin."}
                         </Text>
                       </View>
                     )}
