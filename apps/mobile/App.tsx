@@ -1,4 +1,5 @@
 import { connectMobile } from "./mobile-connection";
+import { publicPolicyLinks } from "./public-policy-links";
 import { visitTime, visitContext } from "./visit-label";
 import { randomUUID as checkoutUUID } from "expo-crypto";
 import { ProductOrders } from "./ProductOrders";
@@ -182,6 +183,8 @@ import {
 
 const showAppointmentMessaging =
   process.env.EXPO_PUBLIC_ORZELL_APPOINTMENT_MESSAGING === "true";
+
+const policyLinks = publicPolicyLinks(process.env.EXPO_PUBLIC_API_URL);
 
 const connection = connectMobile(
   process.env.EXPO_PUBLIC_API_URL,
@@ -874,6 +877,21 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
       </Text>
     </Pressable>
   );
+  const policyNavigation = policyLinks.length ? (
+    <View style={styles.policyNavigation}>
+      {policyLinks.map(({ label, url }) => (
+        <Pressable
+          key={url}
+          accessibilityRole="link"
+          disabled={busy}
+          onPress={() => void run(() => Linking.openURL(url))}
+          style={styles.policyLink}
+        >
+          <Text style={styles.policyLabel}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  ) : null;
   const input = (
     label: string,
     value: string,
@@ -1694,6 +1712,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                 />
               )}
             </View>
+            {policyNavigation}
             <Text style={styles.footerNote}>
               Güzelliğin, bakımın ve sana iyi gelen deneyimlerin buluştuğu yer.
             </Text>
@@ -5493,6 +5512,7 @@ function ConnectedApp({ api }: { api: MvpApiClient }) {
                 <View style={styles.card}>
                   <AccountDeletion key={user.id} api={api} />
                 </View>
+                {policyNavigation}
                 <View style={styles.card}>
                   <Text style={styles.body}>
                     Hesabın kişiseldir. Ortak kullanılan cihazlardan ayrılırken
@@ -5588,6 +5608,21 @@ const useAppStyles = createThemedStyles((palette) =>
       fontSize: 14,
       fontWeight: "500",
       lineHeight: 21,
+    },
+    policyNavigation: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "center",
+      columnGap: 16,
+    },
+    policyLink: {
+      minHeight: 44,
+      justifyContent: "center",
+    },
+    policyLabel: {
+      color: palette.lavender,
+      fontSize: 12,
+      textDecorationLine: "underline",
     },
     footerNote: {
       color: palette.muted,

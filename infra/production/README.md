@@ -35,7 +35,7 @@ Randevu mesaj bildirimleri yalnız uygulama içinde ve genel metinle teslim edil
 
 ### Kamusal politika sayfaları
 
-Müşteri HTTPS hostu `/privacy`, `/terms` ve `/data-deletion` yollarını sunar. Onaylı tam Türkçe metinleri üretim Compose ortamına sırasıyla `ORZELL_PUBLIC_PRIVACY_TEXT`, `ORZELL_PUBLIC_TERMS_TEXT` ve `ORZELL_PUBLIC_DATA_DELETION_TEXT` olarak aktar. Çok satırlı metinleri Compose ortamında gerçek satır sonlarıyla sağla. Bunlar halka açık içerik alanlarıdır. Sır, müşteri bilgisi ve taslak metin içermezler.
+Müşteri HTTPS hostu `/privacy`, `/terms`, `/data-deletion` ve `/support` yollarını sunar. Onaylı tam Türkçe metinleri üretim Compose ortamına sırasıyla `ORZELL_PUBLIC_PRIVACY_TEXT`, `ORZELL_PUBLIC_TERMS_TEXT`, `ORZELL_PUBLIC_DATA_DELETION_TEXT` ve `ORZELL_PUBLIC_SUPPORT_TEXT` olarak aktar. Çok satırlı metinleri Compose ortamında gerçek satır sonlarıyla sağla. Destek metni gerçek ve onaylı iletişim/başvuru kanalını içermelidir. Bunlar halka açık içerik alanlarıdır. Sır, müşteri bilgisi ve taslak metin içermezler.
 
 Metni tanımlanmamış sayfa 404 döndürür. Mağaza ve sağlayıcı panellerine eklemeden önce yayın onayı alınmış metinlerin üretim HTTPS adresinde oturumsuz açıldığını ve güncel sürümü gösterdiğini doğrula.
 

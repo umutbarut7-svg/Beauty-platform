@@ -68,6 +68,19 @@ a {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
+.public-policy-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 1rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+}
+.public-policy-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
 .theme-preference {
   display: inline-flex;
   align-items: center;

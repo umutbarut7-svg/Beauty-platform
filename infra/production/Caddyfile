@@ -14,7 +14,7 @@
 
 	@customerPages {
 		method GET HEAD
-		path /discover /customer /waitlist /robots.txt /discover/service /book/service /_next/static/* /orzell-original-reference.jpg /privacy /terms /data-deletion
+		path /discover /customer /waitlist /robots.txt /discover/service /book/service /_next/static/* /orzell-original-reference.jpg /privacy /terms /data-deletion /support
 	}
 	handle @customerPages {
 		reverse_proxy 127.0.0.1:3000
