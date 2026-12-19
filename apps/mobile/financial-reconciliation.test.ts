@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { financialReconciliation } from "@beauty-platform/types";
 import {
   parseRevenueSummary,
   parseComparison,
@@ -53,6 +54,84 @@ const comparison = {
   refundVarianceMinor: "100",
 };
 describe("financial reconciliation", () => {
+  it("keeps external comparisons closed-day only and resets every observed amount on day or tender change", () => {
+    const {
+      canCompareManualTenderDay,
+      changeManualTenderForm,
+      emptyManualTenderForm,
+      prepareManualTenderComparison,
+    } = financialReconciliation;
+    const completed = "2026-12-08";
+    const form = {
+      ...emptyManualTenderForm(completed),
+      coverage: "COMPLETE",
+      basis: "GROSS_TRANSACTIONS",
+      evidenceId: "receipt",
+      collected: "11",
+      refunded: "0",
+    } as const;
+    expect(canCompareManualTenderDay(completed, completed)).toBe(true);
+    expect(canCompareManualTenderDay("2026-12-09", completed)).toBe(false);
+    expect(canCompareManualTenderDay("2026-02-30", completed)).toBe(false);
+    expect(() =>
+      prepareManualTenderComparison({ ...form, day: "2026-12-09" }, completed),
+    ).toThrow();
+    expect(prepareManualTenderComparison(form, completed).collectedMinor).toBe(
+      "1100",
+    );
+    expect(changeManualTenderForm(form, "day", "2026-12-07")).toEqual(
+      emptyManualTenderForm("2026-12-07"),
+    );
+    expect(changeManualTenderForm(form, "method", "BANK_TRANSFER")).toEqual(
+      emptyManualTenderForm(completed, "BANK_TRANSFER"),
+    );
+    expect(changeManualTenderForm(form, "day", completed)).toBe(form);
+    expect(changeManualTenderForm(form, "collected", "12")).toEqual({
+      ...form,
+      collected: "12",
+    });
+  });
+  it("builds identical exact manual TRY amounts on mobile and web, requiring explicit zero", () => {
+    const form = {
+      day: " 2026-12-08 ",
+      method: "BANK_TRANSFER",
+      coverage: "COMPLETE",
+      basis: "GROSS_TRANSACTIONS",
+      evidenceId: "  slip-1  ",
+      collected: "1234,56",
+      refunded: "0",
+    } as const;
+    expect(financialReconciliation.prepareManualTenderComparison(form)).toEqual(
+      {
+        day: "2026-12-08",
+        currency: "TRY",
+        method: "BANK_TRANSFER",
+        coverage: "COMPLETE",
+        basis: "GROSS_TRANSACTIONS",
+        evidenceId: "slip-1",
+        collectedMinor: "123456",
+        refundedMinor: "0",
+      },
+    );
+    expect(() =>
+      financialReconciliation.prepareManualTenderComparison({
+        ...form,
+        refunded: "",
+      }),
+    ).toThrow();
+    expect(() =>
+      financialReconciliation.prepareManualTenderComparison({
+        ...form,
+        collected: "-1",
+      }),
+    ).toThrow();
+    expect(() =>
+      financialReconciliation.prepareManualTenderComparison({
+        ...form,
+        collected: "1,234",
+      }),
+    ).toThrow();
+  });
   it("preserves exact amounts and rejects false net totals and tenant mismatch", () => {
     expect(parseRevenueSummary(summary, "a").totals[0]?.netRevenueMinor).toBe(
       "9007199254740987",

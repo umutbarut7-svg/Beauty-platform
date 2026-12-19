@@ -317,6 +317,9 @@ enum GrowthActionClass {
 }
 
 model User {
+  privateCarePlans             PrivateCarePlan[]
+  ticketOperatorGrants         TicketOperator[]
+  productOrders                ProductOrder[]
   id                           String                     @id @default(cuid())
   email                        String                     @unique
   passwordHash                 String
@@ -373,6 +376,12 @@ model AccountDeletionRequest {
 }
 
 model Business {
+  searchName                       String?                           @default(dbgenerated())
+  searchDescription                String?                           @default(dbgenerated())
+  searchCity                       String?                           @default(dbgenerated())
+  searchDistrict                   String?                           @default(dbgenerated())
+  ticketOperators                  TicketOperator[]
+  productOrders                    ProductOrder[]
   providerConnections              ProviderConnection[]
   connectorOAuthAttempts           ConnectorOAuthAttempt[]
   externalTenderLinks              ExternalTenderLink[]
@@ -531,6 +540,7 @@ model Business {
   @@index([isPublic, isVerified])
   @@index([isPublic, status, name])
   @@index([isPublic, status, latitude, longitude])
+  @@index([searchCity])
 }
 
 enum BackgroundJobStatus {
@@ -807,7 +817,8 @@ model BusinessCustomer {
   whatsappInboxConsent  WhatsAppInboxConsent?
   whatsappInboxMessages WhatsAppInboxMessage[]
 
-  salesTickets AppointmentTicket[]
+  salesTickets    AppointmentTicket[]
+  fullSalonSource FullSalonCustomerSource?
 
   @@unique([businessId, id])
   @@unique([businessId, phone])
@@ -816,6 +827,28 @@ model BusinessCustomer {
   @@index([businessId, createdAt])
   @@index([userCustomerId])
   @@index([businessId, preferredStaffId])
+}
+
+// One immutable opening snapshot per tenant. Contacts are historical source
+// evidence, excluded from account linkage, notifications and financial totals.
+model FullSalonCustomerSource {
+  businessId    String
+  customerId    String
+  rowNumber     Int
+  sourceTotal   Int
+  sourceDigest  String
+  rowDigest     String
+  fullName      String
+  originalPhone String
+  originalEmail String
+  fileNo        String
+  phoneDigits   String
+  contactReview Boolean
+  customer      BusinessCustomer @relation(fields: [businessId, customerId], references: [businessId, id], onDelete: Cascade)
+
+  @@id([businessId, rowNumber])
+  @@unique([businessId, customerId])
+  @@index([businessId, phoneDigits])
 }
 
 model WhatsAppInboxConsent {
@@ -1264,32 +1297,41 @@ model CustomerNote {
 }
 
 model Location {
-  id           String          @id @default(cuid())
-  businessId   String
-  name         String
-  address      String
-  city         String
-  district     String?
-  country      String          @default("TR")
-  latitude     Decimal?        @db.Decimal(9, 6)
-  longitude    Decimal?        @db.Decimal(9, 6)
-  phone        String?
-  timezone     String          @default("Europe/Istanbul")
-  isActive     Boolean         @default(true)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  business     Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  staff        StaffLocation[]
-  appointments Appointment[]
+  searchName     String?         @default(dbgenerated())
+  searchCity     String?         @default(dbgenerated())
+  searchDistrict String?         @default(dbgenerated())
+  id             String          @id @default(cuid())
+  businessId     String
+  name           String
+  address        String
+  city           String
+  district       String?
+  country        String          @default("TR")
+  latitude       Decimal?        @db.Decimal(9, 6)
+  longitude      Decimal?        @db.Decimal(9, 6)
+  phone          String?
+  timezone       String          @default("Europe/Istanbul")
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  business       Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff          StaffLocation[]
+  appointments   Appointment[]
 
   @@unique([businessId, id])
   @@index([businessId])
   @@index([businessId, isActive])
   @@index([isActive, city, district])
   @@index([isActive, latitude, longitude])
+  @@index([searchCity])
 }
 
 model Staff {
+  searchName             String?                             @default(dbgenerated())
+  portfolioLinks         String[]                            @default([])
+  portfolioApprovedAt    DateTime?
+  portfolioApprovedBy    String?
+  ratings                StaffRating[]
   id                     String                              @id @default(cuid())
   businessId             String
   userId                 String?
@@ -1301,6 +1343,9 @@ model Staff {
   email                  String?
   bio                    String?
   avatarUrl              String?
+  publicAvatarUrl        String?                             @db.VarChar(300)
+  publicAvatarApprovedAt DateTime?
+  publicAvatarApprovedBy String?
   isActive               Boolean                             @default(true)
   acceptsBookings        Boolean                             @default(true)
   sortOrder              Int                                 @default(0)
@@ -1329,6 +1374,13 @@ model Staff {
 }
 
 model Service {
+  catalogPhotoUrl       String?                      @db.VarChar(300)
+  searchName            String?                      @default(dbgenerated())
+  serviceGroup          String?                      @db.VarChar(60)
+  subgroup              String?                      @db.VarChar(60)
+  series                String?                      @db.VarChar(60)
+  modelName             String?                      @db.VarChar(60)
+  measure               String?                      @db.VarChar(60)
   id                    String                       @id @default(cuid())
   businessId            String
   categoryId            String
@@ -1357,6 +1409,7 @@ model Service {
   platformServiceType   PlatformServiceType?         @relation(fields: [platformServiceTypeId], references: [id], onDelete: SetNull)
   attributeValues       ServiceAttributeValue[]
   resourceRequirements  ServiceResourceRequirement[]
+  materialRecipe        ServiceMaterialRecipe?
 
   campaignReferences GrowthCampaignReference[]
 
@@ -1372,6 +1425,7 @@ model Service {
 }
 
 model ServiceCategory {
+  searchName  String?   @default(dbgenerated())
   id          String    @id @default(cuid())
   businessId  String
   name        String
@@ -1473,6 +1527,11 @@ model StaffTimeOff {
 }
 
 model Appointment {
+  additionalServiceIds  String[]                   @default([])
+  bookingLabel          String?
+  bookedServiceLines    Json?
+  requestedProducts     Json?
+  staffRating           StaffRating?
   id                    String                     @id @default(cuid())
   businessId            String
   customerId            String?
@@ -1513,12 +1572,14 @@ model Appointment {
   statusHistory         AppointmentStatusHistory[]
   notifications         Notification[]
   conversation          Conversation?
+  expertVisualShares    VisualExpertShare[]
 
-  materialMovements InventoryMovement[]
-  campaignBooking   GrowthCampaignBooking?
-  beautyJobResult   BeautyJobResult?
-  ticket            AppointmentTicket?
-  staffEarning      StaffEarning?
+  materialMovements   InventoryMovement[]
+  materialCorrections AppointmentMaterialCorrection[]
+  campaignBooking     GrowthCampaignBooking?
+  beautyJobResult     BeautyJobResult?
+  ticket              AppointmentTicket?
+  staffEarning        StaffEarning?
 
   @@unique([businessId, id])
   @@index([businessId, startsAt, status])
@@ -1544,6 +1605,19 @@ model AppointmentStatusHistory {
   changedBy     User               @relation(fields: [changedById], references: [id], onDelete: Restrict)
 
   @@index([businessId, appointmentId, changedAt, id])
+}
+
+model StaffRating {
+  appointmentId String      @id
+  businessId    String
+  staffId       String
+  score         Int
+  createdAt     DateTime    @default(now())
+  appointment   Appointment @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Cascade)
+  staff         Staff       @relation(fields: [businessId, staffId], references: [businessId, id], onDelete: Cascade)
+
+  @@unique([businessId, appointmentId])
+  @@index([businessId, staffId])
 }
 
 model Review {
@@ -4386,29 +4460,37 @@ enum InventoryDirection {
 }
 
 model CatalogProduct {
-  b2bAvailable      Boolean             @default(false)
-  b2bQuotes         B2BQuoteRequest[]
-  b2bStockOrders    B2BQuoteRequest[]   @relation("B2BBuyerStock")
-  id                String              @id @default(cuid())
-  businessId        String
-  sku               String
-  name              String
-  brand             String?
-  description       String?
-  price             Decimal             @db.Decimal(12, 2)
-  currency          String              @db.Char(3)
-  unit              InventoryUnit
-  stockQuantity     Decimal             @default(0) @db.Decimal(15, 3)
-  lowStockThreshold Decimal             @default(0) @db.Decimal(15, 3)
-  unitCost          Decimal?            @db.Decimal(16, 6)
-  costCurrency      String?             @db.Char(3)
-  isActive          Boolean             @default(true)
-  isPublic          Boolean             @default(false)
-  revision          Int                 @default(0)
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
-  business          Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  movements         InventoryMovement[]
+  publicThumbnail     String?                     @db.VarChar(16384)
+  b2bThumbnail        String?                     @db.VarChar(16384)
+  b2bAvailable        Boolean                     @default(false)
+  b2bQuotes           B2BQuoteRequest[]
+  b2bStockOrders      B2BQuoteRequest[]           @relation("B2BBuyerStock")
+  id                  String                      @id @default(cuid())
+  businessId          String
+  sku                 String
+  name                String
+  colorCode           String?                     @db.VarChar(40)
+  modelName           String?                     @db.VarChar(80)
+  seriesName          String?                     @db.VarChar(80)
+  lengthCm            String?                     @db.VarChar(7)
+  packageNetQuantity  Decimal?                    @db.Decimal(15, 3)
+  brand               String?
+  description         String?
+  price               Decimal                     @db.Decimal(12, 2)
+  currency            String                      @db.Char(3)
+  unit                InventoryUnit
+  stockQuantity       Decimal                     @default(0) @db.Decimal(15, 3)
+  lowStockThreshold   Decimal                     @default(0) @db.Decimal(15, 3)
+  unitCost            Decimal?                    @db.Decimal(16, 6)
+  costCurrency        String?                     @db.Char(3)
+  isActive            Boolean                     @default(true)
+  isPublic            Boolean                     @default(false)
+  revision            Int                         @default(0)
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+  business            Business                    @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  movements           InventoryMovement[]
+  materialRecipeItems ServiceMaterialRecipeItem[]
 
   @@unique([businessId, sku])
   @@unique([businessId, id])
@@ -4416,42 +4498,101 @@ model CatalogProduct {
 }
 
 model InventoryOperation {
-  id          String             @id @default(cuid())
-  businessId  String
-  actorId     String
-  keyHash     String
-  requestHash String
-  type        String
-  response    Json
-  createdAt   DateTime           @default(now())
-  business    Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  movement    InventoryMovement?
+  id                      String                          @id @default(cuid())
+  businessId              String
+  actorId                 String
+  keyHash                 String
+  requestHash             String
+  type                    String
+  response                Json
+  createdAt               DateTime                        @default(now())
+  business                Business                        @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  movement                InventoryMovement?
+  materialCorrection      AppointmentMaterialCorrection?  @relation("MaterialCorrectionReceipt")
+  nextMaterialCorrections AppointmentMaterialCorrection[] @relation("MaterialCorrectionPrevious")
 
   @@unique([businessId, keyHash])
   @@unique([businessId, id])
 }
 
+// A private service recipe is a suggested amount, never a stock movement.
+model ServiceMaterialRecipe {
+  businessId String
+  serviceId  String
+  revision   Int                         @default(1)
+  updatedAt  DateTime                    @updatedAt
+  service    Service                     @relation(fields: [businessId, serviceId], references: [businessId, id], onDelete: Cascade)
+  items      ServiceMaterialRecipeItem[]
+
+  @@id([businessId, serviceId])
+}
+
+model ServiceMaterialRecipeItem {
+  businessId String
+  serviceId  String
+  productId  String
+  quantity   Decimal               @db.Decimal(15, 3)
+  unit       InventoryUnit
+  sku        String
+  brand      String?
+  colorCode  String?               @db.VarChar(40)
+  recipe     ServiceMaterialRecipe @relation(fields: [businessId, serviceId], references: [businessId, serviceId], onDelete: Cascade)
+  product    CatalogProduct        @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+
+  @@id([businessId, serviceId, productId])
+  @@index([businessId, productId])
+}
+
+// Append-only revision for an existing captured appointment consumption.
+model AppointmentMaterialCorrection {
+  businessId          String
+  appointmentId       String
+  revision            Int
+  operationId         String
+  previousOperationId String
+  createdAt           DateTime            @default(now())
+  appointment         Appointment         @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
+  operation           InventoryOperation  @relation("MaterialCorrectionReceipt", fields: [businessId, operationId], references: [businessId, id], onDelete: Restrict)
+  previousOperation   InventoryOperation  @relation("MaterialCorrectionPrevious", fields: [businessId, previousOperationId], references: [businessId, id], onDelete: Restrict)
+  movements           InventoryMovement[]
+
+  @@id([businessId, appointmentId, revision])
+  @@unique([businessId, operationId])
+  @@unique([businessId, appointmentId, operationId])
+  @@unique([businessId, appointmentId, previousOperationId])
+}
+
 model InventoryMovement {
-  id            String             @id @default(cuid())
-  businessId    String
-  productId     String
-  operationId   String             @unique
-  direction     InventoryDirection
-  quantity      Decimal            @db.Decimal(15, 3)
-  quantityAfter Decimal            @db.Decimal(15, 3)
-  appointmentId String?
-  unitCost      Decimal?           @db.Decimal(16, 6)
-  costCurrency  String?            @db.Char(3)
-  reason        String
-  createdAt     DateTime           @default(now())
-  business      Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  product       CatalogProduct     @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
-  operation     InventoryOperation @relation(fields: [businessId, operationId], references: [businessId, id], onDelete: Restrict)
+  id                    String             @id @default(cuid())
+  businessId            String
+  productId             String
+  operationId           String             @unique
+  direction             InventoryDirection
+  quantity              Decimal            @db.Decimal(15, 3)
+  quantityAfter         Decimal            @db.Decimal(15, 3)
+  appointmentId         String?
+  correctionOperationId String?
+  originalMovementId    String?
+  unitCost              Decimal?           @db.Decimal(16, 6)
+  costCurrency          String?            @db.Char(3)
+  reason                String
+  createdAt             DateTime           @default(now())
+  business              Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  product               CatalogProduct     @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+  operation             InventoryOperation @relation(fields: [businessId, operationId], references: [businessId, id], onDelete: Restrict)
 
   appointment Appointment? @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Restrict)
 
+  correction          AppointmentMaterialCorrection? @relation(fields: [businessId, appointmentId, correctionOperationId], references: [businessId, appointmentId, operationId], onDelete: Restrict)
+  originalMovement    InventoryMovement?             @relation("MaterialCorrectionOrigin", fields: [businessId, appointmentId, productId, originalMovementId], references: [businessId, appointmentId, productId, id], onDelete: Restrict)
+  correctionMovements InventoryMovement[]            @relation("MaterialCorrectionOrigin")
+
+  @@unique([businessId, appointmentId, productId, id])
+  @@unique([businessId, correctionOperationId, originalMovementId])
   @@unique([businessId, operationId])
+  @@index([businessId, originalMovementId])
   @@index([businessId, productId, createdAt])
+  @@index([businessId, createdAt, id])
   @@index([businessId, appointmentId])
 }
 
@@ -4481,6 +4622,7 @@ model B2BQuoteRequest {
   productName        String
   sku                String
   unit               InventoryUnit
+  variantSnapshot    Json?
   quantity           Decimal        @db.Decimal(15, 3)
   buyerNote          String
   supplierNote       String?
@@ -4545,7 +4687,19 @@ model CashShift {
   @@index([businessId, closedAt])
 }
 
+model TicketOperator {
+  businessId String
+  userId     String
+  createdAt  DateTime @default(now())
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, userId])
+  @@index([userId])
+}
+
 model AppointmentTicket {
+  productOrder       ProductOrder?
   discountPercent    Int?
   discountMinor      BigInt?
   id                 String                  @id @default(cuid())
@@ -4688,6 +4842,7 @@ model StaffEarningPayment {
 }
 
 model BeautyJobResult {
+  passportPhotos      PassportPhoto[]
   passportPublishedAt DateTime?
   id                  String                 @id @default(cuid())
   businessId          String
@@ -4720,9 +4875,12 @@ model BeautyJobSatisfaction {
 }
 
 model MvpPhotoConsent {
+  area           String     @default("HAIR") @db.VarChar(16)
   id             String     @id @default(uuid())
   ownerId        String
   policyVersion  String     @db.VarChar(100)
+  reusable       Boolean    @default(false)
+  purpose        String     @default("SELF_ANALYSIS") @db.VarChar(24)
   noticeHash     String     @db.VarChar(64)
   expiresAt      DateTime
   auditExpiresAt DateTime
@@ -4736,47 +4894,135 @@ model MvpPhotoConsent {
 }
 
 model MvpPhoto {
-  id              String             @id @default(uuid())
-  ownerId         String
-  consentId       String
-  objectKey       String             @unique
-  mime            String
-  bytes           Int
-  uploadExpiresAt DateTime
-  expiresAt       DateTime
-  revokedAt       DateTime?
-  deletedAt       DateTime?
-  createdAt       DateTime           @default(now())
-  owner           User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  consent         MvpPhotoConsent    @relation(fields: [ownerId, consentId], references: [ownerId, id], onDelete: Restrict)
-  analyses        MvpPhotoAnalysis[]
+  passportLink     PassportPhoto?
+  desiredLookDraft MvpDesiredLookDraft?
+  id               String               @id @default(uuid())
+  ownerId          String
+  consentId        String
+  objectKey        String               @unique
+  mime             String
+  bytes            Int
+  uploadExpiresAt  DateTime
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime             @default(now())
+  owner            User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  consent          MvpPhotoConsent      @relation(fields: [ownerId, consentId], references: [ownerId, id], onDelete: Restrict)
+  analyses         MvpPhotoAnalysis[]
 
   @@unique([ownerId, id])
   @@index([expiresAt, deletedAt])
 }
 
 model MvpPhotoAnalysis {
-  id                String   @id @default(uuid())
+  expertShares      VisualExpertShare[]
+  desiredLookDraft  MvpDesiredLookDraft?
+  id                String               @id @default(uuid())
   ownerId           String
   photoId           String
-  intent            String   @db.VarChar(1000)
-  target            String   @db.VarChar(1000)
+  intent            String               @db.VarChar(1000)
+  target            String               @db.VarChar(1000)
   answers           Json
-  status            String   @default("CREATED")
+  status            String               @default("CREATED")
   output            Json?
   provider          String?
   model             String?
-  attempts          Int      @default(0)
+  attempts          Int                  @default(0)
   matchingStatus    String?
+  referenceRevision String?              @db.VarChar(64)
   matchingRequestId String?
   matchingOutput    Json?
   expiresAt         DateTime
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-  owner             User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  photo             MvpPhoto @relation(fields: [ownerId, photoId], references: [ownerId, id], onDelete: Restrict)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  owner             User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  photo             MvpPhoto             @relation(fields: [ownerId, photoId], references: [ownerId, id], onDelete: Restrict)
 
+  @@unique([ownerId, id])
   @@index([ownerId, expiresAt])
+}
+
+// A purpose-specific, owner-authorized reference to one immutable visual
+// report and one assigned professional; never copies photographs or AI output.
+model VisualExpertShare {
+  id            String               @id @default(uuid())
+  ownerId       String
+  analysisId    String
+  businessId    String
+  appointmentId String
+  expertUserId  String
+  recipientKey  String               @db.VarChar(64)
+  recipientName String               @db.VarChar(200)
+  area          String               @db.VarChar(16)
+  sourceAttempt Int
+  sourceHash    String               @db.VarChar(64)
+  policyVersion String               @db.VarChar(100)
+  noticeHash    String               @db.VarChar(64)
+  requestId     String               @db.VarChar(64)
+  acceptedAt    DateTime             @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  analysis      MvpPhotoAnalysis     @relation(fields: [ownerId, analysisId], references: [ownerId, id], onDelete: Cascade)
+  appointment   Appointment          @relation(fields: [businessId, appointmentId], references: [businessId, id], onDelete: Cascade)
+  reviews       VisualExpertReview[]
+
+  @@unique([ownerId, requestId])
+  @@index([ownerId, acceptedAt, id])
+  @@index([businessId, appointmentId, expertUserId])
+  @@index([expiresAt])
+}
+
+model VisualExpertReview {
+  id        String            @id @default(uuid())
+  shareId   String
+  ordinal   Int
+  kind      String            @db.VarChar(24)
+  note      String            @db.VarChar(1000)
+  requestId String            @db.VarChar(64)
+  createdAt DateTime          @default(now())
+  share     VisualExpertShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+
+  @@unique([shareId, ordinal])
+  @@unique([shareId, requestId])
+}
+
+// Owner-scoped reference only, never a copy of the private JPEG or AI output.
+model MvpDesiredLookDraft {
+  ownerId                 String
+  sessionId               String
+  targetPhotoId           String
+  attempts                Int
+  expiresAt               DateTime
+  comparisonStatus        String?          @db.VarChar(16)
+  comparisonRequestId     String?          @db.VarChar(64)
+  comparisonPolicyVersion String?          @db.VarChar(100)
+  comparisonNoticeHash    String?          @db.VarChar(64)
+  comparisonAcceptedAt    DateTime?
+  comparisonExpiresAt     DateTime?
+  comparisonOutput        Json?
+  comparisonProvider      String?          @db.VarChar(24)
+  comparisonModel         String?          @db.VarChar(128)
+  createdAt               DateTime         @default(now())
+  session                 MvpPhotoAnalysis @relation(fields: [ownerId, sessionId], references: [ownerId, id], onDelete: Cascade)
+  targetPhoto             MvpPhoto         @relation(fields: [ownerId, targetPhotoId], references: [ownerId, id], onDelete: Cascade)
+
+  @@id([ownerId, sessionId])
+  @@unique([ownerId, targetPhotoId])
+  @@index([expiresAt])
+  @@index([comparisonExpiresAt])
+}
+
+// Read-only, operator-reviewed releases: never a store for customer photos
+// or the independent validation dataset.
+model MvpVisualReferenceRelease {
+  digest     String    @id @db.VarChar(64)
+  area       String
+  manifest   Json
+  approvedAt DateTime
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
 }
 
 model MvpPrivacyEvent {
@@ -5083,4 +5329,56 @@ view EffectiveLedgerEntry {
   tenderMethod   LedgerTenderMethod?
   cashShiftId    String?
   tenderRevision Int
+}
+
+model ProductOrder {
+  id          String             @id @default(cuid())
+  businessId  String
+  userId      String
+  requestId   String
+  requestHash String
+  currency    String             @db.Char(3)
+  products    Json
+  status      String             @default("PENDING")
+  ticketId    String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  business    Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  ticket      AppointmentTicket? @relation(fields: [businessId, ticketId], references: [businessId, id], onDelete: Restrict)
+
+  @@unique([userId, requestId])
+  @@unique([businessId, ticketId])
+  @@index([businessId, createdAt, id])
+  @@index([userId, createdAt, id])
+}
+
+model PassportPhoto {
+  photoId   String          @id
+  ownerId   String
+  resultId  String
+  side      String
+  createdAt DateTime        @default(now())
+  photo     MvpPhoto        @relation(fields: [ownerId, photoId], references: [ownerId, id], onDelete: Cascade)
+  result    BeautyJobResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, photoId])
+  @@unique([resultId, side])
+}
+
+model PrivateCarePlan {
+  ownerId    String
+  area       String
+  revision   String
+  goal       String   @db.VarChar(120)
+  step       String   @db.VarChar(220)
+  date       String   @db.VarChar(10)
+  interval   Int
+  remind     Boolean  @default(false)
+  completed  String[] @default([])
+  acceptedAt DateTime @default(now())
+  notice     String
+  owner      User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@id([ownerId, area])
 }

@@ -4,6 +4,7 @@ import { Pressable, TextInput, View } from "react-native";
 import {
   appointmentCollection as col,
   formatMinorUnits,
+  type bookingBasket,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -23,11 +24,13 @@ import {
   type Method,
 } from "./appointment-collection";
 type Props = {
+  requestedProducts?: bookingBasket.RequestedProduct[] | null;
   api: MvpApiClient;
   authScopeKey: string;
   businessId: string;
   appointmentId: string;
   retail?: boolean;
+  retailCustomerId?: string;
   pendingStore: Map<string, CollectionCommand>;
   ticketStore: Map<string, TicketDraft>;
   returnStore: Map<string, PendingReturn>;
@@ -40,7 +43,11 @@ const names: Record<Method, string> = {
   BANK_TRANSFER: "Havale",
 };
 export function AppointmentCollection(props: Props) {
-  if (!props.authScopeKey.trim()) return null;
+  if (
+    !props.authScopeKey.trim() ||
+    (!props.retail && props.retailCustomerId !== undefined)
+  )
+    return null;
   return (
     <Checkout
       key={JSON.stringify([
@@ -48,6 +55,7 @@ export function AppointmentCollection(props: Props) {
         props.businessId,
         props.retail,
         props.appointmentId,
+        props.retailCustomerId,
       ])}
       {...props}
     />
@@ -90,11 +98,13 @@ function Checkout(props: Props) {
   );
 }
 function Panel({
+  requestedProducts,
   api,
   authScopeKey,
   businessId,
   appointmentId,
   retail = false,
+  retailCustomerId,
   pendingStore,
   ticketStore,
   returnStore,
@@ -107,7 +117,14 @@ function Panel({
   const writable = recoveryAccess?.writable === true;
   const invalidateRecovery = recoveryAccess?.invalidate;
   const scope = retail
-    ? { businessId, ticketId: appointmentId, retail: true as const }
+    ? {
+        businessId,
+        ticketId: appointmentId,
+        retail: true as const,
+        ...(retailCustomerId !== undefined
+          ? { expectedCustomerId: retailCustomerId }
+          : {}),
+      }
     : { businessId, appointmentId };
   const scopeKey = JSON.stringify(
     retail
@@ -145,7 +162,7 @@ function Panel({
       locked.current = false;
     };
   }, [api, initialData, pendingStore, scopeKey]);
-  async function refresh() {
+  async function refresh(verified = "") {
     if (locked.current) return;
     locked.current = true;
     const current = ++epoch.current;
@@ -157,8 +174,16 @@ function Panel({
       const next = await readAppointmentCollection(api, scope);
       if (current === epoch.current) {
         setData(next);
-        setMessage("");
+        setMessage(verified);
       }
+    } catch (error) {
+      if (!verified || (error instanceof ApiError && error.status === 401))
+        throw error;
+      if (current === epoch.current)
+        setMessage(
+          verified +
+            " Güncel bakiye yüklenemedi. İşlemi tekrarlamadan adisyon ve tahsilatı yenileyin.",
+        );
     } finally {
       if (current === epoch.current) locked.current = false;
     }
@@ -191,7 +216,13 @@ function Panel({
     }
   }
   async function confirm(command: CollectionCommand) {
-    if (!writable || locked.current || ticketPending() || returnPending())
+    if (
+      !writable ||
+      locked.current ||
+      ticketPending() ||
+      returnPending() ||
+      (retailCustomerId !== undefined && !data)
+    )
       return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command))
@@ -234,7 +265,8 @@ function Panel({
           setMessage(
             "Tahsilat kaydı doğrulandı. Güncel bakiye yüklenemedi. Ödemeyi tekrarlamayın. Adisyon ve tahsilatı yenileyin.",
           );
-          throw error;
+          if (error instanceof ApiError && error.status === 401) throw error;
+          return;
         }
         invalidateRecovery?.();
         setMessage(
@@ -290,10 +322,15 @@ function Panel({
                 authScopeKey={authScopeKey}
                 businessId={businessId}
                 appointmentId={appointmentId}
+                requestedProducts={requestedProducts}
                 pendingStore={ticketStore}
                 busy={busy}
                 run={run}
-                onSaved={refresh}
+                onSaved={() =>
+                  refresh(
+                    "Adisyon kaydı doğrulandı. Tahsilat ayrıca kaydedilir.",
+                  )
+                }
               />
             )}
           {data.ticket?.discountPercent && (
@@ -327,7 +364,7 @@ function Panel({
                 onPendingChange={() => setReturnRevision((n) => n + 1)}
                 busy={busy}
                 run={run}
-                onSaved={refresh}
+                onSaved={() => refresh("İade kaydı doğrulandı.")}
               />
             )}
           {data.ticket && data.currency === "TRY" && (
@@ -443,7 +480,7 @@ function Panel({
           {link("Vazgeç", () => setDraft(null))}
         </>
       )}
-      {writable && uncertain && (
+      {writable && uncertain && (retailCustomerId === undefined || !!data) && (
         <>
           <Text>
             Bekleyen doğrulama: {names[uncertain.method]} ·{" "}
@@ -478,7 +515,7 @@ function Correction({
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   writable: boolean;
-  refresh: () => Promise<void>;
+  refresh: (verified?: string) => Promise<void>;
 }) {
   const palette = useOrzellPalette();
   const [reason, setReason] = useState("");
@@ -520,7 +557,7 @@ function Correction({
           await refresh();
         throw error;
       }
-      await refresh();
+      await refresh("Tahsilat yöntemi düzeltildi.");
     }).finally(() => {
       locked.current = false;
     });

@@ -15,6 +15,29 @@ export default function RootLayout({
     process.env.ORZELL_PUBLIC_API_ORIGIN,
     process.env.ORZELL_PUBLIC_API_PATH_PREFIX ?? "",
   );
+  const policyOrigin = publicApiBase(process.env.ORZELL_PUBLIC_WEB_ORIGIN);
+  const publicPolicies = [
+    {
+      path: "/privacy",
+      label: "Gizlilik bildirimi",
+      text: process.env.ORZELL_PUBLIC_PRIVACY_TEXT,
+    },
+    {
+      path: "/terms",
+      label: "Kullanım koşulları",
+      text: process.env.ORZELL_PUBLIC_TERMS_TEXT,
+    },
+    {
+      path: "/data-deletion",
+      label: "Hesap ve veri silme",
+      text: process.env.ORZELL_PUBLIC_DATA_DELETION_TEXT,
+    },
+    {
+      path: "/support",
+      label: "Destek",
+      text: process.env.ORZELL_PUBLIC_SUPPORT_TEXT,
+    },
+  ].filter(({ text }) => text?.trim());
   return (
     <html lang="tr">
       <body>
@@ -40,6 +63,17 @@ export default function RootLayout({
             {children}
           </BusinessMessagingProvider>
         </div>
+        {policyOrigin && publicPolicies.length > 0 && (
+          <footer className="public-policy-footer">
+            <nav aria-label="Gizlilik ve destek">
+              {publicPolicies.map(({ path, label }) => (
+                <a key={path} href={policyOrigin + path}>
+                  {label}
+                </a>
+              ))}
+            </nav>
+          </footer>
+        )}
       </body>
     </html>
   );

@@ -3,6 +3,10 @@ import { useState } from "react";
 import { View } from "react-native";
 import {
   markCustomerNotificationRead,
+  readCustomerRewards,
+  rewardLabel,
+  formatMinorUnits,
+  readVisibleNotifications,
   readCustomerNotifications,
   type CustomerNotificationPage,
   type MvpApiClient,
@@ -20,6 +24,13 @@ export function CustomerNotifications({
 }) {
   const [page, setPage] = useState<CustomerNotificationPage | null>(null);
 
+  const [rewards, setRewards] =
+    useState<Awaited<ReturnType<typeof readCustomerRewards>>>();
+  const count = Math.min(20, page?.items.filter((x) => !x.readAt).length ?? 0);
+  async function history(more: boolean) {
+    if (!more) setRewards(undefined);
+    setRewards(await readCustomerRewards(api, more ? rewards : undefined));
+  }
   async function load(after?: string) {
     const next = await readCustomerNotifications(api, after);
     setPage((previous) =>
@@ -43,6 +54,17 @@ export function CustomerNotifications({
             Okunmamış bildirim: {page.unreadCount}
           </Text>
           {page.items.length === 0 && <Text>Henüz bildirim yok.</Text>}
+          {count > 1 && (
+            <ActionButton
+              title={"İlk " + count + " bildirimi okundu işaretle"}
+              disabled={busy}
+              onPress={() =>
+                void run(async () =>
+                  setPage(await readVisibleNotifications(api, page)),
+                )
+              }
+            />
+          )}
           {page.items.map((item) => (
             <View key={item.id} style={{ gap: 4 }}>
               <Text>{item.subject || item.business.name}</Text>
@@ -90,6 +112,44 @@ export function CustomerNotifications({
           )}
         </>
       )}
+      <Text accessibilityRole="header">Davet ödüllerim</Text>
+      <ActionButton
+        title={rewards ? "Ödülleri yenile" : "Ödülleri göster"}
+        disabled={busy}
+        onPress={() => void run(() => history(false))}
+      />
+      {rewards && (
+        <>
+          <Text>Bu kayıtlar ödeme sırasında kullanılamaz.</Text>
+          {!rewards.items.length && <Text>Henüz kayıtlı ödül yok.</Text>}
+          {rewards.items.map((r) => (
+            <View key={r.id} style={{ gap: 4, paddingVertical: 10 }}>
+              <Text style={{ fontWeight: "600" }}>
+                {r.businessName} · {rewardLabel(r)}
+              </Text>
+              {r.creditStatus === "RECORDED" && (
+                <Text>
+                  {formatMinorUnits(r.eligibleRemainderMinor, r.currency)}
+                </Text>
+              )}
+              <Text>
+                {new Date(r.createdAt).toLocaleDateString("tr-TR")}
+                {r.expiresAt && r.creditStatus === "RECORDED"
+                  ? " · Son gün " +
+                    new Date(r.expiresAt).toLocaleString("tr-TR")
+                  : ""}
+              </Text>
+            </View>
+          ))}
+          {rewards.nextCursor && (
+            <ActionButton
+              title="Önceki ödüller"
+              disabled={busy}
+              onPress={() => void run(() => history(true))}
+            />
+          )}
+        </>
+      )}{" "}
     </View>
   );
 }

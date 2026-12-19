@@ -13,7 +13,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Seçtiğiniz fotoğrafı izin verdiğiniz görsel danışmanlık için kullanın.",
-          "cameraPermission": false,
+          "cameraPermission": "Seçtiğiniz saç, cilt veya tırnak danışmanlığı için fotoğraf çekmek ya da işletme ürün barkodunu cihazda okumak için kamera izni verin.",
           "microphonePermission": false
         }
       ]
@@ -25,7 +25,17 @@
       "bundleIdentifier": "com.orzell.app",
       "icon": "./assets/orzell-ios-icon.png",
       "appleTeamId": "CDL78S6U9A",
-      "buildNumber": "1242"
+      "buildNumber": "1242",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSExceptionDomains": {
+            "localhost": {
+              "NSExceptionAllowsInsecureHTTPLoads": true
+            }
+          }
+        }
+      }
     }
   }
 }

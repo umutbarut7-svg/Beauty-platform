@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import {
   findPurchaseStockProducts,
+  b2bVariantLabel,
+  b2bQuoteVariantLabel,
   purchaseQuantity,
   receivePurchase,
   recordAgreedPurchase,
@@ -41,6 +43,8 @@ export function PurchaseReceipt({
   return (
     <section aria-label="Sipariş ve teslimat">
       <h5>Sipariş ve teslimat</h5>
+      <p>{b2bQuoteVariantLabel(quote)}</p>
+      <p>Tedarikçinin belirtmediği bilgileri ve fiziksel ürünü kontrol edin.</p>
       {ordered ? (
         <>
           <p>
@@ -122,7 +126,10 @@ export function PurchaseReceipt({
           </button>
           {products &&
             (!products.length ? (
-              <p>Bu birimde eşleşen aktif stok ürünü bulunamadı.</p>
+              <p>
+                Bu birim ve belirtilen varyantla eşleşen aktif stok ürünü
+                bulunamadı.
+              </p>
             ) : (
               <label>
                 Stok ürünü
@@ -134,7 +141,7 @@ export function PurchaseReceipt({
                   <option value="">Ürün seçin</option>
                   {products.map((product) => (
                     <option key={product.id} value={product.id}>
-                      {product.name} · {product.sku}
+                      {product.name} · {b2bVariantLabel(product)}
                     </option>
                   ))}
                 </select>
@@ -147,7 +154,7 @@ export function PurchaseReceipt({
               onClick={() => {
                 if (
                   !window.confirm(
-                    "Tedarikçiyle daha önce anlaştığınız siparişi iç kayda eklemek istiyor musunuz?",
+                    "Fiziksel ürünü ve varyantı kontrol ettiniz mi? Daha önce anlaştığınız siparişi iç kayda eklemek istiyor musunuz?",
                   )
                 )
                   return;

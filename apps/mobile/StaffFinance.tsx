@@ -1,7 +1,11 @@
 import { Comparisons, useOpeningRead } from "./Comparisons";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { formatMinorUnits, type MvpApiClient } from "@beauty-platform/types";
+import {
+  ApiError,
+  formatMinorUnits,
+  type MvpApiClient,
+} from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
 import { tryMinor } from "./financial-cash";
 import { submitStaffRecovery } from "./sales-recovery";
@@ -129,6 +133,10 @@ function Report(props: Props) {
             )}
           </Text>
           {!report.canManage && <Text>Yalnızca görüntüleme yetkisi.</Text>}
+          <Text style={{ color: palette.muted }}>
+            Prim tahmini her uzmanın kendi tamamladığı hizmetlerin bedeline ve
+            işlem tarihinde geçerli oranına göre hesaplanır.
+          </Text>
           <Comparisons
             title="Tamamlanan hizmetler · ilk 5"
             rows={[...report.rows]
@@ -164,12 +172,12 @@ function Report(props: Props) {
               {row.totals.map((t) => (
                 <View key={t.currency}>
                   <Text>
-                    Hizmet bedeli: {money(t.completedServiceMinor, t.currency)}
+                    Kişisel hizmet cirosu ·{" "}
+                    {money(t.completedServiceMinor, t.currency)}
                   </Text>
                   <Text>
-                    Hesaplanan komisyon önizlemesi:{" "}
-                    {money(t.commissionPreviewMinor, t.currency)} · Oransız
-                    hizmet: {t.withoutRate}
+                    Tahmini prim · {money(t.commissionPreviewMinor, t.currency)}{" "}
+                    · Oransız hizmet: {t.withoutRate}
                   </Text>
                 </View>
               ))}
@@ -375,10 +383,20 @@ function Details({
         setReference("");
         setMessage("Personel kaydı doğrulandı.");
         onChanged();
-        const page = await readEarnings(api, businessId, staffId);
-        if (current === epoch.current) setHistory(page);
+        // A failed follow-up read cannot undo the confirmed financial write.
+        try {
+          const page = await readEarnings(api, businessId, staffId);
+          if (current === epoch.current) setHistory(page);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) throw error;
+          if (current === epoch.current)
+            setMessage(
+              "Kayıt doğrulandı. Geçmiş yüklenemedi. İşlemi tekrarlamadan hakedişleri yenileyin.",
+            );
+        }
       }
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
       if (current === epoch.current) {
         recovery?.invalidate();
         setMessage(
@@ -503,8 +521,14 @@ function Details({
                   {link("Yeni oranı hazırla", () => prepare("rate"))}
                   {history.currency === "TRY" && (
                     <>
-                      {field("Prim tutarı (TL)", amount, setAmount, 20, true)}
-                      {link("Prim kaydı hazırla", () => prepare("bonus"))}
+                      {field(
+                        "Ek prim tutarı (TL)",
+                        amount,
+                        setAmount,
+                        20,
+                        true,
+                      )}
+                      {link("Ek prim kaydı hazırla", () => prepare("bonus"))}
                     </>
                   )}
                 </>
@@ -543,7 +567,13 @@ function Details({
       )}
       {writable && draft && (
         <>
+          <Text accessibilityRole="header" style={{ fontWeight: "600" }}>
+            {staffName}
+          </Text>
           <Text>{describe(draft)}</Text>
+          {draft.kind === "bonus" && (
+            <Text>Bu ek prim, hizmet komisyonundan ayrı kaydedilir.</Text>
+          )}
           <Text>
             {draft.kind === "payment"
               ? "Yalnızca gerçekten yapılmış ödemeyi kaydedin. Bankaya talimat gönderilmez."

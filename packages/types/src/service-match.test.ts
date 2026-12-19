@@ -5,6 +5,7 @@ import {
   readServiceMatches,
   readMatchPublication,
   matchBookingPath,
+  filterPublicationByCity,
 } from "./service-match.js";
 const input = { service: "Saç bakımı", city: "", verifiedOnly: true };
 const service = {
@@ -52,6 +53,12 @@ describe("service discovery and exact professional handoff", () => {
     expect(result.items[0]).not.toHaveProperty("professionals");
     expect(() => serviceMatchRequest({ ...input, service: " " })).toThrow();
   });
+  it("accepts ASCII service spelling and retains the published name", () => {
+    expect(
+      parseServiceMatches(raw, { ...input, service: "SAC BAKIMI" }).items[0]
+        ?.services,
+    ).toEqual([service]);
+  });
   it("rejects foreign service, unverified business and fallback response", () => {
     expect(() =>
       parseServiceMatches(
@@ -71,6 +78,31 @@ describe("service discovery and exact professional handoff", () => {
     expect(() =>
       parseServiceMatches({ ...raw, fallbackUsed: true }, input),
     ).toThrow();
+  });
+  it("revalidates the chosen professional and carries the selected city", async () => {
+    const selected = {
+      ...published,
+      locations: [
+        { id: "local", name: "Kadıköy", city: "İstanbul" },
+        { id: "other", name: "Merkez", city: "Kocaeli" },
+      ],
+    };
+    const request = vi.fn().mockResolvedValue(selected);
+    const match = parseServiceMatches(raw, input).items[0]!;
+    const result = await readMatchPublication({ request }, match, "s", {
+      city: " ISTANBUL ",
+      professionalId: "p",
+    });
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      "/discovery/shared-service?businessId=b&serviceId=s&professionalId=p&city=ISTANBUL",
+    );
+    expect(result.locations).toEqual([selected.locations[0]]);
+    await expect(
+      readMatchPublication({ request }, match, "s", {
+        city: "ISTANBUL",
+        professionalId: "unrelated",
+      }),
+    ).rejects.toThrow("Publication");
   });
   it("only routes professionals in a fresh exact public service projection", async () => {
     const request = vi
@@ -93,4 +125,22 @@ describe("service discovery and exact professional handoff", () => {
       readMatchPublication({ request }, match, "foreign"),
     ).rejects.toThrow("selection");
   });
+});
+
+it("keeps only published branches in the selected city across the booking handoff", () => {
+  const published = {
+    business: { id: "b", name: "Salon", timezone: "Europe/Istanbul" },
+    service,
+    professionals: [],
+    locations: [
+      { id: "west", name: "Batı", city: "İstanbul" },
+      { id: "east", name: "Doğu", city: "Kocaeli" },
+      { id: "legacy", name: "Eski" },
+    ],
+  };
+  expect(
+    filterPublicationByCity(published, " ISTANBUL ").locations.map((l) => l.id),
+  ).toEqual(["west"]);
+  expect(filterPublicationByCity(published, " ").locations).toHaveLength(3);
+  expect(filterPublicationByCity(published, "Ankara").locations).toEqual([]);
 });

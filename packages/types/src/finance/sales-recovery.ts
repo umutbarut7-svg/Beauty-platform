@@ -187,7 +187,7 @@ export function parseSalesCommand(input: unknown): SalesCommand {
       "allocations,kind,position,quantity,reason,restock,ticketId,waivedMinor",
     ) &&
     resourceId(v.ticketId) &&
-    int(v.position, 1, 21) &&
+    int(v.position, 1, 24) &&
     int(v.quantity, 1, 1000) &&
     typeof v.restock === "boolean" &&
     typeof v.reason === "string" &&

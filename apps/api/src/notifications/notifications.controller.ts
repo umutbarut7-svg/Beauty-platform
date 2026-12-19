@@ -179,6 +179,11 @@ export class CustomerNotificationsController {
     return this.s.customerInbox(u, after);
   }
 
+  @Post("read-visible")
+  @Header("Cache-Control", "no-store")
+  readVisible(@CurrentUser() u: AuthenticatedUser, @Body("ids") ids: unknown) {
+    return this.s.readVisibleCustomerNotifications(u, ids);
+  }
   @Post(":id/read")
   @Header("Cache-Control", "no-store")
   read(

@@ -1,3 +1,5 @@
+import { discoverySearchKey } from "./discovery-search-key.js";
+import { parseGoogleRating, type GoogleRating } from "./google-places.js";
 import { hasAsciiControlCharacters } from "./control-characters.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import { object, resourceId } from "./finance/financial-cash.js";
@@ -47,7 +49,9 @@ export type MatchService = {
   currency: string;
   durationMinutes: number;
 };
-export type ServiceMatch = {
+import { storefront, type Storefront } from "./storefront.js";
+export type ServiceMatch = Storefront & {
+  googleRating?: GoogleRating;
   businessId: string;
   name: string;
   verified: boolean;
@@ -98,7 +102,9 @@ export function parseServiceMatches(raw: unknown, input: ServiceMatchInput) {
         !resourceId(s.id) ||
         serviceIds.has(s.id) ||
         !label(s.name) ||
-        !normalize(s.name).includes(request.service) ||
+        !discoverySearchKey(s.name).includes(
+          discoverySearchKey(request.service),
+        ) ||
         !price(s.price) ||
         typeof s.currency !== "string" ||
         !/^[A-Z]{3}$/.test(s.currency) ||
@@ -117,7 +123,15 @@ export function parseServiceMatches(raw: unknown, input: ServiceMatchInput) {
         durationMinutes: s.durationMinutes,
       };
     });
+    const googleRating = parseGoogleRating(x.googleRating);
     return {
+      ...storefront({
+        coverImageUrl: x.coverImageUrl,
+        logoUrl: x.logoUrl,
+        latitude: x.latitude,
+        longitude: x.longitude,
+      }),
+      ...(googleRating ? { googleRating } : {}),
       businessId: x.businessId,
       name: x.name,
       verified: x.verified,
@@ -143,22 +157,48 @@ export async function readMatchPublication(
   api: Pick<MvpApiClient, "request">,
   match: ServiceMatch,
   serviceId: string,
+  selection?: { city?: string; professionalId?: string },
 ): Promise<PublishedShareService> {
+  const { city, professionalId } = selection ?? {};
   if (
     !resourceId(match.businessId) ||
     !resourceId(serviceId) ||
+    (professionalId !== undefined && !resourceId(professionalId)) ||
     !match.services.some((s) => s.id === serviceId)
   )
     throw new Error("Invalid match selection");
-  const target = { businessId: match.businessId, serviceId };
+  const target = {
+    businessId: match.businessId,
+    serviceId,
+    ...(professionalId ? { professionalId } : {}),
+  };
   const query = new URLSearchParams(target);
+  const selectedCity = city?.trim();
+  if (selectedCity) query.set("city", selectedCity);
   const published = parsePublishedShareService(
     await api.request<unknown>("/discovery/shared-service?" + query),
     target,
   );
   if (!published) throw new Error("Publication not verified");
-  return published;
+  return selectedCity
+    ? filterPublicationByCity(published, selectedCity)
+    : published;
 }
+export function filterPublicationByCity(
+  published: PublishedShareService,
+  city: string,
+) {
+  const selected = discoverySearchKey(city);
+  if (!selected) return published;
+  return {
+    ...published,
+    locations: published.locations.filter(
+      (location) =>
+        location.city && discoverySearchKey(location.city) === selected,
+    ),
+  };
+}
+
 export function matchBookingPath(
   published: PublishedShareService,
   professionalId: string,
@@ -182,5 +222,19 @@ export function matchBookingPath(
       serviceId: target.serviceId,
       professionalId,
     })
+  );
+}
+
+export type ExpertOrder = "default" | "price" | "duration";
+export function orderExperts<
+  T extends { price: string; durationMinutes: number },
+>(experts: readonly T[], by: ExpertOrder) {
+  const copy = [...experts];
+  const amount = (x: T) => Math.round(Number(x.price) * 100);
+  if (by === "default") return copy;
+  return copy.sort((a, b) =>
+    by === "price"
+      ? amount(a) - amount(b) || a.durationMinutes - b.durationMinutes
+      : a.durationMinutes - b.durationMinutes || amount(a) - amount(b),
   );
 }

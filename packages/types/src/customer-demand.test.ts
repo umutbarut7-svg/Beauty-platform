@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   prepareDemand,
+  checkDemandSelection,
   parseDemands,
   parseDemandMatches,
   stopDemand,
@@ -33,6 +34,42 @@ describe("customer demand", () => {
         "d",
       ),
     ).toThrow();
+  });
+  it("retains the saved city and rejects ambiguous legacy match locations", async () => {
+    const service = {
+      id: "s",
+      name: "Care",
+      price: "100",
+      currency: "TRY",
+      durationMinutes: 30,
+    };
+    const match = {
+      businessId: "b",
+      name: "Salon",
+      verified: true,
+      city: "İstanbul",
+      services: [service],
+    };
+    const result = { id: "d", status: "OPTIONS_AVAILABLE", items: [match] };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ ...result, city: "ISTANBUL" })
+      .mockResolvedValueOnce(result)
+      .mockResolvedValueOnce({
+        ...result,
+        items: [match, { ...match, businessId: "b2", city: "Kocaeli" }],
+      });
+    await expect(checkDemandSelection({ request }, "d")).resolves.toEqual({
+      city: "ISTANBUL",
+      items: [match],
+    });
+    await expect(checkDemandSelection({ request }, "d")).resolves.toEqual({
+      city: "İstanbul",
+      items: [match],
+    });
+    await expect(checkDemandSelection({ request }, "d")).rejects.toThrow(
+      "şehri doğrulanamadı",
+    );
   });
   it("requires exact withdrawal receipt", async () => {
     const request = vi.fn().mockResolvedValue({ id: "other", removed: true });

@@ -140,7 +140,7 @@ it("requires an active professional profile with verified evidence for the exact
     services: {
       some: {
         isActive: true,
-        service: { name: { contains: "colour" }, price: { lte: 500 } },
+        service: { searchName: { contains: "colour" }, price: { lte: 500 } },
       },
     },
   });
@@ -160,10 +160,116 @@ it("restricts named service discovery to active categories and assigned bookable
     isActive: true,
     isBookable: true,
     category: { isActive: true },
-    name: { contains: "saç bakımı" },
+    searchName: { contains: "sac bakimi" },
   });
   expect(query.select.staff.where.services.some).toMatchObject({
     isActive: true,
     service: query.where.services.some,
   });
+});
+
+it("uses an active catalogue type, active hierarchy and assigned accepting professional independently of the business badge", async () => {
+  let query: any;
+  const provider = new DatabaseSearchProvider({
+    business: { findMany: async (args: any) => ((query = args), []) },
+  } as any);
+  await provider.searchCandidates({
+    entityType: "SERVICE",
+    serviceTypeId: "skin-care",
+    verifiedOnly: true,
+  });
+  expect(query.where.isVerified).toBe(true);
+  expect(query.where.services.some).toMatchObject({
+    platformServiceTypeId: "skin-care",
+    platformServiceType: {
+      isActive: true,
+      category: { isActive: true },
+      OR: [{ subcategoryId: null }, { subcategory: { isActive: true } }],
+    },
+    staffProfiles: {
+      some: {
+        isActive: true,
+        staff: { isActive: true, acceptsBookings: true },
+      },
+    },
+  });
+  expect(query.where.staff.some).toEqual(query.select.staff.where);
+  expect(query.select.staff.where.services.some).toEqual({
+    isActive: true,
+    service: query.where.services.some,
+  });
+  expect(query.select.staff.select.services.where).toEqual({
+    isActive: true,
+    service: query.where.services.some,
+  });
+});
+
+it("applies the assigned professional, active parent and service intersection to subcategory discovery", async () => {
+  let query: any;
+  const provider = new DatabaseSearchProvider({
+    business: { findMany: async (args: any) => ((query = args), []) },
+  } as any);
+  await provider.searchCandidates({
+    subcategoryId: "nails",
+    professionalId: "requested",
+  });
+  expect(query.where).not.toHaveProperty("isVerified");
+  expect(query.where.staff.some.id).toBe("requested");
+  expect(query.where.staff.some.services.some.service).toMatchObject({
+    platformSubcategoryId: "nails",
+    platformSubcategory: { isActive: true, category: { isActive: true } },
+  });
+});
+
+it("never exposes a catalogue service without a matching projected professional", async () => {
+  const row = {
+    id: "verified-company",
+    name: "Salon",
+    slug: "salon",
+    description: null,
+    logoUrl: null,
+    city: null,
+    district: null,
+    latitude: null,
+    longitude: null,
+    isVerified: true,
+    locations: [],
+    serviceCategories: [],
+    reviews: [],
+    discoveryRatingsHidden: true,
+    services: [
+      {
+        id: "assigned",
+        name: "Care",
+        price: 120,
+        currency: "TRY",
+        durationMinutes: 30,
+      },
+      {
+        id: "unassigned",
+        name: "Care Variant",
+        price: 90,
+        currency: "TRY",
+        durationMinutes: 30,
+      },
+    ],
+    staff: [
+      {
+        id: "specialist",
+        displayName: "Expert",
+        title: null,
+        services: [{ serviceId: "assigned" }],
+        _count: { appointments: 0 },
+      },
+    ],
+  };
+  const provider = new DatabaseSearchProvider({
+    business: { findMany: async () => [row] },
+  } as any);
+  const result = await provider.searchCandidates({ serviceTypeId: "care" });
+  expect(result[0]?.services.map(({ id }) => id)).toEqual(["assigned"]);
+  row.staff = [];
+  expect(await provider.searchCandidates({ serviceTypeId: "care" })).toEqual(
+    [],
+  );
 });

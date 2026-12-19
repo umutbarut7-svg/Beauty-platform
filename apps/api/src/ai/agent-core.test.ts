@@ -34,6 +34,8 @@ const tool = (overrides: Partial<AgentTool> = {}): AgentTool => ({
 });
 describe("agent core", () => {
   it.each([
+    ["Gün sonu kasa kontrolü", "financial.daily_close_status"],
+    ["Müşteri edinim özeti", "growth.completed_booking_summary"],
     ["Gelir ve gider tahmini", "financial.forecast_summary"],
     ["Düşük stoktaki ürünler", "inventory.low_stock"],
   ])(

@@ -3,6 +3,8 @@ import {
   appendPassportPage,
   parsePassportPage,
   passportServiceName,
+  passportVisitDate,
+  passportUsedProducts,
 } from "./passport-page";
 const row = {
   id: "record",
@@ -119,4 +121,49 @@ describe("passport assistant history", () => {
       ),
     ).toBeNull();
   });
+});
+
+it("shows the booked day in the appointment timezone rather than the result publication day", () => {
+  expect(
+    passportVisitDate({
+      ...row,
+      appointment: {
+        startsAt: "2026-12-02T22:00:00Z",
+        completedAt: null,
+        timezone: "Europe/Istanbul",
+        service: { name: "Kesim" },
+        business: { name: "Salon" },
+      },
+    }),
+  ).toMatchObject({ day: "3", month: "Ara", year: "2026" });
+});
+
+it("summarizes only recorded product names without inventing sensitivity information", () => {
+  const appointment = {
+    startsAt: row.createdAt,
+    completedAt: null,
+    service: { name: "Saç bakımı" },
+    business: { name: "Salon" },
+  };
+  const result = parsePassportPage({
+    items: [
+      {
+        ...row,
+        appointment: { ...appointment, products: ["Mor Şampuan", " Maske "] },
+      },
+      {
+        ...row,
+        id: "next",
+        appointment: { ...appointment, products: ["mor şampuan", "Keratin"] },
+      },
+      { ...row, id: "third" },
+    ],
+    nextCursor: null,
+  });
+  expect(passportUsedProducts(result.items)).toEqual([
+    "Mor Şampuan",
+    "Maske",
+    "Keratin",
+  ]);
+  expect(passportUsedProducts([])).toEqual([]);
 });

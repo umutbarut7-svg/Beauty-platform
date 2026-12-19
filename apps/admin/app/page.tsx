@@ -1,6 +1,10 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, MvpApiClient } from "@beauty-platform/types";
+import {
+  ApiError,
+  MvpApiClient,
+  type InventoryUnit,
+} from "@beauty-platform/types";
 import {
   parseSession,
   readBusinesses,
@@ -8,12 +12,13 @@ import {
 } from "./business-contract";
 import { DailyBoard, Glyph } from "./DailyBoard";
 import { BusinessConnections } from "./BusinessConnections";
-import type { SaleAppointmentEntry } from "./BusinessSales";
+import type { SaleAppointmentEntry, SaleCustomerEntry } from "./BusinessSales";
 import { BusinessFinance } from "./BusinessFinance";
 import { BusinessCrm } from "./BusinessCrm";
 import { BusinessInventory } from "./BusinessInventory";
 import { BusinessB2B } from "./BusinessB2B";
 import { BusinessAppointments } from "./BusinessAppointments";
+import { TicketDesk, TicketOperatorSettings } from "./TicketDesk";
 import { BusinessManagement } from "./BusinessManagement";
 import { BusinessSchedule } from "./BusinessSchedule";
 import { BusinessAssistants } from "./BusinessAssistants";
@@ -91,9 +96,21 @@ export default function HomePage() {
     [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<WorkspaceMode>("simple");
   const [saleEntry, setSaleEntry] = useState<SaleAppointmentEntry>();
+  const [retailEntry, setRetailEntry] = useState<SaleCustomerEntry>();
+  const [bookingEntry, setBookingEntry] = useState<{
+    businessId: string;
+    customerId: string;
+    revision: number;
+  }>();
+  const [crmEntry, setCrmEntry] = useState<{
+    businessId: string;
+    customerId: string;
+    revision: number;
+  }>();
   const [restock, setRestock] = useState<{
     businessId: string;
     query: string;
+    unit: InventoryUnit;
     revision: number;
   }>();
   const { business: selected, area, visitedAreas } = workspace;
@@ -109,10 +126,23 @@ export default function HomePage() {
 
   function selectBusiness(business: Business | null) {
     setSaleEntry(undefined);
+    setRetailEntry(undefined);
+    setCrmEntry(undefined);
+    setBookingEntry(undefined);
     setRestock(undefined);
     setWorkspace(workspaceFor(business));
   }
 
+  function openRestock(query: string, unit: InventoryUnit) {
+    if (!selected) return;
+    setRestock((prior) => ({
+      businessId: selected.id,
+      query,
+      unit,
+      revision: (prior?.revision ?? 0) + 1,
+    }));
+    visitArea("suppliers", "business-suppliers-heading");
+  }
   function visitArea(
     nextArea: WorkspaceArea,
     focusId = `workspace-${nextArea}`,
@@ -278,6 +308,7 @@ export default function HomePage() {
       )}
       {api && user && (
         <>
+          <TicketDesk key={user.id} api={api} busy={busy} run={run} />
           <div className={styles.businessBar}>
             {businesses.length === 1 && selected ? null : (
               <label>
@@ -495,12 +526,37 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessAppointments
+                    bookingEntry={
+                      bookingEntry?.businessId === selected.id
+                        ? bookingEntry
+                        : undefined
+                    }
+                    onBookingEntryHandled={(revision) =>
+                      setBookingEntry((current) =>
+                        current?.revision === revision ? undefined : current,
+                      )
+                    }
+                    onRestock={openRestock}
+                    onOpenCustomer={(appointment) => {
+                      if (
+                        appointment.businessId !== selected.id ||
+                        !appointment.businessCustomerId
+                      )
+                        return;
+                      setCrmEntry((prior) => ({
+                        businessId: selected.id,
+                        customerId: appointment.businessCustomerId!,
+                        revision: (prior?.revision ?? 0) + 1,
+                      }));
+                      visitArea("customers");
+                    }}
                     onOpenSale={(appointment) => {
                       if (
                         appointment.businessId !== selected.id ||
                         appointment.status !== "COMPLETED"
                       )
                         return;
+                      setRetailEntry(undefined);
                       setSaleEntry((previous) => ({
                         appointment,
                         revision: (previous?.revision ?? 0) + 1,
@@ -510,6 +566,8 @@ export default function HomePage() {
                     canManageOperations={
                       selected.canManageAppointments === true
                     }
+                    canManageInventory={selected.canManageInventory === true}
+                    canManageSchedule={selected.canManageSchedule === true}
                     canCollect={selected.canWriteFinance === true}
                     api={api}
                     businessId={selected.id}
@@ -532,8 +590,64 @@ export default function HomePage() {
                   visitedAreas={visitedAreas}
                 >
                   <BusinessCrm
+                    onOpenRetail={
+                      selected.canWriteFinance === true &&
+                      selected.canReadFinance === true
+                        ? (customerId, ticketId) => {
+                            setSaleEntry(undefined);
+                            setRetailEntry((previous) => ({
+                              businessId: selected.id,
+                              customerId,
+                              ticketId,
+                              revision: Math.max(
+                                Date.now(),
+                                (previous?.revision ?? 0) + 1,
+                              ),
+                            }));
+                            visitArea("finance", "business-sales-heading");
+                          }
+                        : undefined
+                    }
+                    onStartRetail={
+                      selected.canWriteFinance === true &&
+                      selected.canReadFinance === true
+                        ? (customerId) => {
+                            setSaleEntry(undefined);
+                            setRetailEntry((previous) => ({
+                              businessId: selected.id,
+                              customerId,
+                              revision: Math.max(
+                                Date.now(),
+                                (previous?.revision ?? 0) + 1,
+                              ),
+                            }));
+                            visitArea("finance", "business-sales-heading");
+                          }
+                        : undefined
+                    }
+                    onStartVisit={
+                      selected.canManageAppointments === true
+                        ? (customerId) => {
+                            setBookingEntry((prior) => ({
+                              businessId: selected.id,
+                              customerId,
+                              revision: Math.max(
+                                Date.now(),
+                                (prior?.revision ?? 0) + 1,
+                              ),
+                            }));
+                            visitArea("appointments");
+                          }
+                        : undefined
+                    }
+                    entry={
+                      crmEntry?.businessId === selected.id
+                        ? crmEntry
+                        : undefined
+                    }
                     api={api}
                     businessId={selected.id}
+                    canReadInventory={selected.canReadInventory === true}
                     timezone={selected.timezone}
                     busy={busy}
                     run={run}
@@ -547,6 +661,11 @@ export default function HomePage() {
                   {selected.canReadFinance && (
                     <BusinessFinance
                       writable={selected.canWriteFinance === true}
+                      retailEntry={
+                        retailEntry?.businessId === selected.id
+                          ? retailEntry
+                          : undefined
+                      }
                       appointmentEntry={
                         saleEntry?.appointment.businessId === selected.id
                           ? saleEntry
@@ -568,22 +687,42 @@ export default function HomePage() {
                 >
                   {selected.canManageSchedule && (
                     <>
+                      {selected.canManageTicketOperators && (
+                        <TicketOperatorSettings
+                          key={user.id + ":" + selected.id}
+                          api={api}
+                          businessId={selected.id}
+                          busy={busy}
+                          run={run}
+                        />
+                      )}
                       <BusinessManagement
                         api={api}
                         businessId={selected.id}
+                        canManageInventory={
+                          selected.canManageInventory === true
+                        }
                         currency={selected.currency}
                         busy={busy}
                         run={run}
                       />
                       <BusinessInventory
-                        onRestock={(query) => {
-                          setRestock((prior) => ({
-                            businessId: selected.id,
-                            query,
-                            revision: (prior?.revision ?? 0) + 1,
-                          }));
-                          visitArea("suppliers", "business-suppliers-heading");
-                        }}
+                        key={JSON.stringify([
+                          selected.id,
+                          user.id,
+                          selected.canManageInventory,
+                          selected.canWriteFinance,
+                          selected.currency,
+                        ])}
+                        currency={selected.currency}
+                        canWriteCost={
+                          selected.canManageInventory === true &&
+                          selected.canWriteFinance === true
+                        }
+                        actorId={
+                          selected.canManageInventory ? user.id : undefined
+                        }
+                        onRestock={openRestock}
                         api={api}
                         businessId={selected.id}
                         timezone={selected.timezone}
@@ -636,10 +775,8 @@ export default function HomePage() {
                         ? restock.revision
                         : 0)
                     }
-                    restockQuery={
-                      restock?.businessId === selected.id
-                        ? restock.query
-                        : undefined
+                    restockNeed={
+                      restock?.businessId === selected.id ? restock : undefined
                     }
                     api={api}
                     businessId={selected.id}
@@ -666,18 +803,25 @@ export default function HomePage() {
                           ? "management"
                           : destination === "recovery"
                             ? "customers"
-                            : destination === "contribution"
+                            : destination === "contribution" ||
+                                destination === "daily-close"
                               ? "finance"
-                              : destination,
+                              : destination === "acquisition"
+                                ? "growth"
+                                : destination,
                         destination === "inventory"
                           ? "business-stock-heading"
                           : destination === "finance"
                             ? "business-forecast-heading"
-                            : destination === "recovery"
-                              ? "business-recovery-heading"
-                              : destination === "contribution"
-                                ? "business-service-contribution"
-                                : undefined,
+                            : destination === "daily-close"
+                              ? "business-close"
+                              : destination === "recovery"
+                                ? "business-recovery-heading"
+                                : destination === "contribution"
+                                  ? "business-service-contribution"
+                                  : destination === "acquisition"
+                                    ? "business-acquisition-heading"
+                                    : undefined,
                       )
                     }
                     api={api}

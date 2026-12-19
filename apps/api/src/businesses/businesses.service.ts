@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
+import { portfolio } from "@beauty-platform/types";
 import type { Prisma } from "@prisma/client";
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -18,6 +20,7 @@ import type { CreateBusinessDto, UpdateBusinessDto } from "./business.dto.js";
 import type { CreateLocationDto, UpdateLocationDto } from "./location.dto.js";
 import type { CreateStaffDto, UpdateStaffDto } from "./staff.dto.js";
 import type { CreateServiceDto, UpdateServiceDto } from "./service.dto.js";
+import { avatarPublication } from "./staff-public-avatar.js";
 import { normalizeSlug } from "./slug.js";
 
 const DAYS = [
@@ -104,8 +107,12 @@ export class BusinessesService {
         ...business,
         canReadFinance: allowed("financial:read"),
         canWriteFinance: allowed("financial:manage"),
+        canManageTicketOperators:
+          role === "BUSINESS_OWNER" || role === "SUPER_ADMIN",
         canManageSchedule: allowed("staff_schedule:manage"),
         canManageAppointments: allowed("appointment:manage"),
+        canManageInventory: allowed("inventory:manage"),
+        canReadInventory: allowed("inventory:read"),
       };
     });
   }
@@ -239,8 +246,46 @@ export class BusinessesService {
     dto: UpdateStaffDto,
   ) {
     await this.authorize(user, businessId, "staff:update");
-    await this.getScoped("staff", businessId, id);
-    const { locationIds, userId, ...data } = dto;
+    const previous = await this.getScoped("staff", businessId, id);
+    const {
+      locationIds,
+      userId,
+      portfolioLinks,
+      publicationApproved,
+      publicAvatarUrl,
+      avatarPublicationApproved,
+      ...data
+    } = dto;
+    if (
+      portfolioLinks?.length &&
+      (publicationApproved !== true ||
+        portfolioLinks.some((link) => !portfolio.sample(link)))
+    )
+      throw new BadRequestException("Invalid or unapproved portfolio");
+    if (userId !== undefined && portfolioLinks?.length)
+      throw new BadRequestException("Confirm the profile before publishing");
+    const links = userId !== undefined ? [] : portfolioLinks;
+    const publication =
+      links === undefined
+        ? {}
+        : {
+            portfolioLinks: links,
+            portfolioApprovedAt: links.length ? new Date() : null,
+            portfolioApprovedBy: links.length ? user.id : null,
+          };
+    const portrait = avatarPublication(
+      publicAvatarUrl,
+      avatarPublicationApproved,
+      user.id,
+      userId !== undefined ||
+        data.isActive === false ||
+        previous.isActive === false ||
+        (data.firstName !== undefined &&
+          data.firstName !== previous.firstName) ||
+        (data.lastName !== undefined && data.lastName !== previous.lastName) ||
+        (data.displayName !== undefined &&
+          data.displayName !== previous.displayName),
+    );
     if (locationIds) await this.assertLocations(businessId, locationIds);
     if (userId) await this.assertStaffUser(businessId, userId);
     return this.prisma.$transaction(async (tx: PrismaService) => {
@@ -257,8 +302,14 @@ export class BusinessesService {
         });
       }
       return tx.staff.update({
-        where: { id },
-        data: { ...data, ...(userId !== undefined ? { userId } : {}) },
+        // Do not publish a portrait against a profile changed concurrently.
+        where: { id, businessId, updatedAt: previous.updatedAt },
+        data: {
+          ...data,
+          ...publication,
+          ...portrait,
+          ...(userId !== undefined ? { userId } : {}),
+        },
         include: { locations: true },
       });
     });

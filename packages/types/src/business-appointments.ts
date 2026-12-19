@@ -1,3 +1,5 @@
+import { readExpertConsultationFields } from "./appointment-consultation.js";
+import { productSelection } from "./booking-basket.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import {
   APPOINTMENT_STATUSES,
@@ -42,9 +44,20 @@ export function parseDayAppointment(input: unknown, businessId: string) {
     r.businessCustomer === null ? null : object(r.businessCustomer);
   if ((customer === null) !== (r.businessCustomerId === null))
     throw new Error("Invalid customer linkage");
+  const expertId = r.staff === null ? undefined : object(r.staff).id;
+  const locationId = r.location === null ? undefined : object(r.location).id;
+  if (locationId !== undefined && !resourceId(locationId))
+    throw new Error("Invalid appointment location");
+  if (expertId !== undefined && !resourceId(expertId))
+    throw new Error("Invalid appointment professional");
   return {
+    ...productSelection(r.requestedProducts),
+    ...readExpertConsultationFields(r.requestsExpertConsultation),
+    ...(expertId !== undefined ? { expertId } : {}),
+    ...(locationId !== undefined ? { locationId } : {}),
     id: r.id,
     businessId,
+    businessCustomerId: r.businessCustomerId,
     status: r.status,
     startsAt: r.startsAt,
     endsAt: r.endsAt,
@@ -62,6 +75,18 @@ export function parseDayAppointment(input: unknown, businessId: string) {
   };
 }
 export type DayAppointment = ReturnType<typeof parseDayAppointment>;
+export {
+  expertColumns,
+  appointmentTimeline,
+  visitMinutes,
+  shiftAgendaDay,
+  agendaFilters,
+  agendaCounts,
+  filterAgenda,
+  agendaStatus,
+  agendaTimeScale,
+  type AgendaFilter,
+} from "./expert-columns.js";
 export function parseAppointmentDay(
   input: unknown,
   businessId: string,
@@ -160,7 +185,7 @@ export async function readAppointmentHistory(
 export async function changeAppointmentStatus(
   api: Api,
   businessId: string,
-  item: DayAppointment,
+  item: Pick<DayAppointment, "id" | "businessId" | "status" | "updatedAt">,
   target: AppointmentStatus,
   reason: string,
 ) {
@@ -195,6 +220,7 @@ export async function changeAppointmentStatus(
     !instant(r.updatedAt)
   )
     throw new Error("Appointment status receipt mismatch");
+  return { status: target, updatedAt: r.updatedAt };
 }
 
 export type RescheduleAppointment = Pick<
@@ -351,11 +377,44 @@ export async function readBookingCustomers(
   const q = search.trim();
   if (q.length < 2 || q.length > 100)
     throw new Error("Invalid customer search");
-  const r = object(
+  return parseBookingCustomers(
     await api.request<unknown>(
       path(businessId) + "/manager-customers?search=" + encodeURIComponent(q),
     ),
+    businessId,
   );
+}
+export type BookingCustomerEntry = {
+  businessId: string;
+  customerId: string;
+  revision: number;
+};
+export async function readBookingCustomer(
+  api: Api,
+  businessId: string,
+  customerId: string,
+) {
+  if (!resourceId(customerId)) throw new Error("Geçersiz müşteri seçimi.");
+  const page = parseBookingCustomers(
+    await api.request<unknown>(
+      path(businessId) +
+        "/manager-customers?customerId=" +
+        encodeURIComponent(customerId),
+    ),
+    businessId,
+  );
+  if (
+    page.limited ||
+    page.items.length !== 1 ||
+    page.items[0]?.id !== customerId
+  )
+    throw new Error(
+      "Müşteri bu işletmenin izinli randevu kapsamına dahil değil.",
+    );
+  return page;
+}
+function parseBookingCustomers(input: unknown, businessId: string) {
+  const r = object(input);
   if (
     r.businessId !== businessId ||
     typeof r.limited !== "boolean" ||
@@ -372,6 +431,18 @@ export async function readBookingCustomers(
       x.accountKind !== "CRM_ONLY"
     )
       throw new Error("Invalid customer kind");
+    const source =
+      x.fullSalonSource === undefined || x.fullSalonSource === null
+        ? null
+        : object(x.fullSalonSource);
+    if (
+      source &&
+      (!Number.isInteger(source.rowNumber) ||
+        typeof source.rowNumber !== "number" ||
+        source.rowNumber < 1 ||
+        source.rowNumber > 1000)
+    )
+      throw new Error("Invalid source row");
     return {
       id: x.id,
       accountKind:
@@ -386,7 +457,8 @@ export async function readBookingCustomers(
         (nullableName(x.phone) ||
           nullableName(x.email) ||
           nullableName(x.accountEmail) ||
-          "—"),
+          "—") +
+        (source ? " · Full Salon " + source.rowNumber + ". satır" : ""),
     };
   });
   if (new Set(items.map((x) => x.id)).size !== items.length)

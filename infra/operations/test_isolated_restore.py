@@ -74,6 +74,23 @@ class IsolatedRestoreTests(unittest.TestCase):
     def run_restore(self):
         return RESTORE._restore_sealed_dump(self.docker, self.fd, "b" * 64, 10)
 
+    def test_pilot_ledgers_checked_after_quarantine_and_replay(self):
+        script = RESTORE.script("b" * 64)
+        self.assertNotIn("@@LEDGER_CHECK@@", script)
+        self.assertIn("BEGIN READ ONLY;", script)
+        self.assertIn("SET LOCAL search_path = pg_catalog;", script)
+        for table in ("AppointmentTicketLine", "TicketLineReturn", "StaffEarning", "ProductOrder",
+                      "FinancialLedgerEntry", "CashShift", "AppointmentMaterialCorrection"):
+            self.assertIn('FROM public."' + table + '" AS r', script)
+        self.assertIn("sha256(convert_to(to_jsonb(r)::text", script)
+        self.assertNotIn(r"\gexec", script)
+        stages = ["query /work/ledger-check.sql /work/ledger-before.txt", "stage=quarantine",
+                  "cmp -s /work/ledger-before.txt /work/ledger-first.txt", "stage=replay",
+                  "cmp -s /work/ledger-before.txt /work/ledger-after.txt", "stage=shutdown"]
+        positions = [script.index(stage) for stage in stages]
+        self.assertEqual(positions, sorted(positions))
+        subprocess.run(["/bin/sh", "-n"], input=script, text=True, check=True)
+
     def test_isolation_checked_on_both_sides_and_unique_container_removed(self):
         result = self.run_restore()
         self.assertTrue(result["temporaryDatabaseRemoved"])

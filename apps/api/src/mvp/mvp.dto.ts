@@ -25,6 +25,11 @@ export class SatisfactionDto {
   idempotencyKey!: string;
 }
 
+export class StaffRatingDto {
+  @IsIn([1, 2, 3, 4, 5]) score!: number;
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,64}$/) staffId!: string;
+}
+
 export class OwnCancellationDto {
   @IsIn(["PENDING", "CONFIRMED"]) expectedStatus!: "PENDING" | "CONFIRMED";
   @IsDateString({ strict: true })

@@ -3,7 +3,7 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { DateTime } from "luxon";
 import type { DiscoverySearchQuery } from "@beauty-platform/types";
 import { AvailabilityService } from "../appointments/availability.service.js";
-import { normalizeSearchText } from "./search-normalization.js";
+import { discoverySearchKey } from "@beauty-platform/types";
 import type { SearchCandidate } from "./search-provider.js";
 
 export const MAX_DISCOVERY_AVAILABILITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -17,7 +17,10 @@ export class DiscoveryAvailabilityService {
     if (!local.isValid) return null;
     const matching = [];
     const locations = candidate.locations
-      .filter((location) => normalizeSearchText(location.city) === city)
+      .filter(
+        (location) =>
+          discoverySearchKey(location.city) === discoverySearchKey(city),
+      )
       .slice(0, 2);
     // Bound the search per candidate. The existing worker rechecks on later days.
     for (const service of candidate.services.slice(0, 2)) {

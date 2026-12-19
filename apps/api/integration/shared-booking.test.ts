@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { EXPERT_CONSULTATION_NOTE } from "@beauty-platform/types";
 import { randomUUID, randomBytes } from "node:crypto";
 import {
   CampaignReferenceService,
@@ -49,7 +50,7 @@ const jwt = new JwtService({
 const token = (id: string, role = "CUSTOMER") =>
   jwt.sign({ sub: id, email: `${id}@example.test`, role, type: "access" });
 function request(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH",
   path: string,
   actor: string | null = userId,
   payload?: unknown,
@@ -310,6 +311,9 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     for (const extra of [
       { customerId: "another-customer" },
       { resultId: "private-photo" },
+      { requestsExpertConsultation: "true" },
+      { requestsExpertConsultation: null },
+      { customerNote: "private-photo" },
       { expectedPrice: "-1" },
     ])
       expect(
@@ -410,7 +414,10 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     expect(await db.appointment.count({ where: { businessId } })).toBe(0);
   });
   it("persists exactly one pending self-booking, exposes it to the business, and permits only owner cancellation", async () => {
-    const inputs = [body(), body()];
+    const inputs = [body(), body()].map((input) => ({
+      ...input,
+      requestsExpertConsultation: true,
+    }));
     const attempts = await Promise.all(
       inputs.map((input) =>
         request("POST", "/discovery/shared-service/bookings", userId, input),
@@ -430,7 +437,9 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       price: "1700.25",
       currency: "TRY",
       status: "PENDING",
+      requestsExpertConsultation: true,
     });
+    expect(created).not.toHaveProperty("customerNote");
     const winningInput =
       inputs[attempts.findIndex((response) => response.statusCode === 201)]!;
     const replay = await request(
@@ -441,6 +450,15 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     );
     expect(replay.statusCode).toBe(201);
     expect(replay.json().id).toBe(created.id);
+    expect(replay.json().requestsExpertConsultation).toBe(true);
+    expect(
+      (
+        await request("POST", "/discovery/shared-service/bookings", userId, {
+          ...winningInput,
+          requestsExpertConsultation: false,
+        })
+      ).statusCode,
+    ).toBe(409);
     expect(
       (
         await request("POST", "/discovery/shared-service/bookings", userId, {
@@ -454,6 +472,45 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       120 * 60_000,
     );
     expect(await db.appointment.count({ where: { businessId } })).toBe(1);
+    await db.appointment.update({
+      where: { id: created.id },
+      data: { internalNote: "synthetic business-only note" },
+    });
+    const ownDetailPath = `/businesses/${businessId}/appointments/${created.id}`;
+    const ownDetail = await request("GET", ownDetailPath, userId);
+    expect(ownDetail.statusCode).toBe(200);
+    expect(ownDetail.json()).toMatchObject({
+      id: created.id,
+      customerNote: EXPERT_CONSULTATION_NOTE,
+    });
+    expect(ownDetail.json()).not.toHaveProperty("internalNote");
+    // Treat the explicit request as customer-owned: even the business owner
+    // cannot erase it through a generic booking patch.
+    expect(
+      (
+        await request("PATCH", ownDetailPath, ownerId, {
+          customerNote: "synthetic replacement",
+        })
+      ).statusCode,
+    ).toBe(403);
+    // Rejection must not mutate the stored request or the independent note.
+    expect(
+      await db.appointment.findUnique({ where: { id: created.id } }),
+    ).toMatchObject({
+      customerNote: EXPERT_CONSULTATION_NOTE,
+      internalNote: "synthetic business-only note",
+    });
+    expect((await request("GET", ownDetailPath, strangerId)).statusCode).toBe(
+      404,
+    );
+    const ownBookings = await request(
+      "GET",
+      `/businesses/${businessId}/appointments`,
+      userId,
+    );
+    expect(ownBookings.statusCode).toBe(200);
+    expect(ownBookings.json()).toHaveLength(1);
+    expect(ownBookings.json()[0]).not.toHaveProperty("internalNote");
     const business = await request(
       "GET",
       `/businesses/${businessId}/appointments`,
@@ -461,15 +518,34 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     );
     expect(business.statusCode).toBe(200);
     expect(business.json()).toContainEqual(
-      expect.objectContaining({ id: created.id, status: "PENDING" }),
+      expect.objectContaining({
+        id: created.id,
+        status: "PENDING",
+        customerNote: EXPERT_CONSULTATION_NOTE,
+        internalNote: "synthetic business-only note",
+      }),
     );
+    const businessDay = await request(
+      "GET",
+      `/businesses/${businessId}/appointments/day?day=${date}`,
+      ownerId,
+    );
+    expect(businessDay.statusCode).toBe(200);
+    const dayVisit = businessDay
+      .json()
+      .items.find((item: { id: string }) => item.id === created.id);
+    expect(dayVisit).toMatchObject({ requestsExpertConsultation: true });
+    expect(dayVisit).not.toHaveProperty("customerNote");
     await db.business.update({
       where: { id: businessId },
       data: { isPublic: false },
     });
     const minePath = `/discovery/shared-service/bookings?businessId=${businessId}&serviceId=${serviceId}`;
     expect((await request("GET", minePath)).json().items).toContainEqual(
-      expect.objectContaining({ id: created.id }),
+      expect.objectContaining({
+        id: created.id,
+        requestsExpertConsultation: true,
+      }),
     );
     expect((await request("GET", minePath, strangerId)).json().items).toEqual(
       [],
@@ -509,7 +585,7 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       userId,
       { businessId },
     );
-    expect(cancelled.statusCode).toBe(201);
+    expect(cancelled.statusCode, cancelled.body).toBe(201);
     const afterCancellation = await request(
       "POST",
       "/discovery/shared-service/bookings",
@@ -559,8 +635,34 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       request("POST", "/discovery/shared-service/bookings", userId, input),
       request("POST", "/discovery/shared-service/bookings", userId, input),
     ]);
-    expect(results.map((result) => result.statusCode)).toEqual([201, 201]);
+    expect(
+      results.map((result) => result.statusCode),
+      results
+        .filter((r) => r.statusCode !== 201)
+        .map((r) => r.body)
+        .join(" "),
+    ).toEqual([201, 201]);
     expect(results[0]!.json().id).toBe(results[1]!.json().id);
+    const id = results[0]!.json().id;
+    const path = `/businesses/${businessId}/appointments/${id}`;
+    expect(results[0]!.json()).not.toHaveProperty("requestsExpertConsultation");
+    expect(
+      (
+        await request("PATCH", path, ownerId, {
+          customerNote: EXPERT_CONSULTATION_NOTE,
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await request("PATCH", path, ownerId, {
+          customerNote: "ordinary synthetic booking note",
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await db.appointment.findUnique({ where: { id } })).toMatchObject({
+      customerNote: "ordinary synthetic booking note",
+    });
     expect(await db.appointment.count({ where: { businessId } })).toBe(2);
     expect(
       await db.idempotencyRecord.count({
@@ -675,6 +777,60 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
     expect(await db.appointment.findUnique({ where: { id } })).not.toBeNull();
     vi.stubEnv("ORZELL_CAMPAIGN_LINKS_ENABLED", "false");
   });
+  it("distinguishes exhausted transaction retries from an occupied slot without keeping a receipt", async () => {
+    const input = { ...body(), startsAt: day.set({ hour: 12 }).toISO()! };
+    const counts = () =>
+      Promise.all([
+        db.appointment.count({ where: { businessId } }),
+        db.idempotencyRecord.count({ where: { businessId } }),
+      ]);
+    const before = await counts();
+    const calculate = vi
+      .spyOn(app!.get<AvailabilityService>(AvailabilityService), "calculate")
+      .mockRejectedValue(
+        Object.assign(new Error("serialization abort"), { code: "P2034" }),
+      );
+    try {
+      const result = await request(
+        "POST",
+        "/discovery/shared-service/bookings",
+        userId,
+        input,
+      );
+      expect(result.statusCode).toBe(409);
+      expect(result.json().code).toBe("BOOKING_TRANSACTION_CONFLICT");
+      expect(calculate).toHaveBeenCalledTimes(3);
+      expect(await counts()).toEqual(before);
+    } finally {
+      calculate.mockRestore();
+    }
+  });
+  it("recovers concurrent identical requests after a serialization abort inside a shared booking", async () => {
+    const input = body();
+    const before = await db.appointment.count({ where: { businessId } });
+    const calculate = vi
+      .spyOn(app!.get<AvailabilityService>(AvailabilityService), "calculate")
+      .mockRejectedValueOnce(
+        Object.assign(new Error("serialization abort"), { code: "P2034" }),
+      );
+    try {
+      const send = () =>
+        request("POST", "/discovery/shared-service/bookings", userId, input);
+      const [first, concurrent] = await Promise.all([send(), send()]);
+      expect(first.statusCode, first.body).toBe(201);
+      expect(concurrent.statusCode, concurrent.body).toBe(201);
+      expect(concurrent.json().id).toBe(first.json().id);
+      expect(calculate.mock.calls.length).toBeGreaterThanOrEqual(2);
+      const replay = await send();
+      expect(replay.statusCode).toBe(201);
+      expect(replay.json().id).toBe(first.json().id);
+      expect(await db.appointment.count({ where: { businessId } })).toBe(
+        before + 1,
+      );
+    } finally {
+      calculate.mockRestore();
+    }
+  });
   it("keeps the web write flow disabled independently of public discovery", async () => {
     vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "false");
     expect(
@@ -696,5 +852,110 @@ describe("Authenticated shared booking on real HTTP and PostgreSQL", () => {
       ).statusCode,
     ).toBe(404);
     vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "true");
+  });
+  it("quotes per-unit staff prices, rejects stale totals and stores counted service lines", async () => {
+    const params = new URLSearchParams({
+      date: day.plus({ days: 7 }).toISODate()!,
+      serviceId,
+      staffMemberId: professionalId,
+      locationId,
+    });
+    const path = "/businesses/" + businessId;
+    const quotes = (units: string) =>
+      request(
+        "GET",
+        path +
+          "/availability?" +
+          params.toString() +
+          "&serviceQuantities=" +
+          encodeURIComponent(units),
+      );
+    for (const bad of ["0", "2,3", "1000", "1.5", "50"])
+      expect((await quotes(bad)).statusCode).toBe(400);
+    await db.service.update({
+      where: { id: serviceId },
+      data: {
+        serviceGroup: "Kaynak",
+        subgroup: "Mikro kaynak",
+        series: "Gold",
+        modelName: "Doğal",
+        measure: "adet · 50–65 cm",
+        name: "Kaynak · Mikro kaynak · Gold · Doğal · adet · 50–65 cm",
+      },
+    });
+    const slots = await quotes("50");
+    expect(slots.statusCode).toBe(200);
+    const slot = slots.json()[0];
+    expect(Number(slot.quote.price)).toBe(85012.5);
+    const payload = {
+      locationId,
+      serviceId,
+      staffMemberId: professionalId,
+      bookForSelf: true,
+      startsAt: slot.startsAt,
+      serviceQuantities: "50",
+      confirmedQuote: { ...slot.quote, endsAt: slot.endsAt },
+    };
+    expect(
+      (
+        await request("POST", path + "/appointments", userId, {
+          ...payload,
+          serviceQuantities: "51",
+        })
+      ).statusCode,
+    ).toBe(409);
+    const response = await request(
+      "POST",
+      path + "/appointments",
+      userId,
+      payload,
+    );
+    expect(response.statusCode).toBe(201);
+    const row = await db.appointment.findFirstOrThrow({
+      where: { businessId, startsAt: new Date(slot.startsAt) },
+    });
+    expect(row.price.toFixed(2)).toBe("85012.50");
+    expect(row.bookedServiceLines).toEqual([
+      expect.objectContaining({ serviceId, quantity: 50, price: "1700.25" }),
+    ]);
+
+    const webDate = day.plus({ days: 14 }).toISODate()!;
+    const query = new URLSearchParams({
+      ...target(),
+      date: webDate,
+      serviceQuantities: "50",
+    });
+    const web = await request(
+      "GET",
+      "/discovery/shared-service/availability?" + query,
+    );
+    expect(web.statusCode, web.body).toBe(200);
+    const published = web.json().published;
+    expect(published.service.measure).toBe("adet · 50–65 cm");
+    expect(published.professionals[0].price).toBe("85012.50");
+    const input = {
+      ...body(),
+      startsAt: web.json().slots[0].startsAt,
+      serviceQuantities: "50",
+      expectedPrice: "85012.50",
+    };
+    const send = (data: typeof input) =>
+      request("POST", "/discovery/shared-service/bookings", userId, data);
+    expect((await send({ ...input, serviceQuantities: "51" })).statusCode).toBe(
+      409,
+    );
+    const booked = await send(input);
+    expect(booked.statusCode, booked.body).toBe(201);
+    expect((await send(input)).json().id).toBe(booked.json().id);
+    expect((await send({ ...input, serviceQuantities: "49" })).statusCode).toBe(
+      409,
+    );
+    expect(
+      (
+        await db.appointment.findUniqueOrThrow({
+          where: { id: booked.json().id },
+        })
+      ).bookedServiceLines,
+    ).toEqual(row.bookedServiceLines);
   });
 });

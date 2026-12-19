@@ -1,9 +1,20 @@
+import { useOpeningRead } from "./Comparisons";
+import { visibleB2BRecords } from "./b2b-workspace-view";
 import { PurchaseReceipt } from "./PurchaseReceipt";
+import { StudioIcon } from "./StudioIcon";
 import { useRef, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Image, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
+  b2bEstimate,
+  b2bPicture,
+  b2bCatalogSearchParams,
+  validateCatalogPage,
   b2bQuoteBelongsTo,
   verifyB2BQuoteReceipt,
+  b2bVariantLabel,
+  b2bQuoteVariantLabel,
+  b2bVariantKey,
+  verifyB2BRequestedVariant,
 } from "@beauty-platform/types";
 import type {
   B2BProduct,
@@ -37,26 +48,36 @@ const statusNames = {
 export function BusinessB2B({
   api,
   businessId,
-  busy,
+  busy: parentBusy,
   run,
-  onShowQuote,
+  onShowDetails,
   onOpenInventory,
-  restockQuery,
+  restockNeed,
 }: {
   api: MvpApiClient;
   businessId: string;
   busy: boolean;
-  onShowQuote: () => void;
+  onShowDetails: () => void;
   onOpenInventory: () => void;
-  restockQuery?: string;
+  restockNeed?: { query: string; unit: B2BProduct["unit"] };
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
+  const firstSearch = useOpeningRead(() => search());
+  const busy = parentBusy || firstSearch === "loading";
   const styles = useStyles();
   const palette = useOrzellPalette();
   const [section, setSection] = useState<"catalog" | "quotes" | "profile">(
     "catalog",
   );
-  const [query, setQuery] = useState(restockQuery ?? "");
+  const [query, setQuery] = useState(restockNeed?.query ?? "");
+  const [searchMode, setSearchMode] = useState<"supplier" | "product">(
+    restockNeed ? "product" : "supplier",
+  );
+  const [catalogFilter, setCatalogFilter] = useState({
+    query: restockNeed?.query ?? "",
+    mode: restockNeed ? ("product" as const) : ("supplier" as const),
+    unit: restockNeed?.unit,
+  });
   const [suppliers, setSuppliers] = useState<B2BSupplier[]>([]);
   const [supplierCursor, setSupplierCursor] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
@@ -65,12 +86,19 @@ export function BusinessB2B({
   const [productCursor, setProductCursor] = useState<string | null>(null);
   const [product, setProduct] = useState<B2BProduct | null>(null);
   const [quantity, setQuantity] = useState("");
+  const estimate = product && b2bEstimate(product, quantity);
+  const [gridWidth, setGridWidth] = useState(0);
+  const [failedImages, setFailedImages] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const columns = !product && gridWidth >= 286 ? 2 : 1;
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [quotes, setQuotes] = useState<B2BQuote[]>([]);
   const [quoteCursor, setQuoteCursor] = useState<string | null>(null);
   const [quoteSide, setQuoteSide] = useState<B2BQuoteSide>("BUYER");
   const [quotesLoaded, setQuotesLoaded] = useState(false);
+  const [ordersOnly, setOrdersOnly] = useState(false);
   const [quote, setQuote] = useState<B2BQuote | null>(null);
   const [replyPrice, setReplyPrice] = useState("");
   const [replyCurrency, setReplyCurrency] = useState("");
@@ -135,7 +163,8 @@ export function BusinessB2B({
     setReplyCurrency("");
     setReplyNote("");
     setSection("quotes");
-    onShowQuote();
+    setOrdersOnly(!!receipt.orderRecordedAt);
+    onShowDetails();
   }
   async function loadQuotes(side: B2BQuoteSide, more = false) {
     const page = await api.request<ProductPage<B2BQuote>>(
@@ -160,9 +189,18 @@ export function BusinessB2B({
     setReplyNote("");
   }
   async function search(more = false) {
-    const page = await api.request<ProductPage<B2BSupplier>>(
-      `${base}/suppliers?${restockQuery ? "productQuery" : "query"}=${encodeURIComponent(query.trim())}${more && supplierCursor ? `&after=${encodeURIComponent(supplierCursor)}` : ""}`,
+    const filter = more
+      ? catalogFilter
+      : { query, mode: searchMode, unit: restockNeed?.unit };
+    const params = b2bCatalogSearchParams(
+      filter,
+      "suppliers",
+      more ? supplierCursor : null,
     );
+    const page = await api.request<ProductPage<B2BSupplier>>(
+      `${base}/suppliers?${params}`,
+    );
+    validateCatalogPage(page, "suppliers", more ? supplierCursor : null);
     setSuppliers(
       more
         ? [
@@ -174,6 +212,7 @@ export function BusinessB2B({
         : page.items,
     );
     setSupplierCursor(page.nextCursor);
+    setCatalogFilter(filter);
     setSearched(true);
     if (!more) {
       setSupplier(null);
@@ -184,12 +223,15 @@ export function BusinessB2B({
     }
   }
   async function loadProducts(selected: B2BSupplier, more = false) {
-    const params = new URLSearchParams();
-    if (more && productCursor) params.set("after", productCursor);
-    if (restockQuery) params.set("productQuery", query.trim());
+    const params = b2bCatalogSearchParams(
+      catalogFilter,
+      "products",
+      more ? productCursor : null,
+    );
     const page = await api.request<ProductPage<B2BProduct>>(
       `${base}/suppliers/${selected.id}/products?${params}`,
     );
+    validateCatalogPage(page, "products", more ? productCursor : null);
     setSupplier(selected);
     setProducts(
       more
@@ -206,15 +248,16 @@ export function BusinessB2B({
       setProduct(null);
       setQuantity("");
       setNote("");
+      onShowDetails();
     }
   }
   return (
     <View style={styles.panel}>
-      <Text style={styles.title}>Tedarikçiler ve B2B</Text>
+      <Text accessibilityRole="header" style={styles.title}>
+        B2B Merkezi
+      </Text>
       <Text style={styles.body}>
-        Markalar, üreticiler, distribütörler ve toptancılarla bağlantı kur. Bu
-        bölümdeki talep ve fiyat yanıtları sipariş, ödeme veya stok rezervasyonu
-        oluşturmaz.
+        Tedarik, teklif ve siparişlerini tek yerden yönet.
       </Text>
       {!!message && (
         <Text accessibilityRole="alert" style={styles.body}>
@@ -224,122 +267,327 @@ export function BusinessB2B({
       <View accessibilityRole="tablist" style={styles.sections}>
         {(
           [
-            ["catalog", "Tedarikçi bul"],
-            ["quotes", "Teklifler ve siparişler"],
-            ["profile", "Firma profilim"],
+            ["catalog", "Pazar", "discover"],
+            ["quotes", "Teklifler", "inventory"],
+            ["orders", "Siparişler", "bookings"],
+            ["profile", "Firma profilim", "customers"],
           ] as const
-        ).map(([value, label]) => (
+        ).map(([value, label, icon]) => (
           <Pressable
             key={value}
             accessibilityRole="tab"
-            accessibilityState={{ selected: section === value }}
+            accessibilityState={{
+              selected:
+                value === "orders"
+                  ? section === "quotes" && ordersOnly
+                  : section === value && (value !== "quotes" || !ordersOnly),
+            }}
             disabled={busy}
-            style={[styles.card, section === value && styles.selected]}
+            style={[
+              styles.sectionTile,
+              (value === "orders"
+                ? section === "quotes" && ordersOnly
+                : section === value && (value !== "quotes" || !ordersOnly)) &&
+                styles.selected,
+            ]}
             onPress={() => {
-              setSection(value);
-              if (value === "quotes" && !quotesLoaded && !quote)
-                void run(() => loadQuotes("BUYER"));
+              setSection(value === "orders" ? "quotes" : value);
+              if (value === "orders" || value === "quotes") {
+                setOrdersOnly(value === "orders");
+                if (!quotesLoaded && !quote)
+                  void run(() => loadQuotes("BUYER"));
+              }
             }}
           >
-            <Text style={styles.body}>{label}</Text>
+            <StudioIcon name={icon} size={24} />
+            <Text style={styles.tileLabel}>{label}</Text>
           </Pressable>
         ))}
       </View>
       {section === "catalog" && (
         <>
-          <View style={styles.card}>
-            <Text style={styles.heading}>Tedarikçi bul</Text>
-            {field(
-              restockQuery
-                ? "Ürün adı veya stok kodu"
-                : "Tedarikçi veya marka ara",
-              query,
-              (value) => {
-                setQuery(value);
-                setSuppliers([]);
-                setSearched(false);
-                setSupplierCursor(null);
-                setSupplier(null);
-                setProducts([]);
-                setProduct(null);
-                setQuantity("");
-                setNote("");
-              },
-              120,
-            )}
-            {button("Tedarikçileri ara", () => search())}
-            {searched && !suppliers.length && (
-              <Text style={styles.body}>
-                Aramana uygun açık tedarikçi profili yok.
-              </Text>
-            )}
-            {suppliers.map((s) => (
-              <View key={s.id} style={styles.card}>
-                <Text style={styles.heading}>{s.name}</Text>
-                <Text style={styles.body}>
-                  {kinds[s.supplierProfile.kind]} ·{" "}
-                  {s.isVerified
-                    ? "Doğrulanmış işletme"
-                    : "İşletme doğrulaması bekliyor"}
-                </Text>
-                <Text style={styles.body}>{s.supplierProfile.description}</Text>
-                {button(`${s.name} B2B ürünlerini gör`, () => loadProducts(s))}
-              </View>
-            ))}
-            {!!supplierCursor &&
-              button("Diğer tedarikçileri yükle", () => search(true))}
-          </View>
-          {supplier && (
+          {!supplier && (
             <View style={styles.card}>
-              <Text style={styles.heading}>{supplier.name} · Ürünler</Text>
-              {!products.length && (
+              <Text accessibilityRole="header" style={styles.heading}>
+                Tedarikçi bul
+              </Text>
+              {!restockNeed && (
+                <View style={styles.sections}>
+                  {(["supplier", "product"] as const).map((mode) => (
+                    <Pressable
+                      key={mode}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: searchMode === mode }}
+                      disabled={busy}
+                      style={[
+                        styles.filter,
+                        searchMode === mode && styles.selected,
+                      ]}
+                      onPress={() => {
+                        if (mode === searchMode) return;
+                        setSearchMode(mode);
+                        setSuppliers([]);
+                        setSearched(false);
+                        setSupplierCursor(null);
+                        setSupplier(null);
+                        setProducts([]);
+                        setProduct(null);
+                        setQuantity("");
+                        setNote("");
+                      }}
+                    >
+                      <Text style={styles.tileLabel}>
+                        {mode === "supplier" ? "Tedarikçi" : "Ürün / SKU"}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+              {field(
+                searchMode === "product"
+                  ? "Ürün adı veya stok kodu"
+                  : "Tedarikçi adı",
+                query,
+                (value) => {
+                  setQuery(value);
+                  setSuppliers([]);
+                  setSearched(false);
+                  setSupplierCursor(null);
+                  setSupplier(null);
+                  setProducts([]);
+                  setProduct(null);
+                  setQuantity("");
+                  setNote("");
+                },
+                120,
+              )}
+              {restockNeed && (
                 <Text style={styles.body}>
-                  Tedarikçi henüz B2B ürünü yayımlamadı.
+                  Stok birimi · {units[restockNeed.unit]}
                 </Text>
               )}
-              {products.map((p) => (
-                <Pressable
-                  key={p.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${p.name} için teklif iste`}
-                  aria-pressed={product?.id === p.id}
-                  accessibilityState={{
-                    selected: product?.id === p.id,
-                    disabled: busy,
-                  }}
-                  disabled={busy}
-                  style={[styles.card, product?.id === p.id && styles.selected]}
-                  onPress={() => {
-                    setProduct(p);
-                    setQuantity("");
-                    setNote("");
-                  }}
-                >
-                  <Text style={styles.heading}>{p.name}</Text>
+              {firstSearch === "loading" && (
+                <Text accessibilityLiveRegion="polite">
+                  Uygun tedarikçiler aranıyor…
+                </Text>
+              )}
+              {firstSearch === "failed" && !searched && (
+                <Text accessibilityRole="alert">
+                  Tedarikçiler alınamadı. Tekrar arayabilirsin.
+                </Text>
+              )}
+              {button("Tedarikçileri ara", () => search())}
+              {searched && !suppliers.length && (
+                <Text style={styles.body}>
+                  Aramana uygun açık tedarikçi profili yok.
+                </Text>
+              )}
+              {!supplier &&
+                suppliers.map((s) => (
+                  <View key={s.id} style={styles.card}>
+                    <View style={styles.identity}>
+                      <View style={styles.symbol}>
+                        <StudioIcon name="customers" />
+                      </View>
+                      <View style={styles.identityText}>
+                        <Text style={styles.heading}>{s.name}</Text>
+                        <Text style={styles.body}>
+                          {kinds[s.supplierProfile.kind]} ·{" "}
+                          {s.isVerified
+                            ? "Doğrulanmış işletme"
+                            : "Doğrulama bekliyor"}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.body}>
+                      {s.supplierProfile.description}
+                    </Text>
+                    {button(`${s.name} B2B ürünlerini gör`, () =>
+                      loadProducts(s),
+                    )}
+                  </View>
+                ))}
+              {!supplier &&
+                !!supplierCursor &&
+                button("Diğer tedarikçileri yükle", () => search(true))}
+            </View>
+          )}
+          {supplier && (
+            <View style={styles.card}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                style={styles.filter}
+                onPress={() => {
+                  setSupplier(null);
+                  setProducts([]);
+                  setProduct(null);
+                  setQuantity("");
+                  setNote("");
+                }}
+              >
+                <Text style={styles.tileLabel}>Tedarikçi listesine dön</Text>
+              </Pressable>
+              <Text accessibilityRole="header" style={styles.heading}>
+                {supplier.name} · Ürünler
+              </Text>
+              {!!catalogFilter.query.trim() &&
+                catalogFilter.mode === "product" && (
                   <Text style={styles.body}>
-                    {p.brand ? `${p.brand} · ` : ""}
-                    {p.sku} · {units[p.unit]}
+                    Aranan ürün · {catalogFilter.query.trim()}
                   </Text>
-                  <Text style={styles.price}>
-                    Katalog fiyatı: {formatPrice(p.price, p.currency)}
-                  </Text>
-                </Pressable>
-              ))}
-              {!!productCursor &&
+                )}
+              {!products.length && (
+                <Text style={styles.body}>
+                  Bu aramaya uygun B2B ürünü bulunamadı.
+                </Text>
+              )}
+              <View
+                onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                }}
+              >
+                {(product ? [product] : products).map((p) => {
+                  const uri = b2bPicture(p.b2bThumbnail);
+                  return (
+                    <Pressable
+                      key={p.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        p.name +
+                        " · " +
+                        b2bVariantLabel(p) +
+                        " · " +
+                        formatPrice(p.price, p.currency) +
+                        " / " +
+                        units[p.unit] +
+                        " · " +
+                        (product ? "Seçildi" : "Teklif iste")
+                      }
+                      accessibilityState={{
+                        selected: !!product,
+                        disabled: busy || !!product,
+                      }}
+                      disabled={busy || !!product}
+                      onPress={() => {
+                        setProduct(p);
+                        setQuantity("");
+                        setNote("");
+                        setMessage("");
+                        onShowDetails();
+                      }}
+                      style={[
+                        styles.card,
+                        {
+                          width: columns === 2 ? "48.5%" : "100%",
+                          padding: 10,
+                          marginBottom: 10,
+                          gap: 5,
+                        },
+                        !!product && styles.selected,
+                      ]}
+                    >
+                      {uri && !failedImages.has(p.id) ? (
+                        <Image
+                          accessible={false}
+                          source={{ uri }}
+                          resizeMode="contain"
+                          style={{
+                            height: product ? 104 : 124,
+                            width: "100%",
+                            borderRadius: 12,
+                            backgroundColor: palette.surface,
+                          }}
+                          onError={() =>
+                            setFailedImages((current) =>
+                              new Set(current).add(p.id),
+                            )
+                          }
+                        />
+                      ) : (
+                        <View
+                          style={[
+                            styles.symbol,
+                            { width: "100%", height: product ? 56 : 124 },
+                          ]}
+                        >
+                          <StudioIcon name="inventory" size={28} />
+                        </View>
+                      )}
+                      <Text
+                        style={styles.heading}
+                        numberOfLines={product ? undefined : 2}
+                      >
+                        {p.name}
+                      </Text>
+                      <Text
+                        style={styles.body}
+                        numberOfLines={product ? undefined : 2}
+                      >
+                        {b2bVariantLabel(p)}
+                      </Text>
+                      {!!p.description && (
+                        <Text
+                          style={styles.body}
+                          numberOfLines={product ? undefined : 2}
+                        >
+                          {p.description}
+                        </Text>
+                      )}
+                      <Text style={[styles.price, { marginTop: "auto" }]}>
+                        {formatPrice(p.price, p.currency)} / {units[p.unit]}
+                      </Text>
+                      {!product && (
+                        <View
+                          style={{
+                            borderRadius: 12,
+                            backgroundColor: palette.raised,
+                            paddingVertical: 11,
+                            marginTop: 4,
+                          }}
+                        >
+                          <Text style={styles.tileLabel}>Teklif iste ›</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {!product &&
+                !!productCursor &&
                 button("Diğer B2B ürünlerini yükle", () =>
                   loadProducts(supplier, true),
                 )}
+              {product &&
+                button("Ürün listesine dön", async () => {
+                  setProduct(null);
+                  setQuantity("");
+                  setNote("");
+                })}
               {product && (
                 <>
                   <Text style={styles.body}>
-                    Talep miktarı ve ürün bilgisi tedarikçiye uygulama içinde
-                    iletilir.
+                    Talep yalnızca fiyat teklifi ister; ödeme veya stok
+                    rezervasyonu oluşturmaz.
                   </Text>
                   {field(
                     `Talep miktarı (${units[product.unit]})`,
                     quantity,
                     setQuantity,
                     30,
+                  )}
+                  {estimate && (
+                    <View accessibilityLiveRegion="polite">
+                      <Text style={styles.price}>
+                        Tahmini katalog tutarı · {estimate}
+                      </Text>
+                      <Text style={styles.body}>
+                        Kesin fiyatı tedarikçi teklifinde belirtir.
+                      </Text>
+                    </View>
                   )}
                   {field("Tedarikçiye not", note, setNote)}
                   {button("Teklif talebini gönder", async () => {
@@ -359,6 +607,7 @@ export function BusinessB2B({
                       supplierBusinessId: supplier.id,
                       productId: product.id,
                       quantity: amount,
+                      expectedVariant: b2bVariantKey(product),
                       note: note.trim(),
                     };
                     const receipt = await api.request<B2BQuote>(
@@ -373,6 +622,7 @@ export function BusinessB2B({
                       supplierBusinessId: supplier.id,
                       productId: product.id,
                     });
+                    verifyB2BRequestedVariant(receipt, product);
                     keys.current.delete(JSON.stringify(payload));
                     setProduct(null);
                     setQuantity("");
@@ -390,7 +640,15 @@ export function BusinessB2B({
       )}
       {section === "quotes" && (
         <View style={styles.card}>
-          <Text style={styles.heading}>Teklifler ve siparişler</Text>
+          <Text style={styles.heading}>
+            {ordersOnly ? "Siparişler" : "Teklifler ve siparişler"}
+          </Text>
+          {ordersOnly && quotesLoaded && (
+            <Text style={styles.body}>
+              {visibleB2BRecords(quotes, true).length} kayıtlı sipariş
+              {quoteCursor ? " · yüklenen kayıtlar" : ""}
+            </Text>
+          )}
           {quotesLoaded && (
             <Text style={styles.body}>
               {quoteSide === "BUYER"
@@ -399,7 +657,7 @@ export function BusinessB2B({
               {quotes.length ? "" : " · Henüz kayıt yok"}
             </Text>
           )}
-          {quotesLoaded && quotes.length > 0 && (
+          {!ordersOnly && quotesLoaded && quotes.length > 0 && (
             <View style={styles.card}>
               <Text style={styles.heading}>
                 {quotes.filter((x) => x.status === "REQUESTED").length} yanıt
@@ -411,7 +669,12 @@ export function BusinessB2B({
                     (x) => x.status === "QUOTED" && !x.orderRecordedAt,
                   ).length
                 }{" "}
-                fiyat geldi · {quotes.filter((x) => x.orderRecordedAt).length}{" "}
+                fiyat geldi ·{" "}
+                {
+                  quotes.filter(
+                    (x) => x.orderRecordedAt && x.status === "QUOTED",
+                  ).length
+                }{" "}
                 sipariş{quoteCursor ? " · yüklenenler" : ""}
               </Text>
             </View>
@@ -420,7 +683,13 @@ export function BusinessB2B({
           {button("Gelen talepler", () => loadQuotes("SUPPLIER"))}
           {quote && (
             <View style={styles.card}>
+              {ordersOnly && !quote.orderRecordedAt && (
+                <Text style={styles.body}>
+                  Açık teklif işlemi · Mevcut işlem ayrıntıları korunuyor.
+                </Text>
+              )}
               <Text style={styles.heading}>{quote.productName} · Talep</Text>
+              <Text style={styles.body}>{b2bQuoteVariantLabel(quote)}</Text>
               <Text style={styles.body}>
                 {quote.quantity} {units[quote.unit]} ·{" "}
                 {statusNames[quote.status]}
@@ -543,17 +812,17 @@ export function BusinessB2B({
               )}
             </View>
           )}
-          {quotes.map((q, i) => (
+          {visibleB2BRecords(quotes, ordersOnly).map((q, i) => (
             <Pressable
               key={q.id}
               accessibilityRole="button"
-              accessibilityLabel={`${i + 1}. ${q.productName} talebini aç`}
+              accessibilityLabel={`${i + 1}. ${q.productName} · ${b2bQuoteVariantLabel(q)} talebini aç`}
               aria-pressed={quote?.id === q.id}
               disabled={busy}
               style={[styles.card, quote?.id === q.id && styles.selected]}
               onPress={() => {
                 setQuote(q);
-                onShowQuote();
+                onShowDetails();
                 setReplyPrice("");
                 setReplyCurrency("");
                 setReplyNote("");
@@ -563,6 +832,7 @@ export function BusinessB2B({
                 {q.orderRecordedAt ? "Sipariş · " : ""}
                 {q.productName}
               </Text>
+              <Text style={styles.body}>{b2bQuoteVariantLabel(q)}</Text>
               <Text style={styles.body}>
                 {q.buyer.name} → {q.supplier.name}
               </Text>
@@ -572,8 +842,11 @@ export function BusinessB2B({
             </Pressable>
           ))}
           {!!quoteCursor &&
-            button("Diğer teklif taleplerini yükle", () =>
-              loadQuotes(quoteSide, true),
+            button(
+              ordersOnly
+                ? "Daha eski kayıtları tara"
+                : "Diğer teklif taleplerini yükle",
+              () => loadQuotes(quoteSide, true),
             )}
         </View>
       )}
@@ -653,6 +926,45 @@ const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
     panel: { gap: 16 },
     sections: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    sectionTile: {
+      flex: 1,
+      minWidth: 70,
+      minHeight: 78,
+      padding: 10,
+      gap: 7,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.field,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 16,
+    },
+    filter: {
+      flex: 1,
+      minHeight: 48,
+      padding: 8,
+      justifyContent: "center",
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 12,
+      backgroundColor: palette.raised,
+    },
+    tileLabel: {
+      color: palette.text,
+      fontSize: 13,
+      fontWeight: "600",
+      textAlign: "center",
+    },
+    identity: { flexDirection: "row", alignItems: "center", gap: 12 },
+    identityText: { flex: 1, minWidth: 0 },
+    symbol: {
+      width: 48,
+      height: 48,
+      borderRadius: 14,
+      backgroundColor: palette.raised,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     title: { color: palette.text, fontSize: 25, fontWeight: "600" },
     heading: {
       color: palette.text,

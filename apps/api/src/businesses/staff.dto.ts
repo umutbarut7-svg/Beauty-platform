@@ -1,4 +1,6 @@
 import {
+  ArrayUnique,
+  ValidateIf,
   ArrayMaxSize,
   IsArray,
   IsBoolean,
@@ -34,6 +36,20 @@ export class CreateStaffDto {
 }
 
 export class UpdateStaffDto {
+  @ValidateIf((_o, v) => v !== undefined && v !== null)
+  @IsString()
+  @MaxLength(300)
+  publicAvatarUrl?: string | null;
+  @IsOptional() @IsBoolean() avatarPublicationApproved?: boolean;
+
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayMaxSize(6)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @MaxLength(300, { each: true })
+  portfolioLinks?: string[];
+  @IsOptional() @IsBoolean() publicationApproved?: boolean;
   @IsOptional() @IsString() userId?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) firstName?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) lastName?: string;

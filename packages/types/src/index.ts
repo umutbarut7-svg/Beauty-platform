@@ -1,3 +1,4 @@
+import type { GoogleRating } from "./google-places.js";
 /** A lightweight response shared by platform health checks. */
 export interface HealthStatus {
   readonly service: string;
@@ -156,7 +157,13 @@ export interface DiscoveryIntent extends DiscoverySearchQuery {
   customerId?: string;
   attributes?: Readonly<Record<string, string | number | boolean>>;
 }
+export * as portfolio from "./portfolio.js";
+export * as bookingBasket from "./booking-basket.js";
+export * as storefront from "./storefront.js";
 export interface PublicBusinessSummary {
+  coverImageUrl?: string | null;
+  latitude?: number;
+  longitude?: number;
   businessId: string;
   name: string;
   slug: string;
@@ -176,7 +183,9 @@ export interface PublicBusinessSummary {
     id: string;
     displayName: string;
     title: string | null;
+    portfolioLinks?: string[];
     completedAppointments: number;
+    staffRating?: { average: number; count: number };
     expertiseScore: number | null;
   }>;
   rating: { average: number; count: number } | null;
@@ -188,6 +197,7 @@ export interface PublicBusinessSummary {
   resultProbability: number | null;
 }
 export interface DiscoverySearchResult extends PublicBusinessSummary {
+  googleRating?: GoogleRating;
   ranking: { score: number; matchedSignals: readonly string[] };
 }
 export interface DiscoverySearchResponse {
@@ -281,6 +291,7 @@ export * from "./appointment-materials.js";
 export * from "./mvp-b2b.js";
 
 export * as financialCash from "./finance/financial-cash.js";
+export * as ticketDesk from "./finance/ticket-desk.js";
 export * as dailyClose from "./finance/daily-close.js";
 export * as financialReconciliation from "./finance/financial-reconciliation.js";
 export * as financialForecast from "./finance/financial-forecast.js";
@@ -293,9 +304,14 @@ export * as recoveryReview from "./finance/recovery-review.js";
 export * as businessCustomers from "./business-customers.js";
 export * as businessInventory from "./business-inventory.js";
 
+export * from "./appointment-consultation.js";
 export * as businessAppointments from "./business-appointments.js";
 
 export { parseProductRows } from "./product-import.js";
+export {
+  normalizeProductVariant,
+  productVariantLabel,
+} from "./product-variant.js";
 
 export * as businessSchedule from "./business-schedule.js";
 
@@ -331,11 +347,15 @@ export * from "./assistant/assistant-prompts.js";
 export * as businessGrowth from "./growth/business-growth.js";
 
 export * as serviceMatch from "./service-match.js";
+export { discoverySearchKey } from "./discovery-search-key.js";
 
 export {
   parsePassportPage,
   appendPassportPage,
   passportServiceName,
+  passportVisitDate,
+  passportUsedProducts,
+  passportProductNames,
   type PassportEntry,
 } from "./passport-page.js";
 export * as customerPanel from "./customer-panel.js";
@@ -385,3 +405,43 @@ export {
   askAssistantServiceMatch,
 } from "./assistant/assistant-service-match.js";
 export * from "./daily-workspace.js";
+export * as productOrders from "./product-orders.js";
+
+export * as salonImport from "./salon-import.js";
+export * as businessWeek from "./business-week.js";
+export * from "./customer-formulas.js";
+
+export * from "./material-corrections.js";
+export * from "./material-correction-review.js";
+
+export * from "./visual-findings.js";
+export * from "./desired-look-comparison.js";
+export * from "./desired-look-read.js";
+export * from "./visual-expert-review.js";
+
+export * from "./visual-report-read.js";
+export * from "./visual-progress-comparison.js";
+export * from "./visual-expert-read.js";
+export * from "./visual-readiness.js";
+export * from "./visual-session-scope.js";
+export * from "./visual-session-guard.js";
+export * from "./visual-upload-consent.js";
+export * from "./visual-admission.js";
+export * from "./visual-photo-preparation.js";
+export * from "./visual-history-read.js";
+
+export * from "./visual-self-analysis.js";
+
+export * from "./visual-permission-center.js";
+
+export * from "./new-product-draft.js";
+
+export * from "./desired-look-write.js";
+
+export * from "./supply-count.js";
+export * from "./opening-confirmation.js";
+
+export { todayIso, bookingDateError } from "./calendar-date.js";
+export * as privateCare from "./private-care.js";
+
+export { retailBarcode } from "./retail-barcode.js";

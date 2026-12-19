@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   parseProduct,
+  stockLevel,
+  summarizeStockMovements,
   readMovements,
+  readRecentMovements,
   readProducts,
   editProduct,
   prepareStockMovement,
@@ -73,6 +76,41 @@ describe("shared scoped inventory and CRM notes", () => {
     await expect(readMovements({ request }, "a", "p")).rejects.toThrow("scope");
     expect(request.mock.calls[0]).toEqual([
       "/businesses/a/products/p/movements/page",
+    ]);
+  });
+  it("loads a bounded scoped recent ledger without copying costs or invalid balances", async () => {
+    const row = {
+      ...movement,
+      quantityBefore: "1.25",
+      labelSource: "CAPTURED",
+      product: { id: "p", name: "Şampuan", sku: "SKU", unit: "ML" },
+      unitCost: "123",
+      costCurrency: "TRY",
+    };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ businessId: "a", items: [row] })
+      .mockResolvedValueOnce({ businessId: "b", items: [row] })
+      .mockResolvedValueOnce({
+        businessId: "a",
+        items: [{ ...row, quantityBefore: "1" }],
+      })
+      .mockResolvedValueOnce({ businessId: "a", items: [row, row] })
+      .mockResolvedValueOnce({
+        businessId: "a",
+        items: [{ ...row, product: { ...row.product, id: "foreign" } }],
+      });
+    const result = await readRecentMovements({ request }, "a");
+    expect(result[0]).toMatchObject({
+      product: { id: "p" },
+      quantityBefore: "1.25",
+      quantityAfter: "1.125",
+    });
+    expect(JSON.stringify(result)).not.toMatch(/unitCost|costCurrency/);
+    for (let i = 0; i < 4; i++)
+      await expect(readRecentMovements({ request }, "a")).rejects.toThrow();
+    expect(request.mock.calls[0]).toEqual([
+      "/businesses/a/products/movements/recent",
     ]);
   });
   it("rejects foreign customer notes", async () => {
@@ -273,4 +311,105 @@ describe("confirmed stock movements", () => {
       "scope",
     );
   });
+});
+
+describe("shared inventory card quantities", () => {
+  it("classifies active, depleted, critically low and inactive stock exactly", () => {
+    const scoped = parseProduct(product, "a");
+    expect(stockLevel(scoped)).toEqual({
+      status: "low",
+      restock: true,
+      shortage: "0.875",
+    });
+    expect(
+      stockLevel({ ...scoped, stockQuantity: "0", lowStockThreshold: "0" }),
+    ).toEqual({ status: "empty", restock: true, shortage: "0" });
+    expect(stockLevel({ ...scoped, stockQuantity: "2" })).toEqual({
+      status: "low",
+      restock: true,
+      shortage: "0",
+    });
+    expect(
+      stockLevel({
+        ...scoped,
+        stockQuantity: "1000000000000000.001",
+        lowStockThreshold: "1000000000000000",
+      }),
+    ).toEqual({ status: "available", restock: false, shortage: "0" });
+    expect(stockLevel({ ...scoped, isActive: false }).restock).toBe(false);
+  });
+  it("adds only loaded unique movements using exact quantities", () => {
+    const rows = [
+      {
+        ...movement,
+        id: "opening",
+        direction: "IN" as const,
+        quantity: "215",
+        quantityAfter: "215",
+      },
+      {
+        ...movement,
+        id: "use",
+        direction: "OUT" as const,
+        quantity: "45",
+        quantityAfter: "170",
+      },
+      {
+        ...movement,
+        id: "use",
+        direction: "OUT" as const,
+        quantity: "45",
+        quantityAfter: "170",
+      },
+      {
+        ...movement,
+        id: "partial",
+        direction: "OUT" as const,
+        quantity: "0.125",
+        quantityAfter: "169.875",
+      },
+    ];
+    expect(summarizeStockMovements(rows)).toEqual({
+      incoming: "215",
+      outgoing: "45.125",
+    });
+    expect(summarizeStockMovements([])).toEqual({
+      incoming: "0",
+      outgoing: "0",
+    });
+  });
+});
+
+it("looks up the exact SKU across the tenant catalogue without losing leading zeros", async () => {
+  const { readProductBySku } = await import("./business-inventory.js");
+  const sku = "0123456789012";
+  const item = { ...product, sku, isActive: false };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ businessId: "a", sku, product: item })
+    .mockResolvedValueOnce({ businessId: "a", sku, product: null });
+  await expect(
+    readProductBySku({ request }, "a", " " + sku + " "),
+  ).resolves.toMatchObject({
+    id: "p",
+    sku,
+    isActive: false,
+  });
+  await expect(readProductBySku({ request }, "a", sku)).resolves.toBeNull();
+  expect(request.mock.calls).toEqual([
+    ["/businesses/a/products/lookup?sku=" + sku],
+    ["/businesses/a/products/lookup?sku=" + sku],
+  ]);
+  for (const invalid of [
+    { businessId: "b", sku, product: null },
+    { businessId: "a", sku: "other", product: null },
+    { businessId: "a", sku, product: { ...item, businessId: "b" } },
+    { businessId: "a", sku, product: { ...item, sku: "other" } },
+  ]) {
+    request.mockResolvedValueOnce(invalid);
+    await expect(readProductBySku({ request }, "a", sku)).rejects.toThrow();
+  }
+  request.mockClear();
+  await expect(readProductBySku({ request }, "a", "../x")).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
 });

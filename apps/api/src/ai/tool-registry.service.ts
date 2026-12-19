@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { validate } from "class-validator";
+import { GrowthService } from "../growth/growth.service.js";
 import { InventoryService } from "../inventory/inventory.service.js";
 import { MonetizationService } from "../monetization/monetization.service.js";
 import { DiscoveryService } from "../discovery/discovery.service.js";
@@ -32,6 +33,7 @@ export class ToolRegistry {
     @Inject(PRISMA_SERVICE) db: PrismaService,
     inventory: InventoryService,
     monetization: MonetizationService,
+    growth: GrowthService,
   ) {
     const ownCustomerId = async (
       value: unknown,
@@ -78,6 +80,7 @@ export class ToolRegistry {
           "businessId",
           "locationId",
           "city",
+          "verifiedOnly",
           "district",
           "latitude",
           "longitude",
@@ -307,6 +310,46 @@ export class ToolRegistry {
             }),
           };
         },
+      ),
+      this.tool(
+        "financial.daily_close_status",
+        "READ",
+        false,
+        [],
+        async (_i, c) => {
+          const report: {
+            day: string;
+            shifts: {
+              closedAt: string | null;
+              closingVarianceMinor: string | null;
+            }[];
+            totals: { operatingExpenseMinor: string }[];
+          } = await monetization.dailyClose(c.user, c.businessId);
+          let open = 0;
+          let balanced = 0;
+          let discrepancy = 0;
+          for (const shift of report.shifts) {
+            if (!shift.closedAt) open++;
+            else if (shift.closingVarianceMinor === "0") balanced++;
+            else discrepancy++;
+          }
+          return {
+            day: report.day,
+            open,
+            balanced,
+            discrepancy,
+            netExpenseRecorded: report.totals.some(
+              (total) => total.operatingExpenseMinor !== "0",
+            ),
+          };
+        },
+      ),
+      this.tool(
+        "growth.completed_booking_summary",
+        "READ",
+        false,
+        [],
+        (_i, c) => growth.completedBookingSummary(c.user, c.businessId),
       ),
       this.tool("business_intelligence.metrics", "READ", false, [], (_i, c) =>
         businessIntelligence.metrics(c.user, c.businessId),

@@ -4,6 +4,7 @@ export interface SearchCandidate {
   name: string;
   slug: string;
   description: string | null;
+  coverImageUrl?: string | null;
   logoUrl: string | null;
   city: string | null;
   timezone?: string;
@@ -31,9 +32,12 @@ export interface SearchCandidate {
     id: string;
     displayName: string;
     title: string | null;
+    portfolioLinks?: string[];
     serviceIds: string[];
+    staffRating?: { average: number; count: number };
     completedAppointments: number;
   }[];
+  ratingsHidden?: boolean;
   ratings: number[];
   nextAvailabilityAt: string | null;
   availableStaffIds: string[];

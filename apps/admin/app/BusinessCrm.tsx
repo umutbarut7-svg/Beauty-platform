@@ -1,14 +1,22 @@
 "use client";
 import { useFirstRead, Glyph } from "./DailyBoard";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   businessCustomers as crm,
+  readCustomerFormulas,
+  formulaQuantityLabel,
+  type CustomerFormulaPage,
   type MvpApiClient,
 } from "@beauty-platform/types";
 type Props = {
   api: MvpApiClient;
   businessId: string;
   timezone: string;
+  canReadInventory?: boolean;
+  onStartVisit?: (customerId: string) => void;
+  onStartRetail?: (customerId: string) => void;
+  onOpenRetail?: (customerId: string, ticketId: string) => void;
+  entry?: { customerId: string; revision: number };
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 };
@@ -87,10 +95,117 @@ function describe(item: crm.CustomerActivityItem, zone: string) {
     time(item.startsAt, zone)
   );
 }
+
+function CustomerFormulaHistory({
+  api,
+  businessId,
+  customerId,
+  timezone,
+  busy,
+  run,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  customerId: string;
+  timezone: string;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const [formulas, setFormulas] = useState<CustomerFormulaPage>();
+
+  async function load(more = false) {
+    if (more && !formulas?.nextCursor) return;
+    const result = await readCustomerFormulas(
+      api,
+      businessId,
+      customerId,
+      more ? (formulas?.nextCursor ?? undefined) : undefined,
+    );
+    setFormulas((current) =>
+      more && current
+        ? {
+            ...result,
+            items: [
+              ...current.items,
+              ...result.items.filter(
+                (row) =>
+                  !current.items.some(
+                    (visit) => visit.appointmentId === row.appointmentId,
+                  ),
+              ),
+            ],
+          }
+        : result,
+    );
+  }
+  return (
+    <section aria-label="Müşteri boya formülü geçmişi">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void run(() => load())}
+      >
+        {formulas ? "Boya formüllerini yenile" : "Geçmiş boya formülleri"}
+      </button>
+      {formulas && (
+        <>
+          {!formulas.items.length && (
+            <p>Bu sayfada renk koduyla onaylanmış formül yok.</p>
+          )}
+          {formulas.items.map((visit) => (
+            <article key={visit.appointmentId}>
+              <h4>
+                {time(visit.startsAt, timezone)} · {status(visit.status)}
+              </h4>
+              {visit.staffName && <p>Uzman: {visit.staffName}</p>}
+              {visit.correctedAt && (
+                <p>Düzeltilmiş formül · {time(visit.correctedAt, timezone)}</p>
+              )}
+              {visit.services.map((group) => (
+                <div key={group.serviceId}>
+                  <h5>{group.serviceName}</h5>
+                  <ul>
+                    {group.items.map((line) => (
+                      <li key={line.productId}>
+                        {[
+                          line.productName,
+                          line.brand,
+                          line.colorCode ? "Renk " + line.colorCode : undefined,
+                          line.sku,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}{" "}
+                        · {formulaQuantityLabel(line)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </article>
+          ))}
+          {!!formulas.nextCursor && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(() => load(true))}
+            >
+              Daha eski formüller
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 export function BusinessCrm({
   api,
   businessId,
   timezone,
+  canReadInventory = false,
+  onStartVisit,
+  onStartRetail,
+  onOpenRetail,
+  entry,
   busy: parentBusy,
   run,
 }: Props) {
@@ -204,6 +319,20 @@ export function BusinessCrm({
   }
   const initial = useFirstRead(() => load(""));
   const busy = parentBusy || initial === "reading";
+  const openedEntry = useRef<number | null>(null);
+  // Preserve a potentially uncertain CRM write when switching from an agenda
+  // visit. Open the scoped profile only after initial read/pending resolution.
+  useEffect(() => {
+    if (
+      !entry ||
+      busy ||
+      pendingCreate ||
+      openedEntry.current === entry.revision
+    )
+      return;
+    openedEntry.current = entry.revision;
+    void run(() => open(entry.customerId));
+  }, [entry, busy, pendingCreate, run]);
   return (
     <section aria-label="Müşteri yönetimi">
       {initial === "failed" && !page && (
@@ -370,8 +499,9 @@ export function BusinessCrm({
             />
           </label>
           <p>
-            Telefon veya e-posta gerekir. Pazarlama izinleri açılmaz; yeni
-            platform hesabı oluşturulmaz.
+            Yalnız ad ile işletme CRM kaydı oluşturabilirsiniz. Soyad ve
+            iletişim isteğe bağlıdır; pazarlama izni veya platform hesabı
+            açılmaz.
           </p>
           <button
             type="button"
@@ -420,6 +550,15 @@ export function BusinessCrm({
                 </span>
                 <h4>{label(c)}</h4>
                 {c.phone && <p>{c.phone}</p>}
+                {c.fullSalonSource && (
+                  <p>
+                    Full Salon · {c.fullSalonSource.rowNumber}. kaynak satırı
+                    {!c.phone && c.fullSalonSource.originalPhone
+                      ? " · Kaynak telefon (inceleme): " +
+                        c.fullSalonSource.originalPhone
+                      : ""}
+                  </p>
+                )}
                 {btn("Müşteri kartını aç", () => open(c.id))}
               </article>
             ))}
@@ -438,7 +577,64 @@ export function BusinessCrm({
           <button type="button" disabled={busy} onClick={clearDetail}>
             Müşteri listesine dön
           </button>
-          <h4>{label(detail.customer)}</h4>
+          <div className="oz-crm-profile">
+            <span className="oz-initial" aria-hidden="true">
+              {label(detail.customer)
+                .trim()
+                .slice(0, 1)
+                .toLocaleUpperCase("tr-TR")}
+            </span>
+            <div>
+              <h3>{label(detail.customer)}</h3>
+              <p>
+                {[detail.customer.phone, detail.customer.email]
+                  .filter(Boolean)
+                  .join(" · ") || "İletişim bilgisi kayıtlı değil"}
+              </p>
+            </div>
+          </div>
+          {onStartRetail && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onStartRetail(detail.customer.id)}
+            >
+              Ürün adisyonu aç
+            </button>
+          )}
+          {onStartVisit && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onStartVisit(detail.customer.id)}
+            >
+              Yeni ziyaret / adisyon hazırlığı
+            </button>
+          )}
+          <div className="oz-crm-stats">
+            <div>
+              <small>Tamamlanan</small>
+              <strong>{detail.summary.completedAppointments}</strong>
+            </div>
+            <div>
+              <small>Yaklaşan</small>
+              <strong>{detail.summary.upcomingAppointments}</strong>
+            </div>
+            {detail.summary.lastVisitAt && (
+              <div>
+                <small>Son ziyaret</small>
+                <strong>{time(detail.summary.lastVisitAt, timezone)}</strong>
+              </div>
+            )}
+            {detail.summary.nextAppointmentAt && (
+              <div>
+                <small>Sonraki randevu</small>
+                <strong>
+                  {time(detail.summary.nextAppointmentAt, timezone)}
+                </strong>
+              </div>
+            )}
+          </div>
           {detail.customer.updatedAt && !nameEdit && (
             <button
               type="button"
@@ -485,11 +681,7 @@ export function BusinessCrm({
               </p>
               <button
                 type="button"
-                disabled={
-                  busy ||
-                  !nameEdit.firstName.trim() ||
-                  !nameEdit.lastName.trim()
-                }
+                disabled={busy || !nameEdit.firstName.trim()}
                 onClick={() => {
                   if (
                     !window.confirm("Müşteri adı ve soyadı değiştirilsin mi?")
@@ -645,20 +837,28 @@ export function BusinessCrm({
             <dd>{detail.customer.accountEmail ?? "—"}</dd>
             <dt>Alternatif e-posta</dt>
             <dd>{detail.customer.alternateEmail ?? "—"}</dd>
-            <dt>Tamamlanan randevu</dt>
-            <dd>{detail.summary.completedAppointments}</dd>
-            <dt>Yaklaşan randevu</dt>
-            <dd>{detail.summary.upcomingAppointments}</dd>
-            {detail.summary.lastVisitAt && (
+            {detail.customer.fullSalonSource && (
               <>
-                <dt>Son ziyaret</dt>
-                <dd>{time(detail.summary.lastVisitAt, timezone)}</dd>
-              </>
-            )}
-            {detail.summary.nextAppointmentAt && (
-              <>
-                <dt>Sonraki randevu</dt>
-                <dd>{time(detail.summary.nextAppointmentAt, timezone)}</dd>
+                <dt>Full Salon kaynak kaydı</dt>
+                <dd>
+                  {detail.customer.fullSalonSource.rowNumber}. satır
+                  {detail.customer.fullSalonSource.fileNo
+                    ? " · Dosya: " + detail.customer.fullSalonSource.fileNo
+                    : ""}
+                </dd>
+                {detail.customer.fullSalonSource.contactReview && (
+                  <>
+                    <dt>Kaynak iletişim (doğrulanmadı)</dt>
+                    <dd>
+                      {[
+                        detail.customer.fullSalonSource.originalPhone,
+                        detail.customer.fullSalonSource.originalEmail,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </dd>
+                  </>
+                )}
               </>
             )}
           </dl>
@@ -669,6 +869,17 @@ export function BusinessCrm({
             </p>
           )}
           {detail.customer.notes && <p>Profil notu: {detail.customer.notes}</p>}
+          {canReadInventory && (
+            <CustomerFormulaHistory
+              key={`${businessId}:${detail.customer.id}`}
+              api={api}
+              businessId={businessId}
+              customerId={detail.customer.id}
+              timezone={timezone}
+              busy={busy}
+              run={run}
+            />
+          )}
           {detail.summary.completedValuesByCurrency?.map((v) => (
             <p key={v.currency}>
               Tamamlanan randevu değeri (tahsilat değil):{" "}
@@ -857,7 +1068,10 @@ export function BusinessCrm({
                 <article key={item.id}>
                   <p>{describe(item, timezone)}</p>
                   {"ticketId" in item
-                    ? null
+                    ? onOpenRetail &&
+                      btn("Adisyon ve tahsilatı aç", async () =>
+                        onOpenRetail(detail.customer.id, item.ticketId),
+                      )
                     : btn("Randevu ayrıntısını aç", async () => {
                         setAppointment(null);
                         const id =

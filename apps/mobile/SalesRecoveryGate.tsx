@@ -64,7 +64,7 @@ function describe(c: SalesCommand) {
     return (
       (c.appointmentId
         ? "Randevu adisyonu · " + c.appointmentId
-        : "Perakende adisyonu") +
+        : "Perakende adisyonu · " + (c.businessCustomerId ?? "Anonim satış")) +
       " · " +
       (c.discountPercent
         ? "%" + c.discountPercent + " adisyon indirimi · "

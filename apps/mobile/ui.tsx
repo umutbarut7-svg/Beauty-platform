@@ -18,15 +18,15 @@ const palettes = {
     lavender: "#634182",
   },
   dark: {
-    background: "#0b0910",
-    surface: "#17121f",
-    raised: "#2a2038",
-    field: "#100d16",
-    border: "#584769",
-    text: "#f5efff",
-    muted: "#bfb0ce",
-    primary: "#70459a",
-    lavender: "#e0c0f2",
+    background: "#06060d",
+    surface: "#11101f",
+    raised: "#231735",
+    field: "#0f0d1b",
+    border: "#3e3153",
+    text: "#fcf9ff",
+    muted: "#c6bfd8",
+    primary: "#721bd1",
+    lavender: "#d6afff",
   },
 };
 
@@ -56,9 +56,11 @@ export function AppText({ style, ...props }: TextProps) {
       style={[
         {
           color: palette.text,
+          fontSize: 15,
+          letterSpacing: 0.05,
           fontFamily:
             Platform.OS === "web"
-              ? "system-ui"
+              ? '-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
               : Platform.OS === "ios"
                 ? "System"
                 : "sans-serif",

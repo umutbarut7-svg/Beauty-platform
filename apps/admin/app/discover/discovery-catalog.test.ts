@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readCatalogMatches } from "./discovery-catalog";
+import { categoryOptions, readCatalogMatches } from "./discovery-catalog";
 
 describe("public catalog discovery", () => {
   it("keeps the business query and filters on the business endpoint across pages", async () => {
@@ -94,4 +94,24 @@ it("keeps the selected public sector filter on the service endpoint across pages
     cursor: "page-2",
     limit: "20",
   });
+});
+
+it("matches Turkish category and service names locally without mixing their identifiers", () => {
+  const sector = {
+    id: "beauty",
+    name: "Güzellik",
+    subcategories: [{ id: "1", name: "Kadın Kuaförü" }],
+    serviceTypes: [
+      { id: "1", name: "Saç Kesimi", subcategoryId: "1" },
+      { id: "2", name: "Masaj", subcategoryId: null },
+    ],
+  };
+  expect(
+    categoryOptions(sector, " KADIN kuaforu ").map((x) => x.field),
+  ).toEqual(["subcategoryId", "serviceTypeId"]);
+  expect(categoryOptions(sector, "sac kesimi")).toEqual([
+    { field: "serviceTypeId", id: "1", label: "Saç Kesimi · Kadın Kuaförü" },
+  ]);
+  expect(categoryOptions(sector, "spor")).toEqual([]);
+  expect(categoryOptions(sector, "")).toHaveLength(3);
 });

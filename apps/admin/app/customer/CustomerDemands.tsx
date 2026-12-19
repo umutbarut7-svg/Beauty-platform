@@ -36,7 +36,7 @@ export function CustomerDemands({
     > | null>(null),
     [inbox, setInbox] = useState<DemandInbox | null>(null),
     [matches, setMatches] = useState<Awaited<
-      ReturnType<typeof d.checkDemand>
+      ReturnType<typeof d.checkDemandSelection>
     > | null>(null),
     [published, setPublished] = useState<PublishedShareService | null>(null),
     [notice, setNotice] = useState("");
@@ -63,7 +63,7 @@ export function CustomerDemands({
   async function check(id: string) {
     clearResults();
     setNotice("");
-    const next = await d.checkDemand(api, id);
+    const next = await d.checkDemandSelection(api, id);
     setMatches(next);
   }
   return (
@@ -223,8 +223,8 @@ export function CustomerDemands({
       {matches && (
         <>
           <h3>Güncel seçenekler</h3>
-          {!matches.length && <p>Uygun seçenek bulunamadı.</p>}
-          {matches.map((b) => (
+          {!matches.items.length && <p>Uygun seçenek bulunamadı.</p>}
+          {matches.items.map((b) => (
             <article key={b.businessId}>
               <p>
                 {b.name} · {b.city ?? "Şehir bilgisi yok"}
@@ -244,13 +244,14 @@ export function CustomerDemands({
                           api,
                           b,
                           s.id,
+                          { city: matches.city },
                         );
                         if (
                           canBook &&
                           service.locations.length &&
                           service.professionals.length
                         ) {
-                          onBook({ target, service });
+                          onBook({ target, service, city: matches.city });
                           return;
                         }
                         setPublished(service);

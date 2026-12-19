@@ -1,4 +1,4 @@
-import { discoveryCategories } from "@beauty-platform/types";
+import { discoveryCategories, storefront } from "@beauty-platform/types";
 import type {
   DiscoverySearchResponse,
   MvpApiClient,
@@ -34,11 +34,34 @@ export async function readCatalogMatches(
   );
   return {
     items: result.items.map(
-      ({ businessId, name, verified, city, services, professionals }) => ({
+      ({
         businessId,
         name,
         verified,
         city,
+        district,
+        description,
+        services,
+        professionals,
+        coverImageUrl,
+        logoUrl,
+        latitude,
+        longitude,
+        googleRating,
+      }) => ({
+        ...storefront.storefront({
+          coverImageUrl,
+          logoUrl,
+          latitude,
+          longitude,
+        }),
+        ...(googleRating ? { googleRating } : {}),
+        businessId,
+        name,
+        verified,
+        city,
+        district,
+        description,
         services: [...services],
         professionals: [...professionals],
       }),
@@ -47,3 +70,5 @@ export async function readCatalogMatches(
     noMatch: result.meta.noMatch,
   };
 }
+
+export const categoryOptions = discoveryCategories.categoryOptions;

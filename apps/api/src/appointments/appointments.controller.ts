@@ -21,6 +21,7 @@ import {
   ConfirmedRescheduleDto,
   ScheduleRevisionDto,
   ConfirmedStaffHoursDto,
+  ConfirmedStaffHoursImportDto,
   ConfirmedStaffTimeOffDto,
   ManagerBookingSearchDto,
   ManagerBookingSlotsDto,
@@ -42,12 +43,16 @@ export class AppointmentsController {
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() query: AvailabilityQueryDto,
   ) {
+    const options: [string[]?, string?] = [];
+    if (query.extra) options[0] = query.extra.split(",");
+    if (query.serviceQuantities) options[1] = query.serviceQuantities;
     return this.appointments.availabilityFor(
       businessId,
       query.serviceId,
       query.staffMemberId,
       query.date,
       query.locationId,
+      ...options,
     );
   }
   @Get("appointments") list(
@@ -74,12 +79,25 @@ export class AppointmentsController {
   ) {
     return this.appointments.scheduleOptions(user, businessId);
   }
+  @Post("staff-schedule/import/confirm")
+  confirmStaffHoursImport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("businessId", ResourceIdPipe) businessId: string,
+    @Body() dto: ConfirmedStaffHoursImportDto,
+  ) {
+    return this.appointments.confirmedHoursImport(user, businessId, dto);
+  }
   @Get("appointments/manager-customers") managerCustomers(
     @CurrentUser() user: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) businessId: string,
     @Query() query: ManagerBookingSearchDto,
   ) {
-    return this.appointments.managerCustomers(user, businessId, query.search);
+    return this.appointments.managerCustomers(
+      user,
+      businessId,
+      query.search,
+      query.customerId,
+    );
   }
   @Get("appointments/manager-options") managerOptions(
     @CurrentUser() user: AuthenticatedUser,

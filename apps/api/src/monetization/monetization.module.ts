@@ -29,6 +29,7 @@ import {
   InvoiceHandoffController,
   InvoiceHandoffService,
 } from "./invoice-handoff.js";
+import { TicketDeskController } from "./ticket-desk.js";
 import { MonetizationController } from "./monetization.controller.js";
 import { MonetizationEngine } from "./monetization-engine.service.js";
 import { TokenxWebhookController } from "./tokenx-webhook.js";
@@ -37,10 +38,16 @@ import { StaffPerformanceController } from "./staff-performance.controller.js";
 import { StaffPerformanceService } from "./staff-performance.service.js";
 import { StaffEarningsController } from "./staff-earnings.controller.js";
 import { StaffEarningsService } from "./staff-earnings.service.js";
+import {
+  ProductOrdersController,
+  ProductOrdersService,
+} from "./product-orders.js";
 @Module({
   imports: [AuthModule, GlobalizationModule],
   controllers: [
+    ProductOrdersController,
     MonetizationController,
+    TicketDeskController,
     AICostOverviewController,
     StaffPerformanceController,
     StaffEarningsController,
@@ -55,6 +62,7 @@ import { StaffEarningsService } from "./staff-earnings.service.js";
     InvoiceHandoffController,
   ],
   providers: [
+    ProductOrdersService,
     MonetizationEngine,
     MonetizationService,
     AICostReceiptService,

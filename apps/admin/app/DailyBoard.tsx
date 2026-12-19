@@ -21,12 +21,12 @@ const paths = {
 export function Glyph({ name }: { name: keyof typeof paths }) {
   return (
     <svg
-      width="21"
-      height="21"
+      width="19"
+      height="19"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="1.55"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -79,13 +79,14 @@ export function DailyBoard({
   role: string;
   busy: boolean;
   open: (
-    to: "finance" | "appointments" | "management" | "growth",
+    to: "finance" | "appointments" | "management" | "growth" | "suppliers",
     focus?: string,
   ) => void;
 }) {
   const [day, setDay] = useState<WorkspaceDay>(),
     [failed, setFailed] = useState(false),
     [revision, setRevision] = useState(0);
+  const [failedCover, setFailedCover] = useState<string>();
   useEffect(() => {
     let live = true;
     void readWorkspaceDay(api, b, role).then(
@@ -120,6 +121,27 @@ export function DailyBoard({
     );
   return (
     <div className="oz-board">
+      <div className="oz-business-identity">
+        {b.cover && b.cover !== failedCover ? (
+          <img
+            src={b.cover}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setFailedCover(b.cover)}
+          />
+        ) : (
+          <div className="oz-identity-icon">
+            <Glyph name="home" />
+          </div>
+        )}
+        <div>
+          <h2>{b.name}</h2>
+          {b.place && <p>{b.place}</p>}
+          <small>
+            {b.isVerified ? "Doğrulanmış işletme" : "Doğrulama bekleniyor"}
+          </small>
+        </div>
+      </div>
       <div className="oz-head">
         <div>
           <small>{day.date}</small>
@@ -136,7 +158,7 @@ export function DailyBoard({
           >
             <span>
               <Glyph name="wallet" />
-              Günlük ciro · tahsilat
+              Günlük tahsilat
             </span>
             {day.money.totals.length ? (
               day.money.totals.map((t) => (
@@ -163,8 +185,23 @@ export function DailyBoard({
               <Glyph name="wallet" />
               Kasa
             </span>
-            <strong>{day.money.open ? "Açık" : "Kapalı"}</strong>
+            <strong className="oz-cash-state" data-open={day.money.open}>
+              {day.money.open ? "Açık" : "Kapalı"}
+            </strong>
             {b.canWriteFinance ? "Hareketleri gör" : "Gün sonunu gör"}
+          </button>
+        )}
+        {day.calendar && (
+          <button disabled={busy} onClick={() => open("appointments")}>
+            <span>
+              <Glyph name="calendar" /> Randevular
+            </span>
+            <strong>
+              {day.calendar.counts.all}
+              {day.calendar.more ? "+" : ""}
+            </strong>
+            {day.calendar.remaining}
+            {day.calendar.more ? "+" : ""} gün içinde kalan
           </button>
         )}
         {day.capacity !== undefined && (
@@ -176,12 +213,32 @@ export function DailyBoard({
               <Glyph name="clock" />
               Doluluk
             </span>
-            <strong>
-              {day.capacity === null ? "Mesai yok" : "%" + day.capacity}
-            </strong>
-            {day.capacity !== null && (
-              <span className="oz-track">
-                <i style={{ width: day.capacity + "%" }} />
+            {day.capacity === null ? (
+              <strong>Mesai yok</strong>
+            ) : (
+              <span className="oz-capacity">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 52 52"
+                  width="52"
+                  height="52"
+                  fill="none"
+                  strokeWidth="4"
+                >
+                  <circle cx="26" cy="26" r="21" stroke="var(--border)" />
+                  <circle
+                    cx="26"
+                    cy="26"
+                    r="21"
+                    stroke="var(--accent)"
+                    pathLength="100"
+                    strokeDasharray={
+                      Math.max(0, Math.min(100, day.capacity)) + " 100"
+                    }
+                    transform="rotate(-90 26 26)"
+                  />
+                </svg>
+                <strong>%{day.capacity}</strong>
               </span>
             )}
             İzinler hariç mesai
@@ -201,6 +258,48 @@ export function DailyBoard({
           </button>
         )}
       </div>
+      <nav className="oz-actions" aria-label="Günün kısayolları">
+        <button disabled={busy} onClick={() => open("appointments")}>
+          <Glyph name="clock" />
+          Takvim
+        </button>
+        {day.money && (
+          <button
+            disabled={busy}
+            onClick={() => open("finance", "business-earnings")}
+          >
+            <Glyph name="people" />
+            Hakedişler
+          </button>
+        )}
+        {b.canManageSchedule && (
+          <>
+            <button
+              disabled={busy}
+              onClick={() => open("management", "business-stock-heading")}
+            >
+              <Glyph name="box" />
+              Stok
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => open("suppliers", "business-suppliers-heading")}
+            >
+              <Glyph name="bag" />
+              B2B
+            </button>
+          </>
+        )}
+        {day.tip !== undefined && (
+          <button
+            disabled={busy}
+            onClick={() => open("growth", "business-assistants")}
+          >
+            <Glyph name="spark" />
+            Asistan
+          </button>
+        )}
+      </nav>
       <div className="oz-pair">
         {day.calendar && (
           <article>
@@ -211,8 +310,16 @@ export function DailyBoard({
             {day.calendar.items.map((v) => (
               <div key={v.id} className="oz-visit">
                 <time>{v.time}</time>
-                <b>{v.name}</b>
-                <span>{v.staff}</span>
+                <div>
+                  <b>{v.customer || v.name}</b>
+                  {(v.customer || v.staff) && (
+                    <span>
+                      {[v.customer ? v.name : null, v.staff]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
             {day.calendar.more ? (

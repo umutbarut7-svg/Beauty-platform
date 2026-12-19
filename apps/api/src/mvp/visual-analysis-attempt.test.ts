@@ -20,6 +20,8 @@ it.each(["quota", "provider"])(
       MVP_AI_ENABLED: "true",
       OPENAI_API_KEY: "test",
       OPENAI_VISION_MODEL: "fixture",
+      MVP_AI_PUBLIC_VISION_COST_CONFIGURATION_ID: "fixture-rate",
+      MVP_AI_VISION_MAX_INPUT_TOKENS: "1000",
     }))
       vi.stubEnv(key, value);
     const row = {

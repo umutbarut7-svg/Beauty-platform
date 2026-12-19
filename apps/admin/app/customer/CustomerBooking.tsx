@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import {
   parsePublishedShareService,
   sharedBookingEnabled,
+  serviceMatch,
   type MvpApiClient,
   type PassportEntry,
   type customerPanel,
   type OrzellShareTarget,
   type PublishedShareService,
 } from "@beauty-platform/types";
+import { Glyph } from "../DailyBoard";
 import { SharedBooking } from "../discover/service/SharedBooking";
 import {
   CustomerAssistant,
@@ -22,6 +24,7 @@ const resourceId = /^[A-Za-z0-9_-]{1,64}$/;
 export type CustomerBookingOffer = {
   target: OrzellShareTarget;
   service: PublishedShareService;
+  city?: string;
 };
 
 export function CustomerBooking({
@@ -80,13 +83,18 @@ export function CustomerBooking({
     }
   }, []);
 
-  async function load(choice: OrzellShareTarget, expiresAt?: string) {
+  async function load(
+    choice: OrzellShareTarget,
+    expiresAt?: string,
+    city?: string,
+  ) {
     const current = () =>
       expiresAt === undefined || Date.parse(expiresAt) > Date.now();
     if (!current()) throw new Error("Bu önerinin süresi doldu.");
     if (!sharedBookingEnabled(bookingSetting, choice)) return;
     if (
       expiresAt === undefined &&
+      publication?.city === (city || undefined) &&
       publication?.target.businessId === choice.businessId &&
       publication.target.serviceId === choice.serviceId &&
       publication.target.professionalId === choice.professionalId
@@ -101,14 +109,24 @@ export function CustomerBooking({
         ? { professionalId: choice.professionalId }
         : {}),
     });
+    if (city?.trim()) query.set("city", city.trim());
     const raw = await api.request<unknown>(
       "/discovery/shared-service?" + query,
     );
     if (!current()) throw new Error("Bu önerinin süresi doldu.");
-    const service = parsePublishedShareService(raw, choice);
+    const parsed = parsePublishedShareService(raw, choice);
+    const service =
+      parsed && city
+        ? serviceMatch.filterPublicationByCity(parsed, city)
+        : parsed;
+
     if (!service || !service.locations.length || !service.professionals.length)
-      throw new Error("Bu hizmetin randevu seçenekleri şu anda açık değil.");
-    onPublication({ target: choice, service });
+      throw new Error(
+        city
+          ? "Seçilen şehirde bu hizmet için açık şube bulunamadı."
+          : "Bu hizmetin randevu seçenekleri şu anda açık değil.",
+      );
+    onPublication({ target: choice, service, ...(city ? { city } : {}) });
   }
 
   const enabled = target && sharedBookingEnabled(bookingSetting, target);
@@ -125,8 +143,18 @@ export function CustomerBooking({
         </h2>
         {!target && (
           <p className="customer-booking-options">
-            <a href="#bagli-isletmeler">Bağlı işletmelerden hizmet seç</a>
-            {discoveryEnabled && <a href="/discover">Hizmet keşfet</a>}
+            {discoveryEnabled && (
+              <a href="/discover" className="oz-explore">
+                <span>
+                  <Glyph name="spark" /> Hizmet ve uzman keşfet{" "}
+                  <span aria-hidden="true">›</span>
+                </span>
+              </a>
+            )}
+            <a href="#bagli-isletmeler">
+              <Glyph name="home" />
+              Bağlı işletmelerden hizmet seç
+            </a>
           </p>
         )}
         {target && !enabled && (

@@ -1,3 +1,4 @@
+import { discoverySearchKey } from "./discovery-search-key.js";
 import { hasAsciiControlCharacters } from "./control-characters.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import { object, resourceId } from "./finance/financial-cash.js";
@@ -151,11 +152,38 @@ export function parseDemandMatches(raw: unknown, id: string) {
   });
   return items;
 }
-export async function checkDemand(api: Api, id: string) {
+async function readDemandCheck(api: Api, id: string) {
   if (!resourceId(id)) throw new Error("Invalid demand id");
-  return parseDemandMatches(
+  const value = object(
     await api.request<unknown>(path + "/" + id + "/check", "POST"),
-    id,
   );
+  return { items: parseDemandMatches(value, id), city: value.city };
+}
+
+export async function checkDemand(api: Api, id: string) {
+  return (await readDemandCheck(api, id)).items;
+}
+
+export async function checkDemandSelection(api: Api, id: string) {
+  const result = await readDemandCheck(api, id);
+  if (label(result.city, 100))
+    return { city: result.city, items: result.items };
+
+  // Older API versions returned city on each match. Reuse it only when the
+  // results establish one city consistently, otherwise keep booking closed.
+  const inferred = result.items[0]?.city;
+  if (
+    result.city === undefined &&
+    label(inferred, 100) &&
+    result.items.every(
+      ({ city }) =>
+        discoverySearchKey(city ?? undefined) === discoverySearchKey(inferred),
+    )
+  )
+    return { city: inferred, items: result.items };
+
+  if (result.city === undefined && !result.items.length)
+    return { city: "", items: [] };
+  throw new Error("Talebin şehri doğrulanamadı.");
 }
 export { readMatchPublication };

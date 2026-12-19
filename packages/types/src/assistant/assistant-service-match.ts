@@ -1,4 +1,8 @@
-import { parseServiceMatches, serviceMatchRequest } from "../service-match.js";
+import {
+  parseServiceMatches,
+  serviceMatchRequest,
+  type ServiceMatchInput,
+} from "../service-match.js";
 import type { MvpApiClient } from "../mvp-client.js";
 import {
   createAssistantClient,
@@ -18,9 +22,15 @@ export function assistantServiceMatchInput(message: string) {
   return { service: request.service, city: "", verifiedOnly: false };
 }
 
-export function assistantServiceMatches(result: unknown, message: string) {
+export function assistantServiceMatches(
+  result: unknown,
+  request: string | ServiceMatchInput,
+) {
   try {
-    const input = assistantServiceMatchInput(message);
+    const input =
+      typeof request === "string"
+        ? assistantServiceMatchInput(request)
+        : request;
     return input ? parseServiceMatches(result, input) : null;
   } catch {
     return null;
@@ -30,13 +40,17 @@ export function assistantServiceMatches(result: unknown, message: string) {
 export async function askAssistantServiceMatch(
   api: MvpApiClient,
   businessId: string,
-  message: string,
+  input: string | ServiceMatchInput,
   session: AssistantResponse | null,
 ) {
-  if (!assistantServiceMatchInput(message) || !assistantCanAsk(session))
+  if (!assistantCanAsk(session))
     throw new Error("Assistant search unavailable");
+  const match =
+    typeof input === "string" ? assistantServiceMatchInput(input) : input;
+  if (!match) throw new Error("Assistant search unavailable");
+  serviceMatchRequest(match);
   const client = createAssistantClient(api, businessId);
   const current = session ?? (await client.start("CUSTOMER_BEAUTY"));
   if (!assistantCanAsk(current)) return current;
-  return client.ask(current.sessionId, message);
+  return client.searchServices(current.sessionId, match);
 }

@@ -1,5 +1,14 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
-import { Body, Controller, Get, Headers, Param, Post } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Query,
+  Headers,
+  Param,
+  Post,
+} from "@nestjs/common";
 import { CurrentUser, Public } from "../auth/auth.decorators.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
@@ -20,6 +29,14 @@ import type { ReferralState } from "./growth.types.js";
 @Controller()
 export class GrowthController {
   constructor(private readonly service: GrowthService) {}
+  @Get("growth/me/reward-history")
+  @Header("Cache-Control", "private, no-store")
+  ownRewards(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("after") after?: string,
+  ) {
+    return this.service.ownRewards(user, after);
+  }
   @Public()
   @Get("growth/referrals/resolve/:code")
   resolve(

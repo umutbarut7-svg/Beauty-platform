@@ -8,10 +8,12 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import {
   businessInventory,
+  b2bVariantKey,
   MvpApiClient,
   recordAppointmentMaterials,
   type B2BQuote,
 } from "@beauty-platform/types";
+import sharp from "sharp";
 import { hash } from "bcryptjs";
 import { afterAll, expect, it, vi } from "vitest";
 import { AppModule } from "../src/app.module.js";
@@ -27,7 +29,7 @@ if (
 const db = new PrismaClient({ datasourceUrl: databaseUrl });
 afterAll(() => db.$disconnect());
 
-it("links internal B2B purchases, atomic deliveries and frozen service costs across tenant boundaries", async () => {
+const verifyProcurement = async () => {
   const key = randomUUID();
   const password = randomUUID();
   const passwordHash = await hash(password, 12);
@@ -79,6 +81,10 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       unit: "UNIT",
       stockQuantity: 4,
       lowStockThreshold: 5,
+      brand: "Synthetic Brand",
+      modelName: "Care model",
+      seriesName: "Care series",
+      colorCode: "T-01",
     },
   });
   const source = await db.catalogProduct.create({
@@ -90,6 +96,10 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       currency: "TRY",
       unit: "UNIT",
       b2bAvailable: true,
+      brand: local.brand,
+      modelName: local.modelName,
+      seriesName: local.seriesName,
+      colorCode: local.colorCode,
     },
   });
   const category = await db.serviceCategory.create({
@@ -226,8 +236,175 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       client.signIn("login", buyer.owner.email, password),
       vendor.signIn("login", supplier.owner.email, password),
     ]);
+    // Explicit public product-name search uses the selected business only,
+    // never the internal, inactive or other-tenant inventory rows.
+    const searchProduct = {
+      businessId,
+      name: "Pilot Mask 100%",
+      brand: "Synthetic Brand",
+      price: "11",
+      currency: "TRY",
+      unit: "UNIT" as const,
+      isPublic: true,
+      stockQuantity: 1,
+    };
+    const [exact, similar, privateItem, inactive, foreign] = await Promise.all([
+      db.catalogProduct.create({ data: { ...searchProduct, sku: "SEARCH_1" } }),
+      db.catalogProduct.create({
+        data: {
+          ...searchProduct,
+          name: "Pilot Mask 100X",
+          sku: "SEARCH_2",
+          stockQuantity: 0,
+        },
+      }),
+      db.catalogProduct.create({
+        data: { ...searchProduct, sku: "SEARCH_3", isPublic: false },
+      }),
+      db.catalogProduct.create({
+        data: { ...searchProduct, sku: "SEARCH_4", isActive: false },
+      }),
+      db.catalogProduct.create({
+        data: {
+          ...searchProduct,
+          sku: "SEARCH_5",
+          businessId: supplier.businessId,
+        },
+      }),
+    ]);
+    try {
+      const publicPath = `/mvp/v1/catalog/${businessId}/products?q=`;
+      const search = async (q: string) =>
+        client.request<{
+          items: { id: string; availability: string }[];
+          nextCursor: string | null;
+        }>(publicPath + encodeURIComponent(q));
+      const literal = await search("100%");
+      expect(literal.items.map((item) => item.id)).toEqual([exact.id]);
+      const matches = await search("synthetic brand");
+      expect(matches.items.map((item) => item.id).sort()).toEqual(
+        [exact.id, similar.id].sort(),
+      );
+      expect(
+        matches.items.find((item) => item.id === similar.id)?.availability,
+      ).toBe("OUT_OF_STOCK");
+      expect((await search("SEARCH_1")).items.map((item) => item.id)).toEqual([
+        exact.id,
+      ]);
+      expect((await search("not-listed")).items).toEqual([]);
+      await expect(search("x")).rejects.toMatchObject({ status: 400 });
+      expect(literal.items[0]).not.toHaveProperty("stockQuantity");
+      expect(literal.items[0]).not.toHaveProperty("unitCost");
+    } finally {
+      await db.catalogProduct.deleteMany({
+        where: {
+          id: {
+            in: [exact.id, similar.id, privateItem.id, inactive.id, foreign.id],
+          },
+        },
+      });
+    }
+    const opening = businessInventory.prepareProductImport(
+      businessId,
+      randomUUID(),
+      "OPEN-1\tMask\t\t10\tTRY\tG\t80\t215,5\t0,123456",
+    );
+    const post = () =>
+      businessInventory.postProductImport(client, businessId, opening);
+    const openingItems = await post();
+    expect(await post()).toEqual(openingItems);
+    const openedId = openingItems[0]!.id;
+    const imported = await db.catalogProduct.findUniqueOrThrow({
+      where: { id: openedId },
+    });
+    expect(imported.unitCost?.toString()).toBe("0.123456");
+    expect(imported.stockQuantity.toString()).toBe("215.5");
+    expect(imported.isPublic).toBe(false);
+    const movementsAtOpen = await db.inventoryMovement.findMany({
+      where: { businessId, productId: openedId },
+    });
+    expect(movementsAtOpen).toHaveLength(1);
+    expect(movementsAtOpen[0]).toMatchObject({
+      direction: "IN",
+      unitCost: null,
+      costCurrency: null,
+    });
+    expect(movementsAtOpen[0]!.quantityAfter.toString()).toBe("215.5");
+    await expect(
+      businessInventory.postProductImport(vendor, businessId, opening),
+    ).rejects.toThrow();
+    await expect(
+      businessInventory.postProductImport(client, businessId, {
+        ...opening,
+        products: [{ ...opening.products[0]!, openingQuantity: "216" }],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     const buyerScope = `/businesses/${businessId}/b2b`;
     const vendorScope = `/businesses/${supplier.businessId}/b2b`;
+    // The supplier alone controls this thumbnail. The buyer can read it
+    // through the listed catalog but cannot mutate it from its own tenant.
+    const photoPath = `/businesses/${supplier.businessId}/products/${source.id}`;
+    const readThumbnail = async () => {
+      const catalog = await client.request<{
+        items: { id: string; b2bThumbnail: string | null }[];
+      }>(buyerScope + `/suppliers/${supplier.businessId}/products`);
+      const entry = catalog.items.find((item) => item.id === source.id);
+      expect(entry).toBeDefined();
+      return entry!.b2bThumbnail;
+    };
+    expect(await readThumbnail()).toBeNull();
+    const photo = await sharp({
+      create: { width: 256, height: 128, channels: 3, background: "purple" },
+    })
+      .withMetadata()
+      .jpeg()
+      .toBuffer();
+    await vendor.request(photoPath, "PATCH", {
+      expectedRevision: source.revision,
+      b2bThumbnail: photo.toString("base64"),
+    });
+    const published = await readThumbnail();
+    expect(published).toBeTruthy();
+    const metadata = await sharp(Buffer.from(published!, "base64")).metadata();
+    expect(metadata).toMatchObject({ format: "jpeg", width: 192, height: 96 });
+    expect(metadata.exif).toBeUndefined();
+    const clearPhoto = {
+      expectedRevision: source.revision + 1,
+      b2bThumbnail: "",
+    };
+    await expect(
+      client.request(photoPath, "PATCH", clearPhoto),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      vendor.request(photoPath, "PATCH", {
+        ...clearPhoto,
+        b2bThumbnail: "https://example.invalid/tracking.jpg",
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      client.request(
+        `/businesses/${businessId}/products/${source.id}`,
+        "PATCH",
+        clearPhoto,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      vendor.request(photoPath, "PATCH", {
+        ...clearPhoto,
+        expectedRevision: source.revision,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await readThumbnail()).toBe(published);
+    await vendor.request(photoPath, "PATCH", clearPhoto);
+    expect(await readThumbnail()).toBe("");
+    const unchanged = await db.catalogProduct.findUniqueOrThrow({
+      where: { id: source.id },
+    });
+    expect(unchanged.price.toString()).toBe(source.price.toString());
+    expect(unchanged.stockQuantity.toString()).toBe(
+      source.stockQuantity.toString(),
+    );
+    expect(unchanged.revision).toBe(source.revision + 2);
     const listed = await client.request<{ items: { id: string }[] }>(
       buyerScope + "/suppliers?productQuery=Care+concentrate",
     );
@@ -244,17 +421,48 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
         )
       ).items.map(({ id }) => id),
     ).toEqual([local.id]);
+    const expectedVariant = b2bVariantKey({
+      sku: source.sku,
+      unit: source.unit,
+      brand: source.brand,
+      modelName: source.modelName,
+      seriesName: source.seriesName,
+      colorCode: source.colorCode,
+    });
+    const quoteInput = {
+      supplierBusinessId: supplier.businessId,
+      productId: source.id,
+      quantity: "10",
+      note: "",
+      idempotencyKey: randomUUID(),
+      expectedVariant,
+    };
+    await expect(
+      client.request(buyerScope + "/quotes", "POST", {
+        ...quoteInput,
+        expectedVariant: b2bVariantKey({
+          sku: source.sku,
+          unit: source.unit,
+          colorCode: "T-02",
+        }),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     const quote = await client.request<B2BQuote>(
       buyerScope + "/quotes",
       "POST",
-      {
-        supplierBusinessId: supplier.businessId,
-        productId: source.id,
-        quantity: "10",
-        note: "",
-        idempotencyKey: randomUUID(),
-      },
+      quoteInput,
     );
+    expect(quote.variantSnapshot).toMatchObject({
+      brand: "Synthetic Brand",
+      modelName: "Care model",
+      seriesName: "Care series",
+      colorCode: "T-01",
+    });
+    // A subsequent supplier catalogue edit must not rewrite the quote.
+    await db.catalogProduct.update({
+      where: { id: source.id },
+      data: { colorCode: "T-02", revision: { increment: 1 } },
+    });
     const offered = await vendor.request<B2BQuote>(
       vendorScope + `/quotes/${quote.id}/reply`,
       "POST",
@@ -278,6 +486,33 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
         stockProductId: source.id,
       }),
     ).rejects.toMatchObject({ status: 404 });
+    expect(offered.variantSnapshot).toEqual(quote.variantSnapshot);
+    const wrong = await db.catalogProduct.create({
+      data: {
+        businessId,
+        sku: "CARE-WRONG",
+        name: local.name,
+        price: "75",
+        currency: "TRY",
+        unit: "UNIT",
+        stockQuantity: 4,
+        brand: local.brand,
+        modelName: local.modelName,
+        seriesName: local.seriesName,
+        colorCode: "T-02",
+      },
+    });
+    const matches = await client.request<{ items: { id: string }[] }>(
+      path + "/stock-products?query=Care+concentrate",
+    );
+    expect(matches.items.map(({ id }) => id)).toEqual([local.id]);
+    await expect(
+      client.request(path + "/purchase", "POST", {
+        ...purchase,
+        stockProductId: wrong.id,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await db.catalogProduct.delete({ where: { id: wrong.id } });
     const ordered = await client.request<B2BQuote>(
       path + "/purchase",
       "POST",
@@ -302,6 +537,27 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
         input,
       ),
     ).rejects.toMatchObject({ status: 404 });
+    // A receiving variant edit must block the movement before stock or
+    // purchase quantities change; the same request is safe to retry.
+    await db.catalogProduct.update({
+      where: { id: local.id },
+      data: { colorCode: "T-02", revision: { increment: 1 } },
+    });
+    await expect(
+      client.request(path + "/receipts", "POST", input),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      await db.catalogProduct.findUniqueOrThrow({ where: { id: local.id } }),
+    ).toMatchObject({ stockQuantity: local.stockQuantity });
+    const unchangedOrder = await db.b2BQuoteRequest.findUniqueOrThrow({
+      where: { id: quote.id },
+    });
+    expect(unchangedOrder.receivedQuantity.toString()).toBe("0");
+    expect(unchangedOrder.revision).toBe(ordered.revision);
+    await db.catalogProduct.update({
+      where: { id: local.id },
+      data: { colorCode: local.colorCode, revision: { increment: 1 } },
+    });
     const receipt = await client.request(path + "/receipts", "POST", input);
     expect(receipt).toMatchObject({
       businessId,
@@ -508,6 +764,143 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
       contribution: null,
     });
 
+    // One visit, two service prices, two uses of the same SKU and a single staff earning.
+    const split = await Promise.all(
+      ["Color", "Cut"].map((name) =>
+        db.service.create({
+          data: {
+            businessId,
+            categoryId: category.id,
+            name,
+            slug: name.toLowerCase(),
+            durationMinutes: 30,
+            price: "100",
+            currency: "TRY",
+          },
+        }),
+      ),
+    );
+    const booked = split.map(({ id, name }, index) => ({
+      serviceId: id,
+      name,
+      price: index ? "40.00" : "1.20",
+      quantity: index ? 1 : 50,
+    }));
+    const visit = await db.appointment.create({
+      data: {
+        businessId,
+        businessCustomerId: customer.id,
+        serviceId: split[0]!.id,
+        bookingLabel: "Color + Cut",
+        additionalServiceIds: [split[1]!.id],
+        bookedServiceLines: booked,
+        staffId: staff.id,
+        status: "COMPLETED",
+        startsAt: new Date(completedAt.getTime() - 7200000),
+        endsAt: new Date(completedAt.getTime() - 3600000),
+        completedAt,
+        price: "100",
+        currency: "TRY",
+      },
+    });
+    await db.appointmentTicket.create({
+      data: {
+        businessId,
+        appointmentId: visit.id,
+        currency: "TRY",
+        createdById: buyer.owner.id,
+        discountPercent: 10,
+        discountMinor: 1000n,
+        lines: {
+          create: split.map(({ id, name }, index) => ({
+            position: index + 1,
+            kind: "SERVICE",
+            referenceId: id,
+            label: name,
+            quantity: index ? 1 : 50,
+            unitAmountMinor: index ? 3600n : 108n,
+          })),
+        },
+      },
+    });
+    await db.staffEarning.create({
+      data: {
+        id: randomUUID(),
+        businessId,
+        staffId: staff.id,
+        appointmentId: visit.id,
+        rateId: rate.id,
+        basisPoints: 2000,
+        serviceMinor: 9000n,
+        amountMinor: 1800n,
+        currency: "TRY",
+        actorId: buyer.owner.id,
+        reason: "Synthetic split",
+      },
+    });
+    await db.financialLedgerEntry.create({
+      data: {
+        businessId,
+        type: "CHARGE",
+        amountMinor: 9000n,
+        currency: "TRY",
+        sourceType: "APPOINTMENT",
+        sourceId: visit.id,
+        idempotencyKey: randomUUID(),
+        reason: "Synthetic split",
+      },
+    });
+    const endpoint = `/businesses/${businessId}/appointments/${visit.id}/materials`;
+    const reason = "Split consumption";
+    for (const serviceId of [undefined, service.id]) {
+      await expect(
+        client.request(endpoint, "POST", {
+          reason,
+          items: [{ productId: local.id, quantity: "1", serviceId }],
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    const command = {
+      reason,
+      items: split.map(({ id }, index) => ({
+        serviceId: id,
+        productId: local.id,
+        quantity: index ? "1" : "2",
+      })),
+    };
+    const result = await client.request(endpoint, "POST", command);
+    expect(await client.request(endpoint, "POST", command)).toEqual(result);
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: local.id } })
+      ).stockQuantity.toString(),
+    ).toBe("9");
+    const report = await client.request<{ items: { serviceId: string }[] }>(
+      `/businesses/${businessId}/products/service-contribution`,
+    );
+    expect(
+      report.items.find((row) => row.serviceId === split[0]!.id),
+    ).toMatchObject({
+      grossMinor: "6000",
+      discountMinor: "600",
+      collectedMinor: "5400",
+      commissionMinor: "1080",
+      materialMinor: "500",
+      contributionMinor: "3820",
+      usage: [{ productId: local.id, quantity: "2", unit: "UNIT" }],
+    });
+    expect(
+      report.items.find((row) => row.serviceId === split[1]!.id),
+    ).toMatchObject({
+      grossMinor: "4000",
+      discountMinor: "400",
+      collectedMinor: "3600",
+      commissionMinor: "720",
+      materialMinor: "250",
+      contributionMinor: "2630",
+      usage: [{ productId: local.id, quantity: "1", unit: "UNIT" }],
+    });
+
     const ids = Array.from({ length: 100 }, () => randomUUID());
     await db.service.createMany({
       data: ids.map((id) => ({
@@ -547,7 +940,12 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
     expect(all.until).toBe(first.until);
     expect(all.nextCursor).toBeNull();
     expect(all.items.map((row) => row.serviceId)).toEqual(
-      [...ids, service.id, mixedService.id].sort(),
+      [
+        ...ids,
+        service.id,
+        mixedService.id,
+        ...split.map(({ id }) => id),
+      ].sort(),
     );
     await expect(
       businessInventory.readServiceContribution(
@@ -570,4 +968,12 @@ it("links internal B2B purchases, atomic deliveries and frozen service costs acr
     await app?.close();
     vi.unstubAllEnvs();
   }
-});
+};
+
+// Bound the complete multi-step scenario on shared runners. Individual
+// transaction, lock and HTTP deadlines remain unchanged.
+it(
+  "links internal B2B purchases, atomic deliveries and frozen service costs across tenant boundaries",
+  verifyProcurement,
+  15_000,
+);

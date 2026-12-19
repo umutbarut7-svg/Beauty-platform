@@ -109,6 +109,13 @@ export class WorkingHourDto {
   closeTime?: string;
 }
 export class UpdateWorkingHoursDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsArray()
+  @ArrayMaxSize(7)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/, { each: true })
+  expectedIds?: string[];
   @IsOptional() @IsString() branchId?: string;
   @IsArray()
   @ArrayMaxSize(7)

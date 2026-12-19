@@ -1,10 +1,12 @@
 import {
   parsePublishedShareService,
+  readExpertConsultationFields,
   type OrzellShareTarget,
   type PublishedShareService,
 } from "@beauty-platform/types";
 
 export interface SharedBookingReceipt {
+  requestsExpertConsultation?: true;
   id: string;
   businessId: string;
   serviceId: string;
@@ -147,5 +149,21 @@ export function parseSharedReceipt(
     ].includes(row.status ?? "")
   )
     return null;
-  return row as SharedBookingReceipt;
+  try {
+    return {
+      id: row.id,
+      businessId: row.businessId,
+      serviceId: row.serviceId,
+      professionalId: row.professionalId,
+      locationId: row.locationId,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      price: row.price,
+      currency: row.currency,
+      status: row.status!,
+      ...readExpertConsultationFields(row.requestsExpertConsultation),
+    };
+  } catch {
+    return null;
+  }
 }

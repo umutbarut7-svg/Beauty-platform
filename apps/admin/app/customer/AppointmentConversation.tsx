@@ -16,6 +16,7 @@ export function AppointmentConversation({
   conversationId,
   onRead,
   canSend,
+  expertConsultation,
   busy,
   run,
 }: {
@@ -26,6 +27,7 @@ export function AppointmentConversation({
   conversationId?: string;
   onRead?: (count: number) => void;
   canSend: boolean;
+  expertConsultation?: boolean;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
@@ -102,11 +104,17 @@ export function AppointmentConversation({
   }
 
   return (
-    <section aria-label="Randevu mesajları">
+    <section
+      aria-label={expertConsultation ? "Uzman görüşmesi" : "Randevu mesajları"}
+    >
       {notice && <p role="status">{notice}</p>}
       {!id ? (
         <button type="button" disabled={busy} onClick={() => void run(open)}>
-          Randevu mesajlarını aç
+          {canSend
+            ? expertConsultation
+              ? "Uzman değerlendirmesi görüşmesini aç"
+              : "Randevu mesajlarını aç"
+            : "Geçmiş mesajları aç"}
         </button>
       ) : (
         <>

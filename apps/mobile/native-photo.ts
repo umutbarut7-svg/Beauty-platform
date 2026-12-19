@@ -4,15 +4,21 @@ import {
   PhotoPreparationError,
   photoDimensions,
   photoEncoding,
+  checkConsultationFrame,
+  checkFrameMetrics,
+  type FrameMetrics,
+  type PhotoPreparationOptions,
 } from "./photo-upload";
 
 export type NativePhotoAsset = {
   uri: string;
+  frameMetrics?: FrameMetrics;
   width: number;
   height: number;
 };
 
 export type NativePhotoIO = {
+  providesFrameMetrics?: boolean;
   inspect: (uri: string) => Promise<{ size: number; header: Uint8Array }>;
   encode: (
     asset: NativePhotoAsset,
@@ -58,7 +64,10 @@ async function encodePhoto(
 export async function prepareNativePhoto(
   asset: NativePhotoAsset,
   io: NativePhotoIO,
+  options: PhotoPreparationOptions = {},
 ) {
+  if (options.requireConsultationFrame)
+    checkConsultationFrame(asset.width, asset.height);
   const size = photoDimensions(asset.width, asset.height);
   const source = await io.inspect(asset.uri);
   if (
@@ -90,6 +99,16 @@ export async function prepareNativePhoto(
       );
     let keep = false;
     try {
+      // Native output may not agree with the picker's width/height. Reject
+      // a too-small actual consultation frame and remove its temporary JPEG.
+      if (options.requireConsultationFrame) {
+        checkConsultationFrame(output.width, output.height);
+        if (io.providesFrameMetrics && !output.frameMetrics)
+          throw new PhotoPreparationError(
+            "Fotoğrafın ışığı ve netliği kontrol edilemedi. Yeniden çekin veya farklı bir fotoğraf seçin.",
+          );
+        if (output.frameMetrics) checkFrameMetrics(output.frameMetrics);
+      }
       const outputSize = photoDimensions(output.width, output.height);
       const file = await io.inspect(output.uri);
       if (

@@ -24,13 +24,16 @@ export function ActionButton({
         justifyContent: "center",
         padding: 12,
         borderRadius: 12,
-        backgroundColor: palette.raised,
+        backgroundColor: pressed ? palette.raised : palette.surface,
+        borderColor: pressed ? palette.lavender : palette.border,
+        borderWidth: 1,
         opacity: disabled ? 0.55 : pressed ? 0.78 : 1,
       })}
     >
       <Text
         style={{
           fontWeight: "600",
+          fontSize: 14,
           textAlign: "center",
           color: palette.lavender,
         }}

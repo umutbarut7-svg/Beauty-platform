@@ -3,6 +3,10 @@
 import { useState } from "react";
 import {
   markCustomerNotificationRead,
+  readCustomerRewards,
+  rewardLabel,
+  formatMinorUnits,
+  readVisibleNotifications,
   readCustomerNotifications,
   type CustomerNotificationPage,
   type MvpApiClient,
@@ -19,6 +23,13 @@ export function CustomerNotifications({
 }) {
   const [page, setPage] = useState<CustomerNotificationPage | null>(null);
 
+  const [rewards, setRewards] =
+    useState<Awaited<ReturnType<typeof readCustomerRewards>>>();
+  const count = Math.min(20, page?.items.filter((x) => !x.readAt).length ?? 0);
+  async function history(more: boolean) {
+    if (!more) setRewards(undefined);
+    setRewards(await readCustomerRewards(api, more ? rewards : undefined));
+  }
   async function load(after?: string) {
     const next = await readCustomerNotifications(api, after);
     setPage((previous) =>
@@ -42,6 +53,19 @@ export function CustomerNotifications({
         <>
           <p aria-live="polite">Okunmamış bildirim: {page.unreadCount}</p>
           {page.items.length === 0 && <p>Henüz bildirim yok.</p>}
+          {count > 1 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () =>
+                  setPage(await readVisibleNotifications(api, page)),
+                )
+              }
+            >
+              İlk {count} bildirimi okundu işaretle
+            </button>
+          )}
           {page.items.map((item) => (
             <article key={item.id}>
               <h3>{item.subject || item.business.name}</h3>
@@ -95,6 +119,48 @@ export function CustomerNotifications({
           )}
         </>
       )}
+      <h3>Davet ödüllerim</h3>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void run(() => history(false))}
+      >
+        {rewards ? "Ödülleri yenile" : "Ödülleri göster"}
+      </button>
+      {rewards && (
+        <>
+          <p>Bu kayıtlar ödeme sırasında kullanılamaz.</p>
+          {!rewards.items.length && <p>Henüz kayıtlı ödül yok.</p>}
+          {rewards.items.map((r) => (
+            <article key={r.id}>
+              <h4>
+                {r.businessName} · {rewardLabel(r)}
+              </h4>
+              {r.creditStatus === "RECORDED" && (
+                <strong>
+                  {formatMinorUnits(r.eligibleRemainderMinor, r.currency)}
+                </strong>
+              )}
+              <p>
+                {new Date(r.createdAt).toLocaleDateString("tr-TR")}
+                {r.expiresAt && r.creditStatus === "RECORDED"
+                  ? " · Son gün " +
+                    new Date(r.expiresAt).toLocaleString("tr-TR")
+                  : ""}
+              </p>
+            </article>
+          ))}
+          {rewards.nextCursor && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(() => history(true))}
+            >
+              Önceki ödüller
+            </button>
+          )}
+        </>
+      )}{" "}
     </section>
   );
 }

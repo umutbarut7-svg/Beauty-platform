@@ -13,6 +13,7 @@ import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { normalizeSlug } from "../businesses/slug.js";
+import { crmNameMatchIds } from "./crm-search.js";
 import type {
   CreateBusinessCustomerDto,
   ConfirmedCustomerCreateDto,
@@ -135,13 +136,10 @@ export class CustomersService {
     dto: ConfirmedCustomerCreateDto,
   ) {
     const firstName = dto.firstName.trim(),
-      lastName = dto.lastName.trim();
+      lastName = dto.lastName?.trim() || null;
     const phone = dto.phone ? normalizePhone(dto.phone) : null,
       email = dto.email ? normalizeEmail(dto.email) : null;
-    if (!firstName || !lastName || (!phone && !email))
-      throw new BadRequestException(
-        "Name and at least one contact are required",
-      );
+    if (!firstName) throw new BadRequestException("Customer name is required");
     const data = { firstName, lastName, phone, email };
     return this.confirmedCreate(
       user,
@@ -154,6 +152,13 @@ export class CustomersService {
           data: {
             businessId,
             ...data,
+            ...(!phone && !email
+              ? {
+                  source: "MANUAL_CRM_ONLY",
+                  bookingProfile: false,
+                  userCustomerId: null,
+                }
+              : {}),
             marketingConsent: false,
             smsConsent: false,
             emailConsent: false,
@@ -242,6 +247,15 @@ export class CustomersService {
         ? normalizePhone(search).replace(/^\+/, "")
         : "";
     const nameParts = search?.split(/\s+/) ?? [];
+    const nameIds = search
+      ? await crmNameMatchIds(
+          this.prisma,
+          businessId,
+          query.search!.trim(),
+          query.archived,
+        )
+      : [];
+    const phoneDigits = phone.replace(/\D/g, "");
     const email = search ? normalizeEmail(search) : "";
     const mode = "insensitive" as const;
     const where = {
@@ -254,6 +268,7 @@ export class CustomersService {
       ...(search
         ? {
             OR: [
+              ...(nameIds.length ? [{ id: { in: nameIds } }] : []),
               { firstName: { startsWith: search, mode } },
               { lastName: { startsWith: search, mode } },
               ...(nameParts.length > 1
@@ -278,6 +293,16 @@ export class CustomersService {
                 ? [
                     { phone: { startsWith: phone } },
                     { phone: { startsWith: `+${phone}` } },
+                    ...(phoneDigits.length >= 3
+                      ? [
+                          { phone: { contains: phoneDigits } },
+                          {
+                            fullSalonSource: {
+                              is: { phoneDigits: { contains: phoneDigits } },
+                            },
+                          },
+                        ]
+                      : []),
                   ]
                 : []),
             ],
@@ -302,6 +327,15 @@ export class CustomersService {
         include: {
           tags: { include: { tag: true } },
           userCustomer: { select: { user: { select: { email: true } } } },
+          fullSalonSource: {
+            select: {
+              rowNumber: true,
+              originalPhone: true,
+              originalEmail: true,
+              fileNo: true,
+              contactReview: true,
+            },
+          },
         },
       }),
       this.prisma.businessCustomer.count({ where }),
@@ -313,6 +347,15 @@ export class CustomersService {
             include: {
               tags: { include: { tag: true } };
               userCustomer: { select: { user: { select: { email: true } } } };
+              fullSalonSource: {
+                select: {
+                  rowNumber: true;
+                  originalPhone: true;
+                  originalEmail: true;
+                  fileNo: true;
+                  contactReview: true;
+                };
+              };
             };
           }>,
         ) => this.withAccountEmail(item),
@@ -341,6 +384,15 @@ export class CustomersService {
       include: {
         tags: { select: { tag: { select: { id: true, name: true } } } },
         userCustomer: { select: { user: { select: { email: true } } } },
+        fullSalonSource: {
+          select: {
+            rowNumber: true,
+            originalPhone: true,
+            originalEmail: true,
+            fileNo: true,
+            contactReview: true,
+          },
+        },
       },
     });
     if (!customer) throw new NotFoundException("Customer not found");
@@ -541,11 +593,10 @@ export class CustomersService {
       "customer:manage",
     );
     const firstName = dto.firstName.trim(),
-      lastName = dto.lastName.trim();
+      lastName = dto.lastName.trim() || null;
     const expected = new Date(dto.expectedUpdatedAt);
     if (
       !firstName ||
-      !lastName ||
       !Number.isFinite(expected.getTime()) ||
       expected.toISOString() !== dto.expectedUpdatedAt
     )

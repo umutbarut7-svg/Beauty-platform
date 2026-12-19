@@ -1,6 +1,8 @@
+import { careSuggestions } from "./assistant-care-suggestions.js";
 import { describe, it, expect, vi } from "vitest";
 import {
   parseChoices,
+  suggestionHistory,
   view,
   ask,
   readSuggestedService,
@@ -137,5 +139,85 @@ describe("customer assistant web", () => {
     await expect(readSuggestedService({ request }, "b", "svc")).rejects.toThrow(
       "Publication",
     );
+  });
+});
+
+describe("personalized service history", () => {
+  const suggestion = { serviceId: "svc", expiresAt: "2027-01-01T12:00:00Z" };
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const entry = {
+    id: "r",
+    businessId: "b",
+    appointmentId: "a",
+    summary: "private",
+    createdAt: "2026-12-12T15:00:00Z",
+    satisfaction: { outcome: "UNSATISFIED" },
+    appointment: {
+      startsAt: "2026-12-12T12:00:00Z",
+      completedAt: "2026-12-12T14:00:00Z",
+      serviceId: "svc",
+      service: { name: "Bakım" },
+      business: { name: "Salon" },
+    },
+  };
+  it("keeps only completed matching visits and avoids promoting a disappointing last visit", () => {
+    expect(
+      suggestionHistory(
+        [
+          { ...entry, businessId: "other" },
+          {
+            ...entry,
+            appointment: { ...entry.appointment, combinedVisit: true },
+          },
+          {
+            ...entry,
+            appointment: { ...entry.appointment, serviceId: "other" },
+          },
+          {
+            ...entry,
+            appointment: { ...entry.appointment, completedAt: null },
+          },
+          entry,
+        ],
+        "b",
+        suggestion,
+        now,
+      ),
+    ).toEqual({
+      name: "Bakım",
+      count: 1,
+      lastVisit: entry.appointment.startsAt,
+      reconsider: true,
+    });
+    expect(suggestionHistory([entry, entry], "b", suggestion, now)).toBeNull();
+    expect(
+      suggestionHistory(
+        [entry],
+        "b",
+        suggestion,
+        Date.parse(suggestion.expiresAt),
+      ),
+    ).toBeNull();
+  });
+  it("ends booking eligibility at the earlier of maintenance and prediction expiry", () => {
+    const windowEnd = "2026-12-20T12:00:00Z";
+    const row = {
+      status: "ACTIVE",
+      predictionType: "MAINTENANCE_REFRESH_NEED",
+      validFrom: entry.createdAt,
+      expiresAt: suggestion.expiresAt,
+      predictedValue: {
+        windowStart: "2026-12-17T12:00:00Z",
+        windowEnd,
+        serviceId: "svc",
+      },
+    };
+    expect(careSuggestions(row, now)[0]?.expiresAt).toBe(windowEnd);
+    expect(careSuggestions(row, Date.parse(windowEnd))).toEqual([]);
+    const expiresAt = "2026-12-18T12:00:00Z";
+    expect(careSuggestions({ ...row, expiresAt }, now)[0]).toMatchObject({
+      windowEnd: expiresAt,
+      expiresAt,
+    });
   });
 });

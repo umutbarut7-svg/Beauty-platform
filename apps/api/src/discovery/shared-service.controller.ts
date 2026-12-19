@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { Controller, Get, Query } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import { IsOptional, IsString, Matches } from "class-validator";
+import { IsOptional, IsString, Matches, MaxLength } from "class-validator";
 import { Public } from "../auth/auth.decorators.js";
 import { SharedServiceService } from "./shared-service.service.js";
 
@@ -13,6 +13,10 @@ export class SharedServiceQueryDto {
   @IsOptional() @IsString() @Matches(ID) resultId?: string;
 }
 
+class SharedCatalogQueryDto extends SharedServiceQueryDto {
+  @IsOptional() @IsString() @MaxLength(100) city?: string;
+}
+
 @Controller("discovery")
 export class SharedServiceController {
   constructor(private readonly service: SharedServiceService) {}
@@ -20,7 +24,7 @@ export class SharedServiceController {
   @Public()
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Get("shared-service")
-  resolve(@Query() query: SharedServiceQueryDto) {
+  resolve(@Query() query: SharedCatalogQueryDto) {
     return this.service.resolve(query);
   }
 }

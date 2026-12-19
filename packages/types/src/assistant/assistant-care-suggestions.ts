@@ -62,9 +62,15 @@ export function careSuggestions(input: unknown, now: number): CareSuggestion[] {
       result.push({
         kind: "maintenance",
         windowStart: v.windowStart,
-        windowEnd: v.windowEnd,
+        windowEnd:
+          Date.parse(v.windowEnd) > Date.parse(row.expiresAt)
+            ? row.expiresAt
+            : v.windowEnd,
         ...(validServiceId(v.serviceId) ? { serviceId: v.serviceId } : {}),
-        expiresAt: row.expiresAt,
+        expiresAt:
+          Date.parse(v.windowEnd) < Date.parse(row.expiresAt)
+            ? v.windowEnd
+            : row.expiresAt,
       });
       seen.add(row.predictionType);
     }

@@ -1,8 +1,13 @@
+import { ProductOrders } from "./ProductOrders";
+import { captureLocalProductBarcode } from "./local-product-barcode";
+import { deviceBarcodeDecoder } from "./device-barcode";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import {
   salesTicket,
+  ApiError,
   formatMinorUnits,
+  type bookingBasket,
   type MvpApiClient,
 } from "@beauty-platform/types";
 import { AppText as Text, useOrzellPalette } from "./ui";
@@ -20,10 +25,12 @@ import {
   type SaleCustomer,
 } from "./sales-ticket";
 type Props = {
+  requestedProducts?: bookingBasket.RequestedProduct[] | null;
   api: MvpApiClient;
   authScopeKey: string;
   businessId: string;
   appointmentId: string | null;
+  fixedCustomerId?: string;
   pendingStore: Map<string, TicketDraft>;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -31,7 +38,11 @@ type Props = {
   renderCollection?: (ticketId: string) => ReactNode;
 };
 export function SalesTicket(props: Props) {
-  if (!props.authScopeKey.trim()) return null;
+  if (
+    !props.authScopeKey.trim() ||
+    (props.appointmentId && props.fixedCustomerId !== undefined)
+  )
+    return null;
   return (
     <SalesRecoveryGate {...props}>
       <Panel
@@ -39,6 +50,7 @@ export function SalesTicket(props: Props) {
           props.authScopeKey,
           props.businessId,
           props.appointmentId,
+          props.fixedCustomerId,
         ])}
         {...props}
       />
@@ -46,10 +58,12 @@ export function SalesTicket(props: Props) {
   );
 }
 function Panel({
+  requestedProducts,
   api,
   authScopeKey,
   businessId,
   appointmentId,
+  fixedCustomerId,
   pendingStore,
   busy,
   run,
@@ -64,6 +78,7 @@ function Panel({
   const [products, setProducts] = useState<ProductQuote[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [sku, setSku] = useState("");
   const [discount, setDiscount] = useState("");
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [customerSearch, setCustomerSearch] = useState("");
@@ -86,6 +101,7 @@ function Panel({
     locked = useRef(false);
   useEffect(() => {
     setProducts([]);
+    setSku("");
     setCounts({});
     setDiscount("");
     setLoaded(false);
@@ -109,13 +125,25 @@ function Panel({
     if (locked.current || pendingStore.has(scopeKey)) return;
     locked.current = true;
     const current = ++epoch.current;
+    if (fixedCustomerId !== undefined && !more) {
+      setCustomer(null);
+      setLoaded(false);
+      setProducts([]);
+      setCounts({});
+      setDraft(null);
+    }
     try {
+      const fixedCustomer =
+        fixedCustomerId !== undefined
+          ? await salesTicket.readSaleCustomer(api, businessId, fixedCustomerId)
+          : null;
       const result = await readSaleProducts(
         api,
         businessId,
         more ? (cursor ?? undefined) : undefined,
       );
       if (current === epoch.current) {
+        if (fixedCustomer) setCustomer(fixedCustomer);
         const ids = new Set(products.map((row) => row.productId));
         setProducts(
           more
@@ -132,6 +160,73 @@ function Panel({
           setDiscount("");
           setDraft(null);
         }
+      }
+    } finally {
+      if (current === epoch.current) locked.current = false;
+    }
+  }
+  async function findSku(input?: string) {
+    if (
+      !writable ||
+      locked.current ||
+      pendingStore.has(scopeKey) ||
+      draft ||
+      saved ||
+      uncertain
+    )
+      return;
+    locked.current = true;
+    const current = ++epoch.current;
+    try {
+      const code =
+        input ??
+        (deviceBarcodeDecoder
+          ? await captureLocalProductBarcode(
+              deviceBarcodeDecoder,
+              () => current === epoch.current,
+            )
+          : undefined);
+      if (!code || current !== epoch.current) return;
+      setSku(code);
+      const fixed =
+        fixedCustomerId !== undefined && customer?.id !== fixedCustomerId
+          ? await salesTicket.readSaleCustomer(api, businessId, fixedCustomerId)
+          : null;
+      if (current !== epoch.current) return;
+      const result = await salesTicket.readSaleProductBySku(
+        api,
+        businessId,
+        code,
+      );
+      if (current !== epoch.current) return;
+      if (fixed) setCustomer(fixed);
+      if (result.status === "AVAILABLE") {
+        const next = salesTicket.mergeSaleBarcodeQuote(
+          products,
+          counts,
+          result.quote,
+        );
+        setProducts(next.products);
+        setCounts(next.counts);
+        setLoaded(true);
+        setSku("");
+        setMessage(
+          next.review
+            ? "Ürün bilgisi değişti. Güncel fiyat ve adedi kontrol edin."
+            : "Ürün adisyon taslağına alındı. Satış henüz kaydedilmedi.",
+        );
+      } else {
+        if (result.status === "UNAVAILABLE") {
+          setProducts((old) =>
+            old.filter((p) => p.productId !== result.productId),
+          );
+          setCounts((old) => ({ ...old, [result.productId]: "" }));
+        }
+        setMessage(
+          result.status === "NOT_FOUND"
+            ? "Barkod veya ürün kodu bulunamadı."
+            : "Ürün satılamıyor. Birim, fiyat ve stok durumunu kontrol edin.",
+        );
       }
     } finally {
       if (current === epoch.current) locked.current = false;
@@ -166,6 +261,7 @@ function Panel({
   async function searchCustomers(more = false) {
     if (
       appointmentId ||
+      fixedCustomerId !== undefined ||
       locked.current ||
       pendingStore.has(scopeKey) ||
       draft ||
@@ -210,7 +306,8 @@ function Panel({
       locked.current ||
       pendingStore.has(scopeKey) ||
       saved ||
-      !loaded
+      !loaded ||
+      (fixedCustomerId !== undefined && customer?.id !== fixedCustomerId)
     )
       return;
     try {
@@ -235,16 +332,27 @@ function Panel({
     }
   }
   async function confirm(command: TicketDraft) {
-    if (!writable || locked.current) return;
+    if (
+      !writable ||
+      locked.current ||
+      (fixedCustomerId !== undefined &&
+        command.businessCustomerId !== fixedCustomerId)
+    )
+      return;
     const existing = pendingStore.get(scopeKey);
     if (existing && JSON.stringify(existing) !== JSON.stringify(command))
       return;
     locked.current = true;
     const current = ++epoch.current;
-    setDraft(null);
-    setUncertain(command);
     setMessage("");
+    let dispatched = false;
     try {
+      if (fixedCustomerId !== undefined)
+        await salesTicket.readSaleCustomer(api, businessId, fixedCustomerId);
+      if (current !== epoch.current) return;
+      setDraft(null);
+      setUncertain(command);
+      dispatched = true;
       const result = await createRecoveredTicket(
         api,
         businessId,
@@ -264,25 +372,69 @@ function Panel({
         await onSaved?.();
       }
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
       if (current === epoch.current) {
-        invalidateRecovery?.();
-        setMessage("Kurtarma kayıtlarını kontrol edin; yeni adisyon açmayın.");
+        if (dispatched) {
+          invalidateRecovery?.();
+          setMessage(
+            "Kurtarma kayıtlarını kontrol edin; yeni adisyon açmayın.",
+          );
+        } else {
+          setDraft(null);
+          setCustomer(null);
+          setLoaded(false);
+          setMessage("Müşteri kaydı doğrulanamadı. Adisyon gönderilmedi.");
+        }
         throw error;
       }
     } finally {
       if (current === epoch.current) locked.current = false;
     }
   }
-  const link = (label: string, action: () => void) => (
+  const link = (label: string, action: () => void, disabled = false) => (
     <Pressable
       accessibilityRole="button"
-      disabled={busy}
+      disabled={busy || disabled}
       onPress={action}
       style={{ paddingVertical: 8, minHeight: 48, justifyContent: "center" }}
     >
       <Text style={{ color: palette.lavender }}>{label}</Text>
     </Pressable>
   );
+  const subtotal = salesTicket.productSubtotal(products, counts, discount);
+  const stepper = (p: ProductQuote, step: 1 | -1) => {
+    const raw = counts[p.productId] ?? "";
+    const disabled = busy || salesTicket.changeQuantity(p, raw, step) === raw;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={p.label + (step === 1 ? " artır" : " azalt")}
+        disabled={disabled}
+        accessibilityState={{ disabled }}
+        style={{
+          width: 48,
+          minHeight: 48,
+          justifyContent: "center",
+          alignItems: "center",
+          borderRadius: 14,
+          backgroundColor: palette.raised,
+          opacity: disabled ? 0.5 : 1,
+        }}
+        onPress={() =>
+          setCounts((old) => ({
+            ...old,
+            [p.productId]: salesTicket.changeQuantity(
+              p,
+              old[p.productId] ?? "",
+              step,
+            ),
+          }))
+        }
+      >
+        <Text style={{ fontSize: 22 }}>{step === 1 ? "+" : "−"}</Text>
+      </Pressable>
+    );
+  };
   const total = (ticket: TicketDraft) =>
     ticket.products
       .reduce(
@@ -320,7 +472,13 @@ function Panel({
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
       {writable && !saved && !draft && !uncertain && (
         <>
-          {!appointmentId && (
+          {fixedCustomerId !== undefined && (
+            <Text>
+              Müşteri:{" "}
+              {customer?.label ?? "Müşteri kaydı doğrulanmayı bekliyor"}
+            </Text>
+          )}
+          {!appointmentId && fixedCustomerId === undefined && (
             <>
               <Text>Müşteri: {customer?.label ?? "Anonim satış"}</Text>
               <TextInput
@@ -374,33 +532,109 @@ function Panel({
                 link("Müşteri bağlantısını kaldır", () => setCustomer(null))}
             </>
           )}
-          {link("Satılabilir ürünleri yükle", () => void run(() => load()))}
+          <TextInput
+            accessibilityLabel="Satış ürünü barkod veya kodu"
+            placeholder="Barkod veya ürün kodu"
+            placeholderTextColor={palette.muted}
+            value={sku}
+            onChangeText={setSku}
+            onSubmitEditing={() => {
+              if (!busy && sku.trim()) void run(() => findSku(sku));
+            }}
+            editable={!busy}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={64}
+            style={{
+              color: palette.text,
+              borderColor: palette.border,
+              borderWidth: 1,
+              borderRadius: 12,
+              minHeight: 48,
+              padding: 12,
+            }}
+          />
+          {link(
+            "Barkodla ürün bul",
+            () => void run(() => findSku(sku)),
+            !sku.trim(),
+          )}
+          {deviceBarcodeDecoder &&
+            link("Barkodu fotoğraftan oku", () => void run(() => findSku()))}
+          {link(
+            loaded
+              ? "Seçimleri sıfırla ve ürünleri yenile"
+              : "Satılabilir ürünleri yükle",
+            () => void run(() => load()),
+          )}
+          {appointmentId &&
+            requestedProducts?.map((line) => {
+              const offer = salesTicket.requestedDelivery(line, products);
+              return (
+                <View key={line.productId} style={{ gap: 4 }}>
+                  <Text>
+                    Talep · {line.name}
+                    {line.variantLabel ? " · " + line.variantLabel : ""} ×{" "}
+                    {line.quantity}
+                  </Text>
+                  {offer.quantity ? (
+                    <Pressable
+                      disabled={busy || !writable}
+                      accessibilityRole="button"
+                      onPress={() =>
+                        setCounts((old) => ({
+                          ...old,
+                          [line.productId]: offer.quantity!,
+                        }))
+                      }
+                      style={{ paddingVertical: 12 }}
+                    >
+                      <Text style={{ color: palette.lavender }}>
+                        Teslim edilen {line.quantity} adedi taslağa al
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Text>{offer.notice}</Text>
+                  )}
+                </View>
+              );
+            })}
           {loaded && !products.length && (
             <Text>Satılabilir TRY birim ürünü bulunamadı.</Text>
           )}
           {products.map((p) => (
             <View key={p.productId} style={{ gap: 4 }}>
               <Text>
-                {p.label} · {formatMinorUnits(p.unitAmountMinor, "TRY")} · Stok:{" "}
+                {p.label}
+                {p.variantLabel ? " · " + p.variantLabel : ""} ·{" "}
+                {formatMinorUnits(p.unitAmountMinor, "TRY")} · Stok:{" "}
                 {p.stock.toString()}
               </Text>
-              <TextInput
-                accessibilityLabel={p.label + " satış adedi"}
-                placeholder="Satış adedi (boş: ekleme)"
-                keyboardType="number-pad"
-                maxLength={4}
-                editable={!busy}
-                value={counts[p.productId] ?? ""}
-                onChangeText={(value) =>
-                  setCounts((old) => ({ ...old, [p.productId]: value }))
-                }
-                style={{
-                  color: palette.text,
-                  borderColor: palette.border,
-                  borderWidth: 1,
-                  padding: 8,
-                }}
-              />
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {stepper(p, -1)}
+                <TextInput
+                  accessibilityLabel={p.label + " satış adedi"}
+                  placeholder="Adet"
+                  placeholderTextColor={palette.muted}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  editable={!busy}
+                  value={counts[p.productId] ?? ""}
+                  onChangeText={(value) =>
+                    setCounts((old) => ({ ...old, [p.productId]: value }))
+                  }
+                  style={{
+                    flex: 1,
+                    textAlign: "center",
+                    borderRadius: 12,
+                    color: palette.text,
+                    borderColor: palette.border,
+                    borderWidth: 1,
+                    padding: 8,
+                  }}
+                />
+                {stepper(p, 1)}
+              </View>
             </View>
           ))}
           {cursor &&
@@ -422,7 +656,19 @@ function Panel({
               }}
             />
           )}
-          {loaded && link("Adisyonu hazırla", prepare)}
+          {subtotal && (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{ color: palette.lavender, fontWeight: "600" }}
+            >
+              Ürün ara toplamı · {subtotal.units} adet ·{" "}
+              {formatMinorUnits(subtotal.amountMinor, "TRY")}
+            </Text>
+          )}
+          {loaded &&
+            (fixedCustomerId === undefined ||
+              customer?.id === fixedCustomerId) &&
+            link("Adisyonu hazırla", prepare)}
         </>
       )}
       {writable && draft && (
@@ -463,14 +709,17 @@ function Panel({
           {link("Vazgeç", () => setDraft(null))}
         </>
       )}
-      {writable && uncertain && (
-        <>
-          {link(
-            "Aynı adisyon isteğini doğrula",
-            () => void run(() => confirm(uncertain)),
-          )}
-        </>
-      )}
+      {writable &&
+        uncertain &&
+        (fixedCustomerId === undefined ||
+          uncertain.businessCustomerId === fixedCustomerId) && (
+          <>
+            {link(
+              "Aynı adisyon isteğini doğrula",
+              () => void run(() => confirm(uncertain)),
+            )}
+          </>
+        )}
       {saved && (
         <>
           {saved.discountPercent && (
@@ -482,6 +731,7 @@ function Panel({
           {lines(saved)}
           {writable &&
             !appointmentId &&
+            fixedCustomerId === undefined &&
             link("Yeni satış hazırla", () => {
               setSaved(null);
               setLoaded(false);
@@ -498,32 +748,46 @@ function Panel({
       )}
       {!appointmentId && (
         <>
-          {link(
-            "Perakende adisyon geçmişini yükle",
-            () => void run(() => loadHistory()),
-          )}
-          {history?.items.map((row) => (
-            <View key={row.id} style={{ gap: 4 }}>
-              <Text>{new Date(row.createdAt).toLocaleString("tr-TR")}</Text>
-              {row.ticket ? (
-                <>
-                  {lines(row.ticket)}
-                  {link("Bu adisyonun tahsilatını aç", () =>
-                    setSelectedTicketId(row.id),
-                  )}
-                </>
-              ) : (
-                <Text>
-                  Diğer para birimindeki adisyon; detay henüz desteklenmiyor.
-                </Text>
+          {fixedCustomerId === undefined && (
+            <>
+              <ProductOrders
+                api={api}
+                mode="staff"
+                businessId={businessId}
+                run={run}
+                busy={busy || !!draft || !!uncertain}
+                writable={writable}
+                openTicket={async (id) => setSelectedTicketId(id)}
+              />
+              {link(
+                "Perakende adisyon geçmişini yükle",
+                () => void run(() => loadHistory()),
               )}
-            </View>
-          ))}
-          {history?.nextCursor &&
-            link(
-              "Daha eski adisyonlar",
-              () => void run(() => loadHistory(true)),
-            )}
+              {history?.items.map((row) => (
+                <View key={row.id} style={{ gap: 4 }}>
+                  <Text>{new Date(row.createdAt).toLocaleString("tr-TR")}</Text>
+                  {row.ticket ? (
+                    <>
+                      {lines(row.ticket)}
+                      {link("Bu adisyonun tahsilatını aç", () =>
+                        setSelectedTicketId(row.id),
+                      )}
+                    </>
+                  ) : (
+                    <Text>
+                      Diğer para birimindeki adisyon; detay henüz
+                      desteklenmiyor.
+                    </Text>
+                  )}
+                </View>
+              ))}
+              {history?.nextCursor &&
+                link(
+                  "Daha eski adisyonlar",
+                  () => void run(() => loadHistory(true)),
+                )}
+            </>
+          )}
           {saved &&
             link("Son adisyonun tahsilatını aç", () =>
               setSelectedTicketId(saved.id),

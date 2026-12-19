@@ -9,6 +9,10 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import {
+  appointmentMessaging,
+  expertConsultationFields,
+} from "@beauty-platform/types";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
@@ -114,7 +118,11 @@ export class MessagingService {
       }
 
       const peerId = assignedAppointmentStaff(appointment);
-      if (!peerId || peerId === u.id || !canMessageFor(appointment.status))
+      if (
+        !peerId ||
+        peerId === u.id ||
+        !appointmentMessaging.canSendForAppointment(appointment.status)
+      )
         throw new NotFoundException("Appointment messaging is unavailable");
       const peer = await tx.businessMember.findUnique({
         where: { userId_businessId: { userId: peerId, businessId: b } },
@@ -189,6 +197,8 @@ export class MessagingService {
         appointment: {
           select: {
             startsAt: true,
+            status: true,
+            customerNote: true,
             service: { select: { name: true } },
           },
         },
@@ -209,10 +219,24 @@ export class MessagingService {
         },
       },
     });
-    return rows.map(({ _count, ...conversation }: (typeof rows)[number]) => ({
-      ...conversation,
-      unreadCount: _count.messages,
-    }));
+    return rows.map(
+      ({ _count, appointment, ...conversation }: (typeof rows)[number]) => ({
+        ...conversation,
+        ...(appointment === undefined
+          ? {}
+          : {
+              appointment: appointment
+                ? {
+                    startsAt: appointment.startsAt,
+                    status: appointment.status,
+                    service: { name: appointment.service.name },
+                    ...expertConsultationFields(appointment.customerNote),
+                  }
+                : null,
+            }),
+        unreadCount: _count.messages,
+      }),
+    );
   }
 
   async detail(u: AuthenticatedUser, b: string, id: string) {
@@ -296,7 +320,7 @@ export class MessagingService {
             !appointment ||
             !assignedPeerId ||
             !customerUserId ||
-            !canMessageFor(appointment.status)
+            !appointmentMessaging.canSendForAppointment(appointment.status)
           )
             throw new ConflictException("Appointment messaging is unavailable");
         }
@@ -695,7 +719,7 @@ export class MessagingService {
   }
 }
 
-function assertMessageText(text: string) {
+export function assertMessageText(text: string) {
   const normalize = (value: string) =>
     value
       .normalize("NFKC")
@@ -710,9 +734,4 @@ function assertMessageText(text: string) {
     .filter(Boolean);
   if (blocked.some((phrase) => normalized.includes(phrase)))
     throw new BadRequestException("Message text violates publication rules");
-}
-
-function canMessageFor(status: string) {
-  const allowed = ["CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED"];
-  return allowed.includes(status);
 }

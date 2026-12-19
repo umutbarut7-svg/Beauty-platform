@@ -1,11 +1,50 @@
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId, minor, tryMinor } from "./financial-cash.js";
+import {
+  validProductVariantKey,
+  validProductVariantLabel,
+  type RequestedProduct,
+} from "../booking-basket.js";
+
+// A request is advisory. Always start from a live, scoped sale quote and
+// replace the draft count, never increment it on a repeated tap.
+export function requestedDelivery(
+  line: RequestedProduct,
+  products: readonly ProductQuote[],
+) {
+  const product = products.find((p) => p.productId === line.productId);
+  if (!product)
+    return {
+      notice: "Güncel satış ürününü yükleyin ve stok durumunu kontrol edin.",
+    };
+  if (
+    (line.expectedVariant !== undefined &&
+      product.variantKey !== line.expectedVariant) ||
+    line.currency !== "TRY" ||
+    product.label !== line.name ||
+    tryMinor(line.price) !== product.unitAmountMinor
+  )
+    return {
+      notice:
+        "Ad, varyant veya fiyat değişti. Müşteriyle teyit edip güncel ürünü seçin.",
+    };
+  try {
+    const confirmed = selectProduct(product, String(line.quantity));
+    return { quantity: String(confirmed.quantity) };
+  } catch {
+    return {
+      notice: "İstenen miktar stokta yok. Teslim edilen adedi elle girin.",
+    };
+  }
+}
 export type ProductQuote = {
   productId: string;
   label: string;
   unitAmountMinor: string;
   revision: number;
   stock: bigint;
+  variantKey?: string;
+  variantLabel?: string;
 };
 export type ProductSelection = {
   productId: string;
@@ -49,6 +88,111 @@ export type TicketDraft = {
   requestId: string;
   businessCustomerId?: string;
 };
+function saleProductQuote(p: Record<string, unknown>): ProductQuote | null {
+  if (!resourceId(p.id)) throw new Error("Invalid product scope");
+  if (p.isActive !== true || p.unit !== "UNIT" || p.currency !== "TRY")
+    return null;
+  if (
+    typeof p.name !== "string" ||
+    !p.name.trim() ||
+    p.name.length > 500 ||
+    typeof p.revision !== "number" ||
+    !Number.isInteger(p.revision) ||
+    p.revision < 0 ||
+    p.revision > 2147483647 ||
+    typeof p.stockQuantity !== "string" ||
+    !/^\d{1,12}(?:\.0{1,3})?$/.test(p.stockQuantity) ||
+    typeof p.price !== "string"
+  )
+    throw new Error("Invalid product quote");
+  const stock = BigInt(p.stockQuantity.split(".")[0]!);
+  if (stock === 0n) return null;
+  const amount = tryMinor(p.price);
+  if (amount === "0") return null;
+  if (
+    (p.variantKey !== undefined || p.variantLabel !== undefined) &&
+    (!validProductVariantKey(p.variantKey) ||
+      !validProductVariantLabel(p.variantLabel))
+  )
+    throw new Error("Invalid product variant quote");
+  return {
+    productId: p.id,
+    label: p.name,
+    unitAmountMinor: amount,
+    revision: p.revision,
+    stock,
+    ...(typeof p.variantKey === "string" && typeof p.variantLabel === "string"
+      ? { variantKey: p.variantKey, variantLabel: p.variantLabel }
+      : {}),
+  };
+}
+
+// The same authorized, no-store exact SKU lookup as inventory. The sale
+// projection intentionally excludes cost, private stock metadata and all
+// non-saleable units, and uses the identical revision/price checks as paging.
+export async function readSaleProductBySku(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  input: string,
+) {
+  const sku = input.trim();
+  if (!resourceId(businessId) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sku))
+    throw new Error("Geçerli barkod veya ürün kodu girin.");
+  const result = object(
+    await api.request<unknown>(
+      "/businesses/" +
+        businessId +
+        "/products/lookup?" +
+        new URLSearchParams({ sku }),
+    ),
+  );
+  if (result.businessId !== businessId || result.sku !== sku)
+    throw new Error("Invalid product scope");
+  if (result.product === null) return { status: "NOT_FOUND" as const };
+  const p = object(result.product);
+  if (!resourceId(p.id) || p.businessId !== businessId || p.sku !== sku)
+    throw new Error("Invalid product scope");
+  const quote = saleProductQuote(p);
+  return quote
+    ? { status: "AVAILABLE" as const, quote }
+    : { status: "UNAVAILABLE" as const, productId: p.id };
+}
+
+// A repeated scan does not silently multiply a sale. A changed quote clears
+// only that item's count so staff must explicitly review the new price/stock.
+export function mergeSaleBarcodeQuote(
+  products: readonly ProductQuote[],
+  counts: Record<string, string>,
+  quote: ProductQuote,
+) {
+  const before = products.find((p) => p.productId === quote.productId);
+  const changed =
+    !!before &&
+    (before.revision !== quote.revision ||
+      before.unitAmountMinor !== quote.unitAmountMinor ||
+      before.label !== quote.label ||
+      before.variantKey !== quote.variantKey ||
+      before.variantLabel !== quote.variantLabel ||
+      before.stock !== quote.stock);
+  let count = changed ? "" : counts[quote.productId]?.trim() || "1";
+  let review = changed;
+  if (count) {
+    try {
+      selectProduct(quote, count);
+    } catch {
+      count = "";
+      review = true;
+    }
+  }
+  return {
+    products: before
+      ? products.map((p) => (p.productId === quote.productId ? quote : p))
+      : [quote, ...products],
+    counts: { ...counts, [quote.productId]: count },
+    review,
+  };
+}
+
 export async function readSaleProducts(
   api: Pick<MvpApiClient, "request">,
   businessId: string,
@@ -82,32 +226,8 @@ export async function readSaleProducts(
     )
       throw new Error("Invalid product scope");
     ids.add(p.id);
-    if (p.isActive !== true || p.unit !== "UNIT" || p.currency !== "TRY")
-      continue;
-    if (
-      typeof p.name !== "string" ||
-      !p.name.trim() ||
-      p.name.length > 500 ||
-      typeof p.revision !== "number" ||
-      !Number.isInteger(p.revision) ||
-      p.revision < 0 ||
-      p.revision > 2147483647 ||
-      typeof p.stockQuantity !== "string" ||
-      !/^\d{1,12}(?:\.0{1,3})?$/.test(p.stockQuantity) ||
-      typeof p.price !== "string"
-    )
-      throw new Error("Invalid product quote");
-    const stock = BigInt(p.stockQuantity.split(".")[0]!);
-    if (stock === 0n) continue;
-    const amount = tryMinor(p.price);
-    if (amount === "0") continue;
-    products.push({
-      productId: p.id,
-      label: p.name,
-      unitAmountMinor: amount,
-      revision: p.revision,
-      stock,
-    });
+    const quote = saleProductQuote(p);
+    if (quote) products.push(quote);
   }
   if (
     r.nextCursor !== null &&
@@ -185,15 +305,15 @@ export function parseSaleTicket(
     r.currency !== "TRY" ||
     !Array.isArray(r.lines) ||
     !r.lines.length ||
-    r.lines.length > (appointmentId ? 21 : 20)
+    r.lines.length > (appointmentId ? 24 : 20)
   )
     throw new Error("Invalid sale ticket");
   const lines = r.lines.map((raw: unknown, index: number) => {
     const l = object(raw),
-      kind = appointmentId && index === 0 ? "SERVICE" : "PRODUCT";
+      kind = l.kind;
     if (
       l.position !== index + 1 ||
-      l.kind !== kind ||
+      (kind !== "SERVICE" && kind !== "PRODUCT") ||
       !resourceId(l.referenceId) ||
       typeof l.label !== "string" ||
       !l.label.trim() ||
@@ -202,7 +322,6 @@ export function parseSaleTicket(
       !Number.isInteger(l.quantity) ||
       l.quantity < 1 ||
       l.quantity > 1000 ||
-      (kind === "SERVICE" && l.quantity !== 1) ||
       typeof l.returnedQuantity !== "number" ||
       !Number.isInteger(l.returnedQuantity) ||
       l.returnedQuantity < 0 ||
@@ -220,9 +339,33 @@ export function parseSaleTicket(
     };
   });
   const products = lines.filter((l) => l.kind === "PRODUCT");
+  const services = lines.filter((l) => l.kind === "SERVICE");
+  if (
+    !validTicketOrder(lines, !appointmentId) ||
+    new Set(services.map((l) => l.referenceId)).size !== services.length
+  )
+    throw new Error("Invalid ticket services");
   if (new Set(products.map((l) => l.referenceId)).size !== products.length)
     throw new Error("Duplicate ticket product");
   return { id: r.id, currency: "TRY", lines, ...parseDiscount(r) };
+}
+export function validTicketOrder(
+  lines: readonly { kind: string; quantity: number }[],
+  retail: boolean,
+) {
+  const count = lines.filter((l) => l.kind === "SERVICE").length;
+  return (
+    (retail ? count === 0 : count >= 1 && count <= 4) &&
+    lines.length - count <= 20 &&
+    lines.every((l, i) =>
+      i < count
+        ? l.kind === "SERVICE" &&
+          Number.isInteger(l.quantity) &&
+          l.quantity >= 1 &&
+          l.quantity <= 999
+        : l.kind === "PRODUCT",
+    )
+  );
 }
 export async function createSaleTicket(
   api: Pick<MvpApiClient, "request">,
@@ -349,6 +492,45 @@ export async function readRetailTickets(
 }
 
 export type SaleCustomer = { id: string; label: string };
+function parseSaleCustomer(value: unknown, businessId: string): SaleCustomer {
+  const c = object(value);
+  if (!resourceId(c.id) || c.businessId !== businessId || c.archivedAt != null)
+    throw new Error("Invalid retail customer");
+  const text = (v: unknown) =>
+    typeof v === "string" ? v.trim().slice(0, 254) : "";
+  const name = [text(c.firstName), text(c.lastName)].filter(Boolean).join(" ");
+  const contact =
+    text(c.phone) ||
+    text(c.email) ||
+    text(c.accountEmail) ||
+    text(c.alternateEmail);
+  return {
+    id: c.id,
+    label:
+      [name, contact].filter(Boolean).join(" · ") ||
+      "Müşteri profili · " + c.id,
+  };
+}
+
+// A CRM handoff never falls back to anonymous sales or a similarly named customer.
+export async function readSaleCustomer(
+  api: Pick<MvpApiClient, "request">,
+  businessId: string,
+  customerId: string,
+): Promise<SaleCustomer> {
+  if (!resourceId(businessId) || !resourceId(customerId))
+    throw new Error("Invalid retail customer scope");
+  const detail = object(
+    await api.request<unknown>(
+      "/businesses/" + businessId + "/customers/" + customerId,
+    ),
+  );
+  const customer = parseSaleCustomer(detail.customer, businessId);
+  if (customer.id !== customerId || object(detail.customer).archivedAt !== null)
+    throw new Error("Invalid retail customer");
+  return customer;
+}
+
 export async function searchSaleCustomers(
   api: Pick<MvpApiClient, "request">,
   businessId: string,
@@ -385,31 +567,46 @@ export async function searchSaleCustomers(
     throw new Error("Invalid customer page");
   const ids = new Set<string>();
   const items = r.items.map((value: unknown): SaleCustomer => {
-    const c = object(value);
-    if (
-      !resourceId(c.id) ||
-      c.businessId !== businessId ||
-      ids.has(c.id) ||
-      c.archivedAt != null
-    )
-      throw new Error("Invalid retail customer");
-    ids.add(c.id);
-    const text = (v: unknown) =>
-      typeof v === "string" ? v.trim().slice(0, 254) : "";
-    const name = [text(c.firstName), text(c.lastName)]
-      .filter(Boolean)
-      .join(" ");
-    const contact =
-      text(c.phone) ||
-      text(c.email) ||
-      text(c.accountEmail) ||
-      text(c.alternateEmail);
-    return {
-      id: c.id,
-      label:
-        [name, contact].filter(Boolean).join(" · ") ||
-        "Müşteri profili · " + c.id,
-    };
+    const customer = parseSaleCustomer(value, businessId);
+    if (ids.has(customer.id)) throw new Error("Invalid retail customer");
+    ids.add(customer.id);
+    return customer;
   });
   return { items, nextPage: page < r.pages ? page + 1 : null };
+}
+
+// Read-only previews use the same unit rounding and limits as confirmation.
+export function changeQuantity(quote: ProductQuote, raw: string, step: 1 | -1) {
+  const value = raw.trim();
+  if (value && !/^[1-9]\d{0,3}$/.test(value)) return raw;
+  const next = Number(value) + step;
+  if (next < 0 || next > 1000 || BigInt(next) > quote.stock) return raw;
+  return next === 0 ? "" : String(next);
+}
+export function productSubtotal(
+  quotes: readonly ProductQuote[],
+  counts: Readonly<Record<string, string>>,
+  discount: string,
+) {
+  try {
+    const products = quotes
+      .filter((p) => counts[p.productId]?.trim())
+      .map((p) => selectProduct(p, counts[p.productId]!.trim()));
+    if (!products.length) return null;
+    validateSelections(products, false);
+    const percent = ticketDiscount(discount).discountPercent;
+    let units = 0,
+      subtotal = 0n;
+    for (const line of products) {
+      const unit = BigInt(
+        discountedUnit(line.expectedUnitAmountMinor, percent),
+      );
+      if (unit <= 0n) return null;
+      subtotal += unit * BigInt(line.quantity);
+      units += line.quantity;
+    }
+    return { units, amountMinor: String(subtotal) };
+  } catch {
+    return null;
+  }
 }

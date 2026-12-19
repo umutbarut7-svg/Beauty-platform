@@ -5,6 +5,80 @@ import { BackgroundJobsService } from "../infrastructure/background-jobs.service
 import { MetricsService } from "../infrastructure/metrics.service.js";
 const user = { id: "u", email: "u@example.test", role: "CUSTOMER" as const };
 afterEach(() => vi.unstubAllEnvs());
+it("projects approved portfolio links into the public catalogue without exposing approver metadata", async () => {
+  vi.stubEnv("STAGE33_MVP_ENABLED", "true");
+  const links = ["https://www.instagram.com/p/Example123/"];
+  const staff = [
+    {
+      id: "p",
+      displayName: "CI",
+      title: "Expert",
+      portfolioLinks: links,
+      portfolioApprovedAt: new Date(),
+      portfolioApprovedBy: "private-owner",
+      publicAvatarUrl: "https://media.example.org/portrait.jpg",
+      publicAvatarApprovedAt: new Date(),
+      publicAvatarApprovedBy: "private-portrait-approver",
+      avatarUrl: "https://media.example.org/private.jpg",
+      locations: [{ locationId: "l" }],
+      services: [{ serviceId: "s" }],
+      email: "private@example.test",
+    },
+    {
+      id: "q",
+      displayName: "Other",
+      title: null,
+      portfolioLinks: links,
+      portfolioApprovedAt: null,
+      portfolioApprovedBy: null,
+      avatarUrl: "https://media.example.org/private-other.jpg",
+      publicAvatarUrl: "https://media.example.org/not-approved.jpg",
+      locations: [],
+      services: [],
+    },
+  ];
+  const findFirst = vi
+    .fn()
+    .mockResolvedValue({ id: "b", isVerified: true, staff });
+  const service = new MvpService(
+    { business: { findFirst } } as never,
+    {} as never,
+    {} as never,
+  );
+  const catalog = await service.catalog("b");
+  expect(catalog.staff).toEqual([
+    {
+      id: "p",
+      displayName: "CI",
+      title: "Expert",
+      locations: [{ locationId: "l" }],
+      services: [{ serviceId: "s" }],
+      portfolioLinks: links,
+      publicAvatarUrl: "https://media.example.org/portrait.jpg",
+    },
+    {
+      id: "q",
+      displayName: "Other",
+      title: null,
+      locations: [],
+      services: [],
+      portfolioLinks: [],
+    },
+  ]);
+  findFirst.mockResolvedValueOnce({ id: "b", isVerified: false, staff });
+  const unverifiedCatalog = await service.catalog("b");
+  expect(unverifiedCatalog.staff).toHaveLength(staff.length);
+  expect(
+    unverifiedCatalog.staff.every(
+      (person: { publicAvatarUrl?: string }) => !("publicAvatarUrl" in person),
+    ),
+  ).toBe(true);
+  expect(findFirst.mock.calls[0]?.[0].where).toEqual({
+    id: "b",
+    status: "ACTIVE",
+    isPublic: true,
+  });
+});
 describe("MVP fail-closed boundaries (unit doubles only)", () => {
   it("keeps private workflows disabled unless explicitly enabled", async () => {
     vi.stubEnv("STAGE33_MVP_ENABLED", "false");
@@ -98,6 +172,7 @@ it("paginates published passport results without accepting a foreign cursor", as
   const rows = Array.from({ length: 51 }, (_, i) => ({
     id: `result-${51 - i}`,
     createdAt,
+    appointment: { startsAt: createdAt },
   }));
   const findFirst = vi
     .fn()
@@ -117,7 +192,10 @@ it("paginates published passport results without accepting a foreign cursor", as
   expect(first.nextCursor).toBe("result-2");
   await expect(
     service.passport(user, first.nextCursor!),
-  ).resolves.toMatchObject({ items: [rows[50]], nextCursor: null });
+  ).resolves.toMatchObject({
+    items: [expect.objectContaining({ id: rows[50]?.id })],
+    nextCursor: null,
+  });
   await expect(service.passport(user, "foreign")).rejects.toThrow(
     "Passport cursor not found",
   );
@@ -132,10 +210,11 @@ it("paginates published passport results without accepting a foreign cursor", as
   );
   expect(findMany).toHaveBeenLastCalledWith(
     expect.objectContaining({
+      orderBy: [{ appointment: { startsAt: "desc" } }, { id: "desc" }],
       where: expect.objectContaining({
         OR: [
-          { createdAt: { lt: createdAt } },
-          { createdAt, id: { lt: "result-2" } },
+          { appointment: { startsAt: { lt: createdAt } } },
+          { appointment: { startsAt: createdAt }, id: { lt: "result-2" } },
         ],
       }),
     }),

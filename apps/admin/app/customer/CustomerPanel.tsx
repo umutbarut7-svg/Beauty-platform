@@ -1,4 +1,14 @@
 "use client";
+import {
+  VisualPermissionCenter,
+  type VisualPrivacyOperation,
+} from "./VisualPermissionCenter";
+import { PrivateCarePanel, type CareSuggestion } from "./PrivateCarePanel";
+import { PassportTimeline } from "./PassportTimeline";
+import { ExpertReviewPanel } from "./ExpertReviewPanel";
+import { VisualReportHistory } from "./VisualReportHistory";
+import { PassportVisualComparison } from "./PassportVisualComparison";
+import { ProductOrders } from "../ProductOrders";
 import { CustomerNotifications } from "./CustomerNotifications";
 import type { CustomerAssistantEntry } from "./CustomerAssistant";
 import { CustomerBooking, type CustomerBookingOffer } from "./CustomerBooking";
@@ -8,7 +18,11 @@ import { CustomerDemands } from "./CustomerDemands";
 import { LaunchInterestPanel } from "./LaunchInterestPanel";
 import {
   ApiError,
+  activeWindow,
+  scheduleVisualExpiry,
+  appointmentMessaging,
   MvpApiClient,
+  googlePlaces,
   campaignLinks,
   customerPanel as c,
   customerAssistant,
@@ -18,8 +32,75 @@ import {
   readPublishedBooking,
   sharedBookingEnabled,
   type OrzellShareTarget,
+  type MvpCatalog,
   type MvpResult,
 } from "@beauty-platform/types";
+function VisitRating({
+  booking,
+  busy,
+  submit,
+}: {
+  booking: c.OwnBooking;
+  busy: boolean;
+  submit: (score: number) => void;
+}) {
+  const [score, pick] = useState(0);
+  const google = booking.googleRating;
+  return (
+    <>
+      {google && (
+        <p>
+          {googlePlaces.googleRatingLabel(google)}{" "}
+          {google.writeUrl && (
+            <a href={google.writeUrl} target="_blank" rel="noopener noreferrer">
+              Google’da değerlendir ↗
+            </a>
+          )}
+        </p>
+      )}
+      {booking.staffName && booking.staffId && (
+        <div>
+          <strong>{booking.staffName} · Uzman değerlendirmesi</strong>
+          {booking.staffScore ? (
+            <p>Puanınız: {booking.staffScore}/5</p>
+          ) : (
+            <>
+              <div style={{ display: "flex", flexWrap: "wrap" }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    type="button"
+                    key={n}
+                    disabled={busy}
+                    aria-pressed={score === n}
+                    aria-label={n + " yıldız"}
+                    onClick={() => pick(n)}
+                    style={{
+                      minWidth: 44,
+                      minHeight: 44,
+                      fontSize: 24,
+                      padding: 4,
+                    }}
+                  >
+                    {n <= score ? "★" : "☆"}
+                  </button>
+                ))}
+              </div>
+              {score > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => submit(score)}
+                >
+                  Uzman puanını gönder · {score}/5
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
 const labels = {
   PENDING: "İşletme onayı bekleniyor",
   CONFIRMED: "Onaylandı",
@@ -74,14 +155,51 @@ export function CustomerPanel({
     [outcome, setOutcome] = useState<Outcome | "">(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
+  const [privacyRevision, setPrivacyRevision] = useState(0);
+  const [careSuggestion, setCareSuggestion] = useState<CareSuggestion>();
+  useEffect(() => {
+    if (!careSuggestion) return;
+    const clear = () => setCareSuggestion(undefined);
+    const hide = () => {
+      if (document.hidden) clear();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", clear);
+    const cancel = scheduleVisualExpiry(careSuggestion.expiresAt, clear);
+    return () => {
+      cancel();
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", clear);
+    };
+  }, [careSuggestion]);
+  function openCareSuggestion(suggestion: CareSuggestion) {
+    if (
+      !activeWindow(suggestion.expiresAt) ||
+      !suggestion.step.trim() ||
+      suggestion.step.length > 220
+    )
+      return;
+    setCareSuggestion(suggestion);
+    requestAnimationFrame(() =>
+      document.getElementById("private-care-calendar")?.focus(),
+    );
+  }
+  const privacyOperation: VisualPrivacyOperation = async (action) => {
+    setPrivacyRevision((revision) => revision + 1);
+    setCareSuggestion(undefined);
+    setNotice("Görsel erişim kapatılıyor; izin durumu doğrulanıyor.");
+    setNotice(await action());
+  };
+  const [shop, setShop] = useState<{ id: string; name: string } | null>(null);
   const lock = useRef(false);
   const accountNavigation = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!actor) return;
-    if (window.location.hash === "#hizmet-taleplerim")
+    if (shop) document.getElementById("randevularim")?.focus();
+    else if (window.location.hash === "#hizmet-taleplerim")
       document.getElementById("hizmet-taleplerim")?.focus();
     else accountNavigation.current?.focus();
-  }, [actor]);
+  }, [actor, shop]);
   const [assistantEntry, setAssistantEntry] =
     useState<CustomerAssistantEntry>();
   const [bookingOffer, setBookingOffer] = useState<
@@ -150,9 +268,11 @@ export function CustomerPanel({
     setOutcome("");
   }
   function clear() {
+    setShop(null);
     setActor("");
     setBookings(null);
     setPassport(null);
+    setCareSuggestion(undefined);
     setAssistantEntry(undefined);
     setBookingOffer(null);
     setDemandSeed(null);
@@ -242,6 +362,25 @@ export function CustomerPanel({
                   throw new Error("Customer account required");
                 }
                 setActor(user.id);
+                const id = new URLSearchParams(window.location.search).get(
+                  "shop",
+                );
+                if (
+                  discoveryEnabled &&
+                  id &&
+                  /^[A-Za-z0-9_-]{1,64}$/.test(id)
+                ) {
+                  const catalog = await api.request<MvpCatalog>(
+                    "/mvp/v1/catalog/" + id,
+                  );
+                  if (
+                    catalog.id === id &&
+                    catalog.inventoryAvailable &&
+                    catalog.name
+                  )
+                    setShop({ id, name: catalog.name });
+                  else setNotice("Bu işletmenin mağazası şu anda kapalı.");
+                }
               } finally {
                 setPassword("");
               }
@@ -377,6 +516,27 @@ export function CustomerPanel({
               aria-labelledby="customer-bookings-heading"
             >
               <h2 id="customer-bookings-heading">Randevularım</h2>
+              {shop ? (
+                <>
+                  <h3>{shop.name}</h3>
+                  <ProductOrders
+                    key={actor + ":" + shop.id}
+                    api={api}
+                    mode="shop"
+                    businessId={shop.id}
+                    run={run}
+                    busy={busy}
+                  />
+                </>
+              ) : (
+                <ProductOrders
+                  key={actor}
+                  api={api}
+                  mode="history"
+                  run={run}
+                  busy={busy}
+                />
+              )}
               {btn(
                 bookings ? "Randevularımı yenile" : "Randevularımı göster",
                 () => loadBookings(),
@@ -392,6 +552,19 @@ export function CustomerPanel({
                   <h3>
                     {b.serviceName} · {b.businessName}
                   </h3>
+                  {b.requestsExpertConsultation && (
+                    <p>
+                      İşlem öncesi uzman değerlendirmesi talebi. Uzman onayı
+                      değildir.
+                    </p>
+                  )}
+                  {b.requestedProducts?.map((p) => (
+                    <p key={p.productId}>
+                      Ürün talebi · {p.name}
+                      {p.variantLabel ? " · " + p.variantLabel : ""} ×{" "}
+                      {p.quantity} · Teslimde ayrıca ödenir
+                    </p>
+                  ))}
                   <p>
                     {new Date(b.startsAt).toLocaleString("tr-TR", {
                       timeZone: b.timezone,
@@ -418,6 +591,11 @@ export function CustomerPanel({
                       await loadBookings();
                       setNotice("İptal kaydı doğrulandı.");
                     })}
+                  {appointmentMessagingEnabled &&
+                    b.status === "PENDING" &&
+                    b.requestsExpertConsultation && (
+                      <p>Uzman görüşmesi randevu onaylandıktan sonra açılır.</p>
+                    )}
                   {appointmentMessagingEnabled && b.status !== "PENDING" && (
                     <AppointmentConversation
                       key={JSON.stringify([actor, b.businessId, b.id])}
@@ -425,16 +603,33 @@ export function CustomerPanel({
                       actorId={actor}
                       businessId={b.businessId}
                       appointmentId={b.id}
-                      canSend={[
-                        "CONFIRMED",
-                        "CHECKED_IN",
-                        "IN_PROGRESS",
-                        "COMPLETED",
-                      ].includes(b.status)}
+                      canSend={appointmentMessaging.canSendForAppointment(
+                        b.status,
+                      )}
+                      expertConsultation={b.requestsExpertConsultation === true}
                       busy={busy}
                       run={run}
                     />
                   )}
+                  <ExpertReviewPanel
+                    key={JSON.stringify([
+                      actor,
+                      b.businessId,
+                      b.id,
+                      privacyRevision,
+                    ])}
+                    api={api}
+                    privacyOperation={privacyOperation}
+                    mode="owner"
+                    businessId={b.businessId}
+                    appointmentId={b.id}
+                    allowShare={
+                      appointmentMessagingEnabled &&
+                      appointmentMessaging.canSendForAppointment(b.status)
+                    }
+                    busy={busy}
+                    run={run}
+                  />
                   {btn("Kampanya ölçüm iznini kaldır", async () => {
                     if (
                       !window.confirm(
@@ -452,6 +647,31 @@ export function CustomerPanel({
                       "Kampanya ölçüm bağlantısı kaldırıldı veya mevcut değildi.",
                     );
                   })}
+                  {b.status === "COMPLETED" && (
+                    <VisitRating
+                      key={actor + b.id}
+                      busy={busy}
+                      booking={b}
+                      submit={(score) =>
+                        void run(async () => {
+                          const staffScore = await c.rateStaff(api, b, score);
+                          setBookings((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  items: prev.items.map((item) =>
+                                    item.id === b.id &&
+                                    item.businessId === b.businessId
+                                      ? { ...item, staffScore }
+                                      : item,
+                                  ),
+                                }
+                              : prev,
+                          );
+                        })
+                      }
+                    />
+                  )}
                   {b.status === "COMPLETED" &&
                     rebook(historicalBookingTarget(b.businessId, b))}
                   {b.status === "COMPLETED" &&
@@ -540,11 +760,16 @@ export function CustomerPanel({
               tabIndex={-1}
               aria-labelledby="customer-passport-heading"
             >
-              <h2 id="customer-passport-heading">Beauty Passport</h2>
-              <p>
-                Yayımlanmış kişisel hizmet sonuçlarınız. Yeni sonuçların
-                işlenmesi zaman alabilir.
-              </p>
+              <header className="passport-banner">
+                <h2 id="customer-passport-heading">Güzellik Pasaportun</h2>
+                <p>
+                  {passport?.items.length
+                    ? passport.items.length +
+                      (passport.nextCursor ? "+" : "") +
+                      " bakım kaydı"
+                    : "Hizmetlerin ve bakım sonuçların bir arada."}
+                </p>
+              </header>
               {btn(
                 passport
                   ? "Hizmet geçmişimi yenile"
@@ -564,31 +789,58 @@ export function CustomerPanel({
                   </a>
                 </p>
               )}
-              {passport?.items.map((v) => (
-                <article key={v.id}>
-                  {v.appointment && (
-                    <h3>
-                      {v.appointment.service.name} ·{" "}
-                      {v.appointment.business.name}
-                    </h3>
-                  )}
-                  <p>
-                    {new Date(
-                      v.appointment?.completedAt ??
-                        v.appointment?.startsAt ??
-                        v.createdAt,
-                    ).toLocaleDateString("tr-TR")}{" "}
-                    · {v.summary}
-                  </p>
-                  {v.satisfaction && (
-                    <p>{outcomes[v.satisfaction.outcome as Outcome]}</p>
-                  )}
-                  {rebook(historicalBookingTarget(v.businessId, v.appointment))}
-                  {btn("Bu işletmenin bakım asistanını aç", () =>
-                    openPassportAssistant(v.businessId),
-                  )}
-                </article>
-              ))}
+              <PassportTimeline
+                key={actor + ":passport:" + privacyRevision}
+                api={api}
+                items={passport?.items ?? []}
+                more={!!passport?.nextCursor}
+                rebook={rebook}
+                outcomes={outcomes}
+                assistant={(businessId) =>
+                  btn("Bakım asistanını aç", () =>
+                    openPassportAssistant(businessId),
+                  )
+                }
+              />
+              <VisualPermissionCenter
+                key={actor + ":permissions:" + privacyRevision}
+                api={api}
+                busy={busy}
+                run={run}
+                privacyOperation={privacyOperation}
+              />
+              <VisualReportHistory
+                key={actor + ":visual-history:" + privacyRevision}
+                onCareSuggestion={openCareSuggestion}
+                privacyOperation={privacyOperation}
+                api={api}
+                bookingSetting={bookingSetting}
+                onOffer={openBookingOffer}
+                busy={busy}
+                run={run}
+              />
+              <PrivateCarePanel
+                key={actor + ":care:" + privacyRevision}
+                api={api}
+                busy={busy}
+                run={run}
+                suggestion={careSuggestion}
+                onDismissSuggestion={() => setCareSuggestion(undefined)}
+              />
+              <PassportVisualComparison
+                key={actor + ":visual-progress:" + privacyRevision}
+                api={api}
+                busy={busy}
+                run={run}
+              />
+              <ExpertReviewPanel
+                key={actor + ":expert-passport:" + privacyRevision}
+                privacyOperation={privacyOperation}
+                api={api}
+                mode="passport"
+                busy={busy}
+                run={run}
+              />
               {passport?.nextCursor &&
                 btn("Daha eski sonuçlar", () => loadPassport(true))}
             </section>

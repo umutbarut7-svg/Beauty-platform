@@ -3,12 +3,14 @@ import type { DiscoverySearchQuery } from "@beauty-platform/types";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { SearchCandidate, SearchProvider } from "./search-provider.js";
-import { normalizeSearchText } from "./search-normalization.js";
+import { discoverySearchKey } from "@beauty-platform/types";
+import { publicPortfolio } from "./public-portfolio.js";
 interface DatabaseBusinessRow {
   id: string;
   name: string;
   slug: string;
   description: string | null;
+  coverImageUrl?: string | null;
   logoUrl: string | null;
   city: string | null;
   timezone: string;
@@ -36,12 +38,23 @@ interface DatabaseBusinessRow {
     id: string;
     displayName: string;
     title: string | null;
+    portfolioLinks?: string[];
+    portfolioApprovedAt?: Date | null;
+    portfolioApprovedBy?: string | null;
     services: { serviceId: string }[];
     _count: { appointments: number };
   }[];
   reviews: { rating: number }[];
   discoveryRatingsHidden: boolean;
 }
+function numericCoordinate(value: unknown) {
+  return value === null ? null : Number(value);
+}
+
+function containsSearch(value: string) {
+  return { contains: discoverySearchKey(value).replace(/[\\%_]/g, "\\$&") };
+}
+
 @Injectable()
 export class DatabaseSearchProvider implements SearchProvider {
   readonly name = "DATABASE";
@@ -50,21 +63,56 @@ export class DatabaseSearchProvider implements SearchProvider {
     return { available: true };
   }
   async searchCandidates(q: DiscoverySearchQuery): Promise<SearchCandidate[]> {
-    const text = normalizeSearchText(q.query);
+    const text = q.query && discoverySearchKey(q.query);
     const price: Record<string, number> = {};
     if (q.minPrice !== undefined) price.gte = q.minPrice;
     if (q.maxPrice !== undefined) price.lte = q.maxPrice;
     const duration: Record<string, number> = {};
     if (q.minDurationMinutes !== undefined) duration.gte = q.minDurationMinutes;
     if (q.maxDurationMinutes !== undefined) duration.lte = q.maxDurationMinutes;
+    // Explicit catalogue filters must remain valid after a category is
+    // unpublished. They also need an active, accepting staff/service assignment,
+    // independently of the business verification badge.
+    const exactCatalogue =
+      q.serviceTypeId !== undefined || q.subcategoryId !== undefined;
     const serviceWhere: Record<string, unknown> = {
       isActive: true,
       isBookable: true,
       category: { isActive: true },
       ...(q.serviceId ? { id: q.serviceId } : {}),
       ...(q.currency ? { currency: q.currency.toUpperCase() } : {}),
-      ...(q.subcategoryId ? { platformSubcategoryId: q.subcategoryId } : {}),
-      ...(q.serviceTypeId ? { platformServiceTypeId: q.serviceTypeId } : {}),
+      ...(q.subcategoryId
+        ? {
+            platformSubcategoryId: q.subcategoryId,
+            platformSubcategory: {
+              isActive: true,
+              category: { isActive: true },
+            },
+          }
+        : {}),
+      ...(q.serviceTypeId
+        ? {
+            platformServiceTypeId: q.serviceTypeId,
+            platformServiceType: {
+              isActive: true,
+              category: { isActive: true },
+              OR: [
+                { subcategoryId: null },
+                { subcategory: { isActive: true } },
+              ],
+            },
+          }
+        : {}),
+      ...(exactCatalogue
+        ? {
+            staffProfiles: {
+              some: {
+                isActive: true,
+                staff: { isActive: true, acceptsBookings: true },
+              },
+            },
+          }
+        : {}),
       ...(q.capability
         ? {
             platformCategory: {
@@ -72,9 +120,7 @@ export class DatabaseSearchProvider implements SearchProvider {
             },
           }
         : {}),
-      ...(q.service
-        ? { name: { contains: q.service, mode: "insensitive" } }
-        : {}),
+      ...(q.service ? { searchName: containsSearch(q.service) } : {}),
       ...(Object.keys(price).length ? { price } : {}),
       ...(Object.keys(duration).length ? { durationMinutes: duration } : {}),
     };
@@ -91,9 +137,7 @@ export class DatabaseSearchProvider implements SearchProvider {
       isActive: true,
       acceptsBookings: true,
       ...(q.professionalId ? { id: q.professionalId } : {}),
-      ...(q.professional
-        ? { displayName: { contains: q.professional, mode: "insensitive" } }
-        : {}),
+      ...(q.professional ? { searchName: containsSearch(q.professional) } : {}),
       ...(q.professionalSkill
         ? {
             serviceTypeAssignments: {
@@ -122,7 +166,8 @@ export class DatabaseSearchProvider implements SearchProvider {
             },
           }
         : {}),
-      ...(q.serviceId ||
+      ...(exactCatalogue ||
+      q.serviceId ||
       (q.service && q.entityType === "SERVICE") ||
       q.verifiedResultSkill ||
       (q.professionalSkill && needsServiceFilter)
@@ -134,14 +179,13 @@ export class DatabaseSearchProvider implements SearchProvider {
       status: "ACTIVE",
       ...(q.countryCode ? { country: q.countryCode.toUpperCase() } : {}),
       ...(q.businessId ? { id: q.businessId } : {}),
-      ...(q.business
-        ? { name: { contains: q.business, mode: "insensitive" } }
-        : {}),
+      ...(q.business ? { searchName: containsSearch(q.business) } : {}),
       ...(q.verifiedOnly ? { isVerified: true } : {}),
       ...(q.entityType === "SERVICE"
         ? { services: { some: serviceWhere } }
         : {}),
-      ...(q.entityType === "PROFESSIONAL" ||
+      ...(exactCatalogue ||
+      q.entityType === "PROFESSIONAL" ||
       q.professionalSkill ||
       q.verifiedResultSkill ||
       q.professionalId ||
@@ -159,7 +203,7 @@ export class DatabaseSearchProvider implements SearchProvider {
         ? {
             locations: {
               some: {
-                name: { contains: q.location, mode: "insensitive" },
+                searchName: containsSearch(q.location),
                 isActive: true,
               },
             },
@@ -168,12 +212,12 @@ export class DatabaseSearchProvider implements SearchProvider {
       ...(text
         ? {
             OR: [
-              { name: { contains: text, mode: "insensitive" } },
-              { description: { contains: text, mode: "insensitive" } },
+              { searchName: containsSearch(text) },
+              { searchDescription: containsSearch(text) },
               {
                 services: {
                   some: {
-                    name: { contains: text, mode: "insensitive" },
+                    searchName: containsSearch(text),
                     isActive: true,
                   },
                 },
@@ -181,7 +225,7 @@ export class DatabaseSearchProvider implements SearchProvider {
               {
                 serviceCategories: {
                   some: {
-                    name: { contains: text, mode: "insensitive" },
+                    searchName: containsSearch(text),
                     isActive: true,
                   },
                 },
@@ -189,7 +233,7 @@ export class DatabaseSearchProvider implements SearchProvider {
               {
                 staff: {
                   some: {
-                    displayName: { contains: text, mode: "insensitive" },
+                    searchName: containsSearch(text),
                     isActive: true,
                   },
                 },
@@ -197,7 +241,7 @@ export class DatabaseSearchProvider implements SearchProvider {
               {
                 locations: {
                   some: {
-                    name: { contains: text, mode: "insensitive" },
+                    searchName: containsSearch(text),
                     isActive: true,
                   },
                 },
@@ -207,14 +251,15 @@ export class DatabaseSearchProvider implements SearchProvider {
         : {}),
     };
     const locationFilters: Record<string, unknown>[] = [];
-    if (q.city)
+    const cityKey = discoverySearchKey(q.city);
+    if (cityKey)
       locationFilters.push({
         OR: [
-          { city: { equals: q.city, mode: "insensitive" } },
+          { searchCity: cityKey },
           {
             locations: {
               some: {
-                city: { equals: q.city, mode: "insensitive" },
+                searchCity: cityKey,
                 isActive: true,
               },
             },
@@ -224,11 +269,11 @@ export class DatabaseSearchProvider implements SearchProvider {
     if (q.district)
       locationFilters.push({
         OR: [
-          { district: { equals: q.district, mode: "insensitive" } },
+          { searchDistrict: discoverySearchKey(q.district) },
           {
             locations: {
               some: {
-                district: { equals: q.district, mode: "insensitive" },
+                searchDistrict: discoverySearchKey(q.district),
                 isActive: true,
               },
             },
@@ -290,7 +335,7 @@ export class DatabaseSearchProvider implements SearchProvider {
     if (q.category)
       where.serviceCategories = {
         some: {
-          name: { contains: q.category, mode: "insensitive" },
+          searchName: containsSearch(q.category),
           isActive: true,
         },
       };
@@ -304,6 +349,7 @@ export class DatabaseSearchProvider implements SearchProvider {
         slug: true,
         description: true,
         logoUrl: true,
+        coverImageUrl: true,
         city: true,
         timezone: true,
         district: true,
@@ -311,7 +357,10 @@ export class DatabaseSearchProvider implements SearchProvider {
         longitude: true,
         isVerified: true,
         locations: {
-          where: { isActive: true },
+          where: {
+            isActive: true,
+            ...(cityKey ? { searchCity: cityKey } : {}),
+          },
           take: 10,
           orderBy: { id: "asc" },
           select: {
@@ -347,8 +396,14 @@ export class DatabaseSearchProvider implements SearchProvider {
             id: true,
             displayName: true,
             title: true,
+            portfolioLinks: true,
+            portfolioApprovedAt: true,
+            portfolioApprovedBy: true,
             services: {
-              where: { isActive: true },
+              where: {
+                isActive: true,
+                ...(exactCatalogue ? { service: serviceWhere } : {}),
+              },
               select: { serviceId: true },
             },
             _count: {
@@ -360,50 +415,105 @@ export class DatabaseSearchProvider implements SearchProvider {
         reviews: { select: { rating: true } },
       },
     });
+    const ids = rows.flatMap((r) =>
+      r.discoveryRatingsHidden ? [] : r.staff.map((s) => s.id),
+    );
+    const averages = ids.length
+      ? await this.db.$queryRaw<
+          {
+            businessId: string;
+            staffId: string;
+            average: number;
+            count: number;
+          }[]
+        >`
+SELECT r."businessId",r."staffId",avg(r.score)::float8 AS average,count(*)::integer AS count
+FROM "StaffRating" r JOIN "Appointment" a ON a.id=r."appointmentId" AND a."businessId"=r."businessId" AND a."staffId"=r."staffId"
+WHERE r."staffId"=ANY(${ids}::text[]) AND a.status='COMPLETED'
+GROUP BY r."businessId",r."staffId"`
+      : [];
+    const scores = new Map(
+      averages.map(({ businessId, staffId, average, count }) => [
+        JSON.stringify([businessId, staffId]),
+        { average, count },
+      ]),
+    );
     return rows
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        slug: r.slug,
-        description: r.description,
-        logoUrl: r.logoUrl,
-        timezone: r.timezone,
-        city: r.city ?? r.locations[0]?.city ?? null,
-        district: r.district ?? r.locations[0]?.district ?? null,
-        latitude: r.latitude === null ? null : Number(r.latitude),
-        longitude: r.longitude === null ? null : Number(r.longitude),
-        isVerified: r.isVerified,
-        locations: r.locations.map((location) => ({
-          ...location,
-          latitude:
-            location.latitude === null ? null : Number(location.latitude),
-          longitude:
-            location.longitude === null ? null : Number(location.longitude),
-        })),
-        categories: r.serviceCategories,
-        services: r.services
-          .filter(
-            (service) =>
-              !q.verifiedResultSkill ||
-              r.staff.some((staff) =>
-                staff.services.some(
-                  ({ serviceId }) => serviceId === service.id,
+      .map((r) => {
+        const matchingBranch = cityKey ? r.locations[0] : undefined;
+        return {
+          id: r.id,
+          name: r.name,
+          slug: r.slug,
+          description: r.description,
+          logoUrl: r.logoUrl,
+          coverImageUrl: r.coverImageUrl,
+          timezone: r.timezone,
+          city: matchingBranch?.city ?? r.city ?? r.locations[0]?.city ?? null,
+          district: matchingBranch
+            ? matchingBranch.district
+            : (r.district ?? r.locations[0]?.district ?? null),
+          latitude: numericCoordinate(
+            matchingBranch ? matchingBranch.latitude : r.latitude,
+          ),
+          longitude: numericCoordinate(
+            matchingBranch ? matchingBranch.longitude : r.longitude,
+          ),
+          isVerified: r.isVerified,
+          locations: r.locations.map((location) => ({
+            ...location,
+            latitude: numericCoordinate(location.latitude),
+            longitude: numericCoordinate(location.longitude),
+          })),
+          categories: r.serviceCategories,
+          services: r.services
+            .filter(
+              (service) =>
+                (!exactCatalogue && !q.verifiedResultSkill) ||
+                r.staff.some((staff) =>
+                  staff.services.some(
+                    ({ serviceId }) => serviceId === service.id,
+                  ),
                 ),
-              ),
-          )
-          .map((s) => ({ ...s, price: String(s.price) })),
-        staff: r.staff.map(({ services, _count, ...staff }) => ({
-          ...staff,
-          serviceIds: services.map((service) => service.serviceId),
-          completedAppointments: _count.appointments,
-        })),
-        ratings: r.discoveryRatingsHidden ? [] : r.reviews.map((x) => x.rating),
-        nextAvailabilityAt: null,
-        availableStaffIds: [],
-      }))
+            )
+            .map((s) => ({ ...s, price: String(s.price) })),
+          staff: r.staff.map(
+            ({
+              services,
+              _count,
+              portfolioLinks,
+              portfolioApprovedAt,
+              portfolioApprovedBy,
+              ...staff
+            }) => {
+              const published = publicPortfolio({
+                portfolioLinks,
+                portfolioApprovedAt,
+                portfolioApprovedBy,
+              });
+              return {
+                ...staff,
+                ...(published.length ? { portfolioLinks: published } : {}),
+                staffRating: r.discoveryRatingsHidden
+                  ? undefined
+                  : scores.get(JSON.stringify([r.id, staff.id])),
+                serviceIds: services.map((service) => service.serviceId),
+                completedAppointments: _count.appointments,
+              };
+            },
+          ),
+          ratingsHidden: r.discoveryRatingsHidden,
+          ratings: r.discoveryRatingsHidden
+            ? []
+            : r.reviews.map((x) => x.rating),
+          nextAvailabilityAt: null,
+          availableStaffIds: [],
+        };
+      })
       .filter(
         (candidate) =>
-          (!q.verifiedResultSkill || candidate.services.length > 0) &&
+          ((!exactCatalogue && !q.verifiedResultSkill) ||
+            candidate.services.length > 0) &&
           (!(q.service && q.entityType === "SERVICE") ||
             candidate.services.length > 0),
       );

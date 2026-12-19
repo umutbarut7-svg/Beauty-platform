@@ -11,6 +11,13 @@ export type BusinessCustomer = {
   alternateEmail?: string | null;
   email?: string | null;
   phone?: string | null;
+  fullSalonSource?: {
+    rowNumber: number;
+    originalPhone: string;
+    originalEmail: string;
+    fileNo: string;
+    contactReview: boolean;
+  } | null;
   notes?: string | null;
   tags?: Array<{ tag: { id: string; name: string } }>;
 };
@@ -437,7 +444,6 @@ export async function reviseCustomerName(
     !Number.isFinite(Date.parse(revision)) ||
     new Date(revision).toISOString() !== revision ||
     !firstName ||
-    !lastName ||
     firstName.length > 100 ||
     lastName.length > 100
   )
@@ -453,7 +459,7 @@ export async function reviseCustomerName(
     r.businessId !== businessId ||
     r.id !== customer.id ||
     r.firstName !== firstName ||
-    r.lastName !== lastName ||
+    r.lastName !== (lastName || null) ||
     typeof r.updatedAt !== "string" ||
     !Number.isFinite(Date.parse(r.updatedAt)) ||
     Date.parse(r.updatedAt) <= Date.parse(revision)
@@ -504,10 +510,8 @@ export function prepareCustomerCreate(
     !resourceId(businessId) ||
     !crmRequestId(requestId) ||
     !firstName ||
-    !lastName ||
     firstName.length > 100 ||
     lastName.length > 100 ||
-    (!phone && !email) ||
     (phone && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(phone)) ||
     (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
   )

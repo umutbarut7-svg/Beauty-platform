@@ -1,3 +1,4 @@
+import { discoverySearchKey } from "./discovery-search-key.js";
 type CategoryOption = { id: string; name: string };
 export type DiscoveryCategory = CategoryOption & {
   subcategories: CategoryOption[];
@@ -60,4 +61,29 @@ export function discoveryQueryParams(
   if (mode === "service" && category) params.set(category.field, category.id);
   if (cursor) params.set("cursor", cursor);
   return params;
+}
+
+export function categoryOptions(category: DiscoveryCategory, query: string) {
+  const parents = new Map(
+    category.subcategories.map((item) => [item.id, item.name]),
+  );
+  const options: DiscoveryCategoryFilter[] = [
+    ...category.subcategories.map(({ id, name }) => ({
+      id,
+      label: name,
+      field: "subcategoryId" as const,
+    })),
+    ...category.serviceTypes.map(({ id, name, subcategoryId }) => {
+      const parent = subcategoryId && parents.get(subcategoryId);
+      return {
+        id,
+        label: parent ? name + " · " + parent : name,
+        field: "serviceTypeId" as const,
+      };
+    }),
+  ];
+  const key = discoverySearchKey(query);
+  return key
+    ? options.filter((item) => discoverySearchKey(item.label).includes(key))
+    : options;
 }

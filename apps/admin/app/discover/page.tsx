@@ -38,7 +38,8 @@ export default function DiscoverPage() {
           RZELL
         </span>
       </div>
-      <h1>İşletme, hizmet ve uzman keşfi</h1>
+      <h1>Keşfet</h1>
+      <p>Hizmetleri, işletmeleri ve uzmanları keşfet.</p>
       {process.env.ORZELL_WEB_WAITLIST_ENABLED === "true" && (
         <p>
           <a href="/waitlist">Yayın bekleme listesi</a>
@@ -48,6 +49,7 @@ export default function DiscoverPage() {
         <ServiceMatchPanel
           apiBase={apiBase}
           customerEnabled={process.env.ORZELL_WEB_CUSTOMER_ENABLED === "true"}
+          bookingSetting={process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED}
         />
       ) : (
         <p>Web keşif şu anda kullanılamıyor.</p>

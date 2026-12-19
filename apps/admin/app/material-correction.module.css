@@ -1,0 +1,132 @@
+.panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text);
+}
+.panel h6,
+.panel p {
+  margin: 0;
+}
+.panel h6 {
+  font-size: 0.85rem;
+}
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 12px;
+  align-items: center;
+  padding: 9px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.line strong,
+.line small {
+  display: block;
+}
+.line small,
+.note {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.quantity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.quantity input {
+  margin: 0;
+  width: 7ch;
+  min-width: 4.75rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  min-height: 44px;
+}
+.amount {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.stock,
+.notice {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+.stock h6 {
+  overflow-wrap: anywhere;
+  margin-bottom: 4px;
+}
+.costTotal {
+  display: grid;
+  gap: 6px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.totalAmount {
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+.costTotal .line {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.stock .line:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.reason {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.panel button.secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.panel button {
+  min-height: 44px;
+}
+.panel .history {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.history summary {
+  cursor: pointer;
+  padding-block: 10px;
+  font-weight: 600;
+}
+.entry {
+  border-bottom: 1px solid var(--border);
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.entry ul {
+  padding-inline-start: 20px;
+  margin: 6px 0;
+}
+@media (max-width: 420px) {
+  .line {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .amount {
+    text-align: start;
+  }
+}

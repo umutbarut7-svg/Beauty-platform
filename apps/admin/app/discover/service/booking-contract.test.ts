@@ -148,6 +148,32 @@ describe("Web booking wire validation", () => {
   });
   it("does not treat a pending receipt as confirmed or accept a foreign record", () => {
     expect(parseSharedReceipt(receipt, target)?.status).toBe("PENDING");
+    expect(
+      parseSharedReceipt(
+        {
+          ...receipt,
+          requestsExpertConsultation: true,
+          customerNote: "private",
+        },
+        target,
+      ),
+    ).toMatchObject({ requestsExpertConsultation: true });
+    expect(
+      parseSharedReceipt(
+        {
+          ...receipt,
+          requestsExpertConsultation: true,
+          customerNote: "private",
+        },
+        target,
+      ),
+    ).not.toHaveProperty("customerNote");
+    expect(
+      parseSharedReceipt(
+        { ...receipt, requestsExpertConsultation: "true" },
+        target,
+      ),
+    ).toBeNull();
     for (const changed of [
       { businessId: "other" },
       { serviceId: "other" },

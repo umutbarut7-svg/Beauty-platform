@@ -3,6 +3,8 @@ import { Alert, View } from "react-native";
 import { randomUUID } from "expo-crypto";
 import {
   findPurchaseStockProducts,
+  b2bVariantLabel,
+  b2bQuoteVariantLabel,
   purchaseQuantity,
   receivePurchase,
   recordAgreedPurchase,
@@ -48,6 +50,10 @@ export function PurchaseReceipt({
   return (
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header">Sipariş ve teslimat</Text>
+      <Text>{b2bQuoteVariantLabel(quote)}</Text>
+      <Text>
+        Tedarikçinin belirtmediği bilgileri ve fiziksel ürünü kontrol et.
+      </Text>
       {ordered ? (
         <>
           <Text>
@@ -96,33 +102,39 @@ export function PurchaseReceipt({
             );
           })}
           {products && !products.length && (
-            <Text>Bu birimde eşleşen aktif stok ürünü bulunamadı.</Text>
+            <Text>
+              Bu birim ve belirtilen varyantla eşleşen aktif stok ürünü
+              bulunamadı.
+            </Text>
           )}
           {products?.map((product) => (
             <View key={product.id}>
-              {button(product.name + " · " + product.sku, async () => {
-                Alert.alert(
-                  "Anlaşılmış siparişi kaydet",
-                  "Tedarikçiyle daha önce anlaştığınız siparişi iç kayda ekleyin.",
-                  [
-                    { text: "Vazgeç", style: "cancel" },
-                    {
-                      text: "Kaydet",
-                      onPress: () =>
-                        void run(async () =>
-                          onSaved(
-                            await recordAgreedPurchase(
-                              api,
-                              businessId,
-                              quote,
-                              product.id,
+              {button(
+                product.name + " · " + b2bVariantLabel(product),
+                async () => {
+                  Alert.alert(
+                    "Anlaşılmış siparişi kaydet",
+                    "Fiziksel ürünü ve varyantı kontrol ettiysen daha önce anlaştığın siparişi kaydet.",
+                    [
+                      { text: "Vazgeç", style: "cancel" },
+                      {
+                        text: "Kaydet",
+                        onPress: () =>
+                          void run(async () =>
+                            onSaved(
+                              await recordAgreedPurchase(
+                                api,
+                                businessId,
+                                quote,
+                                product.id,
+                              ),
                             ),
                           ),
-                        ),
-                    },
-                  ],
-                );
-              })}
+                      },
+                    ],
+                  );
+                },
+              )}
             </View>
           ))}
         </>

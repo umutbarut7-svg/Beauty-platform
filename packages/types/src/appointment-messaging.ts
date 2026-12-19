@@ -3,9 +3,15 @@ import type { MvpApiClient } from "./mvp-client.js";
 export type Conversation = {
   id: string;
   subject?: string | null;
+  status?: string;
   appointmentId?: string | null;
   unreadCount?: number;
-  appointment?: { startsAt: string; service: { name: string } } | null;
+  appointment?: {
+    startsAt: string;
+    status?: string;
+    service: { name: string };
+    requestsExpertConsultation?: true;
+  } | null;
 };
 export type ConversationMessage = {
   id: string;
@@ -13,15 +19,36 @@ export type ConversationMessage = {
   senderUserId: string;
 };
 
+/** Server and clients use the same allowed lifecycle; missing data fails closed. */
+export function canSendForAppointment(status: unknown): boolean {
+  return ["CONFIRMED", "CHECKED_IN", "IN_PROGRESS", "COMPLETED"].some(
+    (allowed) => allowed === status,
+  );
+}
+
+export function canSendInConversation(conversation: Conversation): boolean {
+  return (
+    conversation.status === "ACTIVE" &&
+    (!conversation.appointmentId ||
+      canSendForAppointment(conversation.appointment?.status))
+  );
+}
+
 export function conversationLabel(conversation: Conversation) {
   const appointment = conversation.appointment;
   if (appointment) {
     const date = new Date(appointment.startsAt);
     if (Number.isFinite(date.getTime())) {
-      return `${appointment.service.name} · ${date.toLocaleString("tr-TR", {
-        dateStyle: "short",
-        timeStyle: "short",
-      })}`;
+      return [
+        appointment.service.name,
+        date.toLocaleString("tr-TR", {
+          dateStyle: "short",
+          timeStyle: "short",
+        }),
+        ...(appointment.requestsExpertConsultation === true
+          ? ["Uzman değerlendirmesi talebi"]
+          : []),
+      ].join(" · ");
     }
   }
   return conversation.subject || "Randevu konuşması";

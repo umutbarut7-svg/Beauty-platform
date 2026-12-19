@@ -10,6 +10,11 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { expertConsultationFields } from "@beauty-platform/types";
+import { googleRatingFor } from "../discovery/google-rating.js";
+import { publicAvatar } from "../businesses/staff-public-avatar.js";
+import { publicPortfolio } from "../discovery/public-portfolio.js";
+import { passportProducts } from "./passport-products.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import { randomUUID } from "node:crypto";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -20,6 +25,7 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { requestContext } from "../infrastructure/request-context.js";
 import type {
   ResultDto,
+  StaffRatingDto,
   SatisfactionDto,
   OwnCancellationDto,
 } from "./mvp.dto.js";
@@ -35,6 +41,27 @@ export const resultSelect = {
   createdAt: true,
   satisfaction: { select: { outcome: true, createdAt: true } },
 } as const;
+
+const publicStaffSelect = {
+  id: true,
+  displayName: true,
+  title: true,
+  portfolioLinks: true,
+  portfolioApprovedAt: true,
+  portfolioApprovedBy: true,
+  publicAvatarUrl: true,
+  publicAvatarApprovedAt: true,
+  publicAvatarApprovedBy: true,
+  locations: { select: { locationId: true } },
+  services: {
+    where: { isActive: true },
+    select: { serviceId: true },
+  },
+} satisfies Prisma.StaffSelect;
+
+type PublicStaffRow = Prisma.StaffGetPayload<{
+  select: typeof publicStaffSelect;
+}>;
 
 @Injectable()
 export class MvpService {
@@ -94,14 +121,25 @@ export class MvpService {
         name: true,
         isVerified: true,
         timezone: true,
+        description: true,
+        logoUrl: true,
+        coverImageUrl: true,
         services: {
           where: { isActive: true, isBookable: true },
           select: {
             id: true,
             name: true,
+            description: true,
             price: true,
             currency: true,
             durationMinutes: true,
+            serviceGroup: true,
+            subgroup: true,
+            series: true,
+            modelName: true,
+            catalogPhotoUrl: true,
+            measure: true,
+            categoryId: true,
           },
           take: 100,
         },
@@ -112,21 +150,28 @@ export class MvpService {
         },
         staff: {
           where: { isActive: true, acceptsBookings: true },
-          select: {
-            id: true,
-            displayName: true,
-            locations: { select: { locationId: true } },
-            services: {
-              where: { isActive: true },
-              select: { serviceId: true },
-            },
-          },
+          select: publicStaffSelect,
           take: 100,
         },
       },
     });
     if (!business) throw new NotFoundException("Public business not found");
-    return { ...business, inventoryAvailable: inventoryEnabled() };
+    return {
+      ...business,
+      staff: business.staff.map((person: PublicStaffRow) => {
+        const portrait = publicAvatar(person, business.isVerified === true);
+        return {
+          id: person.id,
+          displayName: person.displayName,
+          title: person.title,
+          locations: person.locations,
+          services: person.services,
+          portfolioLinks: publicPortfolio(person),
+          ...(portrait ? { publicAvatarUrl: portrait } : {}),
+        };
+      }),
+      inventoryAvailable: inventoryEnabled(),
+    };
   }
   async ownAssistantBusinesses(user: AuthenticatedUser) {
     this.enabled();
@@ -165,6 +210,39 @@ export class MvpService {
         })),
     };
   }
+  async rateStaff(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    input: StaffRatingDto,
+  ) {
+    this.enabled();
+    if (user.role !== "CUSTOMER")
+      throw new ForbiddenException("Customer account required");
+    if (!Number.isInteger(input.score) || input.score < 1 || input.score > 5)
+      throw new BadRequestException("Invalid score");
+    // Scope and assignment are checked at insertion time. Retries cannot change a score.
+    const rows = await this.db.$queryRaw<{ score: number }[]>`
+      INSERT INTO "StaffRating" ("appointmentId","businessId","staffId","score")
+      SELECT a.id,a."businessId",a."staffId",${input.score}::integer
+      FROM "Appointment" a JOIN "Customer" c ON c.id=a."customerId"
+      JOIN "Staff" s ON s.id=a."staffId" AND s."businessId"=a."businessId"
+      WHERE a.id=${appointmentId} AND a."businessId"=${businessId}
+        AND a."staffId"=${input.staffId} AND c."userId"=${user.id}
+        AND a.status='COMPLETED' AND s."userId" IS DISTINCT FROM c."userId"
+      FOR UPDATE OF a
+      ON CONFLICT ("appointmentId") DO UPDATE SET score="StaffRating".score
+      WHERE "StaffRating".score=EXCLUDED.score AND "StaffRating"."staffId"=EXCLUDED."staffId"
+      RETURNING score`;
+    if (!rows.length)
+      throw new ConflictException("Rating unavailable or already recorded");
+    return {
+      appointmentId,
+      businessId,
+      staffId: input.staffId,
+      score: rows[0]!.score,
+    };
+  }
   async ownBookings(user: AuthenticatedUser, after?: string) {
     this.enabled();
     if (user.role !== "CUSTOMER")
@@ -194,7 +272,13 @@ export class MvpService {
       currency: true,
       business: { select: { name: true, timezone: true } },
       serviceId: true,
+      bookingLabel: true,
+      customerNote: true,
+      requestedProducts: true,
       staffId: true,
+      staff: { select: { displayName: true } },
+      staffRating: { select: { score: true, staffId: true } },
+      locationId: true,
       service: { select: { name: true } },
       location: { select: { name: true } },
     } as const;
@@ -217,12 +301,68 @@ export class MvpService {
     const items: Array<
       Prisma.AppointmentGetPayload<{ select: typeof select }>
     > = rows.slice(0, 50);
+    const pilot = items.find(
+      (x) =>
+        x.status === "COMPLETED" &&
+        x.businessId === process.env.ORZELL_GOOGLE_PLACES_PILOT_BUSINESS_ID &&
+        x.locationId &&
+        x.locationId === process.env.ORZELL_GOOGLE_PUBLIC_RATING_LOCATION_ID,
+    );
+    const branch =
+      pilot && process.env.ORZELL_GOOGLE_PUBLIC_RATING_ENABLED === "true"
+        ? await this.db.business.findFirst({
+            where: { id: pilot.businessId, status: "ACTIVE" },
+            select: {
+              discoveryRatingsHidden: true,
+              locations: {
+                where: { isActive: true },
+                take: 2,
+                select: { id: true },
+              },
+            },
+          })
+        : null;
+    const google =
+      pilot && branch
+        ? await googleRatingFor({
+            id: pilot.businessId,
+            locations: branch.locations,
+            ratingsHidden: branch.discoveryRatingsHidden,
+          })
+        : {};
     return {
       actorId: user.id,
-      items: items.map(({ serviceId, staffId, ...row }) => ({
-        ...row,
-        ...(row.status === "COMPLETED" ? { serviceId, staffId } : {}),
-      })),
+      items: items.map(
+        ({
+          serviceId,
+          staffId,
+          staff,
+          staffRating,
+          locationId,
+          customerNote,
+          ...row
+        }) => ({
+          ...expertConsultationFields(customerNote),
+          ...(pilot &&
+          row.status === "COMPLETED" &&
+          row.businessId === pilot.businessId &&
+          locationId === pilot.locationId
+            ? google
+            : {}),
+          ...(row.status === "COMPLETED" && staffId && staff
+            ? {
+                staffName: staff.displayName,
+                staffScore:
+                  staffRating?.staffId === staffId ? staffRating.score : null,
+              }
+            : {}),
+          ...row,
+          ...(row.bookingLabel
+            ? { combinedVisit: true, service: { name: row.bookingLabel } }
+            : {}),
+          ...(row.status === "COMPLETED" ? { serviceId, staffId } : {}),
+        }),
+      ),
       nextCursor: rows.length > 50 ? items.at(-1)!.id : null,
     };
   }
@@ -498,7 +638,7 @@ export class MvpService {
     const anchor = after
       ? await this.db.beautyJobResult.findFirst({
           where: { ...scope, id: after },
-          select: { id: true, createdAt: true },
+          select: { id: true, appointment: { select: { startsAt: true } } },
         })
       : null;
     if (after && !anchor)
@@ -509,8 +649,15 @@ export class MvpService {
         ...(anchor
           ? {
               OR: [
-                { createdAt: { lt: anchor.createdAt } },
-                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+                {
+                  appointment: {
+                    startsAt: { lt: anchor.appointment.startsAt },
+                  },
+                },
+                {
+                  appointment: { startsAt: anchor.appointment.startsAt },
+                  id: { lt: anchor.id },
+                },
               ],
             }
           : {}),
@@ -521,17 +668,67 @@ export class MvpService {
           select: {
             startsAt: true,
             completedAt: true,
+            bookingTimezone: true,
+            bookingLabel: true,
+            materialMovements: {
+              where: {
+                direction: "OUT",
+                product: { isPublic: true, isActive: true },
+                operation: {
+                  response: { path: ["kind"], equals: "APPOINTMENT_MATERIAL" },
+                },
+              },
+              orderBy: { id: "asc" },
+              take: 50,
+              select: {
+                productId: true,
+                product: {
+                  select: { name: true, isActive: true, isPublic: true },
+                },
+                operation: { select: { response: true } },
+              },
+            },
             serviceId: true,
             staffId: true,
             service: { select: { name: true } },
-            business: { select: { name: true } },
+            business: { select: { name: true, timezone: true } },
           },
         },
       },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      orderBy: [{ appointment: { startsAt: "desc" } }, { id: "desc" }],
       take: 51,
     });
-    const items = rows.slice(0, 50);
+    const items = rows.slice(0, 50).map(({ appointment, ...row }) => {
+      const {
+        materialMovements,
+        bookingLabel,
+        bookingTimezone,
+        business,
+        ...visit
+      } = appointment ?? {};
+      const products = inventoryEnabled()
+        ? passportProducts(row.appointmentId, materialMovements ?? [])
+        : [];
+      return {
+        ...row,
+        appointment: {
+          ...visit,
+          ...(business
+            ? {
+                business: { name: business.name },
+                timezone: bookingTimezone ?? business.timezone,
+              }
+            : {}),
+          ...(bookingLabel
+            ? {
+                service: { name: bookingLabel },
+                combinedVisit: true,
+              }
+            : {}),
+          ...(products.length ? { products } : {}),
+        },
+      };
+    });
     return {
       version: "v1",
       status: items.length ? "AVAILABLE" : "NO_RECORDED_RESULTS",

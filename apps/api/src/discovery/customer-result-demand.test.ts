@@ -378,6 +378,7 @@ describe("customer result demand", () => {
     });
     expect(await demands.check(user, "demand")).toMatchObject({
       status: "OPTIONS_AVAILABLE",
+      city: "istanbul",
       items: [item],
     });
     const [write] = signals.createMany.mock.calls[0]!;

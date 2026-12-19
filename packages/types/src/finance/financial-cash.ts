@@ -1,3 +1,4 @@
+import { formatMinorUnits } from "../money.js";
 import type { MvpApiClient } from "../mvp-client.js";
 export const resourceId = (v: unknown): v is string =>
   typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v);
@@ -280,4 +281,38 @@ export async function readCashMovements(
   )
     throw new Error("Invalid movement cursor");
   return { items, nextCursor: r.nextCursor };
+}
+
+// Advisory only: a changed opening float is not a sale, expense or cash loss.
+export function openingCountReview(
+  desk: CashSnapshot | null | undefined,
+  input: string,
+) {
+  if (!desk || desk.current || desk.currency !== "TRY" || !input.trim())
+    return null;
+  let opening: bigint;
+  try {
+    opening = BigInt(tryMinor(input));
+  } catch {
+    return "Tutarı 125,50 biçiminde yazın.";
+  }
+  const last = desk.lastClosed;
+  if (!last || last.countedClosingMinor === null)
+    return "Önceki kapanış sayımı yok. Açılış nakdini fiziksel sayımla doğrulayın.";
+  if (last.currency !== desk.currency)
+    return "Son kapanış farklı para biriminde. Açılış nakdini fiziksel sayımla doğrulayın.";
+  const difference = opening - BigInt(last.countedClosingMinor);
+  if (difference === 0n)
+    return "Açılış nakdi son fiziksel kapanış sayımıyla eşleşiyor.";
+  const value = formatMinorUnits(
+    (difference < 0n ? -difference : difference).toString(),
+    "TRY",
+    2,
+  );
+  return (
+    "Son fiziksel kapanış sayımından " +
+    value +
+    (difference < 0n ? " daha az." : " daha fazla.") +
+    " Açılış tutarını ve devredilen nakdi kontrol edin. Bu karşılaştırma kasa hareketi oluşturmaz."
+  );
 }

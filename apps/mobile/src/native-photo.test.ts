@@ -144,6 +144,45 @@ describe("native photo preparation", () => {
     expect(io.remove).toHaveBeenCalledTimes(3);
   });
 
+  it("rejects a consultation source with a short edge below 320 before reading", async () => {
+    const io = fixture();
+    await expect(
+      prepareNativePhoto({ ...asset, width: 1600, height: 319 }, io, {
+        requireConsultationFrame: true,
+      }),
+    ).rejects.toThrow("320 piksel");
+    expect(io.inspect).not.toHaveBeenCalled();
+    expect(io.encode).not.toHaveBeenCalled();
+  });
+
+  it("rejects a too-small actual consultation JPEG despite valid picker dimensions and removes only its cache file", async () => {
+    const io = fixture({ outputDimensions: { width: 1600, height: 319 } });
+    await expect(
+      prepareNativePhoto(asset, io, {
+        requireConsultationFrame: true,
+      }),
+    ).rejects.toThrow("320 piksel");
+    expect(io.encode).toHaveBeenCalledTimes(1);
+    expect(io.remove).toHaveBeenCalledExactlyOnceWith(
+      "file:///cache/prepared-1.jpg",
+    );
+    expect(io.remove).not.toHaveBeenCalledWith(asset.uri);
+  });
+
+  it("accepts the exact normalized 320-pixel consultation boundary and keeps the non-consultation encoder contract", async () => {
+    const io = fixture({ outputDimensions: { width: 1600, height: 320 } });
+    const photo = await prepareNativePhoto(asset, io, {
+      requireConsultationFrame: true,
+    });
+    expect(photo.type).toBe("image/jpeg");
+    photo.cleanup();
+    expect(io.remove).toHaveBeenCalledExactlyOnceWith(photo.uri);
+    const generic = fixture({ outputDimensions: { width: 200, height: 200 } });
+    const genericPhoto = await prepareNativePhoto(asset, generic);
+    genericPhoto.cleanup();
+    expect(generic.remove).toHaveBeenCalledExactlyOnceWith(genericPhoto.uri);
+  });
+
   it("rejects excessive source pixels before reading or decoding", async () => {
     const io = fixture();
     await expect(
@@ -172,4 +211,56 @@ describe("native photo preparation", () => {
       "file:///cache/prepared-1.jpg",
     );
   });
+});
+
+it.each([
+  [10000, 0, 0, "siyah"],
+  [0, 10000, 0, "beyaz"],
+  [0, 0, 1, "ayrıntı"],
+  [0, 0, 10001, "kontrol"],
+] as const)(
+  "rejects unusable native consultation output and cleans its temporary file (%i, %i, %i)",
+  async (dark, light, edges, message) => {
+    const io = fixture();
+    const encode = io.encode;
+    io.encode = async (...args) => ({
+      ...(await encode(...args)),
+      frameMetrics: { count: 10000, dark, light, edges },
+    });
+    await expect(
+      prepareNativePhoto(asset, io, { requireConsultationFrame: true }),
+    ).rejects.toThrow(message);
+    expect(io.remove).toHaveBeenCalledExactlyOnceWith(
+      "file:///cache/prepared-1.jpg",
+    );
+  },
+);
+
+it("rejects missing consultation measurements from a capable encoder and discards only its JPEG", async () => {
+  const io = fixture();
+  io.providesFrameMetrics = true;
+  await expect(
+    prepareNativePhoto(asset, io, { requireConsultationFrame: true }),
+  ).rejects.toThrow("ışığı ve netliği");
+  expect(io.remove).toHaveBeenCalledExactlyOnceWith(
+    "file:///cache/prepared-1.jpg",
+  );
+});
+
+it("keeps measured consultations and ordinary photos usable", async () => {
+  const io = fixture();
+  io.providesFrameMetrics = true;
+  const regular = await prepareNativePhoto(asset, io);
+  regular.cleanup();
+  const encode = io.encode;
+  io.encode = async (...args) => ({
+    ...(await encode(...args)),
+    frameMetrics: { count: 10000, dark: 35, light: 10, edges: 320 },
+  });
+  const measured = await prepareNativePhoto(asset, io, {
+    requireConsultationFrame: true,
+  });
+  expect(measured.uri).toBe("file:///cache/prepared-2.jpg");
+  measured.cleanup();
+  expect(io.remove).toHaveBeenCalledTimes(2);
 });

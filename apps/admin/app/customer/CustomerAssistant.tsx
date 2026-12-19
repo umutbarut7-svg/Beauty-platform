@@ -8,6 +8,9 @@ import {
   assistantServiceMatches,
   allowedResultTool,
   sharedBookingEnabled,
+  type serviceMatch,
+  googlePlaces,
+  passportProductNames,
   passportServiceName,
   type PassportEntry,
   type OrzellShareTarget,
@@ -23,7 +26,11 @@ type Props = {
   run: (fn: () => Promise<void>) => Promise<void>;
   bookingSetting?: string;
   discoveryEnabled?: boolean;
-  onBook: (target: OrzellShareTarget, expiresAt?: string) => Promise<void>;
+  onBook: (
+    target: OrzellShareTarget,
+    expiresAt?: string,
+    city?: string,
+  ) => Promise<void>;
   entry?: CustomerAssistantEntry;
   passport: readonly PassportEntry[];
 };
@@ -53,13 +60,17 @@ export function CustomerAssistant({
     [failed, setFailed] = useState(false);
   const [evaluatedAt, setEvaluatedAt] = useState(0);
   const [serviceInput, setServiceInput] = useState("");
-  const [searchRequest, setSearchRequest] = useState("");
+  const [city, setCity] = useState("");
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [searchRequest, setSearchRequest] =
+    useState<Parameters<typeof serviceMatch.serviceMatchRequest>[0]>();
+
   const selected = choices?.find((x) => x.businessId === businessId);
   const blocked = failed || !assistantCanSubmitQuestion(response);
   function reset() {
     setResponse(null);
     setQuestion(null);
-    setSearchRequest("");
+    setSearchRequest(undefined);
     setServiceInput("");
     setFailed(false);
     setEvaluatedAt(0);
@@ -77,7 +88,7 @@ export function CustomerAssistant({
     const prior = assistantCanAsk(response) ? response : null;
     setResponse(null);
     setQuestion(q);
-    setSearchRequest("");
+    setSearchRequest(undefined);
     setEvaluatedAt(0);
     try {
       const next = await a.ask(api, selected.businessId, q, prior);
@@ -90,7 +101,7 @@ export function CustomerAssistant({
   }
   async function search() {
     if (!selected || blocked || !discoveryEnabled) return;
-    const request = `Hizmet bul: ${serviceInput.trim()}`;
+    const request = { service: serviceInput, city, verifiedOnly };
     try {
       const next = await askAssistantServiceMatch(
         api,
@@ -196,6 +207,25 @@ export function CustomerAssistant({
                   disabled={busy}
                 />
               </label>
+              <label>
+                Şehir
+                <input
+                  value={city}
+                  onChange={(event) => setCity(event.target.value)}
+                  maxLength={100}
+                  disabled={busy}
+                  placeholder="İsteğe bağlı"
+                />
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={verifiedOnly}
+                  disabled={busy}
+                  onChange={(event) => setVerifiedOnly(event.target.checked)}
+                />
+                Yalnızca doğrulanmış işletmeler
+              </label>
               <button
                 type="submit"
                 disabled={busy || serviceInput.trim().length < 2}
@@ -272,7 +302,13 @@ export function CustomerAssistant({
                                 x.startsAt,
                               ) ??
                               "Tamamlanan hizmet"}{" "}
-                            · {date(x.startsAt)}
+                            · {date(x.startsAt)}{" "}
+                            {passportProductNames(
+                              passport,
+                              selected.businessId,
+                              x.appointmentId,
+                              x.startsAt,
+                            )}
                           </p>
                         );
                       })}
@@ -287,45 +323,66 @@ export function CustomerAssistant({
                     <>
                       <h3>Geçmiş hizmetlere dayalı öneri</h3>
                       {!result.items.length && <p>Güncel öneri bulunamadı.</p>}
-                      {result.items.map((x) => (
-                        <div key={x.kind}>
-                          {x.kind === "maintenance" && (
-                            <p>
-                              {date(x.windowStart)} – {date(x.windowEnd)}
-                            </p>
-                          )}
-                          {x.serviceId && (
-                            <p>
-                              {sharedBookingEnabled(bookingSetting, {
-                                businessId: selected.businessId,
-                                serviceId: x.serviceId,
-                              }) ? (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    const serviceId = x.serviceId;
-                                    if (!serviceId) return;
-                                    void run(() =>
-                                      onBook(
-                                        {
-                                          businessId: selected.businessId,
-                                          serviceId: serviceId,
-                                        },
-                                        x.expiresAt,
-                                      ),
-                                    );
-                                  }}
-                                >
-                                  Önerilen hizmetin randevu seçenekleri
-                                </button>
-                              ) : (
-                                "Önerilen hizmet için web randevusu şu anda kullanılamıyor."
-                              )}
-                            </p>
-                          )}
-                        </div>
-                      ))}
+                      {result.items.map((x) => {
+                        const history = a.suggestionHistory(
+                          passport,
+                          selected.businessId,
+                          x,
+                          evaluatedAt,
+                        );
+                        return (
+                          <div key={x.kind}>
+                            {history && (
+                              <p>
+                                {history.name} · Pasaportta {history.count}{" "}
+                                ziyaret · Son ziyaret {date(history.lastVisit)}
+                              </p>
+                            )}
+                            {history?.reconsider && (
+                              <p>
+                                Son ziyaretinizden memnun kalmadığınızı
+                                belirttiniz. Yeni randevudan önce alternatifleri
+                                uzmanınıza danışabilirsiniz.
+                              </p>
+                            )}
+                            {x.kind === "maintenance" && (
+                              <p>
+                                {date(x.windowStart)} – {date(x.windowEnd)}
+                              </p>
+                            )}
+                            {x.serviceId && !history?.reconsider && (
+                              <p>
+                                {sharedBookingEnabled(bookingSetting, {
+                                  businessId: selected.businessId,
+                                  serviceId: x.serviceId,
+                                }) ? (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      const serviceId = x.serviceId;
+                                      if (!serviceId) return;
+                                      void run(() =>
+                                        onBook(
+                                          {
+                                            businessId: selected.businessId,
+                                            serviceId: serviceId,
+                                          },
+                                          x.expiresAt,
+                                        ),
+                                      );
+                                    }}
+                                  >
+                                    Önerilen hizmetin randevu seçenekleri
+                                  </button>
+                                ) : (
+                                  "Önerilen hizmet için web randevusu şu anda kullanılamıyor."
+                                )}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
                       <p>
                         Öneriler zorunlu bakım, tıbbi tavsiye veya kesin sonuç
                         değildir.
@@ -339,9 +396,32 @@ export function CustomerAssistant({
               ) : discovery ? (
                 <div>
                   <h3>Eşleşen hizmetler</h3>
+                  {searchRequest?.city.trim() && (
+                    <p>Aranan şehir · {searchRequest.city.trim()}</p>
+                  )}
+                  <p>Randevu saatleri, hizmeti seçtiğinizde kontrol edilir.</p>
                   {discovery.items.map((match) => (
-                    <article key={match.businessId}>
+                    <article key={match.businessId} className="assistant-match">
+                      {match.cover && (
+                        <img
+                          src={match.cover}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                      )}
                       <h4>{match.name}</h4>
+                      <p>
+                        {[
+                          match.city,
+                          match.verified ? "Doğrulanmış işletme" : null,
+                          match.googleRating
+                            ? googlePlaces.googleRatingLabel(match.googleRating)
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
                       {match.services.map((service) => {
                         const target = {
                           businessId: match.businessId,
@@ -349,12 +429,21 @@ export function CustomerAssistant({
                         };
                         return (
                           <p key={service.id}>
-                            {service.name} · {service.price} {service.currency}
+                            {service.name} · {service.price} {service.currency}{" "}
+                            · {service.durationMinutes} dk
                             {sharedBookingEnabled(bookingSetting, target) && (
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => void run(() => onBook(target))}
+                                onClick={() =>
+                                  void run(() =>
+                                    onBook(
+                                      target,
+                                      undefined,
+                                      searchRequest?.city.trim(),
+                                    ),
+                                  )
+                                }
                               >
                                 Randevu seçenekleri
                               </button>

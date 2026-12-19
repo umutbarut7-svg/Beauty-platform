@@ -82,11 +82,16 @@ export function preferredStaffForBooking(
   serviceId: string,
   locationId: string,
   preferredStaffId: string,
+  extraIds: readonly string[] = [],
 ) {
   if (!locationId || !preferredStaffId) return "";
   return (
     staffForBooking(catalog, serviceId, locationId).find(
-      ({ id }) => id === preferredStaffId,
+      ({ id, services }) =>
+        id === preferredStaffId &&
+        extraIds.every((extra) =>
+          services.some((link) => link.serviceId === extra),
+        ),
     )?.id ?? ""
   );
 }
@@ -146,4 +151,57 @@ export function locationLabel(
   )
     length++;
   return `${location.name} · ${location.id.slice(-length)}`;
+}
+
+// The caller has already restricted staff to the branch and every basket line.
+export function additionalServices<T extends { id: string; currency: string }>(
+  services: readonly T[],
+  basket: readonly T[],
+  candidates: readonly {
+    id: string;
+    services: readonly { serviceId: string }[];
+  }[],
+  staffId: string,
+) {
+  const first = basket[0];
+  if (!first || basket.length >= 4) return [];
+  const chosen = new Set(basket.map((s) => s.id));
+  const offered = new Set(
+    candidates
+      .filter((s) => !staffId || s.id === staffId)
+      .flatMap((s) => s.services.map((link) => link.serviceId)),
+  );
+  return services.filter(
+    (s) =>
+      !chosen.has(s.id) && s.currency === first.currency && offered.has(s.id),
+  );
+}
+
+// Keep variant details visible even when a business uses a short display name.
+export function basketServiceLabel(
+  service: Pick<
+    MvpCatalog["services"][number],
+    "name" | "subgroup" | "series" | "modelName" | "measure"
+  >,
+) {
+  const parts = service.name
+    .split("·")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const key = (part: string) => part.toLocaleLowerCase("tr-TR");
+  const seen = new Set(parts.map(key));
+  for (const field of [
+    service.subgroup,
+    service.series,
+    service.modelName,
+    service.measure,
+  ]) {
+    for (const token of field?.split("·") ?? []) {
+      const part = token.trim();
+      if (!part || seen.has(key(part))) continue;
+      seen.add(key(part));
+      parts.push(part);
+    }
+  }
+  return parts.join(" · ");
 }

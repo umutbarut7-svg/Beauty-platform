@@ -11,7 +11,9 @@ const { PrismaClient } = PrismaPackage as unknown as {
     accountDeletionRequest: PrismaPackage.PrismaClient["accountDeletionRequest"];
     providerConnection: PrismaPackage.PrismaClient["providerConnection"];
     connectorOAuthAttempt: PrismaPackage.PrismaClient["connectorOAuthAttempt"];
+    ticketOperator: PrismaPackage.PrismaClient["ticketOperator"];
     appointmentTicket: PrismaPackage.PrismaClient["appointmentTicket"];
+    productOrder: PrismaPackage.PrismaClient["productOrder"];
     ticketLineReturn: PrismaPackage.PrismaClient["ticketLineReturn"];
     staffCommissionRate: PrismaPackage.PrismaClient["staffCommissionRate"];
     cashDrawerMovement: PrismaPackage.PrismaClient["cashDrawerMovement"];
@@ -47,7 +49,12 @@ const { PrismaClient } = PrismaPackage as unknown as {
     beautyJobSatisfaction: PrismaPackage.PrismaClient["beautyJobSatisfaction"];
     mvpPhotoConsent: PrismaPackage.PrismaClient["mvpPhotoConsent"];
     mvpPhoto: PrismaPackage.PrismaClient["mvpPhoto"];
+    passportPhoto: PrismaPackage.PrismaClient["passportPhoto"];
     mvpPhotoAnalysis: PrismaPackage.PrismaClient["mvpPhotoAnalysis"];
+    visualExpertShare: PrismaPackage.PrismaClient["visualExpertShare"];
+    visualExpertReview: PrismaPackage.PrismaClient["visualExpertReview"];
+    mvpDesiredLookDraft: PrismaPackage.PrismaClient["mvpDesiredLookDraft"];
+    mvpVisualReferenceRelease: PrismaPackage.PrismaClient["mvpVisualReferenceRelease"];
     mvpPrivacyEvent: PrismaPackage.PrismaClient["mvpPrivacyEvent"];
     mvpVerificationRequest: PrismaPackage.PrismaClient["mvpVerificationRequest"];
     appointmentStatusHistory: any;

@@ -39,6 +39,7 @@ function fixture() {
   const assignments: any[] = [];
   let lastList: any;
   const prisma: any = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     businessCustomer: {
       findFirst: async ({ where }: any) =>
         customers.find(

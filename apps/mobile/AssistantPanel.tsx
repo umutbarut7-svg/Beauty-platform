@@ -5,6 +5,7 @@ import {
   assistantCanAsk,
   assistantCanSubmitQuestion,
   type MvpApiClient,
+  serviceMatch,
 } from "@beauty-platform/types";
 import { AppText as Text, createThemedStyles } from "./ui";
 import {
@@ -23,12 +24,13 @@ const titles: Record<AssistantKind, string> = {
   CUSTOMER_BEAUTY: "Kişisel bakım asistanı",
   PROFESSIONAL_COPILOT: "Profesyonel asistan",
 };
+type Search = Parameters<typeof serviceMatch.serviceMatchRequest>[0];
 type Props = {
   authScopeKey: string;
   renderResult?: (
     tool: AssistantResultTool,
     result: unknown,
-    request: string,
+    request: string | Search,
   ) => ReactNode;
   api: MvpApiClient;
   businessId: string;
@@ -49,10 +51,15 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
   const styles = useStyles();
   const [response, setResponse] = useState<AssistantResponse | null>(null);
   const [message, setMessage] = useState("");
-  const [lastRequest, setLastRequest] = useState("");
+  const [lastRequest, setLastRequest] = useState<string | Search>("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [service, setService] = useState("");
+  const [city, setCity] = useState("");
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+
   const [failed, setFailed] = useState(false);
   const [sending, setSending] = useState(false);
-  const input = useRef<TextInput>(null);
+  const serviceField = useRef<TextInput>(null);
   const locked = useRef(false);
   const generation = useRef(0);
   useEffect(() => {
@@ -67,8 +74,11 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
     };
   }, [api]);
   const blocked = !assistantCanSubmitQuestion(response);
-  async function send(question: string) {
-    if (locked.current || busy || failed || !question.trim() || blocked) return;
+  async function send(question: string | Search) {
+    if (locked.current || busy || failed || blocked) return;
+    if (typeof question === "string" && !question.trim()) return;
+    if (typeof question !== "string")
+      serviceMatch.serviceMatchRequest(question);
     locked.current = true;
     setSending(true);
     setFailed(false);
@@ -80,7 +90,10 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
       if (current !== generation.current) return;
       setResponse(session);
       if (!assistantCanAsk(session)) return;
-      const result = await client.ask(session.sessionId, question);
+      const result =
+        typeof question === "string"
+          ? await client.ask(session.sessionId, question)
+          : await client.searchServices(session.sessionId, question);
       if (current !== generation.current) return;
       if (result.sessionId !== session.sessionId)
         throw new Error("Assistant session mismatch");
@@ -89,7 +102,7 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
       setMessage("");
     } catch (error) {
       if (current === generation.current) {
-        setMessage(question);
+        if (typeof question === "string") setMessage(question);
         setFailed(true);
         throw error;
       }
@@ -122,19 +135,67 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
           </Pressable>
         ))}
       {kind === "CUSTOMER_BEAUTY" && !blocked && !failed && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy || sending}
-          onPress={() => {
-            setMessage("Hizmet bul: ");
-            input.current?.focus();
-          }}
-        >
-          <Text>Hizmet bul</Text>
-        </Pressable>
+        <View style={styles.search}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: searchOpen }}
+            disabled={busy || sending}
+            style={styles.prompt}
+            onPress={() => {
+              setSearchOpen(!searchOpen);
+              if (!searchOpen)
+                requestAnimationFrame(() => serviceField.current?.focus());
+            }}
+          >
+            <Text>{searchOpen ? "Hizmet aramasını gizle" : "Hizmet bul"}</Text>
+          </Pressable>
+          {searchOpen && (
+            <>
+              <TextInput
+                ref={serviceField}
+                accessibilityLabel="Aranan hizmet"
+                placeholder="Aranan hizmet"
+                value={service}
+                maxLength={120}
+                editable={!busy && !sending}
+                onChangeText={setService}
+                style={styles.input}
+              />
+              <TextInput
+                accessibilityLabel="Şehir"
+                placeholder="Şehir (isteğe bağlı)"
+                value={city}
+                maxLength={100}
+                editable={!busy && !sending}
+                onChangeText={setCity}
+                style={styles.input}
+              />
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: verifiedOnly }}
+                disabled={busy || sending}
+                onPress={() => setVerifiedOnly(!verifiedOnly)}
+                style={[styles.prompt, verifiedOnly && styles.active]}
+              >
+                <Text>
+                  {verifiedOnly ? "✓ " : ""}Yalnızca doğrulanmış işletmeler
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || sending || service.trim().length < 2}
+                style={styles.button}
+                onPress={() =>
+                  void run(() => send({ service, city, verifiedOnly }))
+                }
+              >
+                <Text style={styles.white}>Hizmet ara</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
       )}
       <TextInput
-        ref={input}
         accessibilityLabel="Asistana soru"
         value={message}
         onChangeText={setMessage}
@@ -226,6 +287,8 @@ function Panel({ api, businessId, kind, busy, run, renderResult }: Props) {
 }
 const useStyles = createThemedStyles((palette) =>
   StyleSheet.create({
+    search: { gap: 8 },
+    active: { borderColor: palette.lavender },
     panel: { gap: 12, marginVertical: 16 },
     prompt: {
       borderWidth: 1,

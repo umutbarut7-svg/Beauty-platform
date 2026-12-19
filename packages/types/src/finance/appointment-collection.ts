@@ -1,4 +1,4 @@
-import { parseDiscount } from "./sales-ticket.js";
+import { parseDiscount, validTicketOrder } from "./sales-ticket.js";
 import type { MvpApiClient } from "../mvp-client.js";
 import { object, resourceId, minor, currencyCode } from "./financial-cash.js";
 export const METHODS = ["CASH", "POS", "BANK_TRANSFER"] as const;
@@ -7,7 +7,12 @@ const method = (value: unknown): value is Method =>
   METHODS.some((item) => item === value);
 export type CollectionScope =
   | { businessId: string; appointmentId: string; retail?: false }
-  | { businessId: string; ticketId: string; retail: true };
+  | {
+      businessId: string;
+      ticketId: string;
+      retail: true;
+      expectedCustomerId?: string;
+    };
 type Scope = CollectionScope;
 function saleId(scope: Scope) {
   return scope.retail ? scope.ticketId : scope.appointmentId;
@@ -21,7 +26,13 @@ function matchesScope(row: Record<string, unknown>, scope: Scope) {
   );
 }
 function base(scope: Scope) {
-  if (!resourceId(scope.businessId) || !resourceId(saleId(scope)))
+  if (
+    !resourceId(scope.businessId) ||
+    !resourceId(saleId(scope)) ||
+    (scope.retail &&
+      scope.expectedCustomerId !== undefined &&
+      !resourceId(scope.expectedCustomerId))
+  )
     throw new Error("Invalid collection scope");
   return (
     "/businesses/" +
@@ -75,12 +86,16 @@ export function parseTicket(input: unknown, scope: Scope, currency: string) {
     !resourceId(r.id) ||
     r.businessId !== scope.businessId ||
     (scope.retail
-      ? r.appointmentId !== null || r.id !== scope.ticketId
+      ? r.appointmentId !== null ||
+        r.id !== scope.ticketId ||
+        (scope.expectedCustomerId !== undefined &&
+          (!resourceId(scope.expectedCustomerId) ||
+            r.businessCustomerId !== scope.expectedCustomerId))
       : r.appointmentId !== scope.appointmentId) ||
     r.currency !== currency ||
     !Array.isArray(r.lines) ||
     r.lines.length < 1 ||
-    r.lines.length > (scope.retail ? 20 : 21)
+    r.lines.length > (scope.retail ? 20 : 24)
   )
     throw new Error("Invalid ticket scope");
   const lines = r.lines.map((input: unknown, index: number) => {
@@ -110,13 +125,7 @@ export function parseTicket(input: unknown, scope: Scope, currency: string) {
       unitAmountMinor: minor(line.unitAmountMinor),
     };
   });
-  if (
-    scope.retail
-      ? lines.some((line) => line.kind !== "PRODUCT")
-      : lines[0]?.kind !== "SERVICE" ||
-        lines[0]?.quantity !== 1 ||
-        lines.slice(1).some((line) => line.kind !== "PRODUCT")
-  )
+  if (!validTicketOrder(lines, !!scope.retail))
     throw new Error("Invalid appointment ticket");
   return { id: r.id, lines, ...parseDiscount(r) };
 }

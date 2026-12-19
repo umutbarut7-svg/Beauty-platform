@@ -7,7 +7,9 @@ const id = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 export type PassportEntry = MvpResult & {
   appointment?: HistoricalService & {
+    products?: string[];
     startsAt: string;
+    timezone?: string;
     completedAt: string | null;
     service: { name: string };
     business: { name: string };
@@ -23,14 +25,30 @@ function context(input: unknown): NonNullable<PassportEntry["appointment"]> {
   if (
     !date(row.startsAt) ||
     !(row.completedAt === null || date(row.completedAt)) ||
+    (row.timezone !== undefined &&
+      (typeof row.timezone !== "string" ||
+        !row.timezone ||
+        row.timezone.length > 100)) ||
     typeof service.name !== "string" ||
     typeof business.name !== "string"
   )
     throw new Error("Invalid passport appointment");
+  const products = row.products;
+  if (
+    products !== undefined &&
+    (!Array.isArray(products) ||
+      products.length > 50 ||
+      products.some(
+        (name) => typeof name !== "string" || !name.trim() || name.length > 200,
+      ))
+  )
+    throw new Error("Invalid passport products");
   return {
+    ...(products?.length ? { products: products as string[] } : {}),
     ...readHistoricalService(row),
     startsAt: row.startsAt,
     completedAt: row.completedAt,
+    ...(row.timezone ? { timezone: row.timezone } : {}),
     service: { name: service.name },
     business: { name: business.name },
   };
@@ -109,7 +127,7 @@ export function appendPassportPage(
   };
 }
 
-export function passportServiceName(
+function passportContext(
   entries: readonly PassportEntry[],
   businessId: string,
   appointmentId: string,
@@ -122,5 +140,54 @@ export function passportServiceName(
       item.appointment &&
       Date.parse(item.appointment.startsAt) === Date.parse(startsAt),
   );
-  return entry?.appointment?.service.name.trim() || null;
+  return entry?.appointment;
+}
+export function passportServiceName(
+  ...args: Parameters<typeof passportContext>
+) {
+  return passportContext(...args)?.service.name.trim() || null;
+}
+export function passportProductNames(
+  ...args: Parameters<typeof passportContext>
+) {
+  return passportContext(...args)?.products?.join(" · ") || null;
+}
+
+export function passportVisitDate(entry: PassportEntry) {
+  const instant = new Date(entry.appointment?.startsAt ?? entry.createdAt);
+  const options = { day: "numeric", month: "short", year: "numeric" } as const;
+  const format = (timeZone?: string) =>
+    new Intl.DateTimeFormat("tr-TR", { ...options, timeZone }).formatToParts(
+      instant,
+    );
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = format(entry.appointment?.timezone);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    parts = format("UTC");
+  }
+  const part = (key: Intl.DateTimeFormatPartTypes) =>
+    parts.find(({ type }) => type === key)?.value ?? "";
+  return {
+    instant: instant.toISOString(),
+    day: part("day"),
+    month: part("month"),
+    year: part("year"),
+  };
+}
+
+/** Only products actually returned in the displayed care records. Do not
+ * extrapolate to older pages or interpret product use as a sensitivity. */
+export function passportUsedProducts(entries: readonly PassportEntry[]) {
+  const unique = new Map<string, string>();
+  for (const entry of entries) {
+    for (const product of entry.appointment?.products ?? []) {
+      const name = product.trim();
+      if (!name) continue;
+      const key = name.normalize("NFC").toLocaleLowerCase("tr-TR");
+      if (!unique.has(key)) unique.set(key, name);
+    }
+  }
+  return [...unique.values()];
 }

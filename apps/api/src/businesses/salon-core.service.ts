@@ -294,6 +294,23 @@ export class SalonCoreService {
         );
     }
     return this.prisma.$transaction(async (tx: PrismaService) => {
+      // Each replacement creates new row IDs. Lock even for the initial empty week.
+      await tx.$queryRaw`SELECT id FROM "Business" WHERE id=${businessId} FOR UPDATE`;
+      if (dto.expectedIds !== undefined) {
+        const previous = await tx.workingHour.findMany({
+          where: { businessId, branchId: dto.branchId ?? null },
+          select: { id: true },
+        });
+        if (
+          previous.length !== dto.expectedIds.length ||
+          previous.some(
+            (row: { id: string }) => !dto.expectedIds!.includes(row.id),
+          )
+        )
+          throw new ConflictException(
+            "İşletme saatleri değişti. Haftayı yeniden yükleyin.",
+          );
+      }
       await tx.workingHour.deleteMany({
         where: { businessId, branchId: dto.branchId ?? null },
       });

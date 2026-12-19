@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   cashRecovery as r,
   financialCash as c,
+  ApiError,
   formatMinorUnits,
   type MvpApiClient,
 } from "@beauty-platform/types";
@@ -54,6 +55,7 @@ export function BusinessCashDesk({
       command: r.RecoveryCommand;
     } | null>(null),
     [notice, setNotice] = useState("");
+  const writing = useRef(false);
   const btn = (label: string, fn: () => Promise<void>) => (
     <button type="button" disabled={busy} onClick={() => void run(fn)}>
       {label}
@@ -73,6 +75,11 @@ export function BusinessCashDesk({
     setMoveReason("");
     setNotice("");
   }
+  const pendingOpening = r.reviewPreparedOpening(
+    data,
+    journal?.pending ?? null,
+  );
+  const openingReview = c.openingCountReview(data, amount);
   const writable =
     !!data &&
     data.currency === "TRY" &&
@@ -119,7 +126,11 @@ export function BusinessCashDesk({
               countedMinor,
               varianceReason: why,
             }
-          : { kind: "open", amountMinor: countedMinor };
+          : {
+              kind: "open",
+              amountMinor: countedMinor,
+              lastClosedId: data.lastClosed?.id ?? null,
+            };
       }
       setDraft({
         requestId: crypto.randomUUID(),
@@ -133,6 +144,8 @@ export function BusinessCashDesk({
     }
   }
   async function act(fn: () => Promise<unknown>, success: string) {
+    if (writing.current) return;
+    writing.current = true;
     setJournal(null);
     setDraft(null);
     setHistory(null);
@@ -140,9 +153,23 @@ export function BusinessCashDesk({
     setNotice(
       "Sonuç belirsizse yeni işlem oluşturmayın; aynı fiziksel para hareketini tekrarlamayın. Sunucu kaydını yenileyin.",
     );
-    await fn();
-    await load();
-    setNotice(success);
+    try {
+      await fn();
+      try {
+        await load();
+        setNotice(success);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) throw error;
+        setJournal(null);
+        setData(null);
+        setNotice(
+          success +
+            " Güncel kasa okunamadı. İşlemi tekrarlamadan kasayı yenileyin.",
+        );
+      }
+    } finally {
+      writing.current = false;
+    }
   }
   async function historyPage() {
     const shift = data?.current ?? data?.lastClosed;
@@ -252,6 +279,7 @@ export function BusinessCashDesk({
               onChange={(e) => setAmount(e.target.value)}
             />
           </label>
+          {openingReview && <p role="status">{openingReview}</p>}
           {data.current && (
             <>
               <label>
@@ -337,6 +365,9 @@ export function BusinessCashDesk({
       {draft && writable && (
         <article>
           <p>{describe(draft.command)}</p>
+          {draft.command.kind === "open" && openingReview && (
+            <p role="status">{openingReview}</p>
+          )}
           <p>
             Tutarı ve fiziksel sayımı kontrol edin. İlk onay yalnızca sunucuda
             kalıcı hazırlık kaydı oluşturur.
@@ -374,18 +405,24 @@ export function BusinessCashDesk({
               ? "İşlem gönderilmiş olabilir. Fiziksel hareketi tekrarlamayın."
               : "Henüz gönderilmemiş hazırlık."}
           </p>
-          {btn("Aynı kayıtla işlemi doğrula / tamamla", async () => {
-            const op = journal.pending!;
-            if (
-              window.confirm(
-                "Yalnızca mevcut sunucu kaydı işlenecek. Fiziksel hareket tekrarlanmayacak. Onaylıyor musunuz?",
+          {pendingOpening && (
+            <p role={pendingOpening.blocked ? "alert" : "status"}>
+              {pendingOpening.message}
+            </p>
+          )}
+          {!pendingOpening?.blocked &&
+            btn("Aynı kayıtla işlemi doğrula / tamamla", async () => {
+              const op = journal.pending!;
+              if (
+                window.confirm(
+                  "Yalnızca mevcut sunucu kaydı işlenecek. Fiziksel hareket tekrarlanmayacak. Onaylıyor musunuz?",
+                )
               )
-            )
-              await act(
-                () => r.executeRecovery(api, businessId, actorId, op),
-                "Kasa işlem makbuzu doğrulandı.",
-              );
-          })}
+                await act(
+                  () => r.executeRecovery(api, businessId, actorId, op),
+                  "Kasa işlem makbuzu doğrulandı.",
+                );
+            })}
           {journal.pending.status === "PREPARED" &&
             btn("Gönderilmemiş hazırlığı iptal et", async () => {
               const op = journal.pending!;

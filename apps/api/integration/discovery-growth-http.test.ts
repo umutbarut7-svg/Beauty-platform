@@ -10,6 +10,7 @@ import {
   businessGrowth,
   businessCustomers,
   customerDemand,
+  customerPanel,
   discoveryCategories,
   type DiscoverySearchResponse,
   MvpApiClient,
@@ -471,6 +472,48 @@ it("connects published service discovery, consented demand and observed growth m
       bookings: "1",
       customers: "1",
     });
+    // A verified business can employ an unrelated or inactive specialist.
+    // An exact catalogue match must prove the active service assignment.
+    const unrelated = await db.staff.create({
+      data: {
+        businessId: business.id,
+        firstName: "CI",
+        lastName: "Unrelated",
+        displayName: "CI Unrelated",
+      },
+    });
+    const unrelatedService = await db.service.create({
+      data: {
+        businessId: business.id,
+        categoryId: service.categoryId,
+        name: "Unrelated CI",
+        slug: "ci-unrelated",
+        price: "50",
+        durationMinutes: 30,
+        currency: "TRY",
+      },
+    });
+    await db.staffProfileService.create({
+      data: {
+        businessId: business.id,
+        staffId: unrelated.id,
+        serviceId: unrelatedService.id,
+      },
+    });
+    await db.service.create({
+      data: {
+        businessId: business.id,
+        categoryId: service.categoryId,
+        name: "Unassigned CI",
+        slug: "ci-unassigned",
+        price: "50",
+        durationMinutes: 30,
+        currency: "TRY",
+        platformCategoryId: sector.id,
+        platformSubcategoryId: movement.id,
+        platformServiceTypeId: serviceType.id,
+      },
+    });
     const filtered =
       await anonymous.request<DiscoverySearchResponse>(filteredPath);
     expect(filtered.items).toEqual([
@@ -483,6 +526,46 @@ it("connects published service discovery, consented demand and observed growth m
     ]);
     const sectorMatch = filtered.items[0];
     if (!sectorMatch) throw new Error("Missing published sector match");
+    expect(sectorMatch.professionals.map(({ id }) => id)).toEqual([staff.id]);
+    expect(
+      (
+        await anonymous.request<DiscoverySearchResponse>(
+          "/discovery/professionals?" +
+            new URLSearchParams({
+              city,
+              serviceTypeId: serviceType.id,
+              professionalId: unrelated.id,
+              verifiedOnly: "true",
+            }),
+        )
+      ).items,
+    ).toEqual([]);
+    await db.platformServiceType.update({
+      where: { id: serviceType.id },
+      data: { isActive: false },
+    });
+    expect(
+      (await anonymous.request<DiscoverySearchResponse>(filteredPath)).items,
+    ).toEqual([]);
+    await db.platformServiceType.update({
+      where: { id: serviceType.id },
+      data: { isActive: true },
+    });
+    await db.staffProfileService.update({
+      where: {
+        staffId_serviceId: { staffId: staff.id, serviceId: service.id },
+      },
+      data: { isActive: false },
+    });
+    expect(
+      (await anonymous.request<DiscoverySearchResponse>(filteredPath)).items,
+    ).toEqual([]);
+    await db.staffProfileService.update({
+      where: {
+        staffId_serviceId: { staffId: staff.id, serviceId: service.id },
+      },
+      data: { isActive: true },
+    });
     const discovered = await serviceMatch.readMatchPublication(
       anonymous,
       { ...sectorMatch, services: [...sectorMatch.services] },
@@ -696,6 +779,260 @@ it("connects published service discovery, consented demand and observed growth m
     );
     await expect(foreign.request(list)).rejects.toMatchObject({ status: 403 });
 
+    vi.stubEnv("STAGE33_MVP_ENABLED", "true");
+    const url =
+      "/mvp/v1/customer/businesses/" +
+      business.id +
+      "/appointments/" +
+      receipt.id +
+      "/staff-rating";
+    const rate = (client: MvpApiClient, score = 5, staffId = staff.id) =>
+      client.request(url, "POST", { score, staffId });
+    await expect(rate(customer)).rejects.toMatchObject({ status: 409 });
+    await db.appointment.update({
+      where: { id: receipt.id },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    });
+    await expect(rate(stranger)).rejects.toMatchObject({ status: 409 });
+    await expect(rate(customer, 4, "wrong")).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(rate(customer, 6)).rejects.toMatchObject({ status: 400 });
+    const scores = await Promise.all([rate(customer), rate(customer)]);
+    expect(scores[0]).toEqual(scores[1]);
+    expect(scores[0]).toMatchObject({
+      appointmentId: receipt.id,
+      score: 5,
+      staffId: staff.id,
+    });
+    await expect(rate(customer, 1)).rejects.toMatchObject({ status: 409 });
+    const history = await customerPanel.readOwnBookings(customer, account.id);
+    expect(history.items.find((x) => x.id === receipt.id)).toMatchObject({
+      staffScore: 5,
+      staffId: staff.id,
+    });
+    const staffPath = "/businesses/" + business.id + "/staff/" + staff.id;
+    const portfolioLinks = ["https://www.instagram.com/p/Example123/"];
+    await expect(
+      manager.request(staffPath, "PATCH", { portfolioLinks }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      foreign.request(staffPath, "PATCH", {
+        portfolioLinks,
+        publicationApproved: true,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await manager.request(staffPath, "PATCH", {
+      portfolioLinks,
+      publicationApproved: true,
+    });
+    const rated = await anonymous.request<DiscoverySearchResponse>(
+      "/discovery/professionals?professionalId=" + staff.id,
+    );
+    expect(
+      rated.items
+        .find((x) => x.businessId === business.id)
+        ?.professionals.find((x) => x.id === staff.id)?.staffRating,
+    ).toEqual({ average: 5, count: 1 });
+    const publicStaff = rated.items
+      .find((x) => x.businessId === business.id)
+      ?.professionals.find((x) => x.id === staff.id);
+    expect(publicStaff?.portfolioLinks).toEqual(portfolioLinks);
+    expect(publicStaff).not.toHaveProperty("portfolioApprovedBy");
+    const catalogPath = "/mvp/v1/catalog/" + business.id;
+    await expect(anonymous.request(catalogPath)).rejects.toMatchObject({
+      status: 401,
+    });
+    const direct = await customer.request<{
+      staff: { id: string; portfolioLinks: string[] }[];
+    }>(catalogPath);
+    const directExpert = direct.staff.find((x) => x.id === staff.id);
+    expect(directExpert?.portfolioLinks).toEqual(portfolioLinks);
+    expect(directExpert).not.toHaveProperty("portfolioApprovedBy");
+    expect(directExpert).not.toHaveProperty("portfolioApprovedAt");
+    await manager.request(staffPath, "PATCH", { portfolioLinks: [] });
+    const withdrawn = await anonymous.request<DiscoverySearchResponse>(
+      "/discovery/professionals?professionalId=" + staff.id,
+    );
+    expect(
+      withdrawn.items
+        .find((x) => x.businessId === business.id)
+        ?.professionals.find((x) => x.id === staff.id)?.portfolioLinks,
+    ).toBeUndefined();
+    const directAfterWithdrawal = await customer.request<{
+      staff: { id: string; portfolioLinks: string[] }[];
+    }>(catalogPath);
+    expect(
+      directAfterWithdrawal.staff.find((x) => x.id === staff.id)
+        ?.portfolioLinks,
+    ).toEqual([]);
+    // The web pilot is scoped per published service. A basket may not widen it.
+    const addon = await db.service.create({
+      data: {
+        businessId: business.id,
+        categoryId: service.categoryId,
+        name: "CI Finish",
+        slug: "ci-finish",
+        price: "50",
+        durationMinutes: 30,
+        currency: "TRY",
+      },
+    });
+    await db.staffProfileService.create({
+      data: {
+        businessId: business.id,
+        staffId: staff.id,
+        serviceId: addon.id,
+        customPrice: "25.50",
+        customDurationMinutes: 15,
+      },
+    });
+    const combinedUrl = availability + "&extra=" + addon.id;
+    await expect(customer.request(combinedUrl)).rejects.toMatchObject({
+      status: 404,
+    });
+    vi.stubEnv("ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED", "true");
+    vi.stubEnv("MVP_INVENTORY_ENABLED", "true");
+    await expect(
+      customer.request(availability + "&extra=" + otherService.id),
+    ).rejects.toMatchObject({ status: 404 });
+    const product = await db.catalogProduct.create({
+      data: {
+        businessId: business.id,
+        sku: "PILOT",
+        name: "Care",
+        price: "14.50",
+        currency: "TRY",
+        unit: "UNIT",
+        stockQuantity: "215",
+        lowStockThreshold: "180",
+        isPublic: true,
+      },
+    });
+    const combined = await customer.request<{
+      slots: { startsAt: string; endsAt: string }[];
+    }>(combinedUrl);
+    const nextSlot = combined.slots.at(-1)!;
+    expect(Date.parse(nextSlot.endsAt) - Date.parse(nextSlot.startsAt)).toBe(
+      45 * 60000,
+    );
+    const basket = {
+      ...bookingInput,
+      startsAt: nextSlot.startsAt,
+      idempotencyKey: randomUUID(),
+      additionalServiceIds: [addon.id],
+      requestedProducts: [
+        { productId: product.id, price: "14.50", quantity: 2 },
+      ],
+      expectedPrice: "125.50",
+      expectedDurationMinutes: 45,
+    };
+    await expect(
+      customer.request(bookingEndpoint, "POST", {
+        ...basket,
+        expectedPrice: "100",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const booked = await customer.request<{ id: string }>(
+      bookingEndpoint,
+      "POST",
+      basket,
+    );
+    expect(await customer.request(bookingEndpoint, "POST", basket)).toEqual(
+      booked,
+    );
+    await expect(
+      customer.request(bookingEndpoint, "POST", {
+        ...basket,
+        requestedProducts: [],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const stored = await db.appointment.findUniqueOrThrow({
+      where: { id: booked.id },
+    });
+    expect(stored.additionalServiceIds).toEqual([addon.id]);
+    expect(stored.price.toFixed(2)).toBe("125.50");
+    expect(stored.requestedProducts).toEqual([
+      { ...basket.requestedProducts[0], name: product.name, currency: "TRY" },
+    ]);
+    expect(
+      await db.appointment.count({
+        where: {
+          businessId: business.id,
+          startsAt: new Date(nextSlot.startsAt),
+          staffId: staff.id,
+        },
+      }),
+    ).toBe(1);
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: product.id } })
+      ).stockQuantity.toString(),
+    ).toBe("215");
+    expect(
+      await db.inventoryMovement.count({ where: { appointmentId: booked.id } }),
+    ).toBe(0);
+    // A completed visit must use the contracted service prices, even after a menu edit.
+    expect(stored.bookedServiceLines).toEqual([
+      { serviceId: service.id, name: service.name, price: "100.00" },
+      { serviceId: addon.id, name: addon.name, price: "25.50" },
+    ]);
+    await db.staffProfileService.updateMany({
+      where: {
+        businessId: business.id,
+        staffId: staff.id,
+        serviceId: addon.id,
+      },
+      data: { customPrice: "77" },
+    });
+    await db.appointment.update({
+      where: { id: booked.id },
+      data: { status: "COMPLETED", price: "125.49" },
+    });
+    const ticketPath = `/businesses/${business.id}/financial/appointments/${booked.id}/ticket`;
+    const delivery = { products: [{ productId: product.id, quantity: 2 }] };
+    await expect(
+      manager.request(ticketPath, "POST", delivery),
+    ).rejects.toMatchObject({ status: 409 });
+    await db.appointment.update({
+      where: { id: booked.id },
+      data: { price: stored.price },
+    });
+    const issuedVisit = await manager.request(ticketPath, "POST", delivery);
+    expect(issuedVisit).toMatchObject({
+      ticket: {
+        appointmentId: booked.id,
+        lines: [
+          {
+            position: 1,
+            kind: "SERVICE",
+            referenceId: service.id,
+            unitAmountMinor: "10000",
+          },
+          {
+            position: 2,
+            kind: "SERVICE",
+            referenceId: addon.id,
+            unitAmountMinor: "2550",
+          },
+          {
+            position: 3,
+            kind: "PRODUCT",
+            referenceId: product.id,
+            quantity: 2,
+            unitAmountMinor: "1450",
+          },
+        ],
+      },
+    });
+    expect(await manager.request(ticketPath, "POST", delivery)).toEqual(
+      issuedVisit,
+    );
+    expect(
+      (
+        await db.catalogProduct.findUniqueOrThrow({ where: { id: product.id } })
+      ).stockQuantity.toString(),
+    ).toBe("213");
     await db.business.update({
       where: { id: business.id },
       data: { isPublic: false },

@@ -8,8 +8,19 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import {
+  EXPERT_CONSULTATION_NOTE,
+  expertConsultationFields,
+} from "@beauty-platform/types";
+import { rememberCheckout } from "../checkout-receipts.js";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
+import {
+  pricedUnits,
+  quantities,
+  productRequests,
+  serviceExtras,
+} from "./booking-basket.js";
 import { Prisma } from "@prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -23,6 +34,7 @@ import type {
   CancelAppointmentDto,
   ConfirmedRescheduleDto,
   ConfirmedStaffHoursDto,
+  ConfirmedStaffHoursImportDto,
   ConfirmedStaffTimeOffDto,
   ManagerBookingSlotsDto,
   ManagerBookingCreateDto,
@@ -32,6 +44,7 @@ import type {
   UpdateAppointmentDto,
   UpdateStaffTimeOffDto,
 } from "./appointment.dto.js";
+import { crmNameMatchIds } from "../customers/crm-search.js";
 import { AvailabilityService } from "./availability.service.js";
 import { CategoryEngineService } from "../categories/category-engine.service.js";
 import { GlobalizationService } from "../globalization/globalization.service.js";
@@ -44,6 +57,39 @@ import {
 
 // PostgreSQL returns void from this lock function, which Prisma cannot decode.
 const APPOINTMENT_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext($1))::text";
+
+// Customer ownership authorizes access to the booking, not private business
+// notes or an assigned professional's account email. Copy the receipt so
+// redaction never mutates persisted data or an authorized business response.
+function customerAppointmentReceipt<
+  T extends {
+    internalNote?: unknown;
+    staffMember?: { id: string } | null;
+  },
+>(row: T) {
+  const restricted: Omit<T, "internalNote" | "staffMember"> & {
+    internalNote?: unknown;
+    staffMember?: { id: string } | null;
+  } = { ...row };
+  delete restricted.internalNote;
+  if (restricted.staffMember) {
+    restricted.staffMember = { id: restricted.staffMember.id };
+  }
+  return restricted;
+}
+
+// The fixed customer request is not an editable staff note or an expert
+// approval. Generic business appointment edits cannot create or erase it.
+function assertConsultationRequestUnchanged(current: unknown, next: unknown) {
+  if (
+    next !== undefined &&
+    (current === EXPERT_CONSULTATION_NOTE) !==
+      (next === EXPERT_CONSULTATION_NOTE)
+  )
+    throw new ForbiddenException(
+      "Customer consultation request cannot be changed through business appointment edits",
+    );
+}
 
 @Injectable()
 export class AppointmentsService {
@@ -61,8 +107,12 @@ export class AppointmentsService {
     staffMemberId: string | undefined,
     date: string,
     locationId?: string,
+    additionalServiceIds?: string[],
+    serviceQuantities?: string,
   ) {
     return this.availability.calculate({
+      ...(additionalServiceIds ? { additionalServiceIds } : {}),
+      ...(serviceQuantities ? { serviceQuantities } : {}),
       businessId,
       serviceId,
       staffMemberId,
@@ -74,12 +124,15 @@ export class AppointmentsService {
 
   async list(user: AuthenticatedUser, businessId: string) {
     const scope = await this.actorScope(user, businessId);
-    return this.prisma.appointment.findMany({
+    const rows = await this.prisma.appointment.findMany({
       where: { businessId, ...scope },
       include: this.includes(),
       orderBy: { startsAt: "desc" },
       take: 200,
     });
+    return scope.customerId !== undefined
+      ? rows.map(customerAppointmentReceipt)
+      : rows;
   }
   async businessDay(
     user: AuthenticatedUser,
@@ -143,9 +196,12 @@ export class AppointmentsService {
         updatedAt: true,
         price: true,
         currency: true,
+        bookingLabel: true,
+        customerNote: true,
+        requestedProducts: true,
         service: { select: { name: true } },
-        location: { select: { name: true } },
-        staff: { select: { displayName: true } },
+        location: { select: { id: true, name: true } },
+        staff: { select: { id: true, displayName: true } },
         businessCustomer: { select: { firstName: true, lastName: true } },
       },
     });
@@ -153,7 +209,24 @@ export class AppointmentsService {
       businessId,
       day,
       timezone: business.timezone,
-      items: rows.slice(0, 50),
+      items: rows
+        .slice(0, 50)
+        .map(
+          ({
+            customerNote,
+            ...row
+          }: {
+            bookingLabel?: string | null;
+            id: string;
+            customerNote?: string | null;
+          }) => ({
+            ...row,
+            ...expertConsultationFields(customerNote),
+            ...(row.bookingLabel
+              ? { service: { name: row.bookingLabel } }
+              : {}),
+          }),
+        ),
       nextCursor: rows.length > 50 ? rows[49]!.id : null,
     };
   }
@@ -168,7 +241,9 @@ export class AppointmentsService {
       include: this.includes(),
     });
     if (!value) throw new NotFoundException("Appointment not found");
-    return value;
+    return scope.customerId !== undefined
+      ? customerAppointmentReceipt(value)
+      : value;
   }
   private offlineBookingEnabled(businessId: string) {
     return process.env.ORZELL_OFFLINE_CRM_BOOKING_BUSINESS_ID === businessId;
@@ -176,7 +251,8 @@ export class AppointmentsService {
   async managerCustomers(
     user: AuthenticatedUser,
     businessId: string,
-    search: string,
+    search?: string,
+    customerId?: string,
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -188,9 +264,16 @@ export class AppointmentsService {
       businessId,
       "customer:read",
     );
-    const term = search.trim().replace(/[\\%_]/g, "\\$&");
-    if (search.trim().length < 2 || search.length > 100)
+    if (
+      !!search === !!customerId ||
+      (search && (search.trim().length < 2 || search.length > 100))
+    )
       throw new BadRequestException("Invalid customer search");
+    const term = search?.trim().replace(/[\\%_]/g, "\\$&") ?? "";
+    const nameIds = search
+      ? await crmNameMatchIds(this.prisma, businessId, search.trim())
+      : [];
+    const digits = /^[+\d ()-]+$/.test(term) ? term.replace(/\D/g, "") : "";
     const rows = await this.prisma.businessCustomer.findMany({
       where: {
         businessId,
@@ -204,33 +287,58 @@ export class AppointmentsService {
                 ? [
                     {
                       userCustomerId: null,
-                      OR: [{ phone: { not: null } }, { email: { not: null } }],
+                      OR: [
+                        { phone: { not: null } },
+                        { email: { not: null } },
+                        {
+                          AND: [
+                            { firstName: { not: null } },
+                            { firstName: { not: "" } },
+                          ],
+                        },
+                      ],
                     },
                   ]
                 : []),
             ],
           },
         ],
-        OR: [
-          { firstName: { startsWith: term, mode: "insensitive" } },
-          { lastName: { startsWith: term, mode: "insensitive" } },
-          { email: { startsWith: term, mode: "insensitive" } },
-          { phone: { startsWith: term } },
-          {
-            userCustomer: {
-              user: { email: { startsWith: term, mode: "insensitive" } },
-            },
-          },
-        ],
+        ...(customerId
+          ? { id: customerId }
+          : {
+              OR: [
+                ...(nameIds.length ? [{ id: { in: nameIds } }] : []),
+                ...(digits.length >= 3
+                  ? [
+                      { phone: { contains: digits } },
+                      {
+                        fullSalonSource: {
+                          is: { phoneDigits: { contains: digits } },
+                        },
+                      },
+                    ]
+                  : []),
+                { firstName: { startsWith: term, mode: "insensitive" } },
+                { lastName: { startsWith: term, mode: "insensitive" } },
+                { email: { startsWith: term, mode: "insensitive" } },
+                { phone: { startsWith: term } },
+                {
+                  userCustomer: {
+                    user: { email: { startsWith: term, mode: "insensitive" } },
+                  },
+                },
+              ],
+            }),
       },
       orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
-      take: 51,
+      take: customerId ? 1 : 51,
       select: {
         id: true,
         firstName: true,
         lastName: true,
         phone: true,
         email: true,
+        fullSalonSource: { select: { rowNumber: true } },
         userCustomer: { select: { user: { select: { email: true } } } },
       },
     });
@@ -248,6 +356,7 @@ export class AppointmentsService {
             lastName: true;
             phone: true;
             email: true;
+            fullSalonSource: { select: { rowNumber: true } };
             userCustomer: { select: { user: { select: { email: true } } } };
           };
         }>) => ({
@@ -358,7 +467,16 @@ export class AppointmentsService {
             ? [
                 {
                   userCustomerId: null,
-                  OR: [{ phone: { not: null } }, { email: { not: null } }],
+                  OR: [
+                    { phone: { not: null } },
+                    { email: { not: null } },
+                    {
+                      AND: [
+                        { firstName: { not: null } },
+                        { firstName: { not: "" } },
+                      ],
+                    },
+                  ],
                 },
               ]
             : []),
@@ -490,6 +608,7 @@ export class AppointmentsService {
     businessId: string,
     dto: CreateAppointmentDto,
     publicBooking?: {
+      basketQuote?: CreateAppointmentDto["confirmedQuote"];
       prepare(database: PrismaService): Promise<string | null>;
       complete(database: PrismaService, appointmentId: string): Promise<void>;
     },
@@ -500,6 +619,23 @@ export class AppointmentsService {
       throw new ForbiddenException("Staff cannot create customer appointments");
     if (managerBooking && (!actor.manages || publicBooking || dto.bookForSelf))
       throw new ForbiddenException("Manager booking access denied");
+    if (
+      dto.checkoutRequestId !== undefined &&
+      (user.role !== "CUSTOMER" ||
+        !dto.bookForSelf ||
+        !dto.confirmedQuote ||
+        publicBooking ||
+        managerBooking)
+    )
+      throw new BadRequestException("Direct customer checkout required");
+    const extras = dto.additionalServiceIds ?? [];
+    const counts = quantities(dto.serviceQuantities, extras.length + 1);
+    const multiplied = counts.some((n) => n !== 1);
+    const checkedQuote = dto.confirmedQuote ?? publicBooking?.basketQuote;
+    if (multiplied && !checkedQuote)
+      throw new BadRequestException("Confirm the quantity quote first");
+    if ((extras.length || dto.requestedProducts?.length) && !checkedQuote)
+      throw new BadRequestException("Confirm the basket quote first");
     if (publicBooking && !dto.bookForSelf)
       throw new ForbiddenException("Shared booking requires self-booking");
     if (
@@ -531,6 +667,16 @@ export class AppointmentsService {
       dto.customerId !== actor.customer?.id
     )
       throw new ForbiddenException("Customers can only book for themselves");
+    if (
+      dto.customerNote === EXPERT_CONSULTATION_NOTE &&
+      (managerBooking ||
+        !actor.customer ||
+        customerId !== actor.customer.id ||
+        (actor.manages && !dto.bookForSelf))
+    )
+      throw new ForbiddenException(
+        "Only the customer may request expert consultation",
+      );
     if (customerId) {
       const customer = await this.prisma.customer.findUnique({
         where: { id: customerId },
@@ -645,7 +791,7 @@ export class AppointmentsService {
             select: { timezone: true, isPublic: true },
           });
           if (!business) throw new NotFoundException("Business not found");
-          if (dto.confirmedQuote && !business.isPublic)
+          if (checkedQuote && !business.isPublic)
             throw new ConflictException(
               "The selected offer is no longer public",
             );
@@ -666,6 +812,10 @@ export class AppointmentsService {
             {
               businessId,
               serviceId: dto.serviceId,
+              ...(extras.length ? { additionalServiceIds: extras } : {}),
+              ...(multiplied
+                ? { serviceQuantities: dto.serviceQuantities }
+                : {}),
               staffMemberId: dto.staffMemberId,
               locationId: dto.locationId,
               date,
@@ -729,14 +879,72 @@ export class AppointmentsService {
             throw new ConflictException(
               "Staff service assignment is unavailable",
             );
-          const price = assignment.customPrice ?? assignment.service.price;
+          for (const id of extras)
+            await this.categories?.validateBooking(
+              businessId,
+              id,
+              slot.staffId,
+              {},
+            );
+          const add = extras.length
+            ? await serviceExtras(
+                tx,
+                businessId,
+                slot.staffId,
+                dto.serviceId,
+                extras,
+                assignment.service.currency,
+                counts,
+              )
+            : null;
+          const basePrice = assignment.customPrice ?? assignment.service.price;
+          const primary = pricedUnits(
+            basePrice,
+            assignment.service.measure,
+            counts[0]!,
+          );
+          const price = add ? add.amount.plus(primary) : primary;
+          if ((add || multiplied) && price.gt("9999999999.99"))
+            throw new BadRequestException("Booking total out of range");
+          const basket =
+            add || multiplied
+              ? {
+                  additionalServiceIds: extras,
+                  bookedServiceLines: [
+                    {
+                      serviceId: dto.serviceId,
+                      name: assignment.service.name,
+                      price: basePrice.toFixed(2),
+                      ...(multiplied ? { quantity: counts[0]! } : {}),
+                    },
+                    ...extras.map((serviceId, i) => ({
+                      serviceId,
+                      name: add!.names[i]!,
+                      ...(multiplied ? { quantity: counts[i + 1]! } : {}),
+                      price: add!.prices[i]!,
+                    })),
+                  ],
+                  bookingLabel: [assignment.service.name, ...(add?.names ?? [])]
+                    .map((name, i) =>
+                      counts[i] === 1 ? name : name + " × " + counts[i],
+                    )
+                    .join(" + "),
+                }
+              : {};
+          const requested = dto.requestedProducts?.length
+            ? await productRequests(
+                tx,
+                businessId,
+                assignment.service.currency,
+                dto.requestedProducts,
+              )
+            : undefined;
           if (
-            dto.confirmedQuote &&
+            checkedQuote &&
             (slot.staffId !== dto.staffMemberId ||
-              Date.parse(slot.endsAt) !==
-                Date.parse(dto.confirmedQuote.endsAt) ||
-              !new Prisma.Decimal(price).equals(dto.confirmedQuote.price) ||
-              assignment.service.currency !== dto.confirmedQuote.currency)
+              Date.parse(slot.endsAt) !== Date.parse(checkedQuote.endsAt) ||
+              !new Prisma.Decimal(price).equals(checkedQuote.price) ||
+              assignment.service.currency !== checkedQuote.currency)
           )
             throw new ConflictException(
               "Booking price or duration changed; review again",
@@ -768,6 +976,8 @@ export class AppointmentsService {
               businessId,
               customerId,
               businessCustomerId,
+              ...basket,
+              ...(requested ? { requestedProducts: requested } : {}),
               staffId: staff.id,
               staffMemberId: member?.id,
               serviceId: dto.serviceId,
@@ -832,6 +1042,15 @@ export class AppointmentsService {
               },
             });
           }
+          if (dto.checkoutRequestId)
+            await rememberCheckout(
+              tx,
+              user,
+              businessId,
+              "booking",
+              dto.checkoutRequestId,
+              created.id,
+            );
           await publicBooking?.complete(tx, created.id);
           return created;
         },
@@ -839,7 +1058,10 @@ export class AppointmentsService {
       );
     for (let attempt = 0; ; attempt++) {
       try {
-        return await book();
+        const created = await book();
+        return !actor.manages || dto.bookForSelf
+          ? customerAppointmentReceipt(created)
+          : created;
       } catch (error) {
         const prismaError = error as {
           code?: string;
@@ -850,12 +1072,28 @@ export class AppointmentsService {
           /userCustomerId|BusinessCustomer_booking_profile_key/.test(
             String(prismaError.meta?.target),
           );
+        // P2034 is a rolled-back transaction, not an ambiguous commit.
+        // Reacquire both locks and revalidate the persisted key, quote and slot.
         if (
-          !publicBooking &&
           attempt < 2 &&
-          (identityRace || prismaError?.code === "P2034")
-        )
+          ((!publicBooking && identityRace) || prismaError?.code === "P2034")
+        ) {
+          // Space out confirmed rollbacks so competing writes can finish.
+          if (prismaError?.code === "P2034") {
+            const delay = 50 * (attempt + 1) + Math.floor(Math.random() * 25);
+            await new Promise<void>((resolve) => setTimeout(resolve, delay));
+          }
           continue;
+        }
+        // Contention can affect rows unrelated to the selected slot.
+        // Keep the conflict status, but never claim another booking exists.
+        if (prismaError?.code === "P2034")
+          throw new ConflictException({
+            statusCode: 409,
+            error: "Conflict",
+            code: "BOOKING_TRANSACTION_CONFLICT",
+            message: "Booking could not be confirmed. Refresh availability.",
+          });
         if (identityRace)
           throw new ConflictException(
             "Customer profile was created concurrently",
@@ -967,6 +1205,19 @@ export class AppointmentsService {
       throw new ForbiddenException(
         "Staff can only update their own appointments",
       );
+    if (
+      reschedules &&
+      (appointment.additionalServiceIds?.length ||
+        appointment.bookedServiceLines ||
+        appointment.requestedProducts)
+    )
+      throw new ConflictException(
+        "Use confirmed rescheduling for basket appointments",
+      );
+    assertConsultationRequestUnchanged(
+      appointment.customerNote,
+      dto.customerNote,
+    );
     if (!reschedules)
       return this.prisma.appointment.update({
         where: {
@@ -998,123 +1249,141 @@ export class AppointmentsService {
       );
 
     try {
-      return await this.prisma.$transaction(
-        async (tx: PrismaService) => {
-          await tx.$queryRawUnsafe(
-            APPOINTMENT_LOCK_SQL,
-            `${businessId}:appointment:${appointmentId}`,
-          );
-          const lockIds = [
-            appointment.staffId ?? appointment.staffMemberId,
-            staffMemberId,
-          ]
-            .filter((value): value is string => Boolean(value))
-            .sort();
-          for (const id of new Set(lockIds))
+      return await this.retryAppointmentTransaction(async (attempt) =>
+        this.prisma.$transaction(
+          async (tx: PrismaService) => {
             await tx.$queryRawUnsafe(
               APPOINTMENT_LOCK_SQL,
-              `${businessId}:${id}`,
+              `${businessId}:appointment:${appointmentId}`,
             );
-          const current = await tx.appointment.findFirst({
-            where: { id: appointmentId, businessId },
-          });
-          if (!current) throw new NotFoundException("Appointment not found");
-          if (!actor.manages && current.staffMemberId !== actor.membership?.id)
-            throw new ForbiddenException(
-              "Staff can only update their own appointments",
-            );
-          if (["COMPLETED", "CANCELLED", "NO_SHOW"].includes(current.status))
-            throw new ConflictException(
-              "Terminal appointments cannot be rescheduled",
-            );
-          const business = await tx.business.findUnique({
-            where: { id: businessId },
-            select: { timezone: true },
-          });
-          if (!business) throw new NotFoundException("Business not found");
-          const slots = await this.availability.calculate(
-            {
-              businessId,
-              serviceId,
+            const lockIds = [
+              appointment.staffId ?? appointment.staffMemberId,
               staffMemberId,
-              locationId,
-              excludeAppointmentId: appointmentId,
-              date: requestedStart
-                .setZone(business.timezone)
-                .toFormat("yyyy-MM-dd"),
-            },
-            tx,
-          );
-          const slot = slots.find(
-            (candidate) =>
-              DateTime.fromISO(candidate.startsAt).toMillis() ===
-              requestedStart.toUTC().toMillis(),
-          );
-          if (!slot)
-            throw new ConflictException(
-              "Requested reschedule slot is unavailable",
+            ]
+              .filter((value): value is string => Boolean(value))
+              .sort();
+            for (const id of new Set(lockIds))
+              await tx.$queryRawUnsafe(
+                APPOINTMENT_LOCK_SQL,
+                `${businessId}:${id}`,
+              );
+            const current = await tx.appointment.findFirst({
+              where: { id: appointmentId, businessId },
+            });
+            if (!current) throw new NotFoundException("Appointment not found");
+            if (
+              current.updatedAt?.getTime() !== appointment.updatedAt?.getTime()
+            )
+              throw new ConflictException(
+                "Appointment changed; reload before confirming",
+              );
+            const access =
+              attempt === 0 ? actor : await this.actor(user, businessId, tx);
+            if (
+              !access.manages &&
+              (access.membership?.role !== "STAFF" ||
+                current.staffMemberId !== access.membership.id)
+            )
+              throw new ForbiddenException(
+                "Staff can only update their own appointments",
+              );
+            assertConsultationRequestUnchanged(
+              current.customerNote,
+              dto.customerNote,
             );
-          const resolvedStaff = await tx.staff.findFirst({
-            where: { id: slot.staffId, businessId },
-            select: { id: true, userId: true },
-          });
-          if (!resolvedStaff)
-            throw new ConflictException("Staff is unavailable for booking");
-          const resolvedMember = resolvedStaff.userId
-            ? await tx.businessMember.findUnique({
-                where: {
-                  userId_businessId: {
-                    userId: resolvedStaff.userId,
-                    businessId,
-                  },
-                },
-                select: { id: true },
-              })
-            : null;
-          const profileAssignment = await tx.staffProfileService.findFirst({
-            where: {
-              businessId,
-              staffId: resolvedStaff.id,
-              serviceId,
-              isActive: true,
-            },
-            include: { service: true },
-          });
-          const assignment =
-            profileAssignment ??
-            (resolvedMember
-              ? await tx.staffService.findFirst({
+            if (["COMPLETED", "CANCELLED", "NO_SHOW"].includes(current.status))
+              throw new ConflictException(
+                "Terminal appointments cannot be rescheduled",
+              );
+            const business = await tx.business.findUnique({
+              where: { id: businessId },
+              select: { timezone: true },
+            });
+            if (!business) throw new NotFoundException("Business not found");
+            const slots = await this.availability.calculate(
+              {
+                businessId,
+                serviceId,
+                staffMemberId,
+                locationId,
+                excludeAppointmentId: appointmentId,
+                date: requestedStart
+                  .setZone(business.timezone)
+                  .toFormat("yyyy-MM-dd"),
+              },
+              tx,
+            );
+            const slot = slots.find(
+              (candidate) =>
+                DateTime.fromISO(candidate.startsAt).toMillis() ===
+                requestedStart.toUTC().toMillis(),
+            );
+            if (!slot)
+              throw new ConflictException(
+                "Requested reschedule slot is unavailable",
+              );
+            const resolvedStaff = await tx.staff.findFirst({
+              where: { id: slot.staffId, businessId },
+              select: { id: true, userId: true },
+            });
+            if (!resolvedStaff)
+              throw new ConflictException("Staff is unavailable for booking");
+            const resolvedMember = resolvedStaff.userId
+              ? await tx.businessMember.findUnique({
                   where: {
-                    businessId,
-                    businessMemberId: resolvedMember.id,
-                    serviceId,
-                    isActive: true,
+                    userId_businessId: {
+                      userId: resolvedStaff.userId,
+                      businessId,
+                    },
                   },
-                  include: { service: true },
+                  select: { id: true },
                 })
-              : null);
-          if (!assignment)
-            throw new ConflictException(
-              "Staff service assignment is unavailable",
-            );
-          return tx.appointment.update({
-            where: { id: appointmentId },
-            data: {
-              staffId: resolvedStaff.id,
-              staffMemberId: resolvedMember?.id ?? null,
-              serviceId,
-              locationId,
-              startsAt: new Date(slot.startsAt),
-              endsAt: new Date(slot.endsAt),
-              price: assignment.customPrice ?? assignment.service.price,
-              currency: assignment.service.currency,
-              customerNote: dto.customerNote,
-              internalNote: dto.internalNote,
-            },
-            include: this.includes(),
-          });
-        },
-        { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
+              : null;
+            const profileAssignment = await tx.staffProfileService.findFirst({
+              where: {
+                businessId,
+                staffId: resolvedStaff.id,
+                serviceId,
+                isActive: true,
+              },
+              include: { service: true },
+            });
+            const assignment =
+              profileAssignment ??
+              (resolvedMember
+                ? await tx.staffService.findFirst({
+                    where: {
+                      businessId,
+                      businessMemberId: resolvedMember.id,
+                      serviceId,
+                      isActive: true,
+                    },
+                    include: { service: true },
+                  })
+                : null);
+            if (!assignment)
+              throw new ConflictException(
+                "Staff service assignment is unavailable",
+              );
+            return tx.appointment.update({
+              where: { id: appointmentId },
+              data: {
+                staffId: resolvedStaff.id,
+                staffMemberId: resolvedMember?.id ?? null,
+                serviceId,
+                locationId,
+                startsAt: new Date(slot.startsAt),
+                endsAt: new Date(slot.endsAt),
+                price: assignment.customPrice ?? assignment.service.price,
+                currency: assignment.service.currency,
+                customerNote: dto.customerNote,
+                internalNote: dto.internalNote,
+              },
+              include: this.includes(),
+            });
+          },
+          { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
+        ),
       );
     } catch (error) {
       if (this.isOverlapError(error))
@@ -1192,6 +1461,9 @@ export class AppointmentsService {
       staffMemberId: staffId,
       locationId,
       serviceId: row.serviceId,
+      ...(row.additionalServiceIds?.length
+        ? { additionalServiceIds: row.additionalServiceIds }
+        : {}),
       date: day,
       excludeAppointmentId: appointmentId,
     });
@@ -1236,103 +1508,108 @@ export class AppointmentsService {
     )
       throw new BadRequestException("Invalid reschedule time");
     try {
-      return await this.prisma.$transaction(
-        async (tx: PrismaService) => {
-          await tx.$queryRawUnsafe(
-            APPOINTMENT_LOCK_SQL,
-            `${businessId}:appointment:${appointmentId}`,
-          );
-          const { row, timezone, staffId, locationId } =
-            await this.rescheduleContext(user, businessId, appointmentId, tx);
-          await tx.$queryRawUnsafe(
-            APPOINTMENT_LOCK_SQL,
-            `${businessId}:${staffId}`,
-          );
-          if (
-            row.updatedAt.toISOString() !== dto.expectedUpdatedAt ||
-            row.status !== dto.expectedStatus
-          )
-            throw new ConflictException(
-              "Appointment changed; reload before confirming",
+      return await this.retryAppointmentTransaction(async () =>
+        this.prisma.$transaction(
+          async (tx: PrismaService) => {
+            await tx.$queryRawUnsafe(
+              APPOINTMENT_LOCK_SQL,
+              `${businessId}:appointment:${appointmentId}`,
             );
-          if (
-            start.toMillis() === row.startsAt.getTime() ||
-            end.toMillis() - start.toMillis() !==
-              row.endsAt.getTime() - row.startsAt.getTime()
-          )
-            throw new ConflictException(
-              "Appointment duration or time mismatch",
+            const { row, timezone, staffId, locationId } =
+              await this.rescheduleContext(user, businessId, appointmentId, tx);
+            await tx.$queryRawUnsafe(
+              APPOINTMENT_LOCK_SQL,
+              `${businessId}:${staffId}`,
             );
-          const slots = await this.availability.calculate(
-            {
-              businessId,
-              staffMemberId: staffId,
-              locationId,
-              serviceId: row.serviceId,
-              date: start.setZone(timezone).toFormat("yyyy-MM-dd"),
-              excludeAppointmentId: appointmentId,
-            },
-            tx,
-          );
-          if (
-            !slots.some(
-              (s) =>
-                s.staffId === staffId &&
-                Date.parse(s.startsAt) === start.toMillis() &&
-                Date.parse(s.endsAt) === end.toMillis(),
+            if (
+              row.updatedAt.toISOString() !== dto.expectedUpdatedAt ||
+              row.status !== dto.expectedStatus
             )
-          )
-            throw new ConflictException(
-              "Requested reschedule slot is unavailable",
-            );
-          const [updated] = await tx.appointment.updateManyAndReturn({
-            where: {
-              id: appointmentId,
-              businessId,
-              status: dto.expectedStatus,
-              updatedAt: row.updatedAt,
-            },
-            data: {
-              startsAt: start.toJSDate(),
-              endsAt: end.toJSDate(),
-              updatedAt: new Date(
-                Math.max(Date.now(), row.updatedAt.getTime() + 1),
-              ),
-            },
-            select: {
-              id: true,
-              businessId: true,
-              status: true,
-              startsAt: true,
-              endsAt: true,
-              updatedAt: true,
-            },
-          });
-          if (!updated)
-            throw new ConflictException(
-              "Appointment changed; reload before confirming",
-            );
-          await tx.auditLog.create({
-            data: {
-              businessId,
-              actorId: user.id,
-              actorType: "USER",
-              action: "APPOINTMENT_RESCHEDULE_CONFIRMED",
-              resourceType: "Appointment",
-              resourceId: appointmentId,
-              result: "SUCCEEDED",
-              metadata: {
-                previousStartsAt: row.startsAt.toISOString(),
-                previousEndsAt: row.endsAt.toISOString(),
-                startsAt: updated.startsAt.toISOString(),
-                endsAt: updated.endsAt.toISOString(),
-                customerAgreementDeclared: true,
+              throw new ConflictException(
+                "Appointment changed; reload before confirming",
+              );
+            if (
+              start.toMillis() === row.startsAt.getTime() ||
+              end.toMillis() - start.toMillis() !==
+                row.endsAt.getTime() - row.startsAt.getTime()
+            )
+              throw new ConflictException(
+                "Appointment duration or time mismatch",
+              );
+            const slots = await this.availability.calculate(
+              {
+                businessId,
+                staffMemberId: staffId,
+                locationId,
+                serviceId: row.serviceId,
+                ...(row.additionalServiceIds?.length
+                  ? { additionalServiceIds: row.additionalServiceIds }
+                  : {}),
+                date: start.setZone(timezone).toFormat("yyyy-MM-dd"),
+                excludeAppointmentId: appointmentId,
               },
-            },
-          });
-          return updated;
-        },
-        { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
+              tx,
+            );
+            if (
+              !slots.some(
+                (s) =>
+                  s.staffId === staffId &&
+                  Date.parse(s.startsAt) === start.toMillis() &&
+                  Date.parse(s.endsAt) === end.toMillis(),
+              )
+            )
+              throw new ConflictException(
+                "Requested reschedule slot is unavailable",
+              );
+            const [updated] = await tx.appointment.updateManyAndReturn({
+              where: {
+                id: appointmentId,
+                businessId,
+                status: dto.expectedStatus,
+                updatedAt: row.updatedAt,
+              },
+              data: {
+                startsAt: start.toJSDate(),
+                endsAt: end.toJSDate(),
+                updatedAt: new Date(
+                  Math.max(Date.now(), row.updatedAt.getTime() + 1),
+                ),
+              },
+              select: {
+                id: true,
+                businessId: true,
+                status: true,
+                startsAt: true,
+                endsAt: true,
+                updatedAt: true,
+              },
+            });
+            if (!updated)
+              throw new ConflictException(
+                "Appointment changed; reload before confirming",
+              );
+            await tx.auditLog.create({
+              data: {
+                businessId,
+                actorId: user.id,
+                actorType: "USER",
+                action: "APPOINTMENT_RESCHEDULE_CONFIRMED",
+                resourceType: "Appointment",
+                resourceId: appointmentId,
+                result: "SUCCEEDED",
+                metadata: {
+                  previousStartsAt: row.startsAt.toISOString(),
+                  previousEndsAt: row.endsAt.toISOString(),
+                  startsAt: updated.startsAt.toISOString(),
+                  endsAt: updated.endsAt.toISOString(),
+                  customerAgreementDeclared: true,
+                },
+              },
+            });
+            return updated;
+          },
+          { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
+        ),
       );
     } catch (error) {
       if (this.isOverlapError(error))
@@ -1354,7 +1631,7 @@ export class AppointmentsService {
       !Number.isFinite(Date.parse(expectedUpdatedAt))
     )
       throw new ForbiddenException("Customer cancellation denied");
-    return this.transitionAppointment(
+    const cancelled = await this.transitionAppointment(
       user,
       businessId,
       appointmentId,
@@ -1390,6 +1667,7 @@ export class AppointmentsService {
       undefined,
       { status: expectedStatus, updatedAt: expectedUpdatedAt },
     );
+    return customerAppointmentReceipt(cancelled);
   }
 
   async cancel(
@@ -1399,7 +1677,7 @@ export class AppointmentsService {
     dto: CancelAppointmentDto,
   ) {
     const actor = await this.actor(user, businessId);
-    return this.transitionAppointment(
+    const cancelled = await this.transitionAppointment(
       user,
       businessId,
       appointmentId,
@@ -1427,6 +1705,11 @@ export class AppointmentsService {
       },
       dto.reason,
     );
+    return actor.manages ||
+      (actor.membership?.role === "STAFF" &&
+        actor.membership.id === cancelled.staffMemberId)
+      ? cancelled
+      : customerAppointmentReceipt(cancelled);
   }
 
   async changeStatus(
@@ -1701,12 +1984,7 @@ export class AppointmentsService {
       },
     });
   }
-  async confirmedHours(
-    user: AuthenticatedUser,
-    businessId: string,
-    staffId: string,
-    dto: ConfirmedStaffHoursDto,
-  ) {
+  private validateConfirmedHours(input: ConfirmedStaffHoursDto["hours"]) {
     const days = [
       "MONDAY",
       "TUESDAY",
@@ -1716,7 +1994,7 @@ export class AppointmentsService {
       "SATURDAY",
       "SUNDAY",
     ];
-    const hours = dto.hours.map((h) => ({
+    const hours = input.map((h) => ({
       dayOfWeek: h.dayOfWeek,
       startTime: h.startTime,
       endTime: h.endTime,
@@ -1741,74 +2019,213 @@ export class AppointmentsService {
       )
         throw new BadRequestException("Working hours overlap");
     }
+    return { days, hours };
+  }
+  private async writeConfirmedHours(
+    tx: PrismaService,
+    state: Awaited<ReturnType<AppointmentsService["scheduleState"]>>,
+    user: AuthenticatedUser,
+    businessId: string,
+    staffId: string,
+    { days, hours }: ReturnType<AppointmentsService["validateConfirmedHours"]>,
+  ) {
+    if (state.snapshot.legacyHours)
+      throw new ConflictException(
+        "Legacy member hours require migration before editing",
+      );
+    const appointments = await this.scheduleAppointments(
+      tx,
+      businessId,
+      staffId,
+      state.memberId,
+    );
+    for (const a of appointments) {
+      const start = DateTime.fromMillis(a.start, {
+          zone: state.snapshot.timezone,
+        }),
+        end = DateTime.fromMillis(a.end, { zone: state.snapshot.timezone });
+      if (
+        !start.isValid ||
+        !end.isValid ||
+        start.toISODate() !== end.toISODate() ||
+        !hours.some((h) => {
+          if (!h.isActive || h.dayOfWeek !== days[start.weekday - 1])
+            return false;
+          const from = DateTime.fromISO(start.toISODate() + "T" + h.startTime, {
+            zone: state.snapshot.timezone,
+          });
+          const to = DateTime.fromISO(start.toISODate() + "T" + h.endTime, {
+            zone: state.snapshot.timezone,
+          });
+          return (
+            from.isValid &&
+            to.isValid &&
+            from.toMillis() <= a.start &&
+            to.toMillis() >= a.end
+          );
+        })
+      )
+        throw new ConflictException(
+          "Working hours would conflict with an active appointment",
+        );
+    }
+    await tx.staffWorkingHour.deleteMany({
+      where: { businessId, staffId },
+    });
+    if (hours.length)
+      await tx.staffWorkingHour.createMany({
+        data: hours.map((h) => ({
+          ...h,
+          businessId,
+          staffId,
+          businessMemberId: null,
+        })),
+      });
+    await this.scheduleAudit(
+      tx,
+      user,
+      businessId,
+      staffId,
+      "STAFF_HOURS_CONFIRMED",
+    );
+  }
+  async confirmedHours(
+    user: AuthenticatedUser,
+    businessId: string,
+    staffId: string,
+    dto: ConfirmedStaffHoursDto,
+  ) {
+    const plan = this.validateConfirmedHours(dto.hours);
     return this.scheduleWrite(
       user,
       businessId,
       staffId,
       dto.expectedRevision,
-      async (tx, state) => {
-        if (state.snapshot.legacyHours)
-          throw new ConflictException(
-            "Legacy member hours require migration before editing",
-          );
-        const appointments = await this.scheduleAppointments(
-          tx,
-          businessId,
-          staffId,
-          state.memberId,
-        );
-        for (const a of appointments) {
-          const start = DateTime.fromMillis(a.start, {
-              zone: state.snapshot.timezone,
-            }),
-            end = DateTime.fromMillis(a.end, { zone: state.snapshot.timezone });
-          if (
-            !start.isValid ||
-            !end.isValid ||
-            start.toISODate() !== end.toISODate() ||
-            !hours.some((h) => {
-              if (!h.isActive || h.dayOfWeek !== days[start.weekday - 1])
-                return false;
-              const from = DateTime.fromISO(
-                start.toISODate() + "T" + h.startTime,
-                { zone: state.snapshot.timezone },
-              );
-              const to = DateTime.fromISO(start.toISODate() + "T" + h.endTime, {
-                zone: state.snapshot.timezone,
-              });
-              return (
-                from.isValid &&
-                to.isValid &&
-                from.toMillis() <= a.start &&
-                to.toMillis() >= a.end
-              );
-            })
-          )
-            throw new ConflictException(
-              "Working hours would conflict with an active appointment",
-            );
-        }
-        await tx.staffWorkingHour.deleteMany({
-          where: { businessId, staffId },
-        });
-        if (hours.length)
-          await tx.staffWorkingHour.createMany({
-            data: hours.map((h) => ({
-              ...h,
-              businessId,
-              staffId,
-              businessMemberId: null,
-            })),
-          });
-        await this.scheduleAudit(
-          tx,
-          user,
-          businessId,
-          staffId,
-          "STAFF_HOURS_CONFIRMED",
-        );
-      },
+      (tx, state) =>
+        this.writeConfirmedHours(tx, state, user, businessId, staffId, plan),
     );
+  }
+  // Import is additive only. Review every expert (including matching existing
+  // hours), lock in a stable order, and commit all writes or none.
+  async confirmedHoursImport(
+    user: AuthenticatedUser,
+    businessId: string,
+    dto: ConfirmedStaffHoursImportDto,
+  ) {
+    const entries = dto.entries;
+    if (
+      !Array.isArray(entries) ||
+      entries.length < 2 ||
+      entries.length > 50 ||
+      entries.some(
+        (e) =>
+          !/^[A-Za-z0-9_-]{1,64}$/.test(e.staffId) ||
+          !/^[a-f0-9]{64}$/.test(e.expectedRevision) ||
+          !Array.isArray(e.hours) ||
+          !e.hours.length ||
+          e.hours.length > 35 ||
+          e.hours.some((h) => h.isActive === false),
+      ) ||
+      new Set(entries.map((e) => e.staffId)).size !== entries.length ||
+      entries.reduce((sum, e) => sum + e.hours.length, 0) > 50 ||
+      !Number.isInteger(dto.expectedCount) ||
+      dto.expectedCount < 1 ||
+      dto.expectedCount > 50
+    )
+      throw new BadRequestException("Invalid staff hours import");
+    const reviewed = entries
+      .map((e) => ({ ...e, plan: this.validateConfirmedHours(e.hours) }))
+      .sort((a, b) => a.staffId.localeCompare(b.staffId));
+    const identity = (
+      hours: readonly {
+        dayOfWeek: string;
+        startTime: string;
+        endTime: string;
+        isActive: boolean;
+      }[],
+    ) =>
+      hours
+        .map((h) => [h.dayOfWeek, h.startTime, h.endTime, h.isActive].join("/"))
+        .sort()
+        .join("|");
+    try {
+      return await this.prisma.$transaction(
+        async (tx: PrismaService) => {
+          await this.permissions.assertBusinessAccess(
+            user,
+            businessId,
+            "staff_schedule:manage",
+            tx,
+          );
+          // Same advisory lock namespaces as individual schedule/booking writes.
+          for (const { staffId } of reviewed)
+            await tx.$queryRawUnsafe(
+              APPOINTMENT_LOCK_SQL,
+              `${businessId}:${staffId}`,
+            );
+          const states = [];
+          for (const entry of reviewed) {
+            const state = await this.scheduleState(
+              user,
+              businessId,
+              entry.staffId,
+              tx,
+            );
+            if (state.memberId)
+              await tx.$queryRawUnsafe(
+                APPOINTMENT_LOCK_SQL,
+                `${businessId}:time-off:${state.memberId}`,
+              );
+            await tx.$queryRawUnsafe(
+              APPOINTMENT_LOCK_SQL,
+              `${businessId}:time-off:${entry.staffId}`,
+            );
+            const { snapshot } = state;
+            if (
+              snapshot.revision !== entry.expectedRevision ||
+              snapshot.legacyHours ||
+              (snapshot.hours.length > 0 &&
+                identity(snapshot.hours) !== identity(entry.plan.hours))
+            )
+              throw new ConflictException(
+                "Schedule changed; reload before confirming",
+              );
+            states.push({ entry, state });
+          }
+          const count = states.reduce(
+            (sum, { entry, state }) =>
+              sum + (state.snapshot.hours.length ? 0 : entry.plan.hours.length),
+            0,
+          );
+          if (count !== dto.expectedCount)
+            throw new ConflictException(
+              "Import count changed; reload before confirming",
+            );
+          for (const { entry, state } of states)
+            if (!state.snapshot.hours.length)
+              await this.writeConfirmedHours(
+                tx,
+                state,
+                user,
+                businessId,
+                entry.staffId,
+                entry.plan,
+              );
+          const schedules = [];
+          for (const { entry } of states)
+            schedules.push(
+              (await this.scheduleState(user, businessId, entry.staffId, tx))
+                .snapshot,
+            );
+          return { businessId, count, schedules };
+        },
+        { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
+      );
+    } catch (error) {
+      if (this.isOverlapError(error))
+        throw new ConflictException("Schedule changed concurrently");
+      throw error;
+    }
   }
   async confirmedTimeOff(
     user: AuthenticatedUser,
@@ -2149,59 +2566,68 @@ export class AppointmentsService {
     expected?: { status: AppointmentStatus; updatedAt: string },
   ) {
     try {
-      return await this.prisma.$transaction(
-        async (tx: PrismaService) => {
-          await tx.$queryRawUnsafe(
-            APPOINTMENT_LOCK_SQL,
-            `${businessId}:appointment:${appointmentId}`,
-          );
-          const current = await tx.appointment.findFirst({
-            where: { id: appointmentId, businessId },
-          });
-          if (!current) throw new NotFoundException("Appointment not found");
-          await authorize(current, tx);
-          const fromStatus = current.status as AppointmentStatus;
-          if (
-            expected &&
-            (fromStatus !== expected.status ||
-              current.updatedAt?.toISOString() !== expected.updatedAt)
-          )
-            throw new ConflictException(
-              "Appointment changed; refresh before confirming",
-            );
-          if (!canTransitionAppointment(fromStatus, toStatus))
-            throw new ConflictException(
-              `Invalid appointment transition: ${fromStatus} -> ${toStatus}`,
-            );
-          const changedAt = new Date();
-          const updated = await tx.appointment.update({
-            where: { id: appointmentId },
-            data: {
-              status: toStatus,
-              ...timestampForStatus(toStatus, changedAt),
-              ...(toStatus === "CANCELLED"
-                ? {
-                    cancelledById: user.id,
-                    cancellationReason: reason,
-                  }
-                : {}),
+      return await this.retryAppointmentTransaction(
+        async () =>
+          this.prisma.$transaction(
+            async (tx: PrismaService) => {
+              await tx.$queryRawUnsafe(
+                APPOINTMENT_LOCK_SQL,
+                `${businessId}:appointment:${appointmentId}`,
+              );
+              const current = await tx.appointment.findFirst({
+                where: { id: appointmentId, businessId },
+              });
+              if (!current)
+                throw new NotFoundException("Appointment not found");
+              await authorize(current, tx);
+              const fromStatus = current.status as AppointmentStatus;
+              if (
+                expected &&
+                (fromStatus !== expected.status ||
+                  current.updatedAt?.toISOString() !== expected.updatedAt)
+              )
+                throw new ConflictException(
+                  "Appointment changed; refresh before confirming",
+                );
+              if (!canTransitionAppointment(fromStatus, toStatus))
+                throw new ConflictException(
+                  `Invalid appointment transition: ${fromStatus} -> ${toStatus}`,
+                );
+              const changedAt = new Date();
+              const updated = await tx.appointment.update({
+                where: { id: appointmentId },
+                data: {
+                  status: toStatus,
+                  ...timestampForStatus(toStatus, changedAt),
+                  ...(toStatus === "CANCELLED"
+                    ? {
+                        cancelledById: user.id,
+                        cancellationReason: reason,
+                      }
+                    : {}),
+                },
+                include: this.includes(),
+              });
+              await tx.appointmentStatusHistory.create({
+                data: {
+                  businessId,
+                  appointmentId,
+                  fromStatus,
+                  toStatus,
+                  changedAt,
+                  changedById: user.id,
+                  reason,
+                },
+              });
+              return updated;
             },
-            include: this.includes(),
-          });
-          await tx.appointmentStatusHistory.create({
-            data: {
-              businessId,
-              appointmentId,
-              fromStatus,
-              toStatus,
-              changedAt,
-              changedById: user.id,
-              reason,
-            },
-          });
-          return updated;
+            { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
+          ),
+        {
+          code: "APPOINTMENT_TRANSITION_TRANSACTION_CONFLICT",
+          message:
+            "Refresh the appointment before confirming the status change.",
         },
-        { isolationLevel: "Serializable", maxWait: 5000, timeout: 10000 },
       );
     } catch (error) {
       if (this.isOverlapError(error))
@@ -2218,13 +2644,17 @@ export class AppointmentsService {
     if (value.customer) return { customerId: value.customer.id };
     throw new ForbiddenException("Appointment access denied");
   }
-  private async actor(user: AuthenticatedUser, businessId: string) {
+  private async actor(
+    user: AuthenticatedUser,
+    businessId: string,
+    db: PrismaService = this.prisma,
+  ) {
     const [membership, customer] = await Promise.all([
-      this.prisma.businessMember.findUnique({
+      db.businessMember.findUnique({
         where: { userId_businessId: { userId: user.id, businessId } },
         select: { id: true, role: true },
       }),
-      this.prisma.customer.findUnique({
+      db.customer.findUnique({
         where: { userId: user.id },
         select: { id: true },
       }),
@@ -2293,6 +2723,38 @@ export class AppointmentsService {
         select: { id: true, user: { select: { id: true, email: true } } },
       },
     };
+  }
+  // Replay the whole transaction only after a confirmed rollback. A timeout
+  // may hide a committed change and must never trigger another write.
+  private async retryAppointmentTransaction<T>(
+    run: (attempt: number) => Promise<T>,
+    conflict = {
+      code: "RESCHEDULE_TRANSACTION_CONFLICT",
+      message: "Refresh the appointment before rescheduling.",
+    },
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await run(attempt);
+      } catch (error) {
+        if (
+          typeof error !== "object" ||
+          !error ||
+          !("code" in error) ||
+          error.code !== "P2034"
+        )
+          throw error;
+        if (attempt >= 2)
+          throw new ConflictException({
+            statusCode: 409,
+            error: "Conflict",
+            ...conflict,
+          });
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, 20 * (attempt + 1)),
+        );
+      }
+    }
   }
   private isOverlapError(error: unknown) {
     const detail = `${String(error)} ${JSON.stringify(error)}`;

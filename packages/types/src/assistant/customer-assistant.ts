@@ -1,3 +1,4 @@
+import type { PassportEntry } from "../passport-page.js";
 import type { CareSuggestion } from "./assistant-care-suggestions.js";
 import { hasAsciiControlCharacters } from "../control-characters.js";
 import type { MvpApiClient } from "../mvp-client.js";
@@ -151,4 +152,62 @@ export async function readBookableSuggestion(
   )
     return null;
   return publication;
+}
+
+// Only reference loaded, completed single-service visits. Never infer the
+// treatment, outcome or pricing from a combined visit or another tenant.
+export function suggestionHistory(
+  passport: readonly PassportEntry[],
+  businessId: string,
+  suggestion: Pick<CareSuggestion, "serviceId" | "expiresAt">,
+  now: number,
+) {
+  const expiry = Date.parse(suggestion.expiresAt);
+  if (
+    !resourceId(businessId) ||
+    !suggestion.serviceId ||
+    !resourceId(suggestion.serviceId) ||
+    !Number.isFinite(now) ||
+    !Number.isFinite(expiry) ||
+    expiry <= now
+  )
+    return null;
+  const visits = new Map<string, PassportEntry>();
+  let latest: PassportEntry | undefined;
+  let newest = -Infinity;
+  for (const entry of passport) {
+    const visit = entry.appointment;
+    if (
+      entry.businessId !== businessId ||
+      !visit ||
+      visit.combinedVisit ||
+      visit.serviceId !== suggestion.serviceId ||
+      !visit.completedAt ||
+      !resourceId(entry.appointmentId) ||
+      !label(visit.service.name)
+    )
+      continue;
+    const start = Date.parse(visit.startsAt);
+    const end = Date.parse(visit.completedAt);
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start > end ||
+      end > now
+    )
+      continue;
+    if (visits.has(entry.appointmentId)) return null;
+    visits.set(entry.appointmentId, entry);
+    if (end > newest) {
+      latest = entry;
+      newest = end;
+    }
+  }
+  if (!latest?.appointment) return null;
+  return {
+    name: latest.appointment.service.name.trim(),
+    lastVisit: latest.appointment.startsAt,
+    count: visits.size,
+    reconsider: latest.satisfaction?.outcome === "UNSATISFIED",
+  };
 }

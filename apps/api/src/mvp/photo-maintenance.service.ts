@@ -13,6 +13,9 @@ export class PhotoMaintenanceService {
   ) {}
   async sweep() {
     const now = new Date();
+    await this.db.visualExpertShare.deleteMany({
+      where: { expiresAt: { lte: now } },
+    });
     await this.db.mvpPhotoAnalysis.updateMany({
       where: {
         expiresAt: { lte: now },
@@ -24,6 +27,7 @@ export class PhotoMaintenanceService {
         target: "",
         answers: [],
         output: Prisma.DbNull,
+        referenceRevision: null,
         matchingStatus: null,
         matchingRequestId: null,
         matchingOutput: Prisma.DbNull,
@@ -47,6 +51,22 @@ export class PhotoMaintenanceService {
         matchingStatus: null,
         matchingRequestId: null,
         matchingOutput: Prisma.DbNull,
+      },
+    });
+    await this.db.mvpDesiredLookDraft.deleteMany({
+      where: { expiresAt: { lte: now } },
+    });
+    await this.db.mvpDesiredLookDraft.updateMany({
+      where: {
+        expiresAt: { gt: now },
+        comparisonExpiresAt: { lte: now },
+        comparisonStatus: { in: ["RUNNING", "READY", "FAILED"] },
+      },
+      data: {
+        comparisonStatus: "EXPIRED",
+        comparisonOutput: Prisma.DbNull,
+        comparisonProvider: null,
+        comparisonModel: null,
       },
     });
     const photos = await this.db.mvpPhoto.findMany({

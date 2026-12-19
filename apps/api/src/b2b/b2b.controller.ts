@@ -16,6 +16,7 @@ import { ResourceIdPipe } from "../businesses/resource-id.pipe.js";
 import { B2BService } from "./b2b.service.js";
 import {
   B2BPageDto,
+  B2BCatalogPageDto,
   QuoteCancelDto,
   QuotePageDto,
   QuoteReplyDto,
@@ -42,7 +43,7 @@ export class B2BController {
   @Get("suppliers") suppliers(
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
-    @Query() p: B2BPageDto,
+    @Query() p: B2BCatalogPageDto,
   ) {
     return this.b2b.suppliers(u, b, p);
   }
@@ -50,7 +51,7 @@ export class B2BController {
     @CurrentUser() u: AuthenticatedUser,
     @Param("businessId", ResourceIdPipe) b: string,
     @Param("supplierId", ResourceIdPipe) s: string,
-    @Query() p: B2BPageDto,
+    @Query() p: B2BCatalogPageDto,
   ) {
     return this.b2b.products(u, b, s, p);
   }

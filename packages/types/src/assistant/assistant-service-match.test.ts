@@ -35,3 +35,17 @@ describe("Assistant discovery booking handoff", () => {
     expect(assistantServiceMatches(response, "Hizmet bul:")).toBeNull();
   });
 });
+
+it("rejects an unverified result for a verified-only request", () => {
+  const request = {
+    service: "Saç kesimi",
+    city: "İstanbul",
+    verifiedOnly: true,
+  };
+  expect(assistantServiceMatches(response, request)?.items).toHaveLength(1);
+  const unverified = {
+    ...response,
+    items: [{ ...response.items[0], verified: false }],
+  };
+  expect(assistantServiceMatches(unverified, request)).toBeNull();
+});

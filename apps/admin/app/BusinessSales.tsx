@@ -1,4 +1,6 @@
 "use client";
+import { ProductOrders } from "./ProductOrders";
+import { ProductBarcodeCapture } from "./ProductBarcodeCapture";
 import { businessToday } from "./business-contract";
 import { InvoiceHandoff } from "./InvoiceHandoff";
 import { ApiError } from "@beauty-platform/types";
@@ -18,7 +20,14 @@ export type SaleAppointmentEntry = {
   appointment: a.DayAppointment;
   revision: number;
 };
+export type SaleCustomerEntry = {
+  businessId: string;
+  customerId: string;
+  ticketId?: string;
+  revision: number;
+};
 type Props = {
+  retailEntry?: SaleCustomerEntry;
   appointmentEntry?: SaleAppointmentEntry;
   api: MvpApiClient;
   businessId: string;
@@ -127,6 +136,7 @@ export function BusinessSales({
   actorId,
   timezone,
   appointmentEntry,
+  retailEntry,
   busy,
   run,
 }: Props) {
@@ -155,7 +165,16 @@ export function BusinessSales({
       ReturnType<typeof t.searchSaleCustomers>
     > | null>(null),
     [customer, setCustomer] = useState<t.SaleCustomer | null>(null);
+  const [fixedCustomerId, setFixedCustomerId] = useState<string | null>(null);
   const [discount, setDiscount] = useState("");
+  const [sku, setSku] = useState("");
+  const skuEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      skuEpoch.current++;
+    },
+    [api, businessId, actorId],
+  );
   const [amount, setAmount] = useState(""),
     [method, setMethod] = useState<col.Method | "">("");
   const [draft, setDraft] = useState<{
@@ -178,13 +197,60 @@ export function BusinessSales({
     setRefundAmounts({});
   }
   const appliedEntry = useRef<number | null>(null);
+  const appliedRetailEntry = useRef<number | null>(null);
   useEffect(() => {
-    if (
-      !appointmentEntry ||
-      busy ||
-      appliedEntry.current === appointmentEntry.revision
-    )
+    if (!retailEntry) {
+      appliedRetailEntry.current = null;
       return;
+    }
+    if (busy || appliedRetailEntry.current === retailEntry.revision) return;
+    appliedRetailEntry.current = retailEntry.revision;
+    if (retailEntry.businessId !== businessId) return;
+    if (draft || evidence) {
+      setNotice(
+        "Önce açık işlem hazırlığını tamamlayın ya da kapatın; ardından müşteri kartından tekrar açın.",
+      );
+      return;
+    }
+    void run(async () => {
+      setMode(retailEntry.ticketId !== undefined ? "retail" : "new-retail");
+      setJournal(null);
+      clearSale();
+      setNotice("Müşteri ve bekleyen finansal işlemler doğrulanıyor.");
+      if (retailEntry.ticketId !== undefined) {
+        const next = {
+          businessId,
+          retail: true as const,
+          ticketId: retailEntry.ticketId,
+          expectedCustomerId: retailEntry.customerId,
+        };
+        setScope(next);
+        const [records, currentJournal] = await Promise.all([
+          col.readAppointmentCollection(api, next),
+          r.readSalesRecovery(api, businessId, actorId),
+        ]);
+        setData(records);
+        setJournal(currentJournal);
+        setNotice("");
+        return;
+      }
+      setFixedCustomerId(retailEntry.customerId);
+      const [verified, currentJournal] = await Promise.all([
+        t.readSaleCustomer(api, businessId, retailEntry.customerId),
+        r.readSalesRecovery(api, businessId, actorId),
+      ]);
+      setCustomer(verified);
+      setJournal(currentJournal);
+      setNotice("");
+    });
+  }, [retailEntry, busy]);
+
+  useEffect(() => {
+    if (!appointmentEntry) {
+      appliedEntry.current = null;
+      return;
+    }
+    if (busy || appliedEntry.current === appointmentEntry.revision) return;
     appliedEntry.current = appointmentEntry.revision;
     const appointment = appointmentEntry.appointment;
     if (
@@ -221,6 +287,9 @@ export function BusinessSales({
     </button>
   );
   function clearSale() {
+    skuEpoch.current++;
+    setSku("");
+    setFixedCustomerId(null);
     setDiscount("");
     clearReturn();
     setScope(null);
@@ -235,6 +304,8 @@ export function BusinessSales({
     setSearch("");
   }
   async function reloadJournal() {
+    skuEpoch.current++;
+    setSku("");
     setStaffRevision((v) => v + 1);
     clearReturn();
     setJournal(null);
@@ -294,11 +365,18 @@ export function BusinessSales({
     setData(await col.readAppointmentCollection(api, next));
   }
   async function loadProducts(more = false) {
+    skuEpoch.current++;
     const old = more ? products : null;
     if (more && !old?.nextCursor) return;
-    setProducts(null);
+    if (!more) {
+      setProducts(null);
+      setCounts({});
+    }
     setDraft(null);
-    if (!more) setCounts({});
+    if (fixedCustomerId !== null) {
+      setCustomer(null);
+      setCustomer(await t.readSaleCustomer(api, businessId, fixedCustomerId));
+    }
     const next = await t.readSaleProducts(
       api,
       businessId,
@@ -313,12 +391,76 @@ export function BusinessSales({
       nextCursor: next.nextCursor,
     });
   }
+  async function findSku(code: string) {
+    if (
+      !writable ||
+      draft ||
+      evidence ||
+      !(
+        mode === "new-retail" ||
+        (scope && !scope.retail && data?.currency === "TRY" && !data.ticket)
+      )
+    )
+      return;
+    const current = ++skuEpoch.current;
+    setSku(code);
+    const fixed =
+      fixedCustomerId !== null && customer?.id !== fixedCustomerId
+        ? await t.readSaleCustomer(api, businessId, fixedCustomerId)
+        : null;
+    if (current !== skuEpoch.current) return;
+    const result = await t.readSaleProductBySku(api, businessId, code);
+    if (current !== skuEpoch.current) return;
+    if (fixed) setCustomer(fixed);
+    if (result.status === "AVAILABLE") {
+      const next = t.mergeSaleBarcodeQuote(
+        products?.products ?? [],
+        counts,
+        result.quote,
+      );
+      setProducts({
+        products: next.products,
+        nextCursor: products?.nextCursor ?? null,
+      });
+      setCounts(next.counts);
+      setSku("");
+      setNotice(
+        next.review
+          ? "Ürün bilgisi değişti. Güncel fiyat ve adedi kontrol edin."
+          : "Ürün adisyon taslağına alındı. Satış henüz kaydedilmedi.",
+      );
+    } else {
+      if (result.status === "UNAVAILABLE") {
+        setProducts(
+          (old) =>
+            old && {
+              ...old,
+              products: old.products.filter(
+                (p) => p.productId !== result.productId,
+              ),
+            },
+        );
+        setCounts((old) => ({ ...old, [result.productId]: "" }));
+      }
+      setNotice(
+        result.status === "NOT_FOUND"
+          ? "Barkod veya ürün kodu bulunamadı."
+          : "Ürün satılamıyor. Birim, fiyat ve stok durumunu kontrol edin.",
+      );
+    }
+  }
   function prepareTicket() {
     if (!writable || draft || !products) return;
     try {
       const appointmentId = scope && !scope.retail ? scope.appointmentId : null;
       if (!appointmentId && mode !== "new-retail")
         throw new Error("Satış seçin.");
+      if (
+        mode === "new-retail" &&
+        fixedCustomerId !== null &&
+        customer?.id !== fixedCustomerId
+      )
+        throw new Error("Müşteri kaydı doğrulanamadı.");
       const selected = products.products
         .filter((p) => counts[p.productId]?.trim())
         .map((p) => t.selectProduct(p, counts[p.productId]!.trim()));
@@ -458,13 +600,31 @@ export function BusinessSales({
     if (receipt && receipt.command.kind === "ticket" && receipt.resultId) {
       target = receipt.command.appointmentId
         ? { businessId, appointmentId: receipt.command.appointmentId }
-        : { businessId, ticketId: receipt.resultId, retail: true };
+        : {
+            businessId,
+            ticketId: receipt.resultId,
+            retail: true,
+            ...(receipt.command.businessCustomerId
+              ? { expectedCustomerId: receipt.command.businessCustomerId }
+              : {}),
+          };
+      setFixedCustomerId(null);
       setMode(target.retail ? "retail" : "appointment");
     }
     if (receipt && receipt.command.kind === "collection") {
       target = receipt.command.retail
-        ? { businessId, ticketId: receipt.command.saleId, retail: true }
+        ? {
+            businessId,
+            ticketId: receipt.command.saleId,
+            retail: true,
+            ...(previous?.retail &&
+            previous.ticketId === receipt.command.saleId &&
+            previous.expectedCustomerId !== undefined
+              ? { expectedCustomerId: previous.expectedCustomerId }
+              : {}),
+          }
         : { businessId, appointmentId: receipt.command.saleId };
+      setFixedCustomerId(null);
       setMode(target.retail ? "retail" : "appointment");
     }
     if (
@@ -473,12 +633,48 @@ export function BusinessSales({
       (!data?.ticket || data.ticket.id !== receipt.command.ticketId)
     )
       target = null;
+    if (
+      previous?.retail &&
+      previous.expectedCustomerId !== undefined &&
+      (target?.retail !== true || target.ticketId !== previous.ticketId)
+    )
+      target = null;
     const next = await r.readSalesRecovery(api, businessId, actorId);
     setJournal(next);
     setScope(target);
     if (target) setData(await col.readAppointmentCollection(api, target));
     setNotice(success);
   }
+  const selectedVisit =
+    mode === "appointment" && scope && !scope.retail
+      ? [appointmentEntry?.appointment, ...(appointments?.items ?? [])].find(
+          (x) =>
+            x?.businessId === businessId &&
+            x.id === scope.appointmentId &&
+            x.status === "COMPLETED",
+        )
+      : undefined;
+  const subtotal = products
+    ? t.productSubtotal(products.products, counts, discount)
+    : null;
+  const stepper = (p: t.ProductQuote, step: 1 | -1) => {
+    const raw = counts[p.productId] ?? "";
+    return (
+      <button
+        type="button"
+        aria-label={p.label + (step === 1 ? " artır" : " azalt")}
+        disabled={busy || t.changeQuantity(p, raw, step) === raw}
+        onClick={() =>
+          setCounts((old) => ({
+            ...old,
+            [p.productId]: t.changeQuantity(p, old[p.productId] ?? "", step),
+          }))
+        }
+      >
+        {step === 1 ? "+" : "−"}
+      </button>
+    );
+  };
   const ticketForm =
     writable &&
     !draft &&
@@ -610,28 +806,51 @@ export function BusinessSales({
             btn("Diğer randevuları yükle", () => loadAppointments(true))}
         </>
       )}
-      {mode === "retail" && (
-        <>
-          {btn("Perakende satış geçmişini yükle", () => loadRetail())}
-          {retail?.items.map((x) => (
-            <p key={x.id}>
-              {x.id} ·{" "}
-              {new Date(x.createdAt).toLocaleString("tr-TR", {
-                timeZone: timezone,
-              })}{" "}
-              ·{" "}
-              {x.ticket
-                ? x.ticket.lines.length + " satır"
-                : "Diğer para birimi"}{" "}
-              {btn("Satışı aç", () =>
-                selectSale({ businessId, ticketId: x.id, retail: true }),
-              )}
-            </p>
-          ))}
-          {retail?.nextCursor &&
-            btn("Daha eski satışlar", () => loadRetail(true))}
-        </>
-      )}
+      {mode === "retail" &&
+        scope?.retail &&
+        scope.expectedCustomerId !== undefined && (
+          <>
+            <p>Müşteriye bağlı adisyon · {scope.ticketId}</p>
+            {!draft &&
+              !evidence &&
+              btn("Tüm perakende satışlara dön", async () => clearSale())}
+          </>
+        )}
+      {mode === "retail" &&
+        !(scope?.retail && scope.expectedCustomerId !== undefined) && (
+          <>
+            <ProductOrders
+              key={JSON.stringify([actorId, businessId])}
+              api={api}
+              mode="staff"
+              run={run}
+              busy={busy || !!draft || !!evidence}
+              businessId={businessId}
+              writable={writable}
+              openTicket={(ticketId) =>
+                selectSale({ businessId, ticketId, retail: true })
+              }
+            />
+            {btn("Perakende satış geçmişini yükle", () => loadRetail())}
+            {retail?.items.map((x) => (
+              <p key={x.id}>
+                {x.id} ·{" "}
+                {new Date(x.createdAt).toLocaleString("tr-TR", {
+                  timeZone: timezone,
+                })}{" "}
+                ·{" "}
+                {x.ticket
+                  ? x.ticket.lines.length + " satır"
+                  : "Diğer para birimi"}{" "}
+                {btn("Satışı aç", () =>
+                  selectSale({ businessId, ticketId: x.id, retail: true }),
+                )}
+              </p>
+            ))}
+            {retail?.nextCursor &&
+              btn("Daha eski satışlar", () => loadRetail(true))}
+          </>
+        )}
       {scope &&
         btn("Seçili adisyonu ve tahsilatı yenile", async () => {
           clearReturn();
@@ -882,73 +1101,148 @@ export function BusinessSales({
           </p>
           {mode === "new-retail" && (
             <>
-              <p>Müşteri: {customer?.label ?? "Anonim satış"}</p>
-              <label>
-                CRM müşteri arama
-                <input
-                  maxLength={100}
-                  disabled={busy}
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
+              <p>
+                Müşteri:{" "}
+                {customer?.label ??
+                  (fixedCustomerId === null
+                    ? "Anonim satış"
+                    : "Müşteri kaydı doğrulanmayı bekliyor")}
+              </p>
+              {fixedCustomerId === null && (
+                <>
+                  <label>
+                    CRM müşteri arama
+                    <input
+                      maxLength={100}
+                      disabled={busy}
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setCustomers(null);
+                        setCustomer(null);
+                      }}
+                    />
+                  </label>
+                  {btn("Müşteriyi ara", async () => {
                     setCustomers(null);
                     setCustomer(null);
-                  }}
-                />
-              </label>
-              {btn("Müşteriyi ara", async () => {
-                setCustomers(null);
-                setCustomer(null);
-                setCustomers(
-                  await t.searchSaleCustomers(api, businessId, search),
-                );
-              })}
-              {customers?.items.map((x) => (
-                <button
-                  type="button"
-                  key={x.id}
-                  disabled={busy}
-                  aria-pressed={customer?.id === x.id}
-                  onClick={() => setCustomer(x)}
-                >
-                  {x.label}
-                </button>
-              ))}
-              {customers?.nextPage &&
-                btn("Daha fazla müşteri", async () => {
-                  const old = customers;
-                  const next = await t.searchSaleCustomers(
-                    api,
-                    businessId,
-                    search,
-                    old.nextPage!,
-                  );
-                  setCustomers({
-                    items: [
-                      ...old.items,
-                      ...next.items.filter(
-                        (x) => !old.items.some((y) => y.id === x.id),
-                      ),
-                    ],
-                    nextPage: next.nextPage,
-                  });
-                })}
-              {customer && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setCustomer(null)}
-                >
-                  Anonim satış
-                </button>
+                    setCustomers(
+                      await t.searchSaleCustomers(api, businessId, search),
+                    );
+                  })}
+                  {customers?.items.map((x) => (
+                    <button
+                      type="button"
+                      key={x.id}
+                      disabled={busy}
+                      aria-pressed={customer?.id === x.id}
+                      onClick={() => setCustomer(x)}
+                    >
+                      {x.label}
+                    </button>
+                  ))}
+                  {customers?.nextPage &&
+                    btn("Daha fazla müşteri", async () => {
+                      const old = customers;
+                      const next = await t.searchSaleCustomers(
+                        api,
+                        businessId,
+                        search,
+                        old.nextPage!,
+                      );
+                      setCustomers({
+                        items: [
+                          ...old.items,
+                          ...next.items.filter(
+                            (x) => !old.items.some((y) => y.id === x.id),
+                          ),
+                        ],
+                        nextPage: next.nextPage,
+                      });
+                    })}
+                  {customer && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setCustomer(null)}
+                    >
+                      Anonim satış
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}
-          {btn("Satılabilir ürünleri yükle", () => loadProducts())}
+          <label>
+            Barkod veya ürün kodu
+            <input
+              value={sku}
+              maxLength={64}
+              autoComplete="off"
+              disabled={busy}
+              onChange={(event) => setSku(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !busy && sku.trim()) {
+                  event.preventDefault();
+                  void run(() => findSku(sku));
+                }
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy || !sku.trim()}
+            onClick={() => void run(() => findSku(sku))}
+          >
+            Barkodla ürün bul
+          </button>
+          <ProductBarcodeCapture busy={busy} run={run} onCode={findSku} />
+          {btn(
+            products
+              ? "Seçimleri sıfırla ve ürünleri yenile"
+              : "Satılabilir ürünleri yükle",
+            () => loadProducts(),
+          )}
+          {selectedVisit?.requestedProducts?.map((line) => {
+            const offer = t.requestedDelivery(line, products?.products ?? []);
+            return (
+              <p key={line.productId}>
+                Talep · {line.name}
+                {line.variantLabel ? " · " + line.variantLabel : ""} ×{" "}
+                {line.quantity}{" "}
+                {offer.quantity ? (
+                  <button
+                    disabled={busy}
+                    type="button"
+                    onClick={() =>
+                      setCounts((old) => ({
+                        ...old,
+                        [line.productId]: offer.quantity!,
+                      }))
+                    }
+                  >
+                    Teslim edilen {line.quantity} adedi taslağa al
+                  </button>
+                ) : (
+                  offer.notice
+                )}
+              </p>
+            );
+          })}
+          {products && !products.products.length && !products.nextCursor && (
+            <p>Satılabilir ürün yok.</p>
+          )}
           {products?.products.map((p) => (
-            <label key={p.productId}>
-              {p.label} · {money(p.unitAmountMinor)} · Stok {p.stock.toString()}
+            <div key={p.productId} className="oz-sale-line">
+              <span>
+                {p.label}
+                {p.variantLabel ? " · " + p.variantLabel : ""} ·{" "}
+                {money(p.unitAmountMinor)} · Stok {p.stock.toString()}
+              </span>
+              {stepper(p, -1)}
               <input
+                aria-label={p.label + " satış adedi"}
+                placeholder="0"
                 inputMode="numeric"
                 maxLength={4}
                 disabled={busy}
@@ -957,7 +1251,8 @@ export function BusinessSales({
                   setCounts({ ...counts, [p.productId]: e.target.value })
                 }
               />
-            </label>
+              {stepper(p, 1)}
+            </div>
           ))}
           {products?.nextCursor &&
             btn("Daha fazla ürün", () => loadProducts(true))}
@@ -973,6 +1268,12 @@ export function BusinessSales({
                 onChange={(event) => setDiscount(event.target.value)}
               />
             </label>
+          )}
+          {subtotal && (
+            <output aria-live="polite">
+              Ürün ara toplamı · {subtotal.units} adet ·{" "}
+              {money(subtotal.amountMinor)}
+            </output>
           )}
           {products && (
             <button type="button" disabled={busy} onClick={prepareTicket}>
@@ -1056,7 +1357,16 @@ export function BusinessSales({
           </p>
           {btn("Onayla ve kaydet", async () => {
             const d = draft;
-            if (window.confirm(describe(d.command) + " · Onaylıyor musunuz?"))
+            if (window.confirm(describe(d.command) + " · Onaylıyor musunuz?")) {
+              if (
+                d.command.kind === "ticket" &&
+                mode === "new-retail" &&
+                fixedCustomerId !== null
+              ) {
+                if (d.command.businessCustomerId !== fixedCustomerId)
+                  throw new Error("Müşteri bağlantısı değişti.");
+                await t.readSaleCustomer(api, businessId, fixedCustomerId);
+              }
               await mutate(
                 () =>
                   r.submitSalesRecovery(
@@ -1068,6 +1378,7 @@ export function BusinessSales({
                   ),
                 "Finansal işlem makbuzu doğrulandı.",
               );
+            }
           })}
           <button type="button" disabled={busy} onClick={() => setDraft(null)}>
             Vazgeç

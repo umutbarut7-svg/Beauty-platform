@@ -1,3 +1,4 @@
+import { validPhotoPolicy, type VisualArea } from "@beauty-platform/types";
 import { ServiceUnavailableException } from "@nestjs/common";
 
 export function configuredInteger(name: string, min: number, max: number) {
@@ -7,18 +8,32 @@ export function configuredInteger(name: string, min: number, max: number) {
     throw new ServiceUnavailableException("PROVIDER_CONFIGURATION_REQUIRED");
   return value;
 }
-export function photoPolicy() {
-  if (process.env.MVP_PHOTO_POLICY_REVIEWED !== "true") return null;
-  const version = process.env.MVP_PHOTO_POLICY_VERSION;
-  const notice = process.env.MVP_PHOTO_NOTICE;
-  if (!version || version.length > 100 || !notice || notice.length > 10000)
-    return null;
+// Non-hair contracts require independent policy and model configuration;
+// a previously accepted hair notice is never valid for another area.
+export function photoPolicy(area: VisualArea = "HAIR") {
+  const prefix = area === "HAIR" ? "MVP_PHOTO_" : "MVP_" + area + "_PHOTO_";
+  return reviewedPhotoPolicy(prefix);
+}
+export function targetComparisonPolicy(area: VisualArea) {
+  return reviewedPhotoPolicy("MVP_" + area + "_TARGET_COMPARE_");
+}
+export function targetPhotoPolicy(area: VisualArea) {
+  return reviewedPhotoPolicy("MVP_" + area + "_TARGET_PHOTO_");
+}
+function reviewedPhotoPolicy(prefix: string) {
+  if (process.env[prefix + "POLICY_REVIEWED"] !== "true") return null;
+  const version = process.env[prefix + "POLICY_VERSION"];
+  const notice = process.env[prefix + "NOTICE"];
   try {
-    return {
+    const policy = {
       version,
       notice,
-      retentionHours: configuredInteger("MVP_PHOTO_RETENTION_HOURS", 1, 720),
-      auditDays: configuredInteger("MVP_PHOTO_AUDIT_RETENTION_DAYS", 1, 3650),
+      retentionHours: configuredInteger(prefix + "RETENTION_HOURS", 1, 720),
+    };
+    if (!validPhotoPolicy(policy)) return null;
+    return {
+      ...policy,
+      auditDays: configuredInteger(prefix + "AUDIT_RETENTION_DAYS", 1, 3650),
     };
   } catch {
     return null;
@@ -30,8 +45,18 @@ export function aiConfigured() {
     Boolean(process.env.OPENAI_API_KEY?.trim())
   );
 }
-export function visionConfigured() {
-  return aiConfigured() && Boolean(process.env.OPENAI_VISION_MODEL?.trim());
+export function visionModel(area: VisualArea = "HAIR") {
+  return process.env[
+    area === "HAIR" ? "OPENAI_VISION_MODEL" : "OPENAI_" + area + "_VISION_MODEL"
+  ]?.trim();
+}
+export function visionConfigured(area: VisualArea = "HAIR") {
+  return (
+    aiConfigured() &&
+    Boolean(visionModel(area)) &&
+    (area === "HAIR" ||
+      process.env["MVP_VISUAL_" + area + "_ENABLED"] === "true")
+  );
 }
 export const EMBEDDING_DIMENSIONS = 1536;
 export function embeddingModel() {

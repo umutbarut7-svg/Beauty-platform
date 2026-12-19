@@ -12,7 +12,10 @@ export function PublicPolicy({ title, text }: PublicPolicyProps) {
   return (
     <main style={{ maxWidth: "70ch", margin: "2rem auto", padding: "0 1rem" }}>
       <h1>{title}</h1>
-      <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+      <div
+        data-orzell-policy-document=""
+        style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+      >
         {document}
       </div>
     </main>

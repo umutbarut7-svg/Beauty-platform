@@ -13,6 +13,10 @@ export type LocationFields = {
 };
 export type Location = RecordId & LocationFields;
 export type StaffFields = {
+  portfolioLinks?: string[];
+  publicationApproved?: boolean;
+  publicAvatarUrl?: string | null;
+  avatarPublicationApproved?: boolean;
   firstName: string;
   lastName: string;
   displayName: string;
@@ -28,9 +32,59 @@ export type Staff = RecordId &
     locations: Array<{ locationId: string }>;
     services: Array<{ serviceId: string }>;
   };
+export const emptyOption = {
+  subgroup: "",
+  series: "",
+  modelName: "",
+  measure: "",
+};
+export function editOption(row: Service) {
+  return {
+    subgroup: row.subgroup ?? "",
+    series: row.series ?? "",
+    modelName: row.modelName ?? "",
+    measure: row.measure ?? "",
+  };
+}
+export function serviceOption(name: string, option: typeof emptyOption | null) {
+  if (!option)
+    return {
+      serviceGroup: null,
+      subgroup: null,
+      series: null,
+      modelName: null,
+      measure: null,
+    };
+  if (!name.trim() || !option.modelName.trim())
+    throw new Error("Hizmet ve model adı gerekli.");
+  const values = {
+    serviceGroup: name.trim(),
+    subgroup: option.subgroup.trim() || null,
+    series: option.series.trim() || null,
+    modelName: option.modelName.trim(),
+    measure: option.measure.trim() || null,
+  };
+  if (
+    Object.values(values).some((v) => v && v.length > 60) ||
+    Object.values(values).filter(Boolean).join(" · ").length > 120
+  )
+    throw new Error(
+      "Her alan en fazla 60, tam ad en fazla 120 karakter olabilir.",
+    );
+  return values;
+}
 export type ServiceFields = {
+  catalogPhotoUrl?: string | null;
+  photoPublicationApproved?: boolean;
+  serviceGroup?: string | null;
+  subgroup?: string | null;
+  series?: string | null;
+  modelName?: string | null;
+  measure?: string | null;
+
   categoryId: string;
   name: string;
+  description?: string | null;
   price: string;
   currency: string;
   durationMinutes: number;
@@ -114,7 +168,8 @@ export const saveService = (
 ) =>
   save<Service>(api, base(businessId) + "/services", recordId, {
     ...input,
-    categoryId: id(input.categoryId),
+    categoryId:
+      !recordId || input.categoryId ? id(input.categoryId) : undefined,
     price: input.price.trim().replace(",", "."),
   });
 

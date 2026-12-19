@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { EXPERT_CONSULTATION_NOTE } from "@beauty-platform/types";
 import { describe, expect, it, vi } from "vitest";
 import { AppointmentsService } from "./appointments.service.js";
 
@@ -45,6 +46,12 @@ function fixture(
     startsAt: new Date(Date.now() + 86400000),
     endsAt: new Date(Date.now() + 90000000),
     status: "CONFIRMED",
+    internalNote: "synthetic internal note",
+    customerNote: "synthetic customer request",
+    staffMember: {
+      id: "staff-member",
+      user: { id: "staff-user", email: "private-staff@example.test" },
+    },
     updatedAt: new Date("2026-12-09T10:00:00Z"),
   };
   const prisma: any = {
@@ -231,6 +238,40 @@ describe("AppointmentsService", () => {
       staffMemberId: "staff-member",
     });
   });
+  it("redacts internal business notes and staff account contact from customer-scoped reads without modifying the record", async () => {
+    const { service, prisma, appointment } = fixture();
+    vi.spyOn(prisma.appointment, "findMany").mockResolvedValue([appointment]);
+    const list = await service.list(customerUser, "business");
+    const own = await service.get(customerUser, "business", "appointment");
+    for (const row of [list[0], own]) {
+      expect(row).not.toHaveProperty("internalNote");
+      expect(row?.staffMember).toEqual({ id: "staff-member" });
+      expect(row?.customerNote).toBe("synthetic customer request");
+    }
+    expect(await service.get(owner, "business", "appointment")).toMatchObject({
+      internalNote: "synthetic internal note",
+      staffMember: { user: { email: "private-staff@example.test" } },
+    });
+    expect(
+      await service.get(staffUser, "business", "appointment"),
+    ).toMatchObject({
+      internalNote: "synthetic internal note",
+    });
+    expect(appointment.internalNote).toBe("synthetic internal note");
+  });
+  it("keeps private business fields out of the owning customer's cancellation receipt", async () => {
+    const { service, appointment, history } = fixture();
+    const result = await service.cancel(
+      customerUser,
+      "business",
+      "appointment",
+      {},
+    );
+    expect(result).not.toHaveProperty("internalNote");
+    expect(result.staffMember).toEqual({ id: "staff-member" });
+    expect(appointment.internalNote).toBe("synthetic internal note");
+    expect(history).toHaveLength(1);
+  });
   it("creates a customer-owned appointment using assignment pricing", async () => {
     const { service } = fixture();
     await expect(
@@ -248,6 +289,62 @@ describe("AppointmentsService", () => {
       status: "PENDING",
     });
   });
+  it("accepts only a self-booking actor for the reserved consultation request", async () => {
+    const { service, prisma, history } = fixture();
+    const create = vi.spyOn(prisma.appointment, "create");
+    const input = {
+      serviceId: "service",
+      locationId: "location",
+      staffMemberId: "staff-member",
+      startsAt: "2030-01-07T10:00:00.000Z",
+      customerNote: EXPERT_CONSULTATION_NOTE,
+    };
+    await expect(
+      service.create(owner, "business", { ...input, customerId: "customer" }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(create).not.toHaveBeenCalled();
+    expect(history).toHaveLength(0);
+    await expect(
+      service.create(customerUser, "business", { ...input, bookForSelf: true }),
+    ).resolves.toMatchObject({
+      customerId: "customer",
+      customerNote: EXPERT_CONSULTATION_NOTE,
+    });
+  });
+  it.each([owner, staffUser])(
+    "prevents a business editor from inventing or erasing the customer consultation request ($role)",
+    async (actor) => {
+      const { service, appointment, prisma } = fixture();
+      const update = vi.spyOn(prisma.appointment, "update");
+      for (const startsAt of [undefined, "2030-01-07T10:00:00.000Z"]) {
+        appointment.customerNote = "ordinary note";
+        await expect(
+          service.update(actor, "business", "appointment", {
+            startsAt,
+            customerNote: EXPERT_CONSULTATION_NOTE,
+          }),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(appointment.customerNote).toBe("ordinary note");
+        appointment.customerNote = EXPERT_CONSULTATION_NOTE;
+        await expect(
+          service.update(actor, "business", "appointment", {
+            startsAt,
+            customerNote: "",
+          }),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(appointment.customerNote).toBe(EXPERT_CONSULTATION_NOTE);
+      }
+      expect(update).not.toHaveBeenCalled();
+      await expect(
+        service.update(actor, "business", "appointment", {
+          internalNote: "Expert discussion preparation",
+        }),
+      ).resolves.toMatchObject({
+        customerNote: EXPERT_CONSULTATION_NOTE,
+        internalNote: "Expert discussion preparation",
+      });
+    },
+  );
   it("commits the confirmed native quote and rejects stale terms before writing CRM or appointment data", async () => {
     const { service, profiles, history } = fixture({ unlinkedStaff: true });
     const booking = {
@@ -633,6 +730,38 @@ describe("AppointmentsService", () => {
       },
     ]);
   });
+  it("retries a confirmed serialization rollback during cancellation exactly once, preserving history", async () => {
+    const { service, prisma, history } = fixture();
+    const transaction = vi
+      .spyOn(prisma, "$transaction")
+      .mockRejectedValueOnce({ code: "P2034" });
+    await expect(
+      service.cancel(customerUser, "business", "appointment", {
+        reason: "Changed plans",
+      }),
+    ).resolves.toMatchObject({ status: "CANCELLED" });
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(history).toHaveLength(1);
+  });
+  it("does not retry an ambiguous appointment transition timeout or an exhausted rollback", async () => {
+    const { service, prisma, history } = fixture();
+    const transaction = vi
+      .spyOn(prisma, "$transaction")
+      .mockRejectedValue({ code: "P2028" });
+    const cancel = () =>
+      service.cancel(customerUser, "business", "appointment", {});
+    await expect(cancel()).rejects.toMatchObject({ code: "P2028" });
+    expect(transaction).toHaveBeenCalledTimes(1);
+    transaction.mockClear().mockRejectedValue({ code: "P2034" });
+    await expect(cancel()).rejects.toMatchObject({
+      response: {
+        statusCode: 409,
+        code: "APPOINTMENT_TRANSITION_TRANSACTION_CONFLICT",
+      },
+    });
+    expect(transaction).toHaveBeenCalledTimes(3);
+    expect(history).toHaveLength(0);
+  });
   it("does not expose or update lifecycle data across tenants", async () => {
     const current = fixture();
     await expect(
@@ -650,6 +779,25 @@ describe("AppointmentsService", () => {
         "other-appointment",
       ),
     ).rejects.toThrow("Appointment not found");
+  });
+  it("distinguishes repeated rollbacks from a booked slot and never retries a timeout", async () => {
+    const { service, prisma } = fixture();
+    const transaction = vi.spyOn(prisma, "$transaction");
+    const create = () =>
+      service.create(customerUser, "business", {
+        serviceId: "service",
+        locationId: "location",
+        staffMemberId: "staff-member",
+        startsAt: "2030-01-07T10:00:00.000Z",
+      });
+    transaction.mockRejectedValue({ code: "P2034" });
+    await expect(create()).rejects.toMatchObject({
+      response: { statusCode: 409, code: "BOOKING_TRANSACTION_CONFLICT" },
+    });
+    expect(transaction).toHaveBeenCalledTimes(3);
+    transaction.mockClear().mockRejectedValue({ code: "P2028" });
+    await expect(create()).rejects.toMatchObject({ code: "P2028" });
+    expect(transaction).toHaveBeenCalledTimes(1);
   });
   it("maps a concurrent database exclusion violation to 409", async () => {
     await expect(

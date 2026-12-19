@@ -30,7 +30,37 @@ export class UpdateServiceCategoryDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
-export class CreateCatalogServiceDto {
+class ServiceOptions {
+  @IsOptional() @IsString() @MaxLength(300) catalogPhotoUrl?: string | null;
+  @IsOptional() @IsBoolean() photoPublicationApproved?: boolean;
+  @IsOptional()
+  @IsString()
+  @Matches(/^\S(?:[^\p{Cc}]*\S)?$/u)
+  @MaxLength(60)
+  serviceGroup?: string | null;
+  @IsOptional()
+  @IsString()
+  @Matches(/^\S(?:[^\p{Cc}]*\S)?$/u)
+  @MaxLength(60)
+  subgroup?: string | null;
+  @IsOptional()
+  @IsString()
+  @Matches(/^\S(?:[^\p{Cc}]*\S)?$/u)
+  @MaxLength(60)
+  series?: string | null;
+  @IsOptional()
+  @IsString()
+  @Matches(/^\S(?:[^\p{Cc}]*\S)?$/u)
+  @MaxLength(60)
+  modelName?: string | null;
+  @IsOptional()
+  @IsString()
+  @Matches(/^\S(?:[^\p{Cc}]*\S)?$/u)
+  @MaxLength(60)
+  measure?: string | null;
+}
+
+export class CreateCatalogServiceDto extends ServiceOptions {
   @IsString() @Matches(RESOURCE_ID) categoryId!: string;
   @IsString() @MinLength(1) @MaxLength(120) name!: string;
   @IsOptional() @IsString() @Matches(SLUG) @MaxLength(80) slug?: string;
@@ -43,7 +73,7 @@ export class CreateCatalogServiceDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsBoolean() isBookable?: boolean;
 }
-export class UpdateCatalogServiceDto {
+export class UpdateCatalogServiceDto extends ServiceOptions {
   @IsOptional() @IsString() @Matches(RESOURCE_ID) categoryId?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
   @IsOptional() @IsString() @Matches(SLUG) @MaxLength(80) slug?: string;

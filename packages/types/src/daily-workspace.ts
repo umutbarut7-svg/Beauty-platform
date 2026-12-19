@@ -1,7 +1,7 @@
 import type { MvpApiClient } from "./mvp-client.js";
 import { readDailyClose } from "./finance/daily-close.js";
 import { object, resourceId } from "./finance/financial-cash.js";
-import { readAppointmentDay } from "./business-appointments.js";
+import { agendaCounts, readAppointmentDay } from "./business-appointments.js";
 import { readProducts } from "./business-inventory.js";
 import { formatMinorUnits } from "./money.js";
 export type WorkspaceScope = {
@@ -62,6 +62,26 @@ export async function readWorkspaceDay(
       return {
         open: r.shifts.some((s) => !s.closed),
         totals: r.totals.map((t) => ({
+          breakdown: t.tenders
+            .filter((x) => BigInt(x.collectedMinor) > 0n)
+            .map((x) => ({
+              method: x.method,
+              label:
+                x.method === "POS"
+                  ? "POS"
+                  : x.method === "CASH"
+                    ? "Nakit"
+                    : x.method === "BANK_TRANSFER"
+                      ? "Havale"
+                      : "Belirtilmemiş",
+              amount: formatMinorUnits(x.collectedMinor, t.currency),
+              // Quantize only the display ratio. The ledger and labels retain all minor units.
+              share:
+                Number(
+                  (BigInt(x.collectedMinor) * 1000000n) /
+                    BigInt(t.collectedMinor),
+                ) / 1000000,
+            })),
           gross: formatMinorUnits(t.collectedMinor, t.currency),
           refund: formatMinorUnits(t.refundedMinor, t.currency),
           net: formatMinorUnits(
@@ -93,6 +113,8 @@ export async function readWorkspaceDay(
         .sort((a, c) => Date.parse(a.startsAt) - Date.parse(c.startsAt));
       return {
         more: !!page.nextCursor,
+        remaining: visits.length,
+        counts: agendaCounts(page.items),
         items: visits.slice(0, 3).map((v) => ({
           id: v.id,
           time: new Date(v.startsAt).toLocaleTimeString("tr-TR", {
@@ -101,7 +123,9 @@ export async function readWorkspaceDay(
             timeZone: zone,
           }),
           name: v.serviceName,
+          customer: v.customerName,
           staff: v.staffName,
+          appointment: v,
         })),
       };
     }),

@@ -1,5 +1,8 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { sharedBookingEnabled } from "@beauty-platform/types";
+import {
+  discoverySearchKey,
+  sharedBookingEnabled,
+} from "@beauty-platform/types";
 import type {
   OrzellShareTarget,
   PublishedShareService,
@@ -12,17 +15,24 @@ export class SharedServiceService {
   constructor(@Inject(PRISMA_SERVICE) private readonly db: PrismaService) {}
 
   async resolve(
-    target: OrzellShareTarget,
+    target: OrzellShareTarget & { city?: string },
     database: PrismaService = this.db,
   ): Promise<PublishedShareService> {
     // Photo consent alone is not permission to publish a result to the internet.
     if (process.env.ORZELL_EVERYWHERE_ENABLED !== "true" || target.resultId)
       throw new NotFoundException("Shared service is unavailable");
+    const cityKey = discoverySearchKey(target.city);
+    const branchWhere = {
+      businessId: target.businessId,
+      isActive: true,
+      ...(cityKey ? { searchCity: cityKey } : {}),
+    };
     const staffWhere = {
       businessId: target.businessId,
       isActive: true,
       acceptsBookings: true,
       ...(target.professionalId ? { id: target.professionalId } : {}),
+      ...(cityKey ? { locations: { some: { location: branchWhere } } } : {}),
     };
     const row = await database.service.findFirst({
       where: {
@@ -48,6 +58,7 @@ export class SharedServiceService {
         id: true,
         name: true,
         price: true,
+        measure: true,
         currency: true,
         durationMinutes: true,
         business: {
@@ -57,9 +68,9 @@ export class SharedServiceService {
             timezone: true,
             locations: {
               where: {
-                businessId: target.businessId,
-                isActive: true,
-                ...(sharedBookingEnabled(
+                ...branchWhere,
+                ...(cityKey ||
+                sharedBookingEnabled(
                   process.env.ORZELL_EVERYWHERE_WEB_BOOKING_ENABLED,
                   target,
                 )
@@ -112,6 +123,7 @@ export class SharedServiceService {
         id: row.id,
         name: row.name,
         price: String(row.price),
+        ...(row.measure ? { measure: row.measure } : {}),
         currency: row.currency.toUpperCase(),
         durationMinutes: row.durationMinutes,
       },

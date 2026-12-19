@@ -1,105 +1,86 @@
+import type { PickupScope } from "./pickup-recovery";
+import { ProductOrders } from "./ProductOrders";
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { TextInput, View } from "react-native";
 import type {
+  bookingBasket,
   MvpApiClient,
-  ProductPage,
   PublicProduct,
+  productOrders,
 } from "@beauty-platform/types";
-import { AppText as Text, formatPrice, createThemedStyles } from "./ui";
+import { AppText as Text, useOrzellPalette } from "./ui";
+
 export function PublicProducts({
+  recovery,
+  onCheckoutSettled,
   api,
   businessId,
+  add,
+  currency,
+  reviewed,
+  appointmentProducts,
+  onProducts,
   busy,
   run,
 }: {
+  recovery: PickupScope;
+  onCheckoutSettled: () => void;
   api: MvpApiClient;
   businessId: string;
+  add?: (item: PublicProduct) => void;
+  currency?: string;
+  appointmentProducts?: readonly bookingBasket.RequestedProduct[];
+  reviewed?: productOrders.Review[];
+  onProducts?: (items: productOrders.Review[]) => void;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
-  const styles = useStyles();
-  const [items, setItems] = useState<PublicProduct[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [cursor, setCursor] = useState<string | null>(null);
-  async function load(more = false) {
-    const result = await api.request<ProductPage<PublicProduct>>(
-      `/mvp/v1/catalog/${businessId}/products${more && cursor ? `?after=${encodeURIComponent(cursor)}` : ""}`,
-    );
-    setItems(
-      more
-        ? [
-            ...items,
-            ...result.items.filter(
-              (p) => !items.some((old) => old.id === p.id),
-            ),
-          ]
-        : result.items,
-    );
-    setCursor(result.nextCursor);
-    setLoaded(true);
-  }
-  const button = (label: string, more = false) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={busy}
-      style={styles.button}
-      onPress={() => void run(() => load(more))}
-    >
-      <Text style={styles.action}>{label}</Text>
-    </Pressable>
-  );
+  const p = useOrzellPalette();
+  const [query, setQuery] = useState("");
   return (
-    <View style={styles.panel}>
-      <Text style={styles.title}>İşletmenin ürünleri</Text>
-      {button(loaded ? "Ürün kataloğunu yenile" : "İşletmenin ürünlerini gör")}
-      {loaded && !items.length && (
-        <Text style={styles.body}>Henüz müşteriye açık ürün yok.</Text>
-      )}
-      {items.map((item) => (
-        <View key={item.id} style={styles.card}>
-          <Text style={styles.title}>{item.name}</Text>
-          {!!item.brand && <Text style={styles.body}>{item.brand}</Text>}
-          {!!item.description && (
-            <Text style={styles.body}>{item.description}</Text>
-          )}
-          <Text style={styles.price}>
-            {formatPrice(item.price, item.currency)}
-          </Text>
-          <Text style={styles.body}>
-            {item.availability === "IN_STOCK" ? "Stokta mevcut" : "Stokta yok"}
-          </Text>
-        </View>
-      ))}
-      {!!cursor && button("Daha fazla ürün göster", true)}
+    <View style={{ gap: 12 }}>
+      <Text
+        accessibilityRole="header"
+        style={{ fontSize: 18, fontWeight: "600" }}
+      >
+        İşletmenin ürünleri
+      </Text>
+      <TextInput
+        accessibilityLabel="Ürün adı, marka, seri, model, renk veya kod"
+        placeholder="Ürün, marka, seri, renk veya kod"
+        placeholderTextColor={p.muted}
+        value={query}
+        editable={!busy}
+        maxLength={80}
+        onChangeText={setQuery}
+        style={{
+          minHeight: 48,
+          padding: 12,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: p.border,
+          backgroundColor: p.field,
+          color: p.text,
+        }}
+      />
+      <ProductOrders
+        key={businessId}
+        api={api}
+        mode="shop"
+        recovery={recovery}
+        onCheckoutSettled={onCheckoutSettled}
+        businessId={businessId}
+        run={run}
+        busy={busy}
+        catalogView={{
+          query,
+          reviewed,
+          onProducts,
+          appointmentProducts,
+          appointmentCurrency: currency,
+          addToAppointment: add,
+        }}
+      />
     </View>
   );
 }
-const useStyles = createThemedStyles((palette) =>
-  StyleSheet.create({
-    panel: { gap: 14 },
-    title: {
-      color: palette.text,
-      fontSize: 18,
-      fontWeight: "600",
-      lineHeight: 26,
-    },
-    body: { color: palette.muted, fontSize: 13, lineHeight: 22 },
-    price: { color: palette.lavender, fontSize: 18, fontWeight: "600" },
-    button: {
-      padding: 14,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: palette.border,
-    },
-    action: { color: palette.lavender, textAlign: "center" },
-    card: {
-      borderRadius: 16,
-      backgroundColor: palette.field,
-      borderWidth: 1,
-      borderColor: palette.border,
-      padding: 16,
-      gap: 10,
-    },
-  }),
-);

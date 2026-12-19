@@ -1,3 +1,6 @@
+import { VisualExpertReviewController } from "./visual-expert-review.controller.js";
+import { VisualExpertReviewService } from "./visual-expert-review.service.js";
+import { PrivateCareController } from "./private-care.controller.js";
 import { Module } from "@nestjs/common";
 import { MonetizationModule } from "../monetization/monetization.module.js";
 import { AuthModule } from "../auth/auth.module.js";
@@ -18,9 +21,15 @@ import { AISafetyEngine } from "../ai/ai-safety.service.js";
 
 @Module({
   imports: [AuthModule, AppointmentsModule, MonetizationModule],
-  controllers: [MvpController, VisualController],
+  controllers: [
+    MvpController,
+    VisualController,
+    PrivateCareController,
+    VisualExpertReviewController,
+  ],
   providers: [
     MvpService,
+    VisualExpertReviewService,
     ResourceIdPipe,
     PassportWorker,
     VisualService,

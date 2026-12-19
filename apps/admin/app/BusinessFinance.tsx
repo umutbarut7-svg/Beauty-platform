@@ -7,7 +7,12 @@ import { AccountingExport } from "./AccountingExport";
 import { OperatingExpenses } from "./OperatingExpenses";
 import { BusinessStaffFinance } from "./BusinessStaffFinance";
 import { BusinessCashDesk } from "./BusinessCashDesk";
-import { BusinessSales, type SaleAppointmentEntry } from "./BusinessSales";
+import {
+  BusinessSales,
+  type SaleAppointmentEntry,
+  type SaleCustomerEntry,
+} from "./BusinessSales";
+import { ManualTenderComparison } from "./ManualTenderComparison";
 import { SignedTenderComparison } from "./SignedTenderComparison";
 import {
   businessInventory,
@@ -25,6 +30,7 @@ type Props = {
   businessId: string;
   actorId: string;
   appointmentEntry?: SaleAppointmentEntry;
+  retailEntry?: SaleCustomerEntry;
   timezone: string;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -45,6 +51,7 @@ export function BusinessFinance({
   businessId,
   actorId,
   appointmentEntry,
+  retailEntry,
   timezone,
   busy,
   run,
@@ -121,8 +128,142 @@ export function BusinessFinance({
       .readRevenueSummary(api, businessId)
       .then(setSummary),
   );
+  const dailyInitial = useFirstRead(() =>
+    dailyClose.readDailyClose(api, businessId).then(setDaily),
+  );
   return (
     <div className="finance-grid">
+      <section className="oz-daily-close">
+        <h3 id="business-close" tabIndex={-1}>
+          Gün sonu
+        </h3>
+        {dailyInitial === "reading" && (
+          <p role="status">Günlük tahsilatlar yükleniyor…</p>
+        )}
+        {dailyInitial === "failed" && !daily && (
+          <p role="alert">Günlük rapor alınamadı. Yeniden deneyin.</p>
+        )}
+        <label>
+          İşletme günü
+          <input
+            type="date"
+            value={day}
+            disabled={busy || dailyInitial === "reading"}
+            onChange={(e) => {
+              setDay(e.target.value);
+              setDaily(null);
+            }}
+          />
+        </label>
+        {dailyInitial !== "reading" &&
+          btn(
+            daily ? "Gün sonu raporunu yenile" : "Gün sonunu yükle",
+            async () => {
+              setDaily(null);
+              setDaily(
+                await dailyClose.readDailyClose(
+                  api,
+                  businessId,
+                  day || undefined,
+                ),
+              );
+            },
+          )}
+        {daily && (
+          <>
+            <p>{localDay(daily.day)}</p>
+            {!daily.totals.length && <p>Bu gün finans kaydı yok.</p>}
+            <a href="#business-manual-tender">
+              {financialReconciliation.canCompareManualTenderDay(
+                daily.day,
+                daily.completedThrough,
+              )
+                ? "Bu günün POS / havale ön karşılaştırmasını aç"
+                : "Tamamlanmış günün POS / havale ön karşılaştırmasını aç"}
+            </a>
+            <a href="#business-signed-tender">
+              Bu günün imzalı ekstre karşılaştırmasını aç
+            </a>
+            {daily.totals.map((t) => (
+              <article key={t.currency}>
+                <div className="oz-daily-total">
+                  <span>Günlük tahsilat · {t.currency}</span>
+                  <strong>{money(t.collectedMinor, t.currency)}</strong>
+                  <small>İade · {money(t.refundedMinor, t.currency)}</small>
+                </div>
+                <div className="oz-tender-cards">
+                  {dailyClose.dailyTenderBreakdown(t).map((v) => (
+                    <div key={v.method ?? "unknown"}>
+                      <span>
+                        {v.method === null
+                          ? "Yöntemi bilinmeyen"
+                          : tenderName(v.method)}
+                      </span>
+                      <strong>{money(v.collectedMinor, t.currency)}</strong>
+                      <small>İade {money(v.refundedMinor, t.currency)}</small>
+                    </div>
+                  ))}
+                </div>
+                <details className="oz-daily-detail">
+                  <summary>Gün sonu ayrıntıları · {t.currency}</summary>
+                  <dl>
+                    <dt>Tahsilat</dt>
+                    <dd>{money(t.collectedMinor, t.currency)}</dd>
+                    <dt>İade</dt>
+                    <dd>{money(t.refundedMinor, t.currency)}</dd>
+                    <dt>Komisyon</dt>
+                    <dd>{money(t.commissionMinor, t.currency)}</dd>
+                    <dt>Platform ücreti</dt>
+                    <dd>{money(t.platformFeeMinor, t.currency)}</dd>
+                    <dt>Kayıtlı indirim</dt>
+                    <dd>{money(t.discountMinor, t.currency)}</dd>
+                    <dt>Net kayıtlı gelir</dt>
+                    <dd>{money(t.netMinor, t.currency)}</dd>
+                    {t.operatingExpenseMinor !== null && (
+                      <>
+                        <dt>Net işletme gideri</dt>
+                        <dd>{money(t.operatingExpenseMinor, t.currency)}</dd>
+                      </>
+                    )}
+                  </dl>
+                  {t.personnel && (
+                    <p>
+                      Hakediş {money(t.personnel.accruedMinor, t.currency)} ·
+                      Ödenen {money(t.personnel.paidMinor, t.currency)} · Dönem
+                      sonu ödenmemiş{" "}
+                      {money(t.personnel.unpaidMinor, t.currency)}
+                    </p>
+                  )}
+                  {t.staff.map((s) => (
+                    <p key={s.actorId ?? "unknown"}>
+                      {s.name ?? "Operatör bilinmiyor"} · {s.ticketCount}{" "}
+                      adisyon · {money(s.collectedMinor, t.currency)} tahsilat ·{" "}
+                      {money(s.refundedMinor, t.currency)} iade
+                    </p>
+                  ))}
+                </details>
+              </article>
+            ))}
+            {daily.shifts.map((s) => (
+              <p key={s.id}>
+                {s.carriedIn ? "Önceki günden devreden · " : ""}
+                {s.closed ? "Kapalı" : "Gün sonunda açık"} kasa · Açılış{" "}
+                {money(s.openingMinor, s.currency)} ·{" "}
+                {s.openedByName ?? "Operatör bilinmiyor"}
+                {s.closed && (
+                  <>
+                    {" "}
+                    · Beklenen {money(s.expectedClosingMinor, s.currency)} ·
+                    Sayılan {money(s.countedClosingMinor, s.currency)} · Fark{" "}
+                    {money(s.closingVarianceMinor, s.currency)} ·{" "}
+                    {s.closedByName ?? "Operatör bilinmiyor"}
+                  </>
+                )}
+              </p>
+            ))}
+          </>
+        )}
+      </section>
       <section>
         <h3>Son 30 günlük gelir</h3>
         {initial === "reading" && (
@@ -187,15 +328,34 @@ export function BusinessFinance({
           Hizmet katkısı
         </h3>
         <p>
-          Son 30 günde tamamlanan hizmetlerin tahsilatı, iadesi, sarf maliyeti
-          ve personel komisyonu. Genel giderler katkıya dahil değildir.
+          Tamamlanan hizmetler · tahsilat, iade, sarf ve prim. Genel giderler
+          hariç.
         </p>
-        {btn("Hizmet katkısını yükle", async () => {
-          setContribution(null);
-          setContribution(
-            await businessInventory.readServiceContribution(api, businessId),
-          );
-        })}
+        <div role="group" aria-label="Hizmet katkısı dönemi">
+          {businessInventory.contributionPeriods.map(({ days, label }) => (
+            <button
+              key={days}
+              type="button"
+              aria-pressed={contribution?.days === days}
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  setContribution(null);
+                  setContribution(
+                    await businessInventory.readServiceContribution(
+                      api,
+                      businessId,
+                      undefined,
+                      days,
+                    ),
+                  );
+                })
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         {contribution && !contribution.items.length && (
           <p>Bu dönemde tamamlanmış hizmet bulunamadı.</p>
         )}
@@ -229,20 +389,67 @@ export function BusinessFinance({
                 ? `${value} ${row.currency} alt birim`
                 : formatMinorUnits(value, row.currency, row.minorUnit);
           return (
-            <article key={row.serviceId + ":" + row.currency}>
+            <article
+              className="oz-service-margin"
+              key={row.serviceId + ":" + row.currency}
+            >
               <h4>
                 {row.serviceName} · {row.completed} hizmet
               </h4>
+              {row.contribution !== null &&
+                row.materials !== null &&
+                row.commission !== null &&
+                BigInt(row.collected) > BigInt(row.refunded) &&
+                BigInt(row.contribution) >= 0n && (
+                  <div className="oz-allocation" aria-hidden="true">
+                    {[row.materials, row.commission, row.contribution].map(
+                      (value, i) => (
+                        <span
+                          key={i}
+                          style={{
+                            flexGrow: Number(
+                              (BigInt(value) * 1000000n) /
+                                (BigInt(row.collected) - BigInt(row.refunded)),
+                            ),
+                          }}
+                        />
+                      ),
+                    )}
+                  </div>
+                )}
               <dl>
+                <dt>Brüt hizmet bedeli</dt>
+                <dd>{amount(row.gross)}</dd>
+                <dt>İndirim</dt>
+                <dd>{amount(row.discount)}</dd>
+                {row.usage.length > 0 && (
+                  <>
+                    <dt>Kullanılan ürünler</dt>
+                    <dd>
+                      {row.usage
+                        .map(
+                          (x) =>
+                            x.productName +
+                            " · " +
+                            x.quantity.replace(".", ",") +
+                            " " +
+                            x.unit,
+                        )
+                        .join(" / ")}
+                    </dd>
+                  </>
+                )}
                 <dt>Tahsilat</dt>
                 <dd>{amount(row.collected)}</dd>
                 <dt>İade</dt>
                 <dd>{amount(row.refunded)}</dd>
-                <dt>Sarf</dt>
+                <dt className="oz-material">Sarf</dt>
                 <dd>{amount(row.materials)}</dd>
-                <dt>Personel komisyonu</dt>
+                <dt className="oz-commission">Personel komisyonu</dt>
                 <dd>{amount(row.commission)}</dd>
-                <dt>Doğrudan katkı</dt>
+                <dt className="oz-profit">
+                  Hizmet kârı (sabit giderler hariç)
+                </dt>
                 <dd>{amount(row.contribution)}</dd>
               </dl>
               {row.contribution === null && (
@@ -297,6 +504,7 @@ export function BusinessFinance({
           />
           <BusinessSales
             appointmentEntry={appointmentEntry}
+            retailEntry={retailEntry}
             api={api}
             businessId={businessId}
             actorId={actorId}
@@ -318,95 +526,6 @@ export function BusinessFinance({
           }}
         />
       )}
-      <section>
-        <h3 id="business-close" tabIndex={-1}>
-          Gün sonu
-        </h3>
-        <label>
-          İşletme günü
-          <input
-            type="date"
-            value={day}
-            disabled={busy}
-            onChange={(e) => {
-              setDay(e.target.value);
-              setDaily(null);
-            }}
-          />
-        </label>
-        {btn("Gün sonunu yükle", async () => {
-          setDaily(null);
-          setDaily(
-            await dailyClose.readDailyClose(api, businessId, day || undefined),
-          );
-        })}
-        {daily && (
-          <>
-            <p>{localDay(daily.day)}</p>
-            {!daily.totals.length && <p>Bu gün finans kaydı yok.</p>}
-            <a href="#business-signed-tender">
-              Bu günün ekstre karşılaştırmasını aç
-            </a>
-            {daily.totals.map((t) => (
-              <article key={t.currency}>
-                <h4>{t.currency}</h4>
-                <dl>
-                  <dt>Tahsilat</dt>
-                  <dd>{money(t.collectedMinor, t.currency)}</dd>
-                  <dt>İade</dt>
-                  <dd>{money(t.refundedMinor, t.currency)}</dd>
-                  <dt>Komisyon</dt>
-                  <dd>{money(t.commissionMinor, t.currency)}</dd>
-                  <dt>Platform ücreti</dt>
-                  <dd>{money(t.platformFeeMinor, t.currency)}</dd>
-                  <dt>Kayıtlı indirim</dt>
-                  <dd>{money(t.discountMinor, t.currency)}</dd>
-                  <dt>Net kayıtlı gelir</dt>
-                  <dd>{money(t.netMinor, t.currency)}</dd>
-                </dl>
-                {t.personnel && (
-                  <p>
-                    Hakediş {money(t.personnel.accruedMinor, t.currency)} ·
-                    Ödenen {money(t.personnel.paidMinor, t.currency)} · Dönem
-                    sonu ödenmemiş {money(t.personnel.unpaidMinor, t.currency)}
-                  </p>
-                )}
-                {t.tenders.map((v) => (
-                  <p key={v.method ?? "unknown"}>
-                    {tenderName(v.method)} · Tahsilat{" "}
-                    {money(v.collectedMinor, t.currency)} · İade{" "}
-                    {money(v.refundedMinor, t.currency)}
-                  </p>
-                ))}
-                {t.staff.map((s) => (
-                  <p key={s.actorId ?? "unknown"}>
-                    {s.name ?? "Operatör bilinmiyor"} · {s.ticketCount} adisyon
-                    · {money(s.collectedMinor, t.currency)} tahsilat ·{" "}
-                    {money(s.refundedMinor, t.currency)} iade
-                  </p>
-                ))}
-              </article>
-            ))}
-            {daily.shifts.map((s) => (
-              <p key={s.id}>
-                {s.carriedIn ? "Önceki günden devreden · " : ""}
-                {s.closed ? "Kapalı" : "Gün sonunda açık"} kasa · Açılış{" "}
-                {money(s.openingMinor, s.currency)} ·{" "}
-                {s.openedByName ?? "Operatör bilinmiyor"}
-                {s.closed && (
-                  <>
-                    {" "}
-                    · Beklenen {money(s.expectedClosingMinor, s.currency)} ·
-                    Sayılan {money(s.countedClosingMinor, s.currency)} · Fark{" "}
-                    {money(s.closingVarianceMinor, s.currency)} ·{" "}
-                    {s.closedByName ?? "Operatör bilinmiyor"}
-                  </>
-                )}
-              </p>
-            ))}
-          </>
-        )}
-      </section>
       <section>
         <h3 id="business-forecast-heading" tabIndex={-1}>
           Finansal tahmin
@@ -552,6 +671,15 @@ export function BusinessFinance({
       </section>
       <FinanceIntegrity
         key={"integrity-" + actorId + ":" + businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
+      <ManualTenderComparison
+        key={"manual-" + actorId + ":" + businessId + ":" + (daily?.day ?? "")}
+        initialDay={daily?.day}
+        completedThrough={daily?.completedThrough}
         api={api}
         businessId={businessId}
         busy={busy}

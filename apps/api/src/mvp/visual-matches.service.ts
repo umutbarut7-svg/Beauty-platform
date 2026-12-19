@@ -11,21 +11,25 @@ import { createHash, randomUUID } from "node:crypto";
 import type {
   SemanticMatches,
   VisualMatchingStatus,
+  VisualArea,
+  VisualExpertOptions,
+  DesiredLookExpertOptions,
 } from "@beauty-platform/types";
+import { visualTargetCosmeticServiceTerm } from "@beauty-platform/types";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PRISMA_SERVICE } from "../database/database.tokens.js";
 import type { PrismaService } from "../database/prisma.service.js";
 import { SemanticService } from "./semantic.service.js";
 import { VisualService } from "./visual.service.js";
 import { validateVisualPlan } from "./providers/openai-beauty.provider.js";
-import {
-  compatibleVisualService,
-  resolveVisualServiceKind,
-} from "./visual-service-compatibility.js";
-import type { HairServiceKind } from "./visual-service-compatibility.js";
+import { cosmeticExpertOptions } from "./visual-expert-options.js";
+import { visualCatalogFilter } from "./visual-service-compatibility.js";
 import type { RefreshVisualMatchesDto } from "./visual.dto.js";
 
-type MatchingContext = { query: string; kind: HairServiceKind | null };
+type MatchingContext = {
+  query: string;
+  acceptsTitle: ReturnType<typeof visualCatalogFilter>;
+};
 type SavedMatching = {
   matchingStatus: string | null;
   matchingRequestId: string | null;
@@ -91,18 +95,136 @@ export class VisualMatchesService {
         select: { intent: true, target: true },
       });
       if (!request) throw new ConflictException("VISUAL_SESSION_CHANGED");
-      const query = validateVisualPlan(session.output).searchQuery;
+      const query = validateVisualPlan(
+        session.output,
+        session.area,
+      ).searchQuery;
       return action(tx, {
         query,
-        kind: resolveVisualServiceKind(request.intent, request.target, query),
+        acceptsTitle: visualCatalogFilter(
+          request.intent,
+          request.target,
+          query,
+        ),
       });
     }) as Promise<T>;
+  }
+
+  async experts(
+    user: AuthenticatedUser,
+    id: string,
+    area: unknown = "HAIR",
+  ): Promise<VisualExpertOptions> {
+    if (area !== "HAIR" && area !== "SKIN" && area !== "NAIL")
+      throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `mvp-photo:${user.id}`,
+      );
+      const session = await this.visual.get(user, id, tx, area as VisualArea);
+      if (
+        session.status !== "PLAN" ||
+        session.provider !== "OPENAI" ||
+        !session.model ||
+        session.attempts < 1
+      )
+        throw new BadRequestException("VISUAL_PLAN_REQUIRED");
+      const query = validateVisualPlan(
+        session.output,
+        session.area,
+      ).searchQuery;
+      if (area === "HAIR") {
+        const request = await tx.mvpPhotoAnalysis.findFirst({
+          where: {
+            id,
+            ownerId: user.id,
+            status: "PLAN",
+            expiresAt: { gt: new Date() },
+          },
+          select: { intent: true, target: true },
+        });
+        if (!request) throw new ConflictException("VISUAL_SESSION_CHANGED");
+        const filter = visualCatalogFilter(
+          request.intent,
+          request.target,
+          query,
+        );
+        if (!filter)
+          return {
+            area,
+            sessionId: id,
+            serviceTerm: null,
+            status: "CONSULTATION_UNCLEAR",
+            truncated: false,
+            items: [],
+          };
+        return cosmeticExpertOptions(tx, area, id, query, filter);
+      }
+      return cosmeticExpertOptions(tx, area, id, query);
+    });
+  }
+
+  async targetExperts(
+    user: AuthenticatedUser,
+    id: string,
+    targetPhotoId: string,
+    area: unknown,
+    attempt: unknown,
+    requested: unknown,
+  ): Promise<DesiredLookExpertOptions> {
+    if (area !== "HAIR" && area !== "SKIN" && area !== "NAIL")
+      throw new BadRequestException("UNSUPPORTED_VISUAL_AREA");
+    const term =
+      typeof requested === "string" && requested.length <= 100
+        ? visualTargetCosmeticServiceTerm(area, requested)
+        : undefined;
+    if (!term || typeof attempt !== "string" || !/^[1-3]$/.test(attempt))
+      throw new BadRequestException("INVALID_TARGET_COSMETIC_SERVICE");
+    const attempts = Number(attempt);
+    return this.db.$transaction(async (tx: PrismaService) => {
+      await tx.$queryRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext($1))::text",
+        `mvp-photo:${user.id}`,
+      );
+      await this.visual.requireDesiredLookConsultation(
+        user,
+        id,
+        area,
+        targetPhotoId,
+        attempts,
+        tx,
+      );
+      const options = await cosmeticExpertOptions(
+        tx,
+        area,
+        id,
+        term,
+        undefined,
+        true,
+      );
+      // Expiry/policy may have changed during catalogue reads.
+      await this.visual.requireDesiredLookConsultation(
+        user,
+        id,
+        area,
+        targetPhotoId,
+        attempts,
+        tx,
+      );
+      return {
+        ...options,
+        basis: "CUSTOMER_SELECTED_TARGET_SERVICE" as const,
+        targetPhotoId,
+        attempts,
+      };
+    });
   }
 
   private async project(
     tx: PrismaService,
     input: unknown,
-    kind: HairServiceKind | null,
+    acceptsTitle: ReturnType<typeof visualCatalogFilter>,
   ): Promise<SemanticMatches> {
     if (
       !Array.isArray(input) ||
@@ -120,7 +242,7 @@ export class VisualMatchesService {
     )
       throw new ServiceUnavailableException("VISUAL_MATCH_UNAVAILABLE");
     const references = input as MatchReference[];
-    if (!kind)
+    if (!acceptsTitle)
       return {
         provider: "OPENAI_PGVECTOR",
         status: "NO_MATCH",
@@ -136,6 +258,17 @@ export class VisualMatchesService {
             })),
             isActive: true,
             isBookable: true,
+            category: { isActive: true },
+            staffProfiles: {
+              some: {
+                isActive: true,
+                staff: {
+                  isActive: true,
+                  acceptsBookings: true,
+                  locations: { some: { location: { isActive: true } } },
+                },
+              },
+            },
             business: { isPublic: true, status: "ACTIVE" },
           },
           select: {
@@ -155,7 +288,7 @@ export class VisualMatchesService {
           item.updatedAt.toISOString() === reference.sourceUpdatedAt &&
           item.business.updatedAt.toISOString() === reference.businessUpdatedAt,
       );
-      return service && compatibleVisualService(kind, service.name)
+      return service && acceptsTitle(service.name)
         ? [
             {
               businessId: reference.businessId,
@@ -190,12 +323,12 @@ export class VisualMatchesService {
       const result =
         status === "READY" ||
         (status === "FAILED" && Array.isArray(row.matchingOutput))
-          ? await this.project(tx, row.matchingOutput, context.kind)
+          ? await this.project(tx, row.matchingOutput, context.acceptsTitle)
           : null;
       return {
         status: status as VisualMatchingStatus["status"],
         result,
-        ...(context.kind && result?.status === "NO_MATCH"
+        ...(context.acceptsTitle && result?.status === "NO_MATCH"
           ? { refreshRevision: refreshRevision(id, row) }
           : {}),
       };
@@ -205,7 +338,7 @@ export class VisualMatchesService {
   async create(user: AuthenticatedUser, id: string): Promise<SemanticMatches> {
     const requestId = randomUUID();
     const claim = await this.locked(user, id, async (tx, context) => {
-      const { query, kind } = context;
+      const { query, acceptsTitle } = context;
       const row = await tx.mvpPhotoAnalysis.findUniqueOrThrow({
         where: { id },
         select: { matchingStatus: true, matchingOutput: true },
@@ -215,14 +348,14 @@ export class VisualMatchesService {
         (row.matchingStatus === "FAILED" && Array.isArray(row.matchingOutput))
       )
         return {
-          result: await this.project(tx, row.matchingOutput, kind),
+          result: await this.project(tx, row.matchingOutput, acceptsTitle),
           query,
         };
       if (row.matchingStatus === "RUNNING")
         throw new ConflictException("VISUAL_MATCH_RUNNING");
       if (row.matchingStatus !== null && row.matchingStatus !== "FAILED")
         throw new ServiceUnavailableException("VISUAL_MATCH_UNAVAILABLE");
-      if (!kind) {
+      if (!acceptsTitle) {
         const completed = await tx.mvpPhotoAnalysis.updateMany({
           where: {
             id,
@@ -239,7 +372,7 @@ export class VisualMatchesService {
         });
         if (completed.count !== 1)
           throw new ConflictException("VISUAL_SESSION_CHANGED");
-        return { result: await this.project(tx, [], kind), query };
+        return { result: await this.project(tx, [], acceptsTitle), query };
       }
       const claimed = await tx.mvpPhotoAnalysis.updateMany({
         where: {
@@ -289,10 +422,14 @@ export class VisualMatchesService {
       if (
         !["READY", "FAILED"].includes(row.matchingStatus ?? "") ||
         !Array.isArray(row.matchingOutput) ||
-        !context.kind
+        !context.acceptsTitle
       )
         throw new BadRequestException("VISUAL_MATCH_REFRESH_UNAVAILABLE");
-      const previous = await this.project(tx, row.matchingOutput, context.kind);
+      const previous = await this.project(
+        tx,
+        row.matchingOutput,
+        context.acceptsTitle,
+      );
       if (previous.status !== "NO_MATCH")
         throw new BadRequestException("VISUAL_MATCH_REFRESH_UNAVAILABLE");
       const saved = await tx.mvpPhotoAnalysis.updateMany({
@@ -336,7 +473,11 @@ export class VisualMatchesService {
         }),
       );
       return await this.locked(user, id, async (tx, context) => {
-        const projected = await this.project(tx, references, context.kind);
+        const projected = await this.project(
+          tx,
+          references,
+          context.acceptsTitle,
+        );
         const accepted = references.filter((reference) =>
           projected.items.some(
             (item) =>

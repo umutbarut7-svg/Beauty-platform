@@ -1,3 +1,6 @@
+import { readExpertConsultationFields } from "./appointment-consultation.js";
+import { productSelection, type RequestedProduct } from "./booking-basket.js";
+import { parseGoogleRating, type GoogleRating } from "./google-places.js";
 import type { MvpApiClient } from "./mvp-client.js";
 import { object, resourceId } from "./finance/financial-cash.js";
 import {
@@ -16,6 +19,11 @@ const revision = (v: unknown): v is string =>
 const status = (v: unknown): v is AppointmentStatus =>
   APPOINTMENT_STATUSES.some((s) => s === v);
 export type OwnBooking = HistoricalService & {
+  requestsExpertConsultation?: true;
+  requestedProducts?: RequestedProduct[];
+  staffName?: string;
+  staffScore?: number | null;
+  googleRating?: GoogleRating;
   id: string;
   businessId: string;
   status: AppointmentStatus;
@@ -66,7 +74,20 @@ export function parseOwnBookings(raw: unknown, actorId: string) {
       throw new Error("Invalid booking");
     new Intl.DateTimeFormat("tr-TR", { timeZone: b.timezone });
     seen.add(x.id);
+    const googleRating =
+      x.status === "COMPLETED" ? parseGoogleRating(x.googleRating) : undefined;
+    const expert =
+      x.status === "COMPLETED" &&
+      resourceId(x.staffId) &&
+      label(x.staffName) &&
+      (x.staffScore === null || isScore(x.staffScore))
+        ? { staffName: x.staffName, staffScore: x.staffScore }
+        : {};
     return {
+      ...productSelection(x.requestedProducts),
+      ...readExpertConsultationFields(x.requestsExpertConsultation),
+      ...expert,
+      ...(googleRating ? { googleRating } : {}),
       ...(x.status === "COMPLETED" ? readHistoricalService(x) : {}),
       id: x.id,
       businessId: x.businessId,
@@ -111,6 +132,49 @@ const path = (b: OwnBooking) => {
     "/mvp/v1/customer/businesses/" + b.businessId + "/appointments/" + b.id
   );
 };
+function isScore(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 5
+  );
+}
+export function staffRatingLabel(value?: { average: number; count: number }) {
+  if (
+    !value ||
+    !Number.isFinite(value.average) ||
+    value.average < 1 ||
+    value.average > 5 ||
+    !Number.isSafeInteger(value.count) ||
+    value.count < 1
+  )
+    return "";
+  return `ORZELL ★ ${value.average.toFixed(1).replace(".", ",")} (${value.count})`;
+}
+export async function rateStaff(api: Api, b: OwnBooking, score: number) {
+  if (
+    b.status !== "COMPLETED" ||
+    !resourceId(b.staffId) ||
+    !isScore(score) ||
+    b.staffScore !== null
+  )
+    throw new Error("Invalid rating");
+  const receipt = object(
+    await api.request<unknown>(path(b) + "/staff-rating", "POST", {
+      staffId: b.staffId,
+      score,
+    }),
+  );
+  if (
+    receipt.appointmentId !== b.id ||
+    receipt.businessId !== b.businessId ||
+    receipt.staffId !== b.staffId ||
+    receipt.score !== score
+  )
+    throw new Error("Invalid rating receipt");
+  return score;
+}
 export async function cancelOwnBooking(
   api: Api,
   actorId: string,

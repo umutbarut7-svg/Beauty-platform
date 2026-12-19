@@ -2,6 +2,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -15,9 +16,11 @@ import {
   type FinancialLedgerEntry,
   type TicketLineReturn,
 } from "@prisma/client";
-import { salesTicket } from "@beauty-platform/types";
+import { publicProductVariant } from "../inventory/public-product-variant.js";
+import { salesTicket, bookingBasket } from "@beauty-platform/types";
 import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
+import { orderedProducts } from "./product-order-value.js";
 import { inventoryEnabled } from "../inventory/inventory-policy.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { PermissionsService } from "../auth/permissions.service.js";
@@ -624,7 +627,7 @@ export class MonetizationService {
     if (
       !Number.isSafeInteger(position) ||
       position < 1 ||
-      position > 21 ||
+      position > 24 ||
       !reason ||
       new Set(allocations.map((item) => item.originalEntryId)).size !==
         allocations.length
@@ -1419,6 +1422,7 @@ export class MonetizationService {
     amountMinor: string,
     currency: string,
     requestId?: string,
+    review?: { operationId: string; lastClosedId: string | null },
   ) {
     await this.permissions.assertBusinessAccess(
       user,
@@ -1433,6 +1437,8 @@ export class MonetizationService {
     )
       throw new BadRequestException("Invalid cash opening request");
     const create = async (tx: PrismaService) => {
+      if (review && !requestId)
+        throw new BadRequestException("Missing opening request");
       if (requestId !== undefined) {
         await tx.$queryRawUnsafe(
           "SELECT pg_advisory_xact_lock(hashtext($1))::text",
@@ -1457,6 +1463,22 @@ export class MonetizationService {
           return this.cashShiftReceipt(prior);
         }
       }
+      if (review && requestId) {
+        // A competing cancellation must not open the till.
+        const claim = await tx.cashRecoveryOperation.updateMany({
+          where: {
+            id: review.operationId,
+            businessId,
+            actorId: user.id,
+            domain: "CASH",
+            requestId,
+            status: "PREPARED",
+          },
+          data: { status: "DISPATCHED" },
+        });
+        if (claim.count !== 1)
+          throw new ConflictException("Cash opening changed");
+      }
       const business = await tx.business.findUnique({
         where: { id: businessId },
         select: { currency: true },
@@ -1475,6 +1497,22 @@ export class MonetizationService {
           ...(requestId !== undefined ? { openingRequestId: requestId } : {}),
         },
       });
+      if (review) {
+        // The unique openBusinessId now excludes a concurrent new opening.
+        // Check after insert so any previous open/close winner is visible
+        // under READ COMMITTED. Throwing rolls back the shift and claim.
+        const last = await tx.cashShift.findFirst({
+          where: { businessId, openBusinessId: null },
+          orderBy: [{ closedAt: "desc" }, { id: "desc" }],
+          select: { id: true },
+        });
+        if ((last?.id ?? null) !== review.lastClosedId)
+          throw new ConflictException("Previous cash closing changed");
+        await tx.cashRecoveryOperation.update({
+          where: { id: review.operationId },
+          data: { status: "COMPLETED" },
+        });
+      }
       await this.audit.record(
         {
           businessId,
@@ -2063,61 +2101,77 @@ export class MonetizationService {
           select: { timezone: true, currency: true },
         });
         if (!tenant) throw new NotFoundException("Business not found");
+        const now = DateTime.now().setZone(tenant.timezone);
         const local = day
           ? DateTime.fromISO(day, { zone: tenant.timezone })
-          : DateTime.now().setZone(tenant.timezone);
+          : now;
         if (!local.isValid || (day && local.toISODate() !== day))
           throw new BadRequestException(
             "Invalid closing day or business timezone",
           );
         const start = local.startOf("day");
-        if (start > DateTime.now().setZone(tenant.timezone).startOf("day"))
+        if (start > now.startOf("day"))
           throw new BadRequestException("Closing day is in the future");
+        const businessDay = start.toISODate()!;
         const period = {
           gte: start.toJSDate(),
           lt: start.plus({ days: 1 }).toJSDate(),
         };
         const where = { businessId, createdAt: period };
-        const [entries, drawer, discounts, tickets, shifts, personnel] =
-          await Promise.all([
-            tx.effectiveLedgerEntry.groupBy({
-              by: ["currency", "type", "tenderMethod", "actorId"],
-              where: {
-                ...where,
-                type: {
-                  in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
-                },
+        const [
+          entries,
+          drawer,
+          discounts,
+          tickets,
+          shifts,
+          personnel,
+          expenses,
+        ] = await Promise.all([
+          tx.effectiveLedgerEntry.groupBy({
+            by: ["currency", "type", "tenderMethod", "actorId"],
+            where: {
+              ...where,
+              type: {
+                in: ["CHARGE", "REFUND", "COMMISSION", "PLATFORM_FEE"],
               },
-              _sum: { amountMinor: true },
-            }),
-            tx.cashDrawerMovement.groupBy({
-              by: ["currency", "direction", "actorId"],
-              where,
-              _sum: { amountMinor: true },
-            }),
-            tx.promotionRedemption.groupBy({
-              by: ["currency"],
-              where,
-              _sum: { amountMinor: true },
-            }) as Promise<
-              Array<{ currency: string; _sum: { amountMinor: bigint | null } }>
-            >,
-            tx.appointmentTicket.groupBy({
-              by: ["currency", "createdById"],
-              where,
-              _sum: { discountMinor: true },
-              _count: { _all: true },
-            }),
-            tx.cashShift.findMany({
-              where: {
-                businessId,
-                openedAt: { lt: period.lt },
-                OR: [{ closedAt: null }, { closedAt: { gte: period.gte } }],
-              },
-              orderBy: [{ openedAt: "asc" }, { id: "asc" }],
-            }),
-            staffFinancialReport(tx, businessId, period.gte, period.lt, false),
-          ]);
+            },
+            _sum: { amountMinor: true },
+          }),
+          tx.cashDrawerMovement.groupBy({
+            by: ["currency", "direction", "actorId"],
+            where,
+            _sum: { amountMinor: true },
+          }),
+          tx.promotionRedemption.groupBy({
+            by: ["currency"],
+            where,
+            _sum: { amountMinor: true },
+          }) as Promise<
+            Array<{ currency: string; _sum: { amountMinor: bigint | null } }>
+          >,
+          tx.appointmentTicket.groupBy({
+            by: ["currency", "createdById"],
+            where,
+            _sum: { discountMinor: true },
+            _count: { _all: true },
+          }),
+          tx.cashShift.findMany({
+            where: {
+              businessId,
+              openedAt: { lt: period.lt },
+              OR: [{ closedAt: null }, { closedAt: { gte: period.gte } }],
+            },
+            orderBy: [{ openedAt: "asc" }, { id: "asc" }],
+          }),
+          staffFinancialReport(tx, businessId, period.gte, period.lt, false),
+          tx.$queryRaw<{ currency: string; amountMinor: string }[]>`
+              SELECT currency, SUM(CASE WHEN "reversalOfId" IS NULL
+                THEN "amountMinor"::numeric ELSE -"amountMinor"::numeric END)::text AS "amountMinor"
+              FROM "OperatingExpense"
+              WHERE "businessId" = ${businessId} AND day = ${businessDay}
+              GROUP BY currency
+            `,
+        ]);
         const actorIds = new Set<string>();
         for (const row of entries) if (row.actorId) actorIds.add(row.actorId);
         for (const row of drawer) actorIds.add(row.actorId);
@@ -2141,6 +2195,7 @@ export class MonetizationService {
         const currencies = new Set([
           tenant.currency as string,
           ...personnel.map((row) => row.currency),
+          ...expenses.map((row) => row.currency),
           ...entries.map((row) => row.currency),
           ...drawer.map((row) => row.currency),
           ...discounts.map((row) => row.currency),
@@ -2148,8 +2203,11 @@ export class MonetizationService {
         ]);
         return {
           businessId,
-          day: start.toISODate(),
+          day: businessDay,
           timezone: tenant.timezone as string,
+          // A current-day report is usable for the cash desk, not for completed-day
+          // external statement comparison. Use the server's business-local date.
+          completedThrough: now.minus({ days: 1 }).toISODate()!,
           shifts: shifts.map((shift) => {
             const receipt = this.cashShiftReceipt(shift);
             const closedInDay =
@@ -2221,6 +2279,9 @@ export class MonetizationService {
               ).toString(),
               personnel:
                 personnel.find((row) => row.currency === currency) ?? null,
+              operatingExpenseMinor:
+                expenses.find((row) => row.currency === currency)
+                  ?.amountMinor ?? "0",
               netMinor: (charges - refunds - commission - fees).toString(),
               tenders: (["CASH", "POS", "BANK_TRANSFER", null] as const).map(
                 (method) => {
@@ -2898,6 +2959,8 @@ export class MonetizationService {
     input: RetailTicketDto,
     expectedCurrency?: string,
   ) {
+    if (input.requestId?.startsWith("pickup_"))
+      throw new BadRequestException("Reserved order reference");
     if (!input.products?.length)
       throw new BadRequestException(
         "Retail sale requires at least one product",
@@ -2913,6 +2976,60 @@ export class MonetizationService {
     );
   }
 
+  async deliverProductOrder(
+    user: AuthenticatedUser,
+    businessId: string,
+    orderId: string,
+  ) {
+    await this.permissions.assertBusinessAccess(
+      user,
+      businessId,
+      "financial:manage",
+    );
+    const order = await this.db.productOrder.findFirst({
+      where: { id: orderId, businessId },
+    });
+    if (!order) throw new NotFoundException("Order not found");
+    if (order.status === "CANCELLED")
+      throw new ConflictException("Order cancelled");
+    const products = orderedProducts(order.products);
+    // Reserve this namespace so a direct retail sale cannot claim an order key.
+    return this.createTicket(
+      user,
+      businessId,
+      undefined,
+      products,
+      {
+        requestId: "pickup_" + order.id,
+        currency: order.currency,
+        products,
+      },
+      undefined,
+      undefined,
+      order,
+    );
+  }
+
+  async issueOperatorServiceTicket(
+    user: AuthenticatedUser,
+    businessId: string,
+    appointmentId: string,
+    expectedCurrency: string,
+  ) {
+    const { ticket } = await this.createTicket(
+      user,
+      businessId,
+      appointmentId,
+      undefined,
+      undefined,
+      expectedCurrency,
+      undefined,
+      undefined,
+      true,
+    );
+    return { businessId, appointmentId, ticketId: ticket.id };
+  }
+
   private async createTicket(
     user: AuthenticatedUser,
     businessId: string,
@@ -2921,12 +3038,28 @@ export class MonetizationService {
     retail?: RetailTicketDto,
     expectedCurrency?: string,
     discountPercent?: number,
+    order?: import("@prisma/client").ProductOrder,
+    operator = false,
   ): Promise<{ ticket: ReturnType<MonetizationService["ticketReceipt"]> }> {
-    await this.permissions.assertBusinessAccess(
-      user,
-      businessId,
-      "financial:manage",
-    );
+    if (operator) {
+      if (
+        !appointmentId ||
+        !expectedCurrency ||
+        products ||
+        retail ||
+        discountPercent !== undefined ||
+        order
+      )
+        throw new BadRequestException(
+          "Operator access is limited to service ticket entry",
+        );
+    } else {
+      await this.permissions.assertBusinessAccess(
+        user,
+        businessId,
+        "financial:manage",
+      );
+    }
     if (retail?.businessCustomerId)
       await this.permissions.assertBusinessAccess(
         user,
@@ -2967,6 +3100,19 @@ export class MonetizationService {
     }
     return this.db.$transaction(
       async (tx: PrismaService) => {
+        if (operator) {
+          // Serialize with revocation and authorize before returning any replay receipt.
+          const grant = await tx.$queryRaw<{ userId: string }[]>`
+            SELECT g."userId" FROM "TicketOperator" g
+            JOIN "Business" b ON b.id = g."businessId"
+            JOIN "User" u ON u.id = g."userId"
+            WHERE g."businessId" = ${businessId} AND g."userId" = ${user.id}
+              AND b.status = 'ACTIVE' AND u."accountDeletedAt" IS NULL
+            FOR UPDATE OF g
+          `;
+          if (!grant.length)
+            throw new ForbiddenException("Ticket entry access denied");
+        }
         await tx.$queryRawUnsafe(
           "SELECT pg_advisory_xact_lock(hashtext($1))::text",
           JSON.stringify([
@@ -2997,6 +3143,18 @@ export class MonetizationService {
           },
         });
         if (previous) {
+          if (
+            order &&
+            !(await tx.productOrder.findFirst({
+              where: {
+                id: order.id,
+                businessId,
+                ticketId: previous.id,
+                status: "DELIVERED",
+              },
+            }))
+          )
+            throw new ConflictException("Unlinked order ticket");
           if ((previous.discountPercent ?? undefined) !== discountPercent)
             throw new ConflictException("Ticket discount changed");
           const recorded = previous.lines.filter(
@@ -3050,6 +3208,10 @@ export class MonetizationService {
                 currency: true,
                 price: true,
                 serviceId: true,
+                bookingLabel: true,
+                bookedServiceLines: true,
+                requestedProducts: true,
+                additionalServiceIds: true,
                 businessCustomerId: true,
                 service: { select: { name: true } },
               },
@@ -3078,11 +3240,92 @@ export class MonetizationService {
           position: 1,
           kind: "SERVICE",
           referenceId: appointment.serviceId,
-          label: appointment.service.name,
+          label: appointment.bookingLabel ?? appointment.service.name,
           quantity: 1,
           unitAmountMinor: await this.appointmentAmount(tx, appointment),
         };
         const lines = serviceLine ? [serviceLine] : [];
+        // Use only the transaction's booked amounts. Older appointments remain a single line.
+        if (
+          appointment &&
+          serviceLine &&
+          appointment.bookedServiceLines != null
+        ) {
+          const ids = [
+            appointment.serviceId,
+            ...appointment.additionalServiceIds,
+          ];
+          const parts = appointment.bookedServiceLines;
+          if (
+            !Array.isArray(parts) ||
+            parts.length !== ids.length ||
+            (ids.length === 1 &&
+              !(
+                parts[0] &&
+                typeof parts[0] === "object" &&
+                !Array.isArray(parts[0]) &&
+                typeof parts[0].quantity === "number" &&
+                parts[0].quantity > 1
+              )) ||
+            ids.length < 1 ||
+            ids.length > 4 ||
+            new Set(ids).size !== ids.length
+          )
+            throw new ConflictException("Invalid booked services");
+          lines.length = 0;
+          for (const [i, part] of parts.entries()) {
+            if (
+              !part ||
+              typeof part !== "object" ||
+              Array.isArray(part) ||
+              part.serviceId !== ids[i] ||
+              (part.quantity !== undefined &&
+                (typeof part.quantity !== "number" ||
+                  !Number.isInteger(part.quantity) ||
+                  part.quantity < 1 ||
+                  part.quantity > 999)) ||
+              typeof part.name !== "string" ||
+              !part.name.trim() ||
+              part.name.length > 500 ||
+              typeof part.price !== "string" ||
+              !/^\d{1,10}\.\d{2}$/.test(part.price)
+            )
+              throw new ConflictException("Invalid booked service price");
+            lines.push({
+              position: i + 1,
+              kind: "SERVICE",
+              referenceId: ids[i]!,
+              label: part.name,
+              quantity: typeof part.quantity === "number" ? part.quantity : 1,
+              unitAmountMinor: await this.appointmentAmount(tx, {
+                currency,
+                price: part.price,
+              }),
+            });
+          }
+          if (this.ticketTotal(lines) !== serviceLine.unitAmountMinor)
+            throw new ConflictException(
+              "Service prices do not match appointment",
+            );
+        }
+        const quote = order ? orderedProducts(order.products) : undefined;
+        const requested = appointment
+          ? bookingBasket.productSelection(appointment.requestedProducts)
+              .requestedProducts
+          : undefined;
+        if (
+          order &&
+          !(await tx.business.findFirst({
+            where: {
+              id: businessId,
+              status: "ACTIVE",
+              currency,
+              isPublic: true,
+            },
+            select: { id: true },
+          }))
+        )
+          throw new ConflictException("Store unavailable");
         for (const item of items) {
           const product = await tx.catalogProduct.findFirst({
             where: {
@@ -3097,6 +3340,24 @@ export class MonetizationService {
           if (product.currency !== currency)
             throw new ConflictException(
               "Product currency does not match ticket",
+            );
+          if (
+            quote &&
+            (!product.isPublic ||
+              !product.price.equals(
+                quote.find((q) => q.productId === item.productId)!.price,
+              ))
+          )
+            throw new ConflictException("Ordered product or price changed");
+          const requestedVariant = (quote ?? requested)?.find(
+            (line) => line.productId === item.productId,
+          )?.expectedVariant;
+          if (
+            requestedVariant !== undefined &&
+            publicProductVariant(product).variantKey !== requestedVariant
+          )
+            throw new ConflictException(
+              "Selected product variant changed; verify the product before sale",
             );
           const unitAmountMinor = await this.appointmentAmount(tx, product);
           if (unitAmountMinor <= 0n)
@@ -3174,13 +3435,29 @@ export class MonetizationService {
         }
         let discountMinor = 0n;
         if (discountPercent) {
+          // Cumulative rounding preserves the single quoted service total to the kuruş.
+          let serviceGross = 0n,
+            serviceNet = 0n;
           for (const line of lines) {
-            const net = BigInt(
-              salesTicket.discountedUnit(
-                line.unitAmountMinor.toString(),
-                discountPercent,
-              ),
-            );
+            let net: bigint;
+            if (line.kind === "SERVICE") {
+              serviceGross += line.unitAmountMinor;
+              const throughLine = BigInt(
+                salesTicket.discountedUnit(
+                  serviceGross.toString(),
+                  discountPercent,
+                ),
+              );
+              net = throughLine - serviceNet;
+              serviceNet = throughLine;
+            } else {
+              net = BigInt(
+                salesTicket.discountedUnit(
+                  line.unitAmountMinor.toString(),
+                  discountPercent,
+                ),
+              );
+            }
             if (net <= 0n)
               throw new ConflictException(
                 "Discount leaves no collectible balance",
@@ -3204,11 +3481,50 @@ export class MonetizationService {
             currency,
             createdById: user.id,
             lines: {
-              create: items.length || !serviceLine ? lines : serviceLine,
+              create: lines.length === 1 ? lines[0]! : lines,
             },
           },
           include: { lines: { orderBy: { position: "asc" } } },
         });
+        if (order) {
+          // Cancellation races this compare-and-set. A lost race rolls back the ticket and every movement.
+          const claimed = await tx.productOrder.updateMany({
+            where: {
+              id: order.id,
+              businessId,
+              status: "PENDING",
+              ticketId: null,
+              requestHash: order.requestHash,
+            },
+            data: { status: "DELIVERED", ticketId: ticket.id },
+          });
+          if (claimed.count !== 1)
+            throw new ConflictException("Order no longer pending");
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              actorType: "USER",
+              action: "product_order.deliver",
+              resourceType: "ProductOrder",
+              resourceId: order.id,
+              result: "SUCCEEDED",
+              metadata: { ticketId: ticket.id },
+            },
+          });
+        }
+        if (operator)
+          await tx.auditLog.create({
+            data: {
+              businessId,
+              actorId: user.id,
+              actorType: "USER",
+              action: "financial.operator_service_ticket_issued",
+              resourceType: "AppointmentTicket",
+              resourceId: ticket.id,
+              result: "SUCCEEDED",
+            },
+          });
         if (discountPercent)
           await tx.auditLog.create({
             data: {

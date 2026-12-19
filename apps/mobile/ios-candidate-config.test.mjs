@@ -146,3 +146,49 @@ describe("signed iOS candidate Expo configuration", () => {
     expect(() => resolve({ config })).toThrow(/approved isolated HTTPS/);
   });
 });
+
+describe("unsigned iOS acceptance configuration", () => {
+  function approveUnsignedTarget() {
+    approveTarget();
+    vi.stubEnv("ORZELL_SIGNED_IOS_CANDIDATE", "false");
+    vi.stubEnv("ORZELL_UNSIGNED_IOS_CANDIDATE", "true");
+  }
+
+  it("binds the isolated API and SHA without signed metadata", () => {
+    approveUnsignedTarget();
+    const info = resolve({ config }).ios.infoPlist;
+    expect(info).toEqual({
+      ORZELLUnsignedCandidateSourceSHA: "a".repeat(40),
+      ORZELLUnsignedCandidateAPIURL: "https://pilot.orzell.app/api",
+    });
+  });
+
+  it("blocks simultaneous signed and unsigned mode", () => {
+    approveUnsignedTarget();
+    vi.stubEnv("ORZELL_SIGNED_IOS_CANDIDATE", "true");
+    expect(() => resolve({ config })).toThrow(/exclusive/);
+  });
+
+  it("does not authorize a production API", () => {
+    approveUnsignedTarget();
+    vi.stubEnv("ORZELL_IOS_APPROVED_PRODUCTION_HOST", "orzell.app");
+    vi.stubEnv("ORZELL_IOS_APPROVED_API_URL", "https://orzell.app/api");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://orzell.app/api");
+    expect(() => resolve({ config })).toThrow(/requires signed iOS/);
+  });
+
+  it("rejects an unapproved HTTPS target", () => {
+    approveUnsignedTarget();
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://other.orzell.app/api");
+    expect(() => resolve({ config })).toThrow(/approved isolated HTTPS/);
+  });
+
+  it("requires the full source and exact build identity", () => {
+    approveUnsignedTarget();
+    vi.stubEnv("ORZELL_IOS_APPROVED_SOURCE_SHA", "abcdef");
+    expect(() => resolve({ config })).toThrow(/approved source SHA/);
+    vi.stubEnv("ORZELL_IOS_APPROVED_SOURCE_SHA", "a".repeat(40));
+    vi.stubEnv("ORZELL_IOS_APPROVED_BUILD_NUMBER", "1");
+    expect(() => resolve({ config })).toThrow(/build number/);
+  });
+});

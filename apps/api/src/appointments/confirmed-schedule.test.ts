@@ -17,7 +17,7 @@ const hours = [
 ];
 const start = "2099-01-05T09:00:00.000Z",
   end = "2099-01-05T10:00:00.000Z";
-function fixture() {
+function fixture(batch = false) {
   const working: any[] = [
       {
         id: "h",
@@ -28,13 +28,15 @@ function fixture() {
       },
     ],
     off: any[] = [];
+  if (batch) working.length = 0;
   const booked: any[] = [];
   const tx = {
     $queryRawUnsafe: vi.fn(),
     staff: {
       findFirst: vi.fn(async ({ where }: any) =>
-        where.businessId === "b" && where.id === "s"
-          ? { id: "s", userId: null }
+        where.businessId === "b" &&
+        (where.id === "s" || (batch && where.id === "t"))
+          ? { id: where.id, userId: null }
           : null,
       ),
     },
@@ -42,14 +44,26 @@ function fixture() {
       findUnique: vi.fn(async () => ({ timezone: "Europe/Istanbul" })),
     },
     staffWorkingHour: {
-      findMany: vi.fn(async () => [...working]),
-      deleteMany: vi.fn(async () => {
-        working.length = 0;
+      findMany: vi.fn(async ({ where }: any) =>
+        batch
+          ? working.filter((h) =>
+              where.OR.some((o: any) => o.staffId === h.staffId),
+            )
+          : [...working],
+      ),
+      deleteMany: vi.fn(async ({ where }: any) => {
+        if (batch) {
+          for (let i = working.length - 1; i >= 0; i--)
+            if (working[i].staffId === where.staffId) working.splice(i, 1);
+        } else working.length = 0;
         return { count: 1 };
       }),
       createMany: vi.fn(async ({ data }: any) => {
         working.push(
-          ...data.map((h: any, i: number) => ({ ...h, id: "new" + i })),
+          ...data.map((h: any, i: number) => ({
+            ...h,
+            id: h.staffId + "-new" + i,
+          })),
         );
       }),
     },
@@ -71,13 +85,14 @@ function fixture() {
     appointment: { findMany: vi.fn(async () => booked) },
     auditLog: { create: vi.fn() },
   };
+  const transaction = vi.fn(async (fn: any) => fn(tx));
   const access = vi.fn(),
     service = new AppointmentsService(
-      { ...tx, $transaction: async (fn: any) => fn(tx) } as never,
+      { ...tx, $transaction: transaction } as never,
       { assertBusinessAccess: access } as never,
       {} as never,
     );
-  return { service, tx, working, off, booked, access };
+  return { service, tx, working, off, booked, access, transaction };
 }
 describe("confirmed staff schedules", () => {
   it("rejects stale and overlapping hours before writes", async () => {
@@ -153,4 +168,65 @@ describe("confirmed staff schedules", () => {
     ).resolves.toMatchObject({ timeOff: [] });
     expect(tx.auditLog.create).toHaveBeenCalledTimes(2);
   });
+});
+
+it("confirms all reviewed shifts in one transaction and never rewrites existing plans", async () => {
+  const { service, tx, working, transaction } = fixture(true);
+  working.push({
+    id: "existing",
+    businessId: "b",
+    staffId: "t",
+    businessMemberId: null,
+    ...hours[0],
+  });
+  const [a, b] = await Promise.all([
+    service.confirmedSchedule(user, "b", "s"),
+    service.confirmedSchedule(user, "b", "t"),
+  ]);
+  const entries = [
+    { staffId: "s", expectedRevision: a.revision, hours },
+    { staffId: "t", expectedRevision: b.revision, hours },
+  ];
+  await expect(
+    service.confirmedHoursImport(user, "b", {
+      expectedCount: 1,
+      entries: [
+        entries[0]!,
+        { ...entries[1]!, expectedRevision: "e".repeat(64) },
+      ],
+    }),
+  ).rejects.toThrow("changed");
+  expect(tx.staffWorkingHour.createMany).not.toHaveBeenCalled();
+  await expect(
+    service.confirmedHoursImport(user, "b", { expectedCount: 2, entries }),
+  ).rejects.toThrow("count changed");
+  expect(tx.staffWorkingHour.createMany).not.toHaveBeenCalled();
+  transaction.mockClear();
+  await expect(
+    service.confirmedHoursImport(user, "b", { expectedCount: 1, entries }),
+  ).resolves.toMatchObject({
+    businessId: "b",
+    count: 1,
+    schedules: expect.arrayContaining([
+      expect.objectContaining({
+        staffId: "s",
+        hours: [expect.objectContaining(hours[0]!)],
+      }),
+      expect.objectContaining({
+        staffId: "t",
+        hours: [expect.objectContaining({ id: "existing" })],
+      }),
+    ]),
+  });
+  expect(transaction).toHaveBeenCalledTimes(1);
+  expect(transaction).toHaveBeenCalledWith(
+    expect.any(Function),
+    expect.objectContaining({ isolationLevel: "Serializable" }),
+  );
+  expect(tx.staffWorkingHour.createMany).toHaveBeenCalledTimes(1);
+  expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+  await expect(
+    service.confirmedHoursImport(user, "b", { expectedCount: 1, entries }),
+  ).rejects.toThrow("changed");
+  expect(tx.staffWorkingHour.createMany).toHaveBeenCalledTimes(1);
 });

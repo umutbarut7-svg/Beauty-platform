@@ -3,6 +3,7 @@ import "../discovery.css";
 import type { Metadata } from "next";
 import { cache } from "react";
 import {
+  bookingBasket,
   sharedBookingEnabled,
   createOrzellShareLink,
   campaignLinks,
@@ -195,8 +196,10 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
         {selectedProfessional && ` · ${selectedProfessional.displayName}`}
       </p>
       <p>
-        {displayedOffer.price} {published.service.currency} ·{" "}
-        {displayedOffer.durationMinutes} dakika
+        {displayedOffer.price} {published.service.currency}
+        {bookingBasket.perUnit(published.service.measure)
+          ? " / adet"
+          : ""} · {displayedOffer.durationMinutes} dakika
       </p>
       <div className="public-booking-grid">
         {sharedBookingEnabled(
@@ -227,7 +230,11 @@ export default async function SharedServicePage({ searchParams }: PageProps) {
               {published.professionals.map((staff) => (
                 <p key={staff.id}>
                   {staff.displayName} · {staff.price}{" "}
-                  {published.service.currency} · {staff.durationMinutes} dakika
+                  {published.service.currency}
+                  {bookingBasket.perUnit(published.service.measure)
+                    ? " / adet"
+                    : ""}{" "}
+                  · {staff.durationMinutes} dakika
                 </p>
               ))}
             </section>

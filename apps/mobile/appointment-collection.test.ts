@@ -183,3 +183,68 @@ describe("retail collection boundary", () => {
     );
   });
 });
+
+it("opens only the retail ticket belonging to the customer selected in CRM", async () => {
+  const scope = {
+    businessId: "business",
+    ticketId: "sale",
+    retail: true as const,
+    expectedCustomerId: "customer",
+  };
+  const collection = {
+    businessId: scope.businessId,
+    ticketId: scope.ticketId,
+    currency: "TRY",
+    remainingMinor: "500",
+    items: [],
+  };
+  const ticket = {
+    id: scope.ticketId,
+    businessId: scope.businessId,
+    businessCustomerId: scope.expectedCustomerId,
+    appointmentId: null,
+    currency: "TRY",
+    lines: [
+      {
+        position: 1,
+        kind: "PRODUCT",
+        label: "Ürün",
+        quantity: 2,
+        returnedQuantity: 0,
+        unitAmountMinor: "250",
+      },
+    ],
+  };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(collection)
+    .mockResolvedValueOnce({ ticket });
+  await expect(
+    readAppointmentCollection({ request }, scope),
+  ).resolves.toMatchObject({
+    ticket: { id: "sale" },
+    remainingMinor: "500",
+  });
+  for (const foreign of [
+    { ...ticket, businessCustomerId: "another" },
+    { ...ticket, businessCustomerId: null },
+    { ...ticket, businessCustomerId: undefined },
+    { ...ticket, businessId: "another" },
+    { ...ticket, id: "other-ticket" },
+  ]) {
+    request
+      .mockResolvedValueOnce(collection)
+      .mockResolvedValueOnce({ ticket: foreign });
+    await expect(readAppointmentCollection({ request }, scope)).rejects.toThrow(
+      "Invalid ticket scope",
+    );
+  }
+  request.mockClear();
+  await expect(
+    readAppointmentCollection(
+      { request },
+      { ...scope, expectedCustomerId: "../other" },
+    ),
+  ).rejects.toThrow("Invalid collection scope");
+  expect(request).not.toHaveBeenCalled();
+});

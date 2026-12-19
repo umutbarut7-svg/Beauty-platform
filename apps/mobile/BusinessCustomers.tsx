@@ -4,6 +4,9 @@ import { TextInput, View } from "react-native";
 import {
   ApiError,
   businessCustomers as crm,
+  readCustomerFormulas,
+  formulaQuantityLabel,
+  type CustomerFormulaPage,
   type MvpApiClient,
   type MvpBooking,
 } from "@beauty-platform/types";
@@ -88,6 +91,122 @@ function LegacyHistory({ items }: { items: MvpBooking[] }) {
         </Text>
       ))}
     </>
+  );
+}
+
+function CustomerFormulaHistory({
+  api,
+  businessId,
+  customerId,
+  button,
+}: {
+  api: MvpApiClient;
+  businessId: string;
+  customerId: string;
+  button: ActionButton;
+}) {
+  const palette = useOrzellPalette();
+  const [page, setPage] = useState<CustomerFormulaPage>();
+  const load = async (more = false) => {
+    if (more && !page?.nextCursor) return;
+    const result = await readCustomerFormulas(
+      api,
+      businessId,
+      customerId,
+      more ? (page?.nextCursor ?? undefined) : undefined,
+    );
+    setPage((current) =>
+      more && current
+        ? {
+            ...result,
+            items: [
+              ...current.items,
+              ...result.items.filter(
+                (row) =>
+                  !current.items.some(
+                    (visit) => visit.appointmentId === row.appointmentId,
+                  ),
+              ),
+            ],
+          }
+        : result,
+    );
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      {button(
+        page ? "Boya formüllerini yenile" : "Geçmiş boya formülleri",
+        () => load(),
+        true,
+      )}
+      {page && (
+        <>
+          {!page.items.length && (
+            <Text style={{ color: palette.muted }}>
+              Bu sayfada renk koduyla onaylanmış formül yok.
+            </Text>
+          )}
+          {page.items.map((visit) => (
+            <View
+              key={visit.appointmentId}
+              style={{
+                gap: 8,
+                borderWidth: 1,
+                borderColor: palette.border,
+                borderRadius: 16,
+                padding: 12,
+                backgroundColor: palette.field,
+              }}
+            >
+              <Text style={{ fontWeight: "700" }}>
+                {date(visit.startsAt)} · {status(visit.status)}
+              </Text>
+              {visit.staffName && (
+                <Text style={{ color: palette.muted }}>
+                  Uzman: {visit.staffName}
+                </Text>
+              )}
+              {visit.correctedAt && (
+                <Text
+                  style={{
+                    color: palette.lavender,
+                    fontWeight: "600",
+                    fontSize: 12,
+                  }}
+                >
+                  Düzeltilmiş formül · {date(visit.correctedAt)}
+                </Text>
+              )}
+              {visit.services.map((group) => (
+                <View key={group.serviceId} style={{ gap: 5 }}>
+                  <Text style={{ fontWeight: "700", color: palette.lavender }}>
+                    {group.serviceName}
+                  </Text>
+                  {group.items.map((line) => (
+                    <Text key={line.productId}>
+                      {[
+                        line.brand,
+                        line.productName,
+                        line.colorCode ? "Renk " + line.colorCode : undefined,
+                        line.sku,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}{" "}
+                      · {formulaQuantityLabel(line)}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+              <Text style={{ color: palette.muted, fontSize: 12 }}>
+                Gerçek kullanım kaydı · {date(visit.recordedAt)}
+              </Text>
+            </View>
+          ))}
+          {!!page.nextCursor &&
+            button("Daha eski boya formülleri", () => load(true), true)}
+        </>
+      )}
+    </View>
   );
 }
 
@@ -239,10 +358,7 @@ function CustomerProfileEdit({
             ? button("Bu müşterinin profil değişikliğini kaydet", save)
             : button("Profil değişikliğini gözden geçir", async () => {
                 if (edit.kind === "name") {
-                  if (
-                    !edit.draft.firstName.trim() ||
-                    !edit.draft.lastName.trim()
-                  ) {
+                  if (!edit.draft.firstName.trim()) {
                     setMessage("Ad ve soyad girin.");
                     return;
                   }
@@ -303,9 +419,13 @@ function CustomerCard({
   back,
   activityAvailable,
   retailAvailable,
+  canReadInventory,
   refreshProfile,
   authScopeKey,
   pendingNotes,
+  onStartVisit,
+  renderRetailSale,
+  renderRetailCollection,
 }: {
   api: MvpApiClient;
   businessId: string;
@@ -314,12 +434,18 @@ function CustomerCard({
   back: () => void;
   activityAvailable: boolean;
   retailAvailable: boolean;
+  canReadInventory: boolean;
   refreshProfile: () => Promise<void>;
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
+  onStartVisit?: (id: string) => void;
+  renderRetailSale?: (id: string) => ReactNode;
+  renderRetailCollection?: (customerId: string, ticketId: string) => ReactNode;
 }) {
   const palette = useOrzellPalette();
   const { customer, summary } = detail;
+  const [retailOpen, setRetailOpen] = useState(false);
+  const [retailTicketId, setRetailTicketId] = useState<string | null>(null);
   const [selected, setSelected] = useState<CustomerAppointment | null>(null);
   const [activity, setActivity] = useState<{
     section: CustomerActivitySection;
@@ -435,6 +561,31 @@ function CustomerCard({
     }
   }
 
+  if (
+    (retailOpen && renderRetailSale) ||
+    (retailTicketId && renderRetailCollection)
+  )
+    return (
+      <>
+        {button(
+          "Müşteri kartına dön",
+          async () => {
+            setRetailOpen(false);
+            setRetailTicketId(null);
+            setActivity(null);
+            await refreshProfile();
+          },
+          true,
+        )}
+        <Text style={{ fontSize: 20, fontWeight: "700" }}>
+          {customerLabel(customer)}
+        </Text>
+        {retailTicketId
+          ? renderRetailCollection?.(customer.id, retailTicketId)
+          : renderRetailSale?.(customer.id)}
+      </>
+    );
+
   if (selected)
     return (
       <>
@@ -457,10 +608,99 @@ function CustomerCard({
   return (
     <>
       {button("Müşteri listesine dön", async () => back(), true)}
-      <Text style={{ fontSize: 20, fontWeight: "700" }}>
-        {customerLabel(customer)}
-      </Text>
-      {customer.phone && <Text>{customer.phone}</Text>}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          padding: 12,
+          borderWidth: 1,
+          borderColor: palette.border,
+          borderRadius: 16,
+          backgroundColor: palette.field,
+        }}
+      >
+        <View
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: palette.raised,
+          }}
+        >
+          <Text
+            style={{ fontSize: 20, fontWeight: "600", color: palette.lavender }}
+          >
+            {customerLabel(customer)
+              .trim()
+              .slice(0, 1)
+              .toLocaleUpperCase("tr-TR")}
+          </Text>
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontSize: 20, fontWeight: "700" }}>
+            {customerLabel(customer)}
+          </Text>
+          {customer.phone && (
+            <Text style={{ color: palette.muted }}>{customer.phone}</Text>
+          )}
+          {customer.fullSalonSource && (
+            <Text style={{ color: palette.muted }}>
+              Full Salon · {customer.fullSalonSource.rowNumber}. kaynak satırı
+              {!customer.phone && customer.fullSalonSource.originalPhone
+                ? " · Kaynak telefon (inceleme): " +
+                  customer.fullSalonSource.originalPhone
+                : ""}
+            </Text>
+          )}
+        </View>
+      </View>
+      {renderRetailSale &&
+        button("Ürün adisyonu aç", async () => setRetailOpen(true))}
+      {onStartVisit &&
+        button("Yeni ziyaret / adisyon hazırlığı", async () =>
+          onStartVisit(customer.id),
+        )}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {[
+          { label: "Tamamlanan", value: String(summary.completedAppointments) },
+          { label: "Yaklaşan", value: String(summary.upcomingAppointments) },
+          ...(summary.lastVisitAt
+            ? [{ label: "Son ziyaret", value: date(summary.lastVisitAt) }]
+            : []),
+          ...(summary.nextAppointmentAt
+            ? [
+                {
+                  label: "Sonraki randevu",
+                  value: date(summary.nextAppointmentAt),
+                },
+              ]
+            : []),
+        ].map((item) => (
+          <View
+            key={item.label}
+            style={{
+              flex: 1,
+              minWidth: 130,
+              borderRadius: 14,
+              backgroundColor: palette.field,
+              borderWidth: 1,
+              borderColor: palette.border,
+              padding: 12,
+              gap: 5,
+            }}
+          >
+            <Text style={{ fontSize: 12, color: palette.muted }}>
+              {item.label}
+            </Text>
+            <Text style={{ fontWeight: "700", color: palette.lavender }}>
+              {item.value}
+            </Text>
+          </View>
+        ))}
+      </View>
       {customer.email && <Text>{customer.email}</Text>}
       {customer.accountEmail && customer.accountEmail !== customer.email && (
         <Text>{customer.accountEmail}</Text>
@@ -475,6 +715,15 @@ function CustomerCard({
         button={button}
         refresh={refreshProfile}
       />
+      {canReadInventory && (
+        <CustomerFormulaHistory
+          key={businessId + ":" + customer.id}
+          api={api}
+          businessId={businessId}
+          customerId={customer.id}
+          button={button}
+        />
+      )}
       {!!customer.tags?.length && (
         <Text>
           Etiketler: {customer.tags.map(({ tag }) => tag.name).join(", ")}
@@ -589,19 +838,11 @@ function CustomerCard({
       {summary.totalAppointments !== undefined && (
         <Text>Toplam randevu: {summary.totalAppointments}</Text>
       )}
-      <Text>Tamamlanan randevular: {summary.completedAppointments}</Text>
-      <Text>Yaklaşan randevular: {summary.upcomingAppointments}</Text>
-      {summary.lastVisitAt && (
-        <Text>Son ziyaret: {date(summary.lastVisitAt)}</Text>
-      )}
-      {summary.nextAppointmentAt && (
-        <Text>Sonraki randevu: {date(summary.nextAppointmentAt)}</Text>
-      )}
       {summary.completedValuesByCurrency?.map(
         ({ currency, completedAppointmentValue }) =>
           completedAppointmentValue !== null && (
             <Text key={currency}>
-              Tamamlanan randevu tutarı:{" "}
+              Tamamlanan randevu değeri (tahsilat değil):{" "}
               {formatPrice(completedAppointmentValue, currency)}
             </Text>
           ),
@@ -632,7 +873,15 @@ function CustomerCard({
           {activity.items.map((item) => (
             <View key={item.id}>
               {"ticketId" in item ? (
-                <Text>{activityLabel(item)}</Text>
+                <>
+                  <Text>{activityLabel(item)}</Text>
+                  {renderRetailCollection &&
+                    button(
+                      "Adisyon ve tahsilatı aç",
+                      async () => setRetailTicketId(item.ticketId),
+                      true,
+                    )}
+                </>
               ) : (
                 button(
                   activityLabel(item),
@@ -677,17 +926,27 @@ export type CustomerCreate = Extract<
 export function BusinessCustomers({
   api,
   businessId,
+  canReadInventory = false,
   authScopeKey,
   pendingNotes,
   pendingCustomers,
+  initialCustomerId,
+  onStartVisit,
+  renderRetailSale,
+  renderRetailCollection,
   button,
   input,
 }: {
   api: MvpApiClient;
   businessId: string;
+  canReadInventory?: boolean;
   authScopeKey: string;
   pendingNotes: Map<string, NoteCreate>;
   pendingCustomers: Map<string, CustomerCreate>;
+  initialCustomerId?: string;
+  onStartVisit?: (id: string) => void;
+  renderRetailSale?: (id: string) => ReactNode;
+  renderRetailCollection?: (customerId: string, ticketId: string) => ReactNode;
   button: ActionButton;
   input: (
     label: string,
@@ -753,21 +1012,27 @@ export function BusinessCustomers({
   const [loadingList, setLoadingList] = useState(true);
   useEffect(() => {
     const version = ++requestVersion.current;
-    listBusinessCustomers(api, businessId, "", 1)
-      .then((value) => {
-        if (version === requestVersion.current) setResult(value);
-      })
-      .catch(() => {
-        if (version === requestVersion.current)
-          setMessage("Müşteri listesi yüklenemedi. Yeniden deneyin.");
-      })
-      .finally(() => {
-        if (version === requestVersion.current) setLoadingList(false);
-      });
+    void (async () => {
+      const [list, direct] = await Promise.allSettled([
+        listBusinessCustomers(api, businessId, "", 1),
+        initialCustomerId
+          ? readBusinessCustomer(api, businessId, initialCustomerId)
+          : Promise.resolve(null),
+      ]);
+      if (version !== requestVersion.current) return;
+      if (list.status === "fulfilled") setResult(list.value);
+      if (direct.status === "fulfilled" && direct.value)
+        setDetail(direct.value);
+      if (direct.status === "rejected")
+        setMessage("Müşteri kartı alınamadı veya görüntüleme yetkiniz yok.");
+      else if (list.status === "rejected")
+        setMessage("Müşteri listesi yüklenemedi. Yeniden deneyin.");
+      setLoadingList(false);
+    })();
     return () => {
       requestVersion.current += 1;
     };
-  }, [api, businessId]);
+  }, [api, businessId, initialCustomerId]);
 
   async function load(query: string, page = 1) {
     const version = ++requestVersion.current;
@@ -818,6 +1083,10 @@ export function BusinessCustomers({
         pendingNotes={pendingNotes}
         activityAvailable={activityAvailable}
         retailAvailable={result?.retailActivityVersion === 1}
+        canReadInventory={canReadInventory}
+        onStartVisit={onStartVisit}
+        renderRetailSale={renderRetailSale}
+        renderRetailCollection={renderRetailCollection}
         button={button}
         back={() => setDetail(null)}
       />
@@ -866,7 +1135,7 @@ export function BusinessCustomers({
           {(
             [
               ["firstName", "Ad", 100],
-              ["lastName", "Soyad", 100],
+              ["lastName", "Soyad (isteğe bağlı)", 100],
               ["phone", "Telefon", 26],
               ["email", "E-posta", 254],
             ] as const
@@ -907,7 +1176,7 @@ export function BusinessCustomers({
                   setCreateMessage("");
                 } catch {
                   setCreateMessage(
-                    "Ad, soyad ve geçerli telefon veya e-posta girin.",
+                    "Ad gerekli. Soyad ve iletişim isteğe bağlı; girilen iletişim bilgisi geçerli olmalı.",
                   );
                 }
               })}
