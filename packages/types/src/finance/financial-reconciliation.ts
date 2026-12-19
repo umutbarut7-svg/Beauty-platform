@@ -1,5 +1,11 @@
 import type { MvpApiClient } from "../mvp-client.js";
-import { object, minor, currencyCode, resourceId } from "./financial-cash.js";
+import {
+  object,
+  minor,
+  currencyCode,
+  resourceId,
+  tryMinor,
+} from "./financial-cash.js";
 import { validDay } from "./daily-close.js";
 type Api = Pick<MvpApiClient, "request">;
 const path = (id: string) => {
@@ -79,6 +85,28 @@ export type ComparisonInput = {
   basis: "GROSS_TRANSACTIONS" | "NET_SETTLEMENT" | "UNKNOWN";
   evidenceId: string;
 };
+export type ManualTenderForm = Omit<
+  ComparisonInput,
+  "currency" | "collectedMinor" | "refundedMinor"
+> & { collected: string; refunded: string };
+
+// Both app surfaces build the same unverified, read-only comparison input.
+// Require explicitly entered gross/refund totals (including an explicit zero).
+export function prepareManualTenderComparison(
+  form: ManualTenderForm,
+): ComparisonInput {
+  return {
+    day: form.day.trim(),
+    currency: "TRY",
+    method: form.method,
+    coverage: form.coverage,
+    basis: form.basis,
+    evidenceId: form.evidenceId.trim(),
+    collectedMinor: tryMinor(form.collected),
+    refundedMinor: tryMinor(form.refunded),
+  };
+}
+
 export function parseComparison(
   input: unknown,
   businessId: string,

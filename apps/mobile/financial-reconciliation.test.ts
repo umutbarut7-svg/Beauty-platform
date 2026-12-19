@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { financialReconciliation } from "@beauty-platform/types";
 import {
   parseRevenueSummary,
   parseComparison,
@@ -53,6 +54,47 @@ const comparison = {
   refundVarianceMinor: "100",
 };
 describe("financial reconciliation", () => {
+  it("builds identical exact manual TRY amounts on mobile and web, requiring explicit zero", () => {
+    const form = {
+      day: " 2026-12-08 ",
+      method: "BANK_TRANSFER",
+      coverage: "COMPLETE",
+      basis: "GROSS_TRANSACTIONS",
+      evidenceId: "  slip-1  ",
+      collected: "1234,56",
+      refunded: "0",
+    } as const;
+    expect(financialReconciliation.prepareManualTenderComparison(form)).toEqual(
+      {
+        day: "2026-12-08",
+        currency: "TRY",
+        method: "BANK_TRANSFER",
+        coverage: "COMPLETE",
+        basis: "GROSS_TRANSACTIONS",
+        evidenceId: "slip-1",
+        collectedMinor: "123456",
+        refundedMinor: "0",
+      },
+    );
+    expect(() =>
+      financialReconciliation.prepareManualTenderComparison({
+        ...form,
+        refunded: "",
+      }),
+    ).toThrow();
+    expect(() =>
+      financialReconciliation.prepareManualTenderComparison({
+        ...form,
+        collected: "-1",
+      }),
+    ).toThrow();
+    expect(() =>
+      financialReconciliation.prepareManualTenderComparison({
+        ...form,
+        collected: "1,234",
+      }),
+    ).toThrow();
+  });
   it("preserves exact amounts and rejects false net totals and tenant mismatch", () => {
     expect(parseRevenueSummary(summary, "a").totals[0]?.netRevenueMinor).toBe(
       "9007199254740987",

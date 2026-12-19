@@ -11,6 +11,7 @@ import {
 } from "./daily-close";
 import { StudioIcon } from "./StudioIcon";
 import { SignedTenderComparison } from "./SignedTenderComparison";
+import { ManualTenderComparison } from "./ManualTenderComparison";
 type Props = {
   api: MvpApiClient;
   authScopeKey: string;
@@ -40,6 +41,7 @@ function Panel({ api, businessId, busy, run }: Props) {
   const [failed, setFailed] = useState(false);
   const [reading, setReading] = useState(false);
   const [details, setDetails] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
   const epoch = useRef(0),
     locked = useRef(false);
   const load = useCallback(
@@ -49,6 +51,7 @@ function Panel({ api, businessId, busy, run }: Props) {
       const current = ++epoch.current;
       setReading(true);
       setReport(null);
+      setManualOpen(false);
       setFailed(false);
       try {
         const result = await readDailyClose(api, businessId, requestedDay);
@@ -475,6 +478,33 @@ function Panel({ api, businessId, busy, run }: Props) {
                 </View>
               ))}
             </>
+          )}
+        </>
+      )}
+      {report && (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: manualOpen, disabled }}
+            disabled={disabled}
+            onPress={() => setManualOpen((open) => !open)}
+            style={{ minHeight: 48, justifyContent: "center" }}
+          >
+            <Text style={{ color: palette.lavender }}>
+              {manualOpen
+                ? "Manuel ekstre karşılaştırmasını kapat"
+                : "Bu günün POS / havale ön karşılaştırmasını aç"}
+            </Text>
+          </Pressable>
+          {manualOpen && (
+            <ManualTenderComparison
+              key={report.day}
+              initialDay={report.day}
+              api={api}
+              businessId={businessId}
+              busy={disabled}
+              run={run}
+            />
           )}
         </>
       )}

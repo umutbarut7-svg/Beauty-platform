@@ -12,6 +12,7 @@ import {
   type SaleAppointmentEntry,
   type SaleCustomerEntry,
 } from "./BusinessSales";
+import { ManualTenderComparison } from "./ManualTenderComparison";
 import { SignedTenderComparison } from "./SignedTenderComparison";
 import {
   businessInventory,
@@ -172,8 +173,11 @@ export function BusinessFinance({
           <>
             <p>{localDay(daily.day)}</p>
             {!daily.totals.length && <p>Bu gün finans kaydı yok.</p>}
+            <a href="#business-manual-tender">
+              Bu günün POS / havale ön karşılaştırmasını aç
+            </a>
             <a href="#business-signed-tender">
-              Bu günün ekstre karşılaştırmasını aç
+              Bu günün imzalı ekstre karşılaştırmasını aç
             </a>
             {daily.totals.map((t) => (
               <article key={t.currency}>
@@ -662,6 +666,14 @@ export function BusinessFinance({
       </section>
       <FinanceIntegrity
         key={"integrity-" + actorId + ":" + businessId}
+        api={api}
+        businessId={businessId}
+        busy={busy}
+        run={run}
+      />
+      <ManualTenderComparison
+        key={"manual-" + actorId + ":" + businessId + ":" + (daily?.day ?? "")}
+        initialDay={daily?.day}
         api={api}
         businessId={businessId}
         busy={busy}
