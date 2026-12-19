@@ -226,12 +226,10 @@ describe("direct sale barcode", () => {
       { unit: "G" },
       { currency: "USD" },
     ]) {
-      const request = vi
-        .fn()
-        .mockResolvedValue({
-          ...response,
-          product: { ...response.product, ...modified },
-        });
+      const request = vi.fn().mockResolvedValue({
+        ...response,
+        product: { ...response.product, ...modified },
+      });
       expect(
         await salesTicket.readSaleProductBySku({ request }, "a", sku),
       ).toEqual({ status: "UNAVAILABLE", productId: "product" });
